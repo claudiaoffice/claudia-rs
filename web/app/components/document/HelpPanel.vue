@@ -5,14 +5,15 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import NotesText from '~/components/ui/NotesText.vue'
 import { useI18n } from '~/lib/i18n'
-import type { BaseSession, HelpTopic, HelpTopicSummary } from '~/lib/base-session'
+import type { HelpTopic, HelpTopicSummary } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import type { FunctionHelp, FunctionSummary } from '~/lib/session'
 
 // `t` stays this bare for the same reason SidePanel.vue's does: `scripts/extract_i18n.py` only recognises an
 // unqualified `t(...)` call.
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 
 /** Not every app's session has a function catalog (today only computes does, E13.6) — checked at runtime rather
  * than typed, so this component stays the one Help tab every app's SidePanel mounts, composes and creates

@@ -5,14 +5,14 @@
 // section, as one step for everybody, and only to a place where it keeps its level (D1980–D1982); the text changes on
 // the drop. Where the panel was left is kept for this document in this browser.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { dropTargets, outlineRows, sectionOf, stepTakesKeysBack, stepTarget, type OutlineRow } from '~/lib/sections'
 import { useDraggable } from '~/lib/use-draggable'
 import { colorOf, initial, inkOn } from '~/lib/people'
 import { remember, rememberedText } from '~/lib/storage'
 import { translate as t } from '~/lib/i18n'
 
-const props = defineProps<{ session: TextSession }>()
+const props = defineProps<{ session: ComposesWindowSession }>()
 /** `show`: a click — the text shows the heading with the caret at its start, the row keeps the keyboard so that its keys
  * work at once (the owner, 2026-12-05). `go`: Enter or a double click — into the text, to write. */
 const emit = defineEmits<{ close: []; show: [heading: string]; go: [heading: string]; menu: [at: { heading: string; x: number; y: number }] }>()

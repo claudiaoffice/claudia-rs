@@ -29,11 +29,11 @@ import { lookOf, type ObjectLook } from '~/lib/text-object-look'
 import { useI18n } from '~/lib/i18n'
 import { colorOf } from '~/lib/people'
 import { anchorMark, wordAt } from '~/lib/anchor-mark'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { grabbable, wrapLabel, wrapOf } from '~/lib/wrap'
 
 const props = defineProps<{
-  session: TextSession
+  session: ComposesWindowSession
   host: HTMLElement | null
   /** The layer under the words, for the objects that lie behind them; absent: the one over the words. */
   behind?: boolean

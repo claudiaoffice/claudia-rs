@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { graphemeAfter, graphemeBefore, scalarCount, scalarsOf, scalarsBeforeUnit } from '~/lib/protocol-4/text-units'
+import { graphemeAfter, graphemeBefore, scalarCount, scalarsOf, scalarsBeforeUnit, wordAfter, wordBefore } from '~/lib/protocol-4/text-units'
 
 // "a😀b": the emoji is one Unicode scalar value but two UTF-16 code units.
 const EMOJI = 'a\u{1F600}b'
@@ -40,5 +40,23 @@ describe('moving by whole graphemes, as a caret does', () => {
   it('stays at the ends of the text', () => {
     expect(graphemeBefore(ACCENT, 0)).toBe(0)
     expect(graphemeAfter(ACCENT, 4)).toBe(4)
+  })
+})
+
+describe('deleting by words', () => {
+  it('goes back over the spaces and the word before the caret, and on over those after it', () => {
+    expect(wordBefore('Hi there ', 9)).toBe(3)
+    expect(wordAfter('Hi there', 2)).toBe(8)
+  })
+
+  it('takes a run of signs as a word of its own, and letters of any language as letters', () => {
+    expect(wordBefore('there...', 8)).toBe(5)
+    expect(wordBefore('über', 4)).toBe(0)
+  })
+
+  it('stays at the ends of the text, and counts in scalar values', () => {
+    expect(wordBefore('Hi', 0)).toBe(0)
+    expect(wordAfter('Hi', 2)).toBe(2)
+    expect(wordBefore('a \u{1F600}b', 4)).toBe(3)
   })
 })

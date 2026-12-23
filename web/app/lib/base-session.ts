@@ -3,23 +3,23 @@
 // All changes go to the server as requests; nothing is believed until the server's events say it happened.
 import type { ScrapbookChange, ScrapbookView } from './scrapbook'
 import type { AuditRow } from './audit'
-import type { ConsentView, Via } from './ai-provider'
+import type { ConsentView } from './ai-provider'
 import { reactive } from 'vue'
 import { DEFAULT_AI_MODE, readAiMode, storeAiMode, type AiMode, type ModeStorage } from './ai-mode'
 import { safeStorage } from './storage'
 import type { PreviewAnswer, ReplaceAnswer, SearchAnswer, SearchLeave, SearchQuery } from './search'
-import { outcomesOf, toOutcome, type ContainerDef, type RenderOutcome, type RenderType } from './containers'
+import { outcomesOf, toOutcome, type ContainerDef, type RenderType } from './containers'
 import { EFFECTS } from './protocol.generated'
 import { currentShell } from './shell-bridge'
 import { giveSigningKey, type Handover } from './signing-handover'
-import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLOSE, type BranchInfo, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Result, type Welcome, type WireData } from './protocol'
+import { closeMessage, HELD_CLOSE, NOT_SAVED_CLOSE, ProtocolError, RESTARTED_CLOSE, type Call, type EventArgs, type EventData, type EventName, type UntypedCall, type LinkLike, type Params, type Region, type RestoreProposal, type RestoreResolution, type Welcome, type WireData } from './protocol'
 
 import { lookOnlyWords, previewWords } from './fits/conditions'
 import { languageNow, onLanguageChange, translate as t } from './i18n'
 import { roleName } from './people'
 import { nameKey, type Thing } from './chat-references'
 import type { FontFileCheck } from './add-font'
-import { fontGettingOf, NOTHING_CHECKED, type FontGetting, type FontsInDocument } from './fonts-in-document'
+import { fontGettingOf, NOTHING_CHECKED, type FontsInDocument } from './fonts-in-document'
 import { DocumentFonts, WAIT_MS, type FontFileAnswer, type ShownRow } from './document-fonts'
 import { browserFaces } from './font-faces'
 import type { Refused, TakenNames, ThingDetails } from './name-and-describe'
@@ -33,163 +33,20 @@ import { requestOf, type Picked, type RedactionPlan } from './redaction'
 import type { ImageAsset } from './images'
 import { outermost } from './groups'
 import { describeParams } from './descriptions'
-import type { ColourRole, ObjectBody, ObjectsEvent, PaletteEvent, VisualObject } from './objects'
+import type { ColourRole, ObjectBody, ObjectsEvent, PaletteEvent } from './objects'
 import type { CssCheck, CssEdit } from './style-css'
+import type { ExportOptions, ExportedFile, PrivateNotesFile, UnprotectedFile, Step, Notice, NoticeAction, HelpTopicSummary, HelpTopic, ServerRefusal, BaseState, SealedFile } from './window-state'
+import { POINT_MS } from './window-state'
+export type { ExportLoss, ExportOptions, ExportedFile, PrivateNotesFile, UnprotectedFile, Person, Step, OriginalLine, ChatMessage, CheckpointInfo, Notice, NoticeAction, HelpTopicSummary, HelpTopic, ReplayState, Pointed, WayBack, ScrollBack, ObjectLayerState, ServerRefusal, BaseState, SealedFile } from './window-state'
+export { POINT_MS }
 export const LOG_LIMIT = 500
 /** What a refused hello says that will change by itself: the window keeps trying (a document being started again after
  *  its process died, D1886; a sealed one, D1262). */
 const STILL_COMING = new Set(['closed', 'sealed', 'restarted'])
 const FINAL_CLOSES = new Set([4400, 4401, 4403, 4404, 4408, 4426, 1013, HELD_CLOSE])
 
-/** One thing an export could not put into the file, as a code for the interface to put into words (E12.6). */
-export interface ExportLoss {
-  kind: string
-  detail: string
-  count: number
-}
-
-/** What an export is asked for with beside its format: tracked changes and descriptions as comments (composes), and the
- * pictures of charts a format has no chart for, `{object id: base64 PNG}` (computes, D1942). */
-export interface ExportOptions {
-  trackedChanges?: boolean
-  descriptionComments?: boolean
-  chartPictures?: Record<string, string>
-}
-
-/** What `export_office` answers: the file as base64, and for formats that can tell, what it could not hold. */
-export interface ExportedFile {
-  format: string
-  content_type: string
-  data: string
-  losses?: ExportLoss[]
-}
 
 /** File ▸ Export… ▸ Claudia, unencrypted (D1270): the zip, base64, and the parts it holds. */
-/** A person's private notes as one page to keep (D2123). */
-export interface PrivateNotesFile {
-  filename: string
-  content_type: string
-  data: string
-}
-
-export interface UnprotectedFile {
-  format: 'claudia-unencrypted'
-  filename: string
-  content_type: string
-  data: string
-  parts: string[]
-}
-
-export interface Person {
-  id: number
-  user: string
-  color: string
-}
-export interface Step {
-  revision: string
-  author: string | null
-  origin: 'do' | 'undo' | 'redo'
-  time: string
-  label: string
-  summary: string
-  of?: string | null
-  /** The command's kind (`core.Redaction` for the record of a redaction); absent from an older server. */
-  kind?: string
-  /** Its content was taken away (D720). */
-  redacted?: boolean
-  /** The import of an owner's export: the history and chat of the original, oldest first, as text (D2005). */
-  original?: OriginalLine[]
-}
-/** One line of the history of the original (D2005): a step as its history said it, or a message for everybody
- *  (`said`). `who` is a name as text, not a person of this document. */
-export interface OriginalLine {
-  when: string
-  who: string | null
-  what: string
-  said: boolean
-}
-export interface ChatMessage {
-  number: number
-  author: string
-  to: string
-  text: string
-  time: string
-  at: string | null
-  /** Its words were taken away (D724). */
-  redacted?: boolean
-  /** Who answered, for a message of the ai (E7.11). */
-  via?: Via
-}
-/** A saved checkpoint, as `checkpoints` declares it (D2161): the revision it `marks`, and the `entry` of its label in
- *  the log with its `time`, which one heard of in a `checkpoint` event does not have. */
-type DeclaredCheckpoint = Result<'checkpoints'>[number]
-export type CheckpointInfo = Omit<DeclaredCheckpoint, 'entry' | 'time'> & Partial<Pick<DeclaredCheckpoint, 'entry' | 'time'>>
-export interface Notice {
-  id: number
-  kind: 'info' | 'warning' | 'error'
-  text: string
-  /** What the notice offers to do, as buttons ("Undo", D1750); the keyboard has its own ways to each. */
-  actions?: readonly NoticeAction[]
-}
-export interface NoticeAction {
-  label: string
-  run: () => void
-}
-/** A `help_search` result: everything but the body (E13.1, E13.3). */
-export interface HelpTopicSummary {
-  id: string
-  title: string
-  apps: string[]
-  tags: string[]
-}
-/** A `help_topic` result: the whole topic, its `body` Markdown shown as plain text for now (D30 is not wired up
- * for help yet — this iteration's own scope decision, not a property of the topic format). */
-export interface HelpTopic extends HelpTopicSummary {
-  language: string
-  explains: string[]
-  body: string
-}
-/** Looking at the document as it was (D551): where the playhead stands, and what the views are showing. */
-export interface ReplayState {
-  /** Which rows the history shows, and the wheel visits. */
-  filter: Filter
-  /** The row the playhead is on: `c:<revision>` for a change, `m:<number>` for a chat message. */
-  row: string
-  /** The step the views show: the document after this revision. */
-  revision: string
-  /** Do the views go to what the step touched? */
-  follow: boolean
-  /** How many changes others made since the replay began, which the views do not show. */
-  newer: number
-  /** Is a step still being loaded? */
-  loading: boolean
-  /** What the step touched, for the views to point at. */
-  focus: Region[]
-  /** Does the view also mark what changed after this step ("Show differences from now", D553)? */
-  differences: boolean
-  /** Where the document changed after this step, while `differences` is on; empty otherwise. */
-  changed: Region[]
-  /** Were there more places than `changed` lists? */
-  changedMore: boolean
-}
-
-/** What a reference has just taken the view to (E5.20, D551): the thing, and the slide, sheet or paragraph it is on. The view
- * marks the thing for a moment (`POINT_MS`); the way back (`WayBack`) lives longer. */
-export interface Pointed {
-  id: string
-  holder: string | null
-  /** Marked until the replay it is shown in ends, not for a moment: a deleted thing, in the last moment it was there. */
-  lasting?: boolean
-}
-export const POINT_MS = 3000
-
-/** Where the person was before a jump (D1312): the slide, sheet or paragraph in view, and the place the view said it
- * was showing at the top (a paragraph id, a cell, a slide id: the view's own words; `null` if it said none). It lasts
- * until it is used, the person types or clicks into the text, or the next jump takes its place. */
-export interface WayBack {
-  holder: string | null
-  anchor: string | null
-}
 
 /** What the person is told when the server does not let the page in: the server's own words, except for a protocol
  *  version it does not speak, where what helps is to reload the page (D2162). */
@@ -205,34 +62,9 @@ function stepOf(data: EventData<'command'>): Step | null {
   return { revision, author, origin, time, label, summary }
 }
 
-/** A request to the view to scroll to a place it reported earlier; `nonce` changes with every request, so that asking
- * for the same place twice is seen twice. */
-export interface ScrollBack {
-  anchor: string
-  nonce: number
-}
 
 export { rowKey } from './replay-controller'
 
-/** What all three apps keep of the object layer, the styles, the palette and the language, the same way (D1432). An app's
- *  state narrows the types (its own anchor, its own style type). */
-export interface ObjectLayerState {
-  /** The objects, by id. */
-  objects: Record<string, VisualObject>
-  /** By holder (a sheet, a paragraph, a slide): the ids of its objects, the one in front last. */
-  order: Record<string, string[]>
-  /** The decoded pictures the document holds, by id. */
-  images: Record<string, ImageAsset>
-  /** The outlines the shapes among the objects are drawn with, by id. */
-  shapes: Record<string, { id: string }>
-  /** The document's styles, by id, in the order the server lists them; they carry the resolved colours (D200). */
-  styles: Record<string, { id: string }>
-  /** The document's colour roles and how they read against each other (D200). */
-  palette: PaletteEvent | null
-  /** The language the document is written in (D915), a BCP 47 tag; `null` when not set, `undefined` for a server that
-   *  does not know languages. */
-  language: string | null | undefined
-}
 
 /** What a change says of a failure it has its own words for (`BaseSession.write`): the answer in its place (`false`: not changed, and said by the caller), or `undefined`
  *  when the failure is nothing special and is told to the person as any other. */
@@ -245,77 +77,6 @@ export const refusedInWords: Told = (error) => (error instanceof ProtocolError &
  *  its parameters without the picture's own. */
 type PictureWhere = Params<'add_image'> extends infer P ? (P extends unknown ? Omit<P, 'data' | 'alt' | 'source_name' | 'source_path' | 'decorative' | 'fit' | 'base'> : never) : never
 
-/** Why the server did not take a font: `unauthorized` (no administrator's sign-in it accepts), `command_error`, or
- *  `failed` (told to the person already). */
-export interface ServerRefusal {
-  code: string
-  message: string
-}
-
-export interface BaseState extends ObjectLayerState {
-  /** Which app the document belongs to (`computes`, `composes`): the server says so when it welcomes us. */
-  app: string
-  /** The server's own address (`host` or `host:port`, as `location.host`/`socketUrl` use it) — whichever one this
-   *  session actually opened a socket to, not necessarily the page's own (E3.11, "knowing which server you're on";
-   *  the Open dialog can connect to a bookmarked server other than the one the page was loaded from). Blank only
-   *  before the first connection has told us. */
-  host: string
-  /** How the ai treats this person's requests in this document (D262): the person's own choice, kept in this browser. */
-  aiMode: AiMode
-  status: 'idle' | 'connecting' | 'open' | 'reconnecting' | 'waiting' | 'closed'
-  error: string
-  me: { user: string; role: string; color: string }
-  doc: string
-  /** The branch of the history the document is on now. */
-  branch: string
-  revision: string | null
-  people: Person[]
-  presence: Record<string, { regions: Region[]; locked: boolean }>
-  typing: string[]
-  entries: Step[]
-  chat: ChatMessage[]
-  /** What has left the document (exports, prints, PDFs), oldest first; empty for a viewer, who is never sent it (D1271). */
-  audit: AuditRow[]
-  /** What the owners decided about Claude here, and who answers `@ai` now (E7.11); `null` for a server that does not know. */
-  consent: ConsentView | null
-  checkpoints: CheckpointInfo[]
-  canUndo: boolean
-  canRedo: boolean
-  undoLabel: string
-  redoLabel: string
-  notice: Notice | null
-  /** Every branch of the document's history: the active one, and the ones a restore left behind (E3.8). */
-  branches: BranchInfo[]
-  /** A restore/switch proposal waiting for everybody's answer, if one is open right now (E3.7). */
-  restoreProposal: RestoreProposal | null
-  /** How silence at a proposal's deadline is read: `consensus` (must actively agree) or `veto` (must object). */
-  restorePolicy: 'consensus' | 'veto'
-  /** The playhead, while the person looks at the document as it was; `null` in the present. */
-  replay: ReplayState | null
-  /** The redaction being previewed (D721): the token the views read its state with, and the places to mark. */
-  preview: { plan: string; regions: Region[] } | null
-  /** The names things were given since the document was loaded (`thing_renamed`), by id: a reference shows the name now. */
-  renamed: Record<string, string>
-  /** The thing a reference in the chat just took the view to, for the view to mark. */
-  pointed: Pointed | null
-  /** The way back after a jump (D1312), `null` when there is none. */
-  wayBack: WayBack | null
-  /** Set by `goBack`: the place the view is asked to scroll to. */
-  scrollBack: ScrollBack | null
-  /** What the server can make as a container (`container_types`); empty for a server that makes none (D560). */
-  containerTypes: RenderType[]
-  /** The definitions of the containers the document holds, by id; the text is the truth (D390). */
-  containers: Record<string, ContainerDef>
-  /** What the server last said of making a container's picture, by id; gone when its text changes. */
-  renderOutcomes: Record<string, RenderOutcome>
-  /** How often the fonts the editors draw with changed (E3.13 h): a print preview that is open lays out again. */
-  fontsDrawn: number
-  /** Counts the changes of the styles and of the font pins heard: what Fonts… says may have changed (E3.13 slice i). */
-  fontsChanged: number
-  /** How each Get of a font goes, by family, as the server tells every window (`fonts_getting`, D1802): heard while
-   *  Fonts… is closed too, so that it shows the Get when it opens again. */
-  fontsGetting: Record<string, FontGetting>
-}
 
 export interface SessionOptions {
   retryDelays?: number[]
@@ -377,15 +138,6 @@ function initialState(): BaseState {
   }
 }
 
-/** What `download_claudia` returns: the sealed Claudia file as base64, and what it holds (`content`, and for an owner
- * or an editor `history` and `chat`). */
-export interface SealedFile {
-  format: 'claudia'
-  filename: string
-  content_type: string
-  data: string
-  parts: string[]
-}
 
 export abstract class BaseSession<S extends BaseState = BaseState> {
   readonly state: S

@@ -4,13 +4,13 @@
 // Hovering or clicking it opens the same detail every time: the server's label and address, whether the
 // connection is encrypted, a fresh latency reading, and the way into that server's own settings pages.
 import { computed, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { canManageNow, friendlyLabel, indicatorLabel, manageUrl, resolveOrigin, statusWord } from '~/lib/connection'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 
 const state = props.session.state
 const button = ref<HTMLElement | null>(null)
@@ -24,9 +24,9 @@ const origin = computed(() => resolveOrigin(state.host, location.protocol, locat
 const host = computed(() => state.host || location.host)
 const label = computed(() => friendlyLabel(origin.value, host.value))
 const secure = computed(() => location.protocol === 'https:')
-const aria = computed(() => indicatorLabel(label.value, state.status))
+const aria = computed(() => state.linkWords ?? indicatorLabel(label.value, state.status))
 const statusLine = computed(() => {
-  const word = statusWord(state.status)
+  const word = state.linkWords ?? statusWord(state.status)
   if (state.status !== 'open') return word
   if (pinging.value) return `${word} · …`
   return ping.value === null ? word : `${word} · ${ping.value} ms`
@@ -53,6 +53,7 @@ function close() {
 
 <template>
   <div class="indicator">
+    <span class="sr-only" role="status" data-testid="link-words">{{ state.linkWords }}</span>
     <button ref="button" type="button" class="health" :class="state.status" :aria-label="aria" aria-haspopup="dialog" :aria-expanded="!!at" @click="toggle">
       <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
         <rect x="2" y="12" width="3" height="6" rx="1" />
@@ -74,6 +75,8 @@ function close() {
           </svg>
           <span>{{ secure ? t('TLS verified') : t('Not encrypted') }}</span>
         </p>
+        <!-- a device has no settings pages of its own (yet) -->
+        <template v-if="state.linkWords === undefined">
         <hr >
         <!-- A link to this server's own settings only makes sense while its connection is actually open (D171
              covered a different gate — viewer permission — and deliberately left this one always visible; whether
@@ -98,6 +101,7 @@ function close() {
           </svg>
           {{ t('Manage this server…') }}
         </span>
+        </template>
       </div>
     </Popover>
   </div>

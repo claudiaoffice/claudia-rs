@@ -3,7 +3,7 @@
 import { translate as t } from './i18n'
 import type { PictureImport } from './images'
 import { naturalSizeOf, pictureUrl, type ScrapbookHost, type ScrapbookPin } from './scrapbook'
-import type { TextSession } from './text-session'
+import type { ComposesWindowSession } from './window-session'
 
 /** The longest quote a pin keeps (D2121). */
 export const MAX_QUOTE = 300
@@ -26,7 +26,7 @@ export function quoteOf(text: string, start: number, end: number): string | null
   return words.length <= MAX_QUOTE ? words : words.slice(0, MAX_QUOTE).trimEnd()
 }
 
-export function composesScrapbookHost(session: TextSession, editor: ComposesEditor): ScrapbookHost {
+export function composesScrapbookHost(session: ComposesWindowSession, editor: ComposesEditor): ScrapbookHost {
   const state = session.state
   const paragraph = (id: string) => state.paragraphs.find((p) => p.id === id)
   return {

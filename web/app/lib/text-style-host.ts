@@ -1,11 +1,11 @@
 // The text as a StyleHost: its paragraphs are what the style menu styles. A paragraph is one slot that reads text,
 // paragraph and box (D304), so there is no switcher.
 import type { HostSlot, StyleHost } from './style-host'
-import type { TextSession } from './text-session'
+import type { ComposesWindowSession } from './window-session'
 import { deletionHost } from './style-deletion'
 
 import { translate as t } from './i18n'
-export function textStyleHost(session: TextSession): StyleHost {
+export function textStyleHost(session: ComposesWindowSession): StyleHost {
   const slot = (): HostSlot | undefined => {
     const found = session.state.styleModel?.slots.paragraph?.[0]
     return found ? { ...found, label: t('Paragraph') } : undefined

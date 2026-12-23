@@ -3,7 +3,7 @@
 // or an object that hangs from one, `{ paragraph, object, source }` (CODE-18): only this file reads it. The text draws what
 // was found in the paragraphs (`TextEditor.vue`); an object is not drawn in the editor, so a match in one takes the
 // person to the paragraph it hangs from.
-import type { TextSession } from './text-session'
+import type { ComposesWindowSession } from './window-session'
 import type { Kinds, SearchHost, SearchMatch, SearchPlace, SearchSwitch } from './search'
 import { lookOnly } from './replay'
 
@@ -50,7 +50,7 @@ export function marksFor(matches: SearchMatch[], current: number | null): TextMa
 }
 
 export function textSearchHost(from: {
-  session: TextSession
+  session: ComposesWindowSession
   /** Show a paragraph (and so the matches in it). */
   goTo: (paragraph: string) => void
   t: Translate

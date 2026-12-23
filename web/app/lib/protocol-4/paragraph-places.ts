@@ -14,6 +14,13 @@ export interface EditorPlace {
   offset: number
 }
 
+/** A stretch of one paragraph, in UTF-16 units. */
+export interface Stretch {
+  paragraph: string
+  start: number
+  end: number
+}
+
 /** A paragraph as the editor draws it. */
 export interface PlacedParagraph {
   key: string
@@ -66,6 +73,18 @@ export class ParagraphPlaces {
     if (!paragraph) return null
     const before = scalarsOf(paragraph.text).slice(0, Math.max(0, at - paragraph.first))
     return { paragraph: paragraph.key, offset: before.join('').length }
+  }
+
+  /** The drawn characters `from` to `to`, both included, as stretches of the paragraphs they are in; breaks have none. */
+  stretches(from: number, to: number): Stretch[] {
+    return this.known.flatMap((p) => {
+      const scalars = scalarsOf(p.text)
+      const first = Math.max(0, from - p.first)
+      const end = Math.min(scalars.length, to + 1 - p.first)
+      if (first >= end) return []
+      const units = (count: number) => scalars.slice(0, count).join('').length
+      return [{ paragraph: p.key, start: units(first), end: units(end) }]
+    })
   }
 
   private rename(name: (id: DrawnId) => DrawnId | null) {

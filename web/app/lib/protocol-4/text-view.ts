@@ -8,7 +8,7 @@ import { answeredIds, editWithPlaces, namesEditOf, placeAfterChange, removeAfter
 import { Refused } from './framing'
 import { locksOf, type PeopleState } from './people'
 import type { DeviceLinkState } from './device-link'
-import { backspace, caretStep, deleteForward, enter, mergedInto, touchesLock, typing, type Made, type Selection } from './text-edits'
+import { backspace, deleteForward, enter, mergedInto, touchesLock, typing, type Made, type Selection } from './text-edits'
 import { applyOperations, charactersOf, indexOfId, OutOfStep, PARAGRAPH_BREAK, paragraphsOf, renamed, type WindowCharacter, type WindowParagraph } from './window-text'
 import type { WindowSocket } from './window-socket'
 import { cutInto } from './text-units'
@@ -40,6 +40,9 @@ type WaitingEvent = { text: TextEventBatch } | { named: NamedEvent }
 const RELOADS = 3
 /** How often `paragraphs` is asked again because text events came while it was on its way. */
 const LOADS = 3
+/** How long the caret rests before the others are told where it is. */
+export const LOOK_PAUSE_MS = 150
+
 /** Told when characters the window draws get other ids, before they are drawn under them (D3120). */
 export interface RenameListener {
   /** The edit `seq` was answered: the characters it typed have `ids`. */
@@ -74,6 +77,7 @@ export class TextView {
   private outOfStep = false
   private reloads = 0
   private lookWanted = false
+  private moves = 0
   private selectionShown = false
 
   private sleep: Sleep
@@ -114,27 +118,34 @@ export class TextView {
     this.make(enter)
   }
 
-  backspace(): void {
-    this.make(backspace)
+  /** Backspace; with `word`, Ctrl+Backspace. */
+  backspace(word = false): void {
+    this.make((drawn, selection, seq) => backspace(drawn, selection, seq, word ? 'word' : 'grapheme'))
   }
 
-  deleteForward(): void {
-    this.make(deleteForward)
+  /** Delete; with `word`, Ctrl+Delete. */
+  deleteForward(word = false): void {
+    this.make((drawn, selection, seq) => deleteForward(drawn, selection, seq, word ? 'word' : 'grapheme'))
   }
 
-  /** The caret one step back or on; `extend` keeps the selection's other end where it is. */
-  moveCaret(direction: -1 | 1, extend: boolean): void {
-    if (this.state.textReady) this.placeCaret(caretStep(this.drawn, this.state.caretAt, direction), extend)
-  }
-
-  /** The caret at `at` drawn characters from the start; never before the first paragraph break. */
-  placeCaret(at: number, extend: boolean): void {
+  /** The selection from `markAt` to the caret at `caretAt`, in drawn characters from the start; never before the first
+   *  paragraph break. The others are told where it is once it rests, as a drag of the mouse passes many places. */
+  select(markAt: number, caretAt: number): void {
     if (!this.state.textReady) return
-    this.caret = this.drawn[this.typeable(at) - 1]?.id ?? null
-    if (!extend) this.mark = this.caret
+    const [mark, caret] = [this.typeable(markAt), this.typeable(caretAt)]
+    if (mark === this.state.markAt && caret === this.state.caretAt) return
+    this.caret = this.drawn[caret - 1]?.id ?? null
+    this.mark = this.drawn[mark - 1]?.id ?? null
     this.state.note = null
+    this.showPlaces()
+    void this.lookOnceAtRest()
+  }
+
+  private async lookOnceAtRest() {
+    const move = ++this.moves
+    await this.sleep(LOOK_PAUSE_MS)
+    if (move !== this.moves) return
     this.lookWanted = true
-    this.redraw()
     this.pump()
   }
 
@@ -462,8 +473,13 @@ export class TextView {
         this.takeBack(lost)
       }
     }
+    this.state.paragraphs = drawnParagraphs(this.drawn)
+    this.showPlaces()
+  }
+
+  /** The caret and the selection as they are drawn. */
+  private showPlaces() {
     const s = this.state
-    s.paragraphs = drawnParagraphs(this.drawn)
     s.caretAt = this.drawnAt(this.caret, s.caretAt, (anchor) => (this.caret = anchor))
     s.markAt = this.drawnAt(this.mark, s.markAt, (anchor) => (this.mark = anchor))
   }

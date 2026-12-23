@@ -12,7 +12,7 @@ import { pictureOf, useObjectClipboard } from '~/lib/object-clipboard'
 import { NEW_OBJECT_WRAP, wrapAnnouncement, wrapLabel, wrapOf } from '~/lib/wrap'
 import { toMarkdown } from '~/lib/markdown'
 import { textStyleHost } from '~/lib/text-style-host'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { looksOf, type ContentsHost } from '~/lib/contents'
 import { usePageNumbers } from '~/lib/print/page-numbers'
 import type { CiteMode, Show } from '~/lib/references'
@@ -20,7 +20,7 @@ import type { Thing } from '~/lib/fits/facts'
 import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
-import { notYet, documentWindowHandlers } from '~/lib/menus/window-handlers'
+import { notYet, documentWindowHandlers, sayingNotBuilt } from '~/lib/menus/window-handlers'
 import { workspaceObjectHandlers } from '~/lib/menus/object-handlers'
 import { canTurn } from '~/lib/turning'
 import { searchShortcuts } from '~/lib/shortcuts'
@@ -35,6 +35,7 @@ import { useTheme } from '~/lib/theme'
 import { resetPalette } from '~/lib/palette-reset'
 import { listFormatting } from '~/lib/list-formatting'
 import { remember, remembered } from '~/lib/storage'
+import TextNotes from '~/components/text/TextNotes.vue'
 import DocumentFrame from '~/components/document/DocumentFrame.vue'
 import SearchPanel from '~/components/document/SearchPanel.vue'
 import OutlinePanel from '~/components/text/OutlinePanel.vue'
@@ -52,7 +53,7 @@ import { NO_LANGUAGE, documentChoices, installedChoices, languageItems, type Lan
 import { printAssets } from '~/lib/print/assets'
 import GlossPopover from '~/components/text/GlossPopover.vue'
 
-const props = defineProps<{ session: TextSession }>()
+const props = defineProps<{ session: ComposesWindowSession }>()
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
 
 const session = props.session
@@ -164,6 +165,19 @@ const { printing, preview, open: openPrint, close: closePrint} = usePrint(sessio
 const printSource = textSource(session)
 
 const readonly = computed(() => session.readOnly)
+/** Does `act`, or says that it is not in this build yet: for what a button or a key asks for without the menus. */
+function ifBuilt(action: string, act: () => void) {
+  if (session.builtActions?.has(action) ?? true) act()
+  else session.notBuilt?.()
+}
+// A session that shows itself before its text is loaded: the keyboard is the text's once it can be typed in.
+watch(
+  () => state.textReady,
+  (ready, before) => {
+    if (ready && !before) void nextTick(() => editor.value?.focus())
+  },
+  { immediate: true },
+)
 /** All Styles… and Palette… open for someone who may only look too (to read them), and say why nothing in them can be
  * changed (UX-69). */
 watch(dialog, (open) => {
@@ -407,7 +421,7 @@ watch(
 )
 const searchHost = textSearchHost({ session, goTo: (paragraph) => editor.value?.scrollToParagraph(paragraph), t })
 const searchMarks = computed(() => (search.open.value ? marksFor(search.view.value.matches, search.view.value.current) : []))
-const openSearch = (replace = false) => search.openSearch(replace, session.selectedText())
+const openSearch = (replace = false) => ifBuilt('edit.search-replace', () => search.openSearch(replace, session.selectedText()))
 
 // ------------------------------------------------------------------------------ Name & Describe… and the keys
 /** Edit ▸ Name & Describe…, Ctrl+Alt+D (D1317): the object selected, else the paragraph the caret is in. */
@@ -710,13 +724,13 @@ const handlers = computed<Handlers>(() => ({
 }))
 
 const menus = useMenus('composes', {
-  handlers: () => handlers.value,
+  handlers: () => sayingNotBuilt(handlers.value, session),
   // the picker asks the server what can be referred to: the page does not know before
   facts: () => windowFacts(state, { selection: selectionNow(), objectsHere: (state.order[TEXT_LAYER] ?? []).length, references: true, desktop: frame.value?.inDesktopApp(), previewing: printing.value }),
   notice: (why) => session.notice(why, 'info'),
 })
 /** A context menu of this window: what fits the thing pressed, by the definition. */
-const menuOf: ContextMenuOf = (id, own) => menus.value.context(id, own)
+const menuOf: ContextMenuOf = (id, own) => menus.value.context(id, own && sayingNotBuilt(own, session))
 
 /** A right press on the words (D1603): the paragraph's menu, a heading's or a list's where the caret is in one. */
 const textMenu = ref<{ x: number; y: number; gloss?: string } | null>(null)
@@ -775,11 +789,12 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     @edit-style="editStyle"
   >
     <template #toolbar>
-      <StyleBar v-if="!printing" data-region="toolbar" :session="session" :view="view" :authors="authors" @view="view = $event" @authors="authors = $event" @styled="editor?.focus()" @look="openStyleMenu" />
+      <StyleBar v-if="!printing" data-region="toolbar" :session="session" :view="view" :authors="authors" @view="view = $event" @authors="(on) => ifBuilt('view.authors', () => (authors = on))" @styled="editor?.focus()" @look="(at) => ifBuilt('format.look', () => openStyleMenu(at))" />
     </template>
     <PrintPreview v-if="printing" ref="preview" :source="printSource" @close="closePrint" />
     <TextEditor v-else ref="editor" data-region="document" :session="session" :view="view" :authors="authors" :active="active" :marks="searchMarks" :glosses="glossViews" :pages="pageNumbers" @gloss="openGloss($event)" @proposal="pick" @style-menu="textMenu = $event" @contents="openContents" @reference-menu="refMenu = $event" @table-options="openTableOptions" @object-menu="objectMenu = $event" />
     <template #footer>
+      <TextNotes v-if="state.textNotes" :notes="state.textNotes" />
       <footer v-if="!printing" class="foot">
         <div class="stats mono" aria-live="polite">
           <span><b data-testid="words">{{ words }}</b> {{ words === 1 ? t('word') : t('words') }}</span>
@@ -787,7 +802,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
           <span v-if="objectPlace" data-testid="object-place">{{ objectPlace }}</span>
           <button v-if="openProposals" type="button" class="proposals" data-testid="open-proposals" :title="t('Open the first proposal')" @click="pickNext()"><b>{{ openProposals }}</b> {{ openProposals === 1 ? t('proposal') : t('proposals') }}</button>
         </div>
-        <span class="rev mono" :title="t('branch {branch}', { branch: state.branch })">{{ state.revision ?? t('empty') }}</span>
+        <span class="rev mono" :title="t('branch {branch}', { branch: state.branch })">{{ state.revision ?? (words ? '' : t('empty')) }}</span>
       </footer>
     </template>
     <template #overlay>

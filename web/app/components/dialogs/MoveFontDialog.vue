@@ -6,12 +6,12 @@ import { onMounted, ref } from 'vue'
 import AdminSignIn from '~/components/admin/AdminSignIn.vue'
 import { canSignInHere, licenceNote } from '~/lib/add-font'
 import { useAdminSession } from '~/lib/admin-session'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import type { FontRow } from '~/lib/fonts-in-document'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
-const props = defineProps<{ session: BaseSession; row: FontRow; server: string }>()
+const props = defineProps<{ session: DocumentWindowSession; row: FontRow; server: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const admin = useAdminSession()

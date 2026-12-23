@@ -3,7 +3,15 @@
 // their parts move.
 import { reactive } from 'vue'
 import type { Region, Role, Welcome } from '../protocol-4.generated'
-import { languageNow, onLanguageChange } from '../i18n'
+import { languageNow, onLanguageChange, translate as t } from '../i18n'
+import { lookOnlyWords } from '../fits/conditions'
+import type { Pos } from '../paragraphs'
+import type { StyleView } from '../style-css'
+import type { AccountActions, ComposesWindowSession } from '../window-session'
+import type { Notice, NoticeAction, TextState } from '../window-state'
+import { BODY_TEXT, composesWindowState } from './composes-window-state'
+import { BUILT_ACTIONS, NotBuiltSession } from './not-built'
+import { ParagraphPlaces } from './paragraph-places'
 import { emptyOtherDevices, OtherDevices, type OtherDevicesState } from './other-devices'
 import { emptyPeople, People, type PeopleState } from './people'
 import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './device-link'
@@ -25,7 +33,8 @@ export interface Me {
   color: string
 }
 
-/** Everything a composes window on a device shows of its session: the parts of each module, and who it is. */
+/** Everything a device session keeps: the parts of each module, and who it is. The window draws from the state worked
+ *  out of it (`composes-window-state.ts`). */
 export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState, PendingStepsState {
   app: 'composes'
   /** The document's id. */
@@ -58,22 +67,32 @@ function initialState(): ComposesWindowState {
 }
 
 /** The session of a composes window on its device: it composes the device link, people and other devices (and the
- *  features it is given) over one reactive state, which the window draws from (D3117). */
-export class DeviceComposesSession {
-  readonly state: ComposesWindowState = reactive(initialState())
-  /** The text the window shows and types in (Taiga #1055). */
-  readonly text: TextView
+ *  features it is given) over one reactive state (D3117), and gives the window's components what they ask for. */
+export class DeviceComposesSession extends NotBuiltSession implements ComposesWindowSession {
+  /** What the features keep, as protocol 4 says it. */
+  readonly device: ComposesWindowState = reactive(initialState())
+  /** What the window's components draw. */
+  readonly state: TextState
+  readonly builtActions = BUILT_ACTIONS
+  readonly fonts = null // the text is drawn with the page's own fonts
+  readonly account: AccountActions
+  private text: TextView
+  private places = new ParagraphPlaces()
+  private notices = 0
   private link: DeviceLink
   private people: People
   private features: WindowFeature[]
   private stopLanguage: (() => void) | null = null
 
-  constructor(makeSocket: () => WindowSocket, options: DeviceLinkOptions & { features?: WindowFeature[] } = {}) {
-    this.people = new People(this.state)
-    this.text = new TextView(this.state, { sleep: options.sleep })
-    const steps = new PendingSteps(this.state, { sleep: options.sleep })
-    this.features = [this.people, new OtherDevices(this.state), this.text, steps, ...(options.features ?? [])]
-    this.link = new DeviceLink(this.state, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
+  constructor(makeSocket: () => WindowSocket, options: DeviceLinkOptions & { features?: WindowFeature[]; host?: string } = {}) {
+    super()
+    this.state = composesWindowState(this.device, this.places, options.host ?? '')
+    this.account = this.noAccountYet()
+    this.people = new People(this.device)
+    this.text = new TextView(this.device, { sleep: options.sleep, renames: this.places })
+    const steps = new PendingSteps(this.device, { sleep: options.sleep })
+    this.features = [this.people, new OtherDevices(this.device), this.text, steps, ...(options.features ?? [])]
+    this.link = new DeviceLink(this.device, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
 
   /** Connect, or take a socket the device already welcomed; a refused hello is thrown. */
@@ -102,12 +121,123 @@ export class DeviceComposesSession {
    *  (skeleton §2.7: the window refuses typing until it is back). */
   needOpenSocket(): WindowSocket {
     const socket = this.link.socket
-    if (!socket || this.state.status !== 'open') throw new WindowClosed(null)
+    if (!socket || this.device.status !== 'open') throw new WindowClosed(null)
     return socket
   }
 
+  // ---------------------------------------------------------------------------- what the window says
+  notice(text: string, kind: Notice['kind'] = 'info', actions?: readonly NoticeAction[]): void {
+    this.state.notice = { id: ++this.notices, kind, text, ...(actions ? { actions } : {}) }
+  }
+
+  notBuilt(): void {
+    this.notice(t('This is not in this build yet.'))
+  }
+
+  get readOnly(): boolean {
+    return this.state.me.role === 'viewer'
+  }
+
+  tellLookOnly(): void {
+    this.notice(lookOnlyWords(t), 'warning')
+  }
+
+  async ping(): Promise<number | null> {
+    const from = performance.now()
+    try {
+      await this.needOpenSocket().request('ping', {})
+      return Math.round(performance.now() - from)
+    } catch {
+      return null
+    }
+  }
+
+  // ---------------------------------------------------------------------------- the text
+  /** Every key is on its way as soon as it is typed: nothing waits here. */
+  flush(): Promise<void> {
+    return Promise.resolve()
+  }
+
+  setSelection(anchor: Pos, focus: Pos = anchor): void {
+    if (!this.state.paragraphs.length) return
+    const markAt = this.places.charactersBefore(anchor)
+    const caretAt = this.places.charactersBefore(focus)
+    if (markAt !== null && caretAt !== null) this.text.select(markAt, caretAt)
+  }
+
+  range(): [Pos, Pos] | null {
+    const selection = this.state.selection
+    if (!selection) return null
+    const { anchor, focus } = selection
+    return this.device.markAt <= this.device.caretAt ? [anchor, focus] : [focus, anchor]
+  }
+
+  isCollapsed(): boolean {
+    return this.device.markAt === this.device.caretAt
+  }
+
+  selectedText(): string {
+    const range = this.range()
+    if (!range) return ''
+    const [from, to] = range
+    const paragraphs = this.state.paragraphs
+    const first = paragraphs.findIndex((p) => p.id === from.paragraph)
+    const last = paragraphs.findIndex((p) => p.id === to.paragraph)
+    return paragraphs
+      .slice(first, last + 1)
+      .map((p, k) => p.text.slice(k === 0 ? from.offset : 0, first + k === last ? to.offset : undefined))
+      .join('\n')
+  }
+
+  type(text: string): void {
+    this.text.type(withoutPlaceholders(text))
+  }
+
+  newline(): undefined {
+    this.text.enter()
+  }
+
+  paste(text: string): void {
+    this.type(text)
+  }
+
+  replaceSelection(text: string): undefined {
+    if (text) this.type(text)
+    else if (!this.isCollapsed()) this.text.backspace()
+  }
+
+  cut(): string {
+    const text = this.selectedText()
+    if (text) this.text.backspace()
+    return text
+  }
+
+  deleteBackward(word = false): void {
+    this.text.backspace(word)
+  }
+
+  deleteForward(word = false): void {
+    this.text.deleteForward(word)
+  }
+
+  currentStyle(): string {
+    return BODY_TEXT
+  }
+
+  styleView(id: string): StyleView | undefined {
+    return this.state.styles[id]
+  }
+
+  private noAccountYet(): AccountActions {
+    const no = () => {
+      this.notBuilt()
+      return Promise.resolve(false as const)
+    }
+    return { addUser: no, changeRole: no, removePerson: no, roster: no, leave: no, proposeOwner: no, acceptOwner: no, changePassword: () => no().then(() => t('This is not in this build yet.')) }
+  }
+
   private welcome(welcome: Welcome, socket: WindowSocket) {
-    const s = this.state
+    const s = this.device
     s.doc = welcome.doc
     s.name = welcome.name
     s.me = { id: welcome.id, user: welcome.user, role: welcome.role, color: welcome.color }
@@ -128,3 +258,7 @@ export class DeviceComposesSession {
     }
   }
 }
+
+/** `text` without U+FFFC, which stands for a reference or an object in the text the window draws, and for nothing when
+ *  it is typed or pasted. */
+const withoutPlaceholders = (text: string) => text.replaceAll('\uFFFC', '')
