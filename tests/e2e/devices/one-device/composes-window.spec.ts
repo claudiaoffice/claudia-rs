@@ -31,7 +31,7 @@ test('[must not break: E18.2] What Ana types appears on the page at once, and is
   await thesis.press('Enter')
   await thesis.type('Two words')
   expect(await thesis.caret()).toEqual([1, 9])
-  await thesis.press('Control+Backspace')
+  await thesis.deleteWord()
   await textReads(device, [thesis], ['One', 'Two '])
 })
 

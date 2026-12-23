@@ -181,6 +181,11 @@ export class ComposesWindow {
     for (let k = 0; k < times; k++) await this.window.page.keyboard.press(key)
   }
 
+  /** Deletes the word before the caret with the keys of the system the browser runs on: a Mac's are Option+Backspace. */
+  async deleteWord(): Promise<void> {
+    await this.press(process.platform === 'darwin' ? 'Alt+Backspace' : 'Control+Backspace')
+  }
+
   /** Types `paragraphs` into an empty text, with Enter between them, and waits until the device has them all. */
   async write(...paragraphs: string[]): Promise<void> {
     for (const [k, paragraph] of paragraphs.entries()) {
