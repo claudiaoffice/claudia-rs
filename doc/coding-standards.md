@@ -13,7 +13,7 @@ Every standard has three parts:
 - **Rule**: what we do.
 - **Enforced by**: the tool, CI job or review step that makes the rule real.
 - **Status**: `Enforced` (CI fails when the rule is broken), `Partial` (some of it is automated), or `Planned` (checked
-  in review until automated; each Planned item has a Taiga entry).
+  in review until automated; each Planned item is in `doc/open-points.md`).
 
 A rule that nothing enforces will erode, so every `Planned` item is a debt item, not a wish. A status says what CI does
 today in this repository, never what the Python predecessor did.
@@ -225,7 +225,8 @@ in a story or in another decision exists; a number below 3000 that is not here i
   mutants, complexity maxima, unused dependencies, CI wall time and test runtime. A regression fails the build; a
   baseline is lowered only in a patch that explains why.
 - **Reserved capacity**: at least one in five backlog items per milestone is debt reduction or tooling.
-- Debt found while working is logged in Taiga with a size, not left in a comment.
+- Debt found while working goes into `doc/open-points.md` with when it matters, not into a comment or a Taiga task. A bug is
+  a Taiga issue.
 - Duplication, unused code and slow code are checked on a schedule, not only when someone notices.
 
 **Enforced by.** The coverage ratchet, `cargo mutants`, `cargo machete` (unused dependencies), the weekly CI run.

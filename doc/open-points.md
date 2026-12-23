@@ -37,6 +37,9 @@ brings the owner only the points that the story touches. Rules:
   a new step to undo. *Matters when* undo becomes a story. (#1091)
 - **Files are written safely by two copies of the same code**, in `claudia-document-file` and `claudia-server`. *Matters when*
   a document becomes one file, which touches both. (#1097)
+- **Five coding standards are not checked automatically yet** (`doc/coding-standards.md`, status Planned): no names or text in
+  the logs (§6), translations (§11), accessibility and menus (§12), documents never damaged (§13) and speed (§14). *Matters
+  when* a story touches one of them; the log test before people other than us use claudia.
 
 ## To measure first
 
