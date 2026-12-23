@@ -19,3 +19,7 @@ Superseded in part, 2026-12-17, by D3074: gone is "made per device **and** docum
 a replica is opened and never used again, and is called the opening id (`OpeningId`). What stands: one kind of id, a
 random 64-bit number and a counter, its randomness passed in, and that a device cannot be followed from one document to
 the next.
+
+Superseded in part, 2026-12-23, by D3200: gone is that a device cannot be followed from one document to the next; it
+has one device id, in the sealed part of each document, which the document's users can read. What stands: one kind of
+id, a random 64-bit number and a counter, its randomness passed in, and that the ids in dots give nothing to follow.
