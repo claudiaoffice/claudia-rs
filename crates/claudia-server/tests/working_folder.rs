@@ -341,6 +341,17 @@ async fn must_not_break_a_create_that_did_not_finish_under_the_name_of_a_moved_f
     assert!(moved.join("session").exists() && moved.join("author.toml").exists());
 }
 
+/// A file with nothing in it at all, under the name of a document that was here, is a person's copy that just begins.
+#[tokio::test]
+async fn must_not_break_a_file_being_put_back_as_claudia_starts_is_not_removed() {
+    let scratch = Scratch::new("sweep-put-back");
+    made(scratch.path(), "Thesis").await;
+    let file = scratch.path().join("Claudia").join("Thesis.claudia");
+    std::fs::write(&file, "").unwrap();
+    started(scratch.path()).stop().await;
+    assert!(file.exists());
+}
+
 /// A file of a newer claudia is refused and left as it is (coding standards §4).
 #[tokio::test]
 async fn a_newer_file_of_the_file_name_is_left_as_it_is() {

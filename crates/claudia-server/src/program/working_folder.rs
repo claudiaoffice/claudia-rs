@@ -17,13 +17,21 @@ use crate::error::io_error;
 const LOCK: &str = ".claudia-lock";
 
 /// The working folder, locked for this program until dropped.
-#[derive(Debug)]
 pub(crate) struct WorkingFolder {
     path: PathBuf,
     /// Each document's file, as the folder was last looked at, and those made here since.
     files: Mutex<BTreeMap<DocumentId, PathBuf>>,
     /// Held open for the lock; the system releases it when the program ends, a crash included.
     _lock: File,
+}
+
+impl std::fmt::Debug for WorkingFolder {
+    /// Leaves the documents' files out, which have the documents' names, so that they reach no log (coding standards §6).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkingFolder")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
 }
 
 impl WorkingFolder {
@@ -66,6 +74,9 @@ impl WorkingFolder {
     pub(crate) fn look(&self, last_worked_on: impl Fn(DocumentId) -> Option<String>) -> Result<(), Error> {
         let mut files = self.files();
         let mut found: BTreeMap<DocumentId, Vec<PathBuf>> = BTreeMap::new();
+        // Those made here stay until they have a first step to be found by. Each file is read once, as its first step can
+        // come meanwhile.
+        let mut being_made = BTreeSet::new();
         for name in names_in(&self.path)? {
             let path = self.path.join(&name);
             if !file_names::is_claudia_file(&name) || !path.is_file() {
@@ -74,14 +85,15 @@ impl WorkingFolder {
             match first_step(&path) {
                 Ok(Some(step)) => found.entry(DocumentId::of_creating_step(step)).or_default().push(path),
                 // One being made here now, whose first step is not in it yet.
-                Ok(None) if files.values().any(|known| *known == path) => {}
+                Ok(None) if files.values().any(|known| *known == path) => {
+                    being_made.insert(path);
+                }
                 // Not its name, nor the error, which holds it: a document's name is its author's own words (§6).
                 Ok(None) => tracing::warn!("a claudia file with nothing in it is passed over"),
                 Err(_) => tracing::warn!("a claudia file that cannot be read is passed over"),
             }
         }
-        // Those made here stay until they have a first step to be found by.
-        files.retain(|_, path| path.is_file() && matches!(first_step(path), Ok(None)));
+        files.retain(|_, path| being_made.contains(path));
         for (id, paths) in found {
             if paths.len() > 1 {
                 tracing::warn!("two claudia files hold one document; claudia works on one of them");
@@ -156,10 +168,27 @@ impl WorkingFolder {
         !matches!(self.path.join(file_name).try_exists(), Ok(false))
     }
 
+    /// Whether a file called `file_name`, if there is one, can be read as a claudia file.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot.
+    pub(crate) fn can_be_read(&self, file_name: &str) -> Result<(), Error> {
+        if !self.has(file_name) {
+            return Ok(());
+        }
+        first_step(&self.path.join(file_name))
+            .map(|_| ())
+            .map_err(|error| Error::Document(Box::new(error)))
+    }
+
     /// Removes the file called `file_name`, if it is a claudia file with nothing in it, as a create or a fetch that did not
-    /// finish leaves one (D3224). Whether it was one.
-    pub(crate) fn sweep(&self, file_name: &str) -> bool {
+    /// finish leaves one (D3224); one with no byte in it only if it `may_have_no_byte`. Whether it was one.
+    pub(crate) fn sweep(&self, file_name: &str, may_have_no_byte: bool) -> bool {
         let path = self.path.join(file_name);
+        if !may_have_no_byte && std::fs::metadata(&path).is_ok_and(|file| file.len() == 0) {
+            return false;
+        }
         let held_nothing = matches!(first_step(&path), Ok(None));
         remove_if_empty(&path);
         held_nothing

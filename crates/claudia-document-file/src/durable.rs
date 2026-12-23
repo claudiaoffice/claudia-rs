@@ -183,4 +183,20 @@ mod tests {
             PathBuf::from("a/document.jsonl.tmp")
         );
     }
+
+    /// Where it cannot be told whether the name leads to the file, that is said, not taken for a changed file.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_followed_is_an_error_and_a_missing_one_is_none() {
+        let folder = std::env::temp_dir().join(format!("claudia-document-file-leads-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("file");
+        let file = File::create(&path).unwrap();
+        let there = leads_to(&path, &file).unwrap();
+        let missing = leads_to(&folder.join("missing"), &file).unwrap();
+        let through_a_file = leads_to(&path.join("inside"), &file);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(there && !missing);
+        assert!(through_a_file.is_err());
+    }
 }

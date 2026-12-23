@@ -161,7 +161,7 @@ impl DataFolder {
             id,
             folder_too: !folder.is_dir(),
         };
-        document_folder::forget_the_file_before(&folder)
+        document_folder::forget_the_file_before(&folder, id)
             .and_then(|()| self.make_file(id, name))
             .and_then(|file| DocumentFolder::open(folder, file))
             .map(|folder| NewDocument {
@@ -224,23 +224,29 @@ impl DataFolder {
             }
         }
         for (name, ids) in named {
-            let held_nothing = self.working.sweep(&name);
+            let mut opened = Vec::new();
+            for &id in &ids {
+                if let Ok(how) = document_folder::opened(&self.folder_of(id), id) {
+                    opened.push((id, how));
+                }
+            }
+            // Only a create leaves a file with no byte in it; under the name of a document that was here, it is a
+            // person's copy that just begins.
+            let may_have_no_byte = opened.iter().any(|(_, how)| *how == Opened::Never);
+            let held_nothing = self.working.sweep(&name, may_have_no_byte);
             // Of several documents that name one file, all but one had it moved away: which one was being made cannot be
             // told, so every folder stays.
-            if let [id] = ids[..] {
-                self.sweep_folder(id, &name, held_nothing);
+            if let ([_], [(id, how)]) = (&ids[..], &opened[..]) {
+                self.sweep_folder(*id, *how, &name, held_nothing);
             }
         }
         Ok(())
     }
 
-    /// Removes the folder of the document `id`, whose file is called `name`, if a create or fetch that did not finish left
-    /// it; `held_nothing` says whether that file was there with nothing in it.
-    fn sweep_folder(&self, id: DocumentId, name: &str, held_nothing: bool) {
+    /// Removes the folder of the document `id`, whose file is called `name`, if `opened` says that a create or fetch that
+    /// did not finish left it; `held_nothing` says whether that file was there with nothing in it.
+    fn sweep_folder(&self, id: DocumentId, opened: Opened, name: &str, held_nothing: bool) {
         let folder = self.folder_of(id);
-        let Ok(opened) = document_folder::opened(&folder, id) else {
-            return;
-        };
         let never_made = match opened {
             Opened::Never => !self.working.has(name),
             // Its file may be elsewhere, with all of it: only one seen to hold nothing says that it was not made.
@@ -259,9 +265,23 @@ impl DataFolder {
     /// # Errors
     ///
     /// When the working folder cannot be read.
-    pub(crate) fn look(&self) -> Result<(), Error> {
+    fn look(&self) -> Result<(), Error> {
         self.working
             .look(|id| document_folder::file_name(&self.folder_of(id)).ok().flatten())
+    }
+
+    /// Looks at the working folder again for the document `id`, whose file may have been put back since the last look.
+    ///
+    /// # Errors
+    ///
+    /// When the working folder cannot be read; and when the file this device last worked on is there but cannot be read,
+    /// as one of a newer claudia: the document is not gone then.
+    pub(crate) fn look_for(&self, id: DocumentId) -> Result<(), Error> {
+        self.look()?;
+        if self.has_document(id) {
+            return Ok(());
+        }
+        document_folder::file_name(&self.folder_of(id))?.map_or(Ok(()), |name| self.working.can_be_read(&name))
     }
 
     /// Whether the working folder has a file of the document `id`, as last looked at.
@@ -284,5 +304,55 @@ impl DataFolder {
     /// The folder of the document `id`, which may not exist.
     fn folder_of(&self, id: DocumentId) -> PathBuf {
         self.path.join(DOCUMENTS).join(id.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{Dot, OpeningId};
+
+    use super::*;
+
+    /// A document from another device that cannot be opened leaves nothing, except the folder this device had of it.
+    #[test]
+    fn a_document_taken_in_that_fails_leaves_only_what_was_here_before() {
+        let path = std::env::temp_dir().join(format!("claudia-server-take-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let data = DataFolder::lock(&path).unwrap();
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        let file = path.join(WORKING).join("Thesis.claudia");
+        for was_here in [false, true] {
+            if was_here {
+                std::fs::create_dir_all(data.folder_of(id)).unwrap();
+            }
+            let taken_in = data.take_in_document(id, "Thesis").unwrap();
+            assert!(file.is_file() && data.has_document(id));
+            data.undo(taken_in.undo);
+            assert!(!file.exists() && !data.has_document(id));
+            assert_eq!(data.folder_of(id).is_dir(), was_here);
+        }
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    /// The names of documents reach no log through what is printed for debugging (coding standards §6).
+    #[test]
+    fn no_documents_name_is_in_what_debug_prints() {
+        let path = std::env::temp_dir().join(format!("claudia-server-data-debug-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let data = DataFolder::lock(&path).unwrap();
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        data.create_document(id, "Thesis", "").unwrap();
+        let printed = format!("{data:?}");
+        std::fs::remove_dir_all(&path).unwrap();
+        assert!(
+            printed.contains("WorkingFolder") && !printed.contains("Thesis"),
+            "{printed}"
+        );
     }
 }

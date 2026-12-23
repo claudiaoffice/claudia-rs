@@ -36,7 +36,7 @@ where
     }
 }
 
-/// What opening a document that is not in the data folder does.
+/// What opening a document that is not in the working folder does.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum NotHere {
     /// Refuses it: [`Error::NoSuchDocument`].

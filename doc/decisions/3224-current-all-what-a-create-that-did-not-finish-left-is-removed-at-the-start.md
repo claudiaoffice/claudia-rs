@@ -14,7 +14,8 @@ superseded-by: []
 A crash can leave a claudia file with no step in it. `file.toml` names the file before it is made, so the next start can
 tell such a file from a person's. For each document's folder in the data folder, before any document opens:
 
-- The claudia file it names is removed if it holds no step. A file with a step, one that cannot be read, and one that no
+- The claudia file it names is removed if it holds no step. One with no byte in it is removed only if the document was never
+  opened: otherwise it may be a copy a person is just putting back. A file with a step, one that cannot be read, and one that no
   document's folder names are never removed.
 - The folder is removed too if the document was never opened and its file is not there, or if its file held no step and the
   opening that was to make the creating step is on the list of openings not closed cleanly. Every other folder stays: the

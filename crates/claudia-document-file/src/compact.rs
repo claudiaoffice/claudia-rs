@@ -34,6 +34,11 @@ pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> Result<bool, E
         let _ = std::fs::remove_file(&temporary);
         return Ok(false);
     }
+    // The person may have put another file there meanwhile (D3223).
+    if !durable::leads_to(path, file).unwrap_or(false) {
+        let _ = std::fs::remove_file(&temporary);
+        return Ok(false);
+    }
     if std::fs::rename(&temporary, path).is_err() {
         return Ok(false);
     }

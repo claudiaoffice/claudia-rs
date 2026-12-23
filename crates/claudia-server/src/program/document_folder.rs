@@ -234,10 +234,7 @@ impl DocumentFolder {
 
     /// Writes `list` as the list, and keeps it once it is on the disk.
     fn keep(&mut self, list: Vec<OpeningId>) -> Result<(), Error> {
-        let file = OpeningsFile {
-            not_closed_cleanly: list.iter().map(|opening| hex_of(opening.to_bytes())).collect(),
-        };
-        versioned::write(&self.folder.join(OPENINGS), &file)?;
+        write_list(&self.folder.join(OPENINGS), &list)?;
         self.list = list;
         Ok(())
     }
@@ -271,18 +268,25 @@ pub(super) fn keep_file_name(folder: &Path, name: &str) -> Result<(), Error> {
 }
 
 /// Forgets, in the document's folder `folder`, what fits only the document's file that was here before: where the
-/// author works, the saved session and the replica id. The document is fetched from another device anew (D3220). The
-/// author and the openings not closed cleanly stay, as other devices know both.
+/// author works, the saved session and the replica id; and, on the list of openings not closed cleanly, the one that made
+/// the creating step of the document `id`, which would say that its create did not finish (D3112). The document is
+/// fetched from another device anew (D3220). The author stays, and so do the other openings.
 ///
 /// # Errors
 ///
-/// When a file cannot be removed.
-pub(super) fn forget_the_file_before(folder: &Path) -> Result<(), Error> {
+/// When a file cannot be removed, or the list cannot be read or written.
+pub(super) fn forget_the_file_before(folder: &Path, id: DocumentId) -> Result<(), Error> {
     for path in [PLACE, SESSION, REPLICA].map(|name| folder.join(name)) {
         match std::fs::remove_file(&path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io_error(&path)(error)),
             _ => {}
         }
+    }
+    let openings = folder.join(OPENINGS);
+    let mut listed = list(&openings)?;
+    if listed.contains(&id.creating_step().opening) {
+        listed.retain(|opening| *opening != id.creating_step().opening);
+        write_list(&openings, &listed)?;
     }
     Ok(())
 }
@@ -313,6 +317,12 @@ pub(super) fn opened(folder: &Path, id: DocumentId) -> Result<Opened, Error> {
     } else {
         Opened::Before
     })
+}
+
+/// Writes `openings` to `path` as the list of openings not closed cleanly.
+fn write_list(path: &Path, openings: &[OpeningId]) -> Result<(), Error> {
+    let not_closed_cleanly = openings.iter().map(|opening| hex_of(opening.to_bytes())).collect();
+    versioned::write(path, &OpeningsFile { not_closed_cleanly })
 }
 
 /// The file that names the document's file.

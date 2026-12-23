@@ -16,7 +16,7 @@ use crate::{Error, compact, durable, io_error, session};
 /// holds a step, a lock claim or release, a prune of the lock stream with its floor, or a blob, checked by a CRC
 /// (D3087). The saved session is a file beside it (D3088). Each write is on the disk before the store returns. Only
 /// ids and where their lines are stay in memory. One store per file in this program; other programs are kept out by the
-/// data folder's lock (D3084).
+/// working folder's lock (D3222).
 #[derive(Debug)]
 pub struct JsonLinesStore {
     path: PathBuf,

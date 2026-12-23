@@ -256,6 +256,11 @@ impl Device {
         self.documents.open_first_replica(id).unwrap();
     }
 
+    /// The device's documents.
+    pub(crate) fn documents(&self) -> &Documents {
+        &self.documents
+    }
+
     /// The device's data folder, which its programs lock.
     pub(crate) fn data(&self) -> &std::path::Path {
         self.scratch.path()

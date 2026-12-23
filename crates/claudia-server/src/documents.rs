@@ -391,8 +391,8 @@ where
         }
         // Checked before anything is made: opening the folder of an id with no document would make one.
         if matches!(not_here, NotHere::FirstReplica) && !self.data.has_document(id) {
-            // A file put back since the last look is the document: fetching another would drop what is kept of it here.
-            self.data.look()?;
+            // Fetching the document would drop what is kept of it here, which fits its file.
+            self.data.look_for(id)?;
         }
         let opening = match (self.data.has_document(id), not_here) {
             (true, _) => HostStart::Opening(HostOpening::Existing),

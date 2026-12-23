@@ -1,5 +1,5 @@
 //! The guard that keeps a second store off a file this program has open (D3087): two would each cut off the other's
-//! lines. Other programs are kept out by the data folder's lock (D3084). Not a lock on the file, which on Windows would
+//! lines. Other programs are kept out by the working folder's lock (D3222). Not a lock on the file, which on Windows would
 //! keep every other reader out, so the file could not be copied while it is open.
 
 use std::collections::BTreeSet;
