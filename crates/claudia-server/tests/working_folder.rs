@@ -318,6 +318,43 @@ async fn must_not_break_a_document_whose_file_was_moved_away_loses_nothing() {
     documents.stop().await;
 }
 
+/// The name of a file moved away is free again: a create under it that did not finish is not taken for the moved
+/// document's.
+#[tokio::test]
+async fn must_not_break_a_create_that_did_not_finish_under_the_name_of_a_moved_file_costs_that_document_nothing() {
+    let scratch = Scratch::new("sweep-same-name");
+    let (moved, file) = crash(scratch.path(), &Crashed::AsItWasCreated);
+    std::fs::write(moved.join("session"), "typed and not finished").unwrap();
+    let (author, half) = ("format = 1\nauthor = \"0000000000000007\"\n", "00000000000000cc");
+    std::fs::write(moved.join("author.toml"), author).unwrap();
+    // Its own file is elsewhere; this one is the second document's.
+    let second = scratch.path().join("documents").join(format!("{half}-1"));
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::copy(moved.join("file.toml"), second.join("file.toml")).unwrap();
+    std::fs::write(
+        second.join("openings.toml"),
+        format!("format = 1\nnot_closed_cleanly = [\"{half}\"]\n"),
+    )
+    .unwrap();
+    started(scratch.path()).stop().await;
+    assert!(!file.exists());
+    assert!(moved.join("session").exists() && moved.join("author.toml").exists());
+}
+
+/// A file of a newer claudia is refused and left as it is (coding standards §4).
+#[tokio::test]
+async fn a_newer_file_of_the_file_name_is_left_as_it_is() {
+    let scratch = Scratch::new("working-newer-name");
+    let id = made(scratch.path(), "Thesis").await;
+    let kept = scratch.path().join("documents").join(id.to_string()).join("file.toml");
+    let newer = "format = 2\nnames = [\"Thesis.claudia\"]\n";
+    std::fs::write(&kept, newer).unwrap();
+    let data = DataFolder::lock(scratch.path()).unwrap();
+    let refused = data.open_document(id).unwrap_err();
+    assert!(matches!(refused, Error::NewerFormat { .. }), "{refused}");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), newer);
+}
+
 /// What claudia keeps for this device stays out of the file, and out of the folder a person copies.
 #[test]
 fn what_belongs_to_this_device_is_in_the_data_folder() {

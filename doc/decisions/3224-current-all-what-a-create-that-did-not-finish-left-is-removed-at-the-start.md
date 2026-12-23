@@ -18,7 +18,8 @@ tell such a file from a person's. For each document's folder in the data folder,
   document's folder names are never removed.
 - The folder is removed too if the document was never opened and its file is not there, or if its file held no step and the
   opening that was to make the creating step is on the list of openings not closed cleanly. Every other folder stays: the
-  document was here before, and its file may only be elsewhere for now.
+  document was here before, and its file may only be elsewhere for now. A folder also stays if it holds unfinished typing, or
+  if another document's folder names the same file, as then the name was used twice and it cannot be told by which.
 
 A create that fails while claudia runs cleans up the same way; a file it cannot remove keeps its folder, which leads the next
 start to it.

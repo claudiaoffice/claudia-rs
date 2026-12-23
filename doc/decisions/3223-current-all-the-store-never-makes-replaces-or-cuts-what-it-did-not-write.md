@@ -18,6 +18,7 @@ A person can touch a claudia file at any time, so the store (`JsonLinesStore`) t
 - **Before each write** the store checks that the file is as long as it left it and still ends in its last bytes; on Linux and
   macOS also that the name still leads to the same file. If not, it writes nothing, cuts nothing off, and refuses with
   `Error::Changed`. The document then closes, as after any failed write (D3093).
+- **Compacting** a file (D3087) keeps who may read it, and replaces the file a link leads to, not the link.
 
 **Notes.** The check leaves a moment in which a file can still change before the write; what is written then can be lost with
 the file. On Windows the standard library does not tell whether a name leads to the same file, so a file replaced by one of the

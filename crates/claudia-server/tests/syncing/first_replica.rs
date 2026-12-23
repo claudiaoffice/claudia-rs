@@ -100,6 +100,43 @@ async fn a_document_from_another_device_is_a_file_called_as_the_document() {
     );
 }
 
+/// A file put back while claudia runs is the document, also when a link asks for it before the folder is next looked at:
+/// nothing is fetched beside it, and what Ben had not finished typing stays.
+#[tokio::test]
+async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    let data = b.stopped().await;
+    let (file, away) = (
+        data.path().join("Claudia").join("Thesis.claudia"),
+        data.path().join("away"),
+    );
+    let place = data
+        .path()
+        .join("documents")
+        .join(thesis.to_string())
+        .join("replica.toml");
+    let replica = std::fs::read(&place).unwrap();
+    std::fs::rename(&file, &away).unwrap();
+    let b = Device::start_again(data, &[a.address()]).await;
+    std::fs::rename(&away, &file).unwrap();
+    drop(b.window_on(thesis).await);
+    assert_eq!(
+        claudia_files(b.data())
+            .iter()
+            .filter(|name| name.starts_with("Thesis"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        std::fs::read(&place).unwrap(),
+        replica,
+        "what this device kept of it stays"
+    );
+}
+
 /// A document whose file Ben deleted comes again from the other device, as if new: what fitted only the deleted file is
 /// gone, and he is the same author in it as before (D3220).
 #[tokio::test]

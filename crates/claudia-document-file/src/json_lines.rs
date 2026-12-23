@@ -86,7 +86,8 @@ impl JsonLinesStore {
             .map_err(io_error(&path))?;
         let scanned = index::scan(BufReader::new(&file), &path)?;
         // Only now: a file this version refuses, such as one of a newer format, is left as it is with its own.
-        durable::remove_temporary(&path)?;
+        // Beside the file itself, where a link leads to one.
+        durable::remove_temporary(&std::fs::canonicalize(&path).map_err(io_error(&path))?)?;
         durable::remove_temporary(&session)?;
         let known = scanned.length.min(KNOWN_ENDING);
         let ending = durable::read_at(&file, scanned.length - known, known).map_err(io_error(&path))?;

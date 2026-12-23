@@ -17,6 +17,7 @@ pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
 }
 
 /// Writes the first line and the live lines of `file`, at `path`, to a temporary file, and renames it over the file.
+/// The file is a person's (D3223): a link at `path` stays, and the file it leads to is replaced; who may read it stays too.
 /// Whether it renamed it, and flushed the folder: then the file must be opened anew, as `file` is the one replaced. A
 /// failure before the rename leaves the file as it was; a temporary file it leaves is deleted at the next opening.
 ///
@@ -25,6 +26,9 @@ pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
 /// When the folder cannot be flushed after the rename: a power cut could then bring the old file back, without the
 /// lines a store on the new one wrote, so no store may be handed out on it.
 pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> Result<bool, Error> {
+    let Ok(path) = &std::fs::canonicalize(path) else {
+        return Ok(false);
+    };
     let temporary = durable::temporary(path);
     if copy(file, index, &temporary).is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -40,7 +44,10 @@ pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> Result<bool, E
 /// Copies the first line, which opening found to be this format's, and the live lines of `file` to `temporary`,
 /// flushed.
 fn copy(file: &File, index: &Index, temporary: &Path) -> std::io::Result<()> {
-    let mut writer = BufWriter::new(File::create(temporary)?);
+    let made = File::create(temporary)?;
+    // Before anything is in it that others may not read.
+    made.set_permissions(file.metadata()?.permissions())?;
+    let mut writer = BufWriter::new(made);
     writer.write_all(record::header(record::DOCUMENT).as_bytes())?;
     for place in index.live() {
         writer.write_all(&durable::read_at(file, place.offset, place.length)?)?;

@@ -1,6 +1,7 @@
 //! The data folder (D3084): the settings and what this device keeps of each document for itself, used by one program at a
 //! time; and the working folder its settings name, where the documents' files are (D3220, D3222).
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -211,41 +212,54 @@ impl DataFolder {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(io_error(&documents)(error)),
         };
+        let mut named: BTreeMap<String, Vec<DocumentId>> = BTreeMap::new();
         for entry in entries {
             let entry = entry.map_err(io_error(&documents))?;
-            // Any other name is no folder this program made.
-            if let Ok(id) = entry.file_name().to_string_lossy().parse() {
-                self.sweep_document(id);
+            // Any other name is no folder this program made; a file that cannot be read is left for a person to look at,
+            // with the folder it is in.
+            if let Ok(id) = entry.file_name().to_string_lossy().parse()
+                && let Ok(Some(name)) = document_folder::file_name(&self.folder_of(id))
+            {
+                named.entry(name).or_default().push(id);
+            }
+        }
+        for (name, ids) in named {
+            let held_nothing = self.working.sweep(&name);
+            // Of several documents that name one file, all but one had it moved away: which one was being made cannot be
+            // told, so every folder stays.
+            if let [id] = ids[..] {
+                self.sweep_folder(id, &name, held_nothing);
             }
         }
         Ok(())
     }
 
-    /// Removes what a create or fetch of the document `id` that did not finish left, if it did not.
-    fn sweep_document(&self, id: DocumentId) {
+    /// Removes the folder of the document `id`, whose file is called `name`, if a create or fetch that did not finish left
+    /// it; `held_nothing` says whether that file was there with nothing in it.
+    fn sweep_folder(&self, id: DocumentId, name: &str, held_nothing: bool) {
         let folder = self.folder_of(id);
-        // A file that cannot be read is left for a person to look at, with the folder it is in.
-        let (Ok(Some(name)), Ok(opened)) = (
-            document_folder::file_name(&folder),
-            document_folder::opened(&folder, id),
-        ) else {
+        let Ok(opened) = document_folder::opened(&folder, id) else {
             return;
         };
-        let held_nothing = self.working.sweep(&name);
         let never_made = match opened {
-            Opened::Never => !self.working.has(&name),
+            Opened::Never => !self.working.has(name),
             // Its file may be elsewhere, with all of it: only one seen to hold nothing says that it was not made.
             Opened::ToCreate => held_nothing,
             Opened::Before => false,
         };
-        if never_made {
+        // Whoever typed in it had it whole.
+        if never_made && !document_folder::has_session(&folder) {
             tracing::info!("what a create that did not finish left was removed");
             self.remove_folder(id);
         }
     }
 
     /// Looks at the working folder for the documents in it.
-    fn look(&self) -> Result<(), Error> {
+    ///
+    /// # Errors
+    ///
+    /// When the working folder cannot be read.
+    pub(crate) fn look(&self) -> Result<(), Error> {
         self.working
             .look(|id| document_folder::file_name(&self.folder_of(id)).ok().flatten())
     }

@@ -253,13 +253,18 @@ pub(super) fn file_name(folder: &Path) -> Result<Option<String>, Error> {
     Ok(versioned::read::<FileFile>(&folder.join(FILE))?.map(|file| file.name))
 }
 
+/// Whether the document's folder `folder` holds unfinished typing, or it cannot be told.
+pub(super) fn has_session(folder: &Path) -> bool {
+    !matches!(folder.join(SESSION).try_exists(), Ok(false))
+}
+
 /// Keeps `name` as the name of the document's file in the document's folder `folder`, on the disk before it returns.
 ///
 /// # Errors
 ///
-/// When it cannot be written.
+/// When it cannot be written, or the one kept cannot be read or is of a newer format, which is left as it is.
 pub(super) fn keep_file_name(folder: &Path, name: &str) -> Result<(), Error> {
-    if file_name(folder).ok().flatten().as_deref() == Some(name) {
+    if file_name(folder)?.as_deref() == Some(name) {
         return Ok(());
     }
     versioned::write(&folder.join(FILE), &FileFile { name: name.to_owned() })

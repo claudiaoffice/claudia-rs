@@ -31,7 +31,7 @@ replica.toml    the device's replica id (Taiga #1058)
   that there are two. The front page shows the conflict with Taiga #1212.
 - **A document fetched again.** When its file is gone and the document comes from another device (D3190), what fits only the
   file before is removed: `session`, `place.toml` and `replica.toml`. The author and the openings stay, as other devices
-  know both.
+  know both. claudia looks at the working folder again before it fetches, so that a file put back is not fetched beside.
 - **An opening of its own.** A document fetched from another device is opened under a new opening of this device's, as any
   document is (D3074), never under the one its creating step names.
 
