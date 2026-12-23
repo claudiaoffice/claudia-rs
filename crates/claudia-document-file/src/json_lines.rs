@@ -345,6 +345,40 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// A line that is another record than the store remembers there, as somebody changed the file, is never taken for the one
+    /// asked for; nor is a line the file no longer reaches.
+    #[test]
+    fn a_line_that_is_not_what_the_store_remembers_is_an_error() {
+        let (folder, mut store) = new_store("another-record");
+        let entry = SealedLock {
+            id: step().id,
+            bytes: vec![2],
+        };
+        let address = BlobAddress([1; 32]);
+        store.append(step()).unwrap();
+        store.append_lock(entry.clone()).unwrap();
+        store.put_blob(address, b"picture").unwrap();
+        store.prune_locks(&[], b"floor").unwrap();
+        assert_eq!(store.step(step().id).unwrap(), Some(step()));
+        assert_eq!(store.locks().unwrap(), [entry]);
+        assert_eq!(store.blob(&address).unwrap().unwrap(), b"picture");
+        assert_eq!(store.lock_floor().unwrap().unwrap(), b"floor");
+
+        let (of_the_step, of_the_lock) = (store.index.steps[0].1, store.index.locks[0].1);
+        store.index.steps[0].1 = of_the_lock;
+        assert!(matches!(store.step(step().id), Err(Error::Corrupt { .. })));
+        store.index.steps[0].1 = of_the_step;
+        store.index.blobs.insert(address, of_the_step);
+        store.index.floor = Some(of_the_step);
+        store.index.locks[0].1 = of_the_step;
+        assert!(matches!(store.blob(&address), Err(Error::Corrupt { .. })));
+        assert!(matches!(store.lock_floor(), Err(Error::Corrupt { .. })));
+        assert!(matches!(store.locks(), Err(Error::Corrupt { .. })));
+        store.file.set_len(of_the_step.offset + 1).unwrap();
+        assert!(matches!(store.step(step().id), Err(Error::Io { .. })));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     /// A failed flush cannot be caused without a file system that fails on purpose; what follows it can.
     #[test]
     fn a_failed_flush_cuts_off_its_line_and_refuses_every_write_after_it() {
