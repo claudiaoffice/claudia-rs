@@ -20,3 +20,4 @@ Python predecessor and are only used by decisions imported from it (`README.md`)
 | D3160–D3179 | E18.9 M9 Cryptography, people and peers | 2026-12-17 | open |
 | D3180–D3199 | E18.9 M9 Cryptography, people and peers | 2026-12-17 | open |
 | D3200–D3219 | E18.14 Devices find each other, documents can be shared | 2026-12-23 | open |
+| D3220–D3239 | E18.13 A document is a single file on a device | 2026-12-23 | open |
