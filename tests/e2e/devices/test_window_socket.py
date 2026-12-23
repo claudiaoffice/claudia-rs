@@ -34,9 +34,11 @@ def test_a_browser_window_creates_a_document_types_in_it_and_its_text_stays(
     (ana,) = devices.start(1, seeds=GREETING)
     window = windows(ana)
     on_the_device(window)
-    frames, _ = window.talk("new", [hello(create=True), {"id": 2, "method": "paragraphs", "params": {}}])
+    frames, _ = window.talk("new", [hello(create=True, name="Letter"), {"id": 2, "method": "paragraphs", "params": {}}])
     welcome = answer(frames, 1)["result"]
-    assert (welcome["user"], welcome["app"], welcome["created"]) == ("Ana", "composes", True), window.said()
+    assert (welcome["app"], welcome["created"]) == ("composes", True), window.said()
+    # The names typed creating it (D3097, D3098), not the device's.
+    assert (welcome["user"], welcome["name"]) == ("someone", "Letter")
     document = welcome["doc"]
     (paragraph,) = answer(frames, 2)["result"]["paragraphs"]
     assert paragraph["chunks"] == []
