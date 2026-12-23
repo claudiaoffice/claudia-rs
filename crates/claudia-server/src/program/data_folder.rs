@@ -54,6 +54,11 @@ impl DataFolder {
         })
     }
 
+    /// The folder itself.
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
     /// The settings, as read when the folder was locked.
     #[must_use]
     pub fn settings(&self) -> &Settings {

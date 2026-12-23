@@ -28,6 +28,8 @@ pub enum Error {
     },
     /// The system gave no random numbers.
     NoRandomness(getrandom::Error),
+    /// No data folder was given, and the system does not say where a program's data goes (D3096).
+    NoDataFolder,
     /// Another program holds the data folder (D3084).
     Locked {
         /// The data folder.
@@ -72,6 +74,7 @@ impl std::fmt::Display for Error {
             }
             Self::Corrupt { path, reason } => write!(f, "{}: {reason}", path.display()),
             Self::NoRandomness(source) => write!(f, "no random numbers: {source}"),
+            Self::NoDataFolder => write!(f, "no folder for the documents: say one with --data"),
             Self::Locked { path } => write!(
                 f,
                 "{}: another claudia program uses this data folder; stop it, or give this one another folder",
@@ -105,6 +108,7 @@ impl std::error::Error for Error {
             Self::Document(source) => Some(source.as_ref()),
             Self::NewerFormat { .. }
             | Self::Corrupt { .. }
+            | Self::NoDataFolder
             | Self::Locked { .. }
             | Self::NotADocumentId
             | Self::NoSuchDocument
@@ -162,6 +166,7 @@ mod tests {
                 "data: another claudia program uses this data folder; stop it, or give this one another folder",
                 false,
             ),
+            (Error::NoDataFolder, "no folder for the documents: say one with --data", false),
             (Error::NotADocumentId, "not a document's id", false),
             (Error::NoSuchDocument, "no document by that id is here", false),
             (

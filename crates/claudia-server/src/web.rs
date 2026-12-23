@@ -21,6 +21,10 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::documents::Documents;
 use crate::window::Windows;
 
+/// What is said when there is no web build to serve: in the log, and to a browser that asks for the page.
+pub(crate) const NO_WEB_BUILD: &str =
+    "no web build to serve: run `npm ci` and `npm run build` in web/, then start claudia again, or say one with --web";
+
 /// The routes of the listener at `port`: the documents' `WebSocket`s, each window served by `windows`, the debug route
 /// when `debug` gives the documents to read, and the web build in `web`, if given, for every other path. Without
 /// `debug`, nothing under `/debug` is served, so that no path of it is taken for the web client's page. A request that
@@ -39,7 +43,7 @@ pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Doc
             let client = get(move |request: Request| client_page(page.clone(), request));
             router.fallback_service(ServeDir::new(folder).fallback(client))
         }
-        None => router,
+        None => router.route("/", get(async || (StatusCode::NOT_FOUND, NO_WEB_BUILD))),
     };
     own_address::only_for_own_address(router, port)
 }

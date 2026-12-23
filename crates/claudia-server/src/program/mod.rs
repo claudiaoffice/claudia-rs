@@ -3,6 +3,7 @@
 
 mod command_line;
 mod data_folder;
+mod defaults;
 mod document_folder;
 mod document_id;
 mod durable;
@@ -49,9 +50,11 @@ impl Program {
     ///
     /// # Errors
     ///
-    /// As [`DataFolder::lock`].
+    /// [`Error::NoDataFolder`] when the line gives no data folder and the system has no place for one; otherwise as
+    /// [`DataFolder::lock`].
     pub fn start(line: CommandLine) -> Result<Self, Error> {
-        let mut data = DataFolder::lock(line.data)?;
+        let folder = line.data.or_else(defaults::data_folder).ok_or(Error::NoDataFolder)?;
+        let mut data = DataFolder::lock(folder)?;
         // The name the command line gives goes to every document, whose presence carries it to other devices
         // (D3161), as well as to the windows.
         if let Some(name) = line.author_name {
@@ -178,8 +181,9 @@ impl Program {
 /// # Errors
 ///
 /// As [`Program::start`]; when the port cannot be taken, or serving fails.
-pub fn run(line: CommandLine) -> Result<(), Error> {
+pub fn run(mut line: CommandLine) -> Result<(), Error> {
     log_to_standard_error();
+    line.web = line.web.or_else(defaults::web_build);
     if line.until_input_closes {
         run_until(line, interrupted_or_input_closed)
     } else {
@@ -202,6 +206,11 @@ fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Resu
         let address = listener.local_addr().map_err(Error::Serve)?;
         tracing::info!(%address, "listening");
         let devices = bind_for_devices(program.listen()).await?;
+        tracing::info!(folder = %program.data().path().display(), "keeping the documents");
+        match &program.web {
+            Some(web) => tracing::info!(folder = %web.display(), "serving the web build"),
+            None => tracing::warn!("{}", crate::web::NO_WEB_BUILD),
+        }
         program.serve_with_devices(listener, devices, shutdown).await
     })
 }
@@ -309,7 +318,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("claudia-server-run-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let line = CommandLine {
-            data: data.clone(),
+            data: Some(data.clone()),
             port: 0,
             author_name: None,
             devices: Vec::new(),
@@ -330,7 +339,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("claudia-server-name-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let line = CommandLine {
-            data: data.clone(),
+            data: Some(data.clone()),
             port: 0,
             author_name: Some("Ana".to_owned()),
             devices: Vec::new(),
@@ -410,7 +419,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let line = CommandLine {
-            data: data.clone(),
+            data: Some(data.clone()),
             port: 0,
             author_name: None,
             devices: Vec::new(),
@@ -430,7 +439,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("claudia-server-no-stop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let line = CommandLine {
-            data: data.clone(),
+            data: Some(data.clone()),
             port: 0,
             author_name: None,
             devices: Vec::new(),
