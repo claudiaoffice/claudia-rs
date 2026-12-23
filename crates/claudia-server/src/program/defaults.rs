@@ -72,7 +72,10 @@ mod tests {
     #[test]
     fn each_system_has_its_own_place_for_the_data() {
         let home = ("HOME", "/home/ana");
-        assert_eq!(on(System::Other, &[home]), Some("/home/ana/.local/share/claudia".into()));
+        assert_eq!(
+            on(System::Other, &[home]),
+            Some("/home/ana/.local/share/claudia".into())
+        );
         assert_eq!(
             on(System::Other, &[home, ("XDG_DATA_HOME", "/data")]),
             Some("/data/claudia".into())

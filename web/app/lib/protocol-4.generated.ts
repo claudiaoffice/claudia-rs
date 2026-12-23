@@ -463,6 +463,10 @@ export interface Hello {
    */
   create?: boolean | null
   /**
+   * What the new document is called, when this hello makes it (D3097).
+   */
+  name?: string | null
+  /**
    * The language of the window's interface.
    */
   locale?: string | null
@@ -499,9 +503,13 @@ export interface Welcome {
    */
   role: Role
   /**
-   * The document.
+   * The document's id.
    */
   doc: string
+  /**
+   * What the document is called; empty when it has no name (D3097).
+   */
+  name: string
   /**
    * Its app.
    */

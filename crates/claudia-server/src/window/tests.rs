@@ -22,7 +22,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::Windows;
 use crate::documents::Documents;
-use crate::host::{RequestToken, TextEdit, WindowCharId, WindowEvent};
+use crate::host::{NewDocumentNames, RequestToken, TextEdit, WindowCharId, WindowEvent};
 use crate::program::{DataFolder, DocumentId};
 
 #[path = "../../tests/failing_store/mod.rs"]
@@ -57,9 +57,11 @@ impl Scratch {
         Self(path)
     }
 
-    /// The data folder, locked.
+    /// The data folder, locked, its author named Ana.
     fn data(&self) -> DataFolder {
-        DataFolder::lock(&self.0).unwrap_or_else(|error| panic!("{error}"))
+        let mut data = DataFolder::lock(&self.0).unwrap_or_else(|error| panic!("{error}"));
+        data.name_the_author("Ana".to_owned());
+        data
     }
 }
 
@@ -89,7 +91,7 @@ where
 {
     let documents = Arc::new(documents);
     let (stop, stopped) = watch::channel(false);
-    let windows = windows(Windows::new(Arc::clone(&documents), "Ana", stopped.clone()));
+    let windows = windows(Windows::new(Arc::clone(&documents), stopped.clone()));
     let router = Router::new().route(
         "/api/docs/{id}/ws",
         get(move |upgrade: WebSocketUpgrade, Path(id): Path<String>| {
@@ -397,7 +399,10 @@ async fn a_window_that_reads_nothing_ends_its_task_after_the_stop() {
 async fn the_events_another_windows_edit_made_are_waiting_once_the_edit_is_answered() {
     let scratch = Scratch::new("window-event-now");
     let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::default()));
-    let typing = documents.create().await.unwrap_or_else(|error| panic!("{error}"));
+    let typing = documents
+        .create(NewDocumentNames::default())
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
     let id = typing.document();
     let mut other = documents
         .attach_window(id)

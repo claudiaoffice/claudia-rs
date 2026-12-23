@@ -80,13 +80,14 @@ impl DataFolder {
         Ok(DocumentFolder::open(self.path.join(DOCUMENTS).join(id.to_string()))?.of_document(id))
     }
 
-    /// Makes the folder of the new document `id`, `<data>/documents/<id>/`, for the opening that creates it (D3110).
+    /// Makes the folder of the new document `id`, `<data>/documents/<id>/`, for the opening that creates it (D3110),
+    /// its author named `author_name` there if that is not empty (D3098).
     ///
     /// # Errors
     ///
     /// As [`DocumentFolder::create`], when the folder exists already among them.
-    pub(crate) fn create_document(&self, id: DocumentId) -> Result<DocumentFolder, Error> {
-        DocumentFolder::create(self.path.join(DOCUMENTS).join(id.to_string()), id)
+    pub(crate) fn create_document(&self, id: DocumentId, author_name: &str) -> Result<DocumentFolder, Error> {
+        DocumentFolder::create(self.path.join(DOCUMENTS).join(id.to_string()), id, author_name)
     }
 
     /// Whether the data folder holds the document `id`: its folder with a document's file in it. Makes nothing.

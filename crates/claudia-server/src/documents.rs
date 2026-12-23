@@ -13,8 +13,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
-    ConnectionKey, ConnectionRequest, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries, MainFingerprint,
-    PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock, WindowRequest,
+    ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries,
+    MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock,
+    WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -286,6 +287,37 @@ where
         answered.await.ok()
     }
 
+    /// What the list of documents says of each (D3099), the one changed last first. A document no document host runs for,
+    /// as one that could not be opened, is left out, and none is started. Names are in it: never log it (coding
+    /// standards §6).
+    pub async fn overviews(&self) -> Vec<(DocumentId, DocumentOverview)> {
+        // Every document is asked before the first answer is waited for, so that one that is busy holds up no other.
+        let asked: Vec<_> = {
+            let documents = self.documents();
+            let running = documents
+                .iter()
+                .filter_map(|(&id, document)| Some((id, document.host.as_ref()?)));
+            running
+                .filter_map(|(id, host)| {
+                    let (answer, answered) = oneshot::channel();
+                    // Fails only when the document host has ended.
+                    host.windows.send(WindowRequest::Overview { answer }).ok()?;
+                    Some((id, answered))
+                })
+                .collect()
+        };
+        let mut overviews = Vec::with_capacity(asked.len());
+        for (id, answered) in asked {
+            // A document host that ends as it is asked, or has no document yet, drops the question.
+            if let Ok(overview) = answered.await {
+                overviews.push((id, overview));
+            }
+        }
+        // By id where two changed in the same second, so that the list does not jump.
+        overviews.sort_by_key(|&(id, ref overview)| (std::cmp::Reverse(overview.changed), id));
+        overviews
+    }
+
     /// The program run id of the document `id` (D3161): drawn the first time it is asked for in this run, the same
     /// afterwards.
     ///
@@ -377,6 +409,7 @@ where
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
         let clock = self.clock;
+        let first_replica = matches!(opening, HostOpening::FirstReplica);
         let open = move || opening.open(&data, id, open_store, clock.now());
         let requests = HostRequests {
             windows: windows_requests,
@@ -384,7 +417,7 @@ where
             presence: presence_requests,
             stopping: self.stopping.subscribe(),
         };
-        let task = if let HostOpening::FirstReplica = opening {
+        let task = if first_replica {
             let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
             tokio::spawn(host::serve_first_replica(
                 id.creating_step(),

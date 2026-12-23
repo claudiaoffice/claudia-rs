@@ -166,7 +166,11 @@ mod tests {
                 "data: another claudia program uses this data folder; stop it, or give this one another folder",
                 false,
             ),
-            (Error::NoDataFolder, "no folder for the documents: say one with --data", false),
+            (
+                Error::NoDataFolder,
+                "no folder for the documents: say one with --data",
+                false,
+            ),
             (Error::NotADocumentId, "not a document's id", false),
             (Error::NoSuchDocument, "no document by that id is here", false),
             (

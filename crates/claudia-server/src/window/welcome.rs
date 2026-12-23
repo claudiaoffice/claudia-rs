@@ -1,5 +1,5 @@
 //! Protocol 4's welcome (part 3b) for the first P2P cut, made from the document host's (Taiga #1046, D3113): the
-//! author's name from the settings, the window's id, the colour, and the other windows of the author.
+//! names of the document and its author (D3097, D3098), the window's id, the colour, and the other windows of the author.
 
 use claudia_core::replication::{AuthorId, VersionVector};
 use claudia_protocol::handshake::{App, Limits, PROTOCOL, ProtocolVersion, Welcome};
@@ -15,10 +15,10 @@ pub(super) const MAX_TEXT: u32 = 32_767;
 const LOCALE: &str = "en";
 
 /// The welcome for `window`, as the hello with `locale` asked; `created` when that hello made the document. Every
-/// window of this device is the author's, named `author_name` (D3086).
-pub(super) fn welcome(window: &AttachedWindow, author_name: &str, locale: Option<String>, created: bool) -> Welcome {
+/// window of this device is the author's (D3086).
+pub(super) fn welcome(window: &AttachedWindow, locale: Option<String>, created: bool) -> Welcome {
     let host = window.welcome();
-    let user = User(author_name.to_owned());
+    let user = User(host.author_name.clone());
     // The device's author is the first present (D3113).
     let author = host.present.first();
     let color = author_colour(author.map_or(AuthorId(0), |present| present.author)).to_owned();
@@ -39,6 +39,7 @@ pub(super) fn welcome(window: &AttachedWindow, author_name: &str, locale: Option
         user,
         role: Role::Owner,
         doc: window.document().to_string(),
+        name: host.document_name.clone().unwrap_or_default(),
         app: App::Composes,
         branch: main_branch(),
         version: version(window.version_vector()),

@@ -21,7 +21,9 @@ use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
-use claudia_server::host::{AttachedWindow, MainFingerprint, ShownTextOperation, WindowCharId, WindowEvent};
+use claudia_server::host::{
+    AttachedWindow, MainFingerprint, NewDocumentNames, ShownTextOperation, WindowCharId, WindowEvent,
+};
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
 
@@ -230,7 +232,12 @@ impl Device {
     /// Creates a new document on the device, as a window does (Taiga #1046), and returns its id and the path of its
     /// file.
     pub(crate) async fn create(&self) -> (DocumentId, PathBuf) {
-        let id = self.documents.create().await.unwrap().document();
+        let id = self
+            .documents
+            .create(NewDocumentNames::default())
+            .await
+            .unwrap()
+            .document();
         let file = self
             .scratch
             .path()

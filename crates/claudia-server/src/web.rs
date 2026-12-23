@@ -1,9 +1,11 @@
 //! The web server (D3080): the web build at `/`, and the one `WebSocket` route for documents, `/api/docs/{id}/ws`, the
-//! one of the Python server's two routes the transition plan keeps, whose windows `window` serves (Taiga #1042). With
+//! one of the Python server's two routes the transition plan keeps, whose windows `window` serves (Taiga #1042), and the
+//! list of the documents for the front page, `/api/docs` (D3099). With
 //! `--debug`, the debug route of the end-to-end tests too (Taiga #1049). Every request is checked first for coming to
 //! the program's own address (Taiga #1195, D3101).
 
 mod debug_route;
+mod document_list;
 mod own_address;
 
 use std::path::Path;
@@ -25,17 +27,24 @@ use crate::window::Windows;
 pub(crate) const NO_WEB_BUILD: &str =
     "no web build to serve: run `npm ci` and `npm run build` in web/, then start claudia again, or say one with --web";
 
-/// The routes of the listener at `port`: the documents' `WebSocket`s, each window served by `windows`, the debug route
+/// The routes of the listener at `port`: the documents' `WebSocket`s, each window served by `windows`, the list of `documents` (D3099), the debug route
 /// when `debug` gives the documents to read, and the web build in `web`, if given, for every other path. Without
 /// `debug`, nothing under `/debug` is served, so that no path of it is taken for the web client's page. A request that
 /// does not come to the program's own address at `port` is refused, whatever its path.
-pub(crate) fn router(web: Option<&Path>, windows: Windows, debug: Option<Arc<Documents>>, port: u16) -> Router {
+pub(crate) fn router(
+    web: Option<&Path>,
+    documents: Arc<Documents>,
+    windows: Windows,
+    debug: Option<Arc<Documents>>,
+    port: u16,
+) -> Router {
     let socket = move |upgrade: WebSocketUpgrade, AxumPath(id): AxumPath<String>| {
         let windows = windows.clone();
         async move { windows.open(upgrade, id) }
     };
     let router = Router::new()
         .route("/api/docs/{id}/ws", get(socket))
+        .merge(document_list::router(documents))
         .merge(debug_route::router(debug));
     let router = match web {
         Some(folder) => {

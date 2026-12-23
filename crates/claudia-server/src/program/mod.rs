@@ -146,9 +146,9 @@ impl Program {
         // Set once `shutdown` completes: every window then closes itself with 1001, as the graceful shutdown does not
         // wait for a WebSocket once it is upgraded.
         let (stopping, stopped) = watch::channel(false);
-        let windows = Windows::new(Arc::clone(&self.documents), &self.author_name, stopped);
+        let windows = Windows::new(Arc::clone(&self.documents), stopped);
         let port = listener.local_addr().map_err(Error::Serve)?.port();
-        let router = crate::web::router(self.web.as_deref(), windows, debug, port);
+        let router = crate::web::router(self.web.as_deref(), Arc::clone(&self.documents), windows, debug, port);
         let shutdown = async move {
             shutdown.await;
             stopping.send_replace(true);
@@ -207,9 +207,10 @@ fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Resu
         tracing::info!(%address, "listening");
         let devices = bind_for_devices(program.listen()).await?;
         tracing::info!(folder = %program.data().path().display(), "keeping the documents");
-        match &program.web {
-            Some(web) => tracing::info!(folder = %web.display(), "serving the web build"),
-            None => tracing::warn!("{}", crate::web::NO_WEB_BUILD),
+        if let Some(web) = &program.web {
+            tracing::info!(folder = %web.display(), "serving the web build");
+        } else {
+            tracing::warn!("{}", crate::web::NO_WEB_BUILD);
         }
         program.serve_with_devices(listener, devices, shutdown).await
     })
