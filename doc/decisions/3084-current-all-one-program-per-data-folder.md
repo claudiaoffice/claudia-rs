@@ -22,3 +22,5 @@ a new file into place would swap the file under the lock. The architecture note 
 2026-12-17 (Taiga #1078).
 
 Extended, 2026-12-23, by D3096: without `--data`, the data folder is the system's place for a program's data.
+
+Extended, 2026-12-23, by D3222: a program locks its working folder in the same way.

@@ -30,11 +30,11 @@ classDiagram
   class Documents["claudia-server: Documents"]
   class DocumentHost["claudia-server: DocumentHost"]
   class JsonLinesStore["claudia-document-file: JsonLinesStore"]
-  Documents --> WorkingFolder : which files, which documents
-  Documents --> DataFolder : this device's part
+  Documents --> DataFolder
+  DataFolder --> WorkingFolder : which files, which documents
   Documents --> DocumentHost : one per document
   WorkingFolder --> FileNames : a free name for "Thesis"
-  DataFolder --> DocumentFolder
+  DataFolder --> DocumentFolder : this device's part
   DocumentHost --> DocumentFolder : author, openings, place
   DocumentHost --> JsonLinesStore : the claudia file
 ```

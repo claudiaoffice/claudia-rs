@@ -7,6 +7,13 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### A document is a single file (E18.13)
 
+- A document is one claudia file, called as the document is (`Thesis.claudia`), in the working folder: `Documents/Claudia`,
+  or the folder `working_folder` names in `settings.toml`; with `--data`, `Claudia` inside that data folder (D3220–D3222,
+  #1209). A `.claudia` file put there is a document from the next start on, whatever it is called. Documents made before are
+  not moved: their `document.jsonl` files stay in the data folder and are not listed.
+- A second `claudia` on the same working folder does not start (D3222).
+- A document fetched from another device gets an opening of its own from the start (D3220). Before, it wrote under the
+  creator's opening until the next start, so that two different steps could get one id.
 - Document file: a compose's text is stored under the name `body`, not `text` (D3111, #1185). Files made before are not
   converted.
 

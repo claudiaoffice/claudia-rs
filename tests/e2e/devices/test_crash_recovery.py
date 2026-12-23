@@ -88,6 +88,8 @@ def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_
     (file,) = (path for path in ana.working_folder.glob("*.claudia") if path.stem != GREETING_ID)
     ben.working_folder.mkdir(parents=True)
     shutil.copy(file, ben.working_folder)
+    assert ana.peer_address is not None
+    ben.peers = [ana.peer_address]
     ben.start()
     assert shown([ana, ben], document) == "Hello world"
     typed = type_after(window, document, "Hello", " red", keep_open=True)

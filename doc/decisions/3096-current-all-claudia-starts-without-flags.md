@@ -26,3 +26,6 @@ folder.
 2026-12-23 that it belongs to E18.2. The checkout's path is built into the program, which suits a program built by the
 person who runs it; an installed claudia needs another place for its web build, which is for the packaging to decide.
 Adds to D3084 and D3085, which stand.
+
+Extended, 2026-12-23, by D3222: the documents are in `Documents/Claudia`, or with `--data` in `Claudia` inside that folder.
+The data folder keeps the rest.

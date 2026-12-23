@@ -60,3 +60,7 @@ the document rather than creating it twice, and on the check of the name; it pro
 #1046.
 
 Agreed by the owner on 2026-12-19, as written (decisions review).
+
+Superseded in part, 2026-12-23, by D3220 and D3224: the document's file is made in the working folder, after its folder in
+the data folder; a create that did not finish is removed at the next start; what "opening checks the name" says of a folder's
+name now holds for a file replaced since claudia looked. What stands: the four steps, and that a failed create leaves nothing.
