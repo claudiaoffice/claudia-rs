@@ -1,7 +1,7 @@
 ---
 id: D3109
 title: "The history says what a step did as a typed description, and the window puts it into words"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-23
 round: "E18.2 the web UI opens a document from the Rust core, with history (slice 3)"
@@ -36,3 +36,5 @@ file and on every device for good, and says nothing the step does not.
 *Second opinion (Fable).* Agreed, and asked for `cut` as a field of its own instead of an ellipsis in the text.
 
 *Limits.* Words put in at several places by one step are told one after the other. An undo is `other` until undo is built.
+
+Agreed by the owner on 2026-12-23, as written.

@@ -29,3 +29,6 @@ document host's loop for what one message does.
 The sizes are first guesses, to be measured by M2's load test.
 
 Agreed by the owner on 2026-12-19, as written (decisions review, D3090–D3093 together: "Agree all four").
+
+Superseded in part, 2026-12-23, by D3119: a window's channel holds 128 events instead of 64, as a step now sends two. The
+rest stands.

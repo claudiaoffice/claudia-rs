@@ -1,7 +1,7 @@
 ---
 id: D3119
 title: "The history lists each step the author's branch shows, once, in the order it came to be shown"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-23
 round: "E18.2 the web UI opens a document from the Rust core, with history (slice 3)"
@@ -38,3 +38,7 @@ which brings many steps be one event inside the program, so that a merge does no
 *Limits.* The order is not stored. After a restart it is that of delivery, so a step that waited may stand further up than
 before. Names of people on other devices are not stored either (Taiga #1081): until they connect again, their lines say
 "Someone on another device". Above 5,000 lines a window shows the newest 5,000.
+
+*Supersedes D3092 in part*: the size of a window's channel of events.
+
+Agreed by the owner on 2026-12-23, as written.
