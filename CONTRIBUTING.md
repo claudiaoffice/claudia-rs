@@ -4,6 +4,9 @@ We develop an open-source office suite called claudia: composes, computes and cr
 peer-to-peer: every participant keeps a full replica of a document, and no replica is privileged. The core is written in
 Rust; the web UI is written in Nuxt and runs on top of the core, in the browser and in the desktop shells.
 
+It comes from a previous python-based server-centric version of the same suite. Goal is to keep most of the UI that is already 
+copied to this project in web/.
+
 ## Repositories
 
 | Repository                                                     | Role                                                                    | Access         |
@@ -51,22 +54,6 @@ Coding starts when the owner says so. Use `/tdd` to code, and follow `doc/coding
 
 Before you show the owner any analysis or code, review it critically for logical consistency, accuracy and
 completeness, remove what is not needed and simplify.
-
-### Steps of the Rust transition
-
-Porting a module of the Python core follows the loop in the transition plan ("The loop for one step") instead of
-steps 1 to 6: rethink, fixtures, build test-first, couple to the Python tests, port the tests, mutation check, review.
-Mocks are needed only where the step changes the UI. Decision ids are reserved once per milestone, not per step.
-
-The loop runs one module at a time; the owner's part runs one concept at a time, before the loop starts:
-
-1. **Concept first.** Before an area that several modules share is built (presence, locks, syncing between devices,
-   the document frame), write its concept with the owner: one or two pages on the Taiga wiki, with a figure, the words
-   it uses, its rules and its open edge cases. The owner's sketch, where there is one, is where it starts. Short beats
-   complete: the kernel handbook is the example of the content, at a fraction of the length.
-2. **Architecture and seams.** At the start of a milestone, show the owner where its code goes and the seams and
-   protocols it adds or changes, as drafts, while they can still change. Keep the map of what is where up to date.
-3. **End-to-end scenarios.** The owner reviews the Playwright scenarios before they are built.
 
 ## Where the owner comes in
 
