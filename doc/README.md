@@ -13,6 +13,7 @@ The project's working memory. Agents read it instead of a chat's context.
 | `protocol/`             | The protocol between the core and its clients (protocol 4), as the reviewed design the Rust types implement |
 | `specs/`                | Gherkin scenarios of user-visible behaviour, tagged `@core` or `@extended`                                |
 | `implementation-notes/` | What was built and why it looks the way it does, per feature, with the assumptions made                   |
+| `open-points.md`        | What is known to be missing or improvable and is no story yet; read it at the start of every story        |
 | `notes/`                | Design notes, spike results, rethink notes, mock-up sources (`notes/mockups/`)                            |
 
 What is *not* here: stories, tasks, bugs and their history. They live in Taiga.
