@@ -23,7 +23,7 @@ claudia is a local-first, peer-to-peer office suite with a Rust core. Its predec
 
 ## Never without the owner
 
-- Taiga is the master for stories, tasks and bugs. Read a story's description, tasks and comments before working on it.
+- Taiga is the master for stories, tasks and bugs. Read a story's description, tasks and comments; you may write comments directly in taiga, but not tasks or stories. You can suggest tasks or stories, the owner may create them or authorize you to create them with an agreed wording.
 - Coding starts when the owner says so.
 - The glossary, a story's description and the decision log change only with the owner's agreement.
 - A question to the owner goes on a task set to *Needs Info*, assigned to them, with the question as a comment.
