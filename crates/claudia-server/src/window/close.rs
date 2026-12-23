@@ -83,4 +83,26 @@ mod tests {
         assert_eq!(codes, [1011, 4512, 4513, 4404, 1001]);
         assert_eq!(Close::FellBehind.reason(), "the window fell behind");
     }
+
+    /// Protocol 3's codes, which the web reads to choose its words and whether to connect again (D3005, D3104), each with a reason
+    /// of its own for whoever reads the frame, short enough for one.
+    #[test]
+    fn every_close_has_its_code_and_a_reason_of_its_own() {
+        let closes = [
+            (Close::BadHello, 4400),
+            (Close::NotFound, 4404),
+            (Close::HelloLate, 4408),
+            (Close::OtherProtocol, 4426),
+            (Close::FellBehind, 1011),
+            (Close::Restarted, 4512),
+            (Close::Held, 4513),
+            (Close::GoingAway, 1001),
+        ];
+        let mut reasons = std::collections::BTreeSet::new();
+        for (close, code) in closes {
+            assert_eq!(close.code(), code, "{close:?}");
+            assert!(close.reason().len() <= 123, "a close frame holds no more: {close:?}");
+            assert!(reasons.insert(close.reason()), "{close:?}");
+        }
+    }
 }
