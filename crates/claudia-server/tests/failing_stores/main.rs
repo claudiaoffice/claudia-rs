@@ -122,6 +122,11 @@ fn shows(event: Option<&WindowEvent>, text: &str) -> bool {
 }
 
 /// What goes to which window when `step` comes from another device; nothing when it is refused.
+/// Whether `event` gives one step its line in the history.
+fn lists_a_step(event: Option<&WindowEvent>) -> bool {
+    matches!(event, Some(WindowEvent::StepsListed { cause: None, lines, .. }) if lines.len() == 1)
+}
+
 fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(WindowId, WindowEvent)> {
     host.receive(None, step, NOW).unwrap_or_default().windows
 }

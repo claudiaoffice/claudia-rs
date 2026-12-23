@@ -216,6 +216,53 @@ export type StepId = string
  */
 export type Origin = 'do' | 'undo' | 'redo'
 /**
+ * What a step did.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StepDescription".
+ */
+export type StepDescription =
+  | {
+      kind: 'created'
+    }
+  | {
+      kind: 'typed'
+      /**
+       * The words put in.
+       */
+      words: StepWords
+    }
+  | {
+      kind: 'deleted'
+      /**
+       * The words taken out.
+       */
+      words: StepWords
+    }
+  | {
+      kind: 'replaced'
+      /**
+       * The words taken out.
+       */
+      deleted: StepWords
+      /**
+       * The words put in.
+       */
+      typed: StepWords
+    }
+  | {
+      kind: 'new_paragraph'
+    }
+  | {
+      kind: 'joined_paragraphs'
+    }
+  | {
+      kind: 'merged'
+    }
+  | {
+      kind: 'other'
+    }
+/**
  * How the ai answers a message.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -255,8 +302,7 @@ export type CommandEvent =
       author: User | null
       origin: Origin
       time: string
-      label: string
-      summary: string
+      description: StepDescription
     }
 /**
  * The id of a request, as the client chose it.
@@ -1293,7 +1339,7 @@ export interface LogEntry {
    */
   step: StepId
   /**
-   * Who; none: claudia.
+   * Who; none: a person whose name is not known here (D3130).
    */
   author: User | null
   /**
@@ -1305,21 +1351,13 @@ export interface LogEntry {
    */
   time: string
   /**
-   * What it did, in a few words.
+   * What it did (D3109).
    */
-  label: string
-  /**
-   * What it did, as a sentence; it may name values.
-   */
-  summary: string
+  description: StepDescription
   /**
    * The step it undid or redid.
    */
   of: StepId | null
-  /**
-   * The kind of change.
-   */
-  kind: string
   /**
    * Whether its content was redacted.
    */
@@ -1328,6 +1366,22 @@ export interface LogEntry {
    * The history of an owner's export this step imported.
    */
   original?: OriginalEntry[] | null
+}
+/**
+ * The words a step typed or deleted, from their start.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "StepWords".
+ */
+export interface StepWords {
+  /**
+   * At most 40 characters; a paragraph break among them reads as a space.
+   */
+  text: string
+  /**
+   * Whether there were more.
+   */
+  cut: boolean
 }
 /**
  * One entry of an imported history, as the export said it.

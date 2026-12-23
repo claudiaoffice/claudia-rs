@@ -48,7 +48,7 @@ until the program restarts, built here as D3093. Q4: a window's text events come
   logged without its bytes, and nothing goes out.
 - **Fan-out.** `DocumentHost::receive` passes on only the dots `Replica::receive` delivered (D3050), also when it
   fails part way; one function makes the event for every window, for #1053's window commands to use too.
-- **Sending.** One bounded channel per window (64 events), filled with `try_send`; full or closed, the window is
+- **Sending.** One bounded channel per window (128 events, D3119), filled with `try_send`; full or closed, the window is
   detached and its channel dropped, which the window sees as `None` once it has read what is in it (D3092).
 - **Stop** (D3091). When serving ends, `Documents::stop` sets a flag every document host watches, and waits for each
   to end. A document host closes its core first (a clean close takes the opening off the list), then its channels, so

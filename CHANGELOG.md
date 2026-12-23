@@ -15,6 +15,14 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Document file: the creating step may set the register `name` of the document (D3097). Older files have no name.
 - `claudia` starts without flags (D3096); `--debug` needs `--data`. The default idle time of a lock session is 2 s (D3118).
 
+### History (E18.2)
+
+- Protocol 4: `log` is built. It gives a line for each step the author's branch shows, and each new one comes as a
+  `command` event (D3119). A `limit` outside 1 to 5,000 is refused with `bad_request`.
+- Protocol 4: a `LogEntry` and a `command` event say what a step did as `description`, a tagged type with at most 40
+  characters of the words, instead of the sentences `label` and `summary`; `LogEntry` has no `kind` any more, and `author`
+  null is a person whose name is not known here (D3109).
+
 ### Between devices
 
 - A first replica (D3190, D3191, #1062): a program started with `--device` answers a window's `hello` for a document

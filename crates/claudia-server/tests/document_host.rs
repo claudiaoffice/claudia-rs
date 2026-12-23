@@ -84,6 +84,15 @@ async fn next(window: &mut AttachedWindow) -> Option<WindowEvent> {
     window.next_event().await
 }
 
+/// Whether the next two events of `window` are `step`'s text, then its line in the history.
+async fn delivered_and_listed(window: &mut AttachedWindow, step: &SealedStep) -> bool {
+    let delivered = delivered(next(window).await, step);
+    let Some(WindowEvent::StepsListed { cause: None, lines, .. }) = next(window).await else {
+        return false;
+    };
+    delivered && matches!(lines.as_slice(), [line] if line.step == step.id)
+}
+
 /// Must not break: E18.2. The key risk of the document host: what one device's step changes must reach every window
 /// open on the document, each once and in order.
 #[tokio::test]
@@ -98,8 +107,8 @@ async fn must_not_break_a_step_received_reaches_every_window_on_the_document() {
         assert!(connection.receive(step.clone()).await);
     }
     for window in [&mut ana, &mut ben] {
-        assert!(delivered(next(window).await, &steps[0]));
-        assert!(delivered(next(window).await, &steps[1]));
+        assert!(delivered_and_listed(window, &steps[0]).await);
+        assert!(delivered_and_listed(window, &steps[1]).await);
     }
 }
 
@@ -228,14 +237,14 @@ async fn a_window_that_falls_behind_is_detached_and_the_others_are_served() {
     let documents = documents(&scratch);
     let mut slow = documents.attach_window(LETTER).await.unwrap();
     let mut quick = documents.attach_window(LETTER).await.unwrap();
-    let steps = steps_of_a_peer(WINDOW_EVENTS);
+    let steps = steps_of_a_peer(WINDOW_EVENTS / 2);
     let connection = connection(&documents, LETTER);
     for step in &steps {
         connection.receive(step.clone()).await;
-        assert!(delivered(next(&mut quick).await, step));
+        assert!(delivered_and_listed(&mut quick, step).await);
     }
-    for step in &steps[..WINDOW_EVENTS] {
-        assert!(delivered(next(&mut slow).await, step));
+    for step in &steps[..WINDOW_EVENTS / 2] {
+        assert!(delivered_and_listed(&mut slow, step).await);
     }
     assert_eq!(next(&mut slow).await, None);
     assert_eq!(slow.why_gone().await, WindowGone::FellBehind);

@@ -1,7 +1,7 @@
 //! Windows attaching to and detaching from a document host, and what goes to which.
 
 use super::failing_store::FailingStore;
-use super::{NOW, Scratch, opened, received, shows, steps_of_a_peer};
+use super::{NOW, Scratch, lists_a_step, opened, received, shows, steps_of_a_peer};
 
 #[test]
 fn an_attached_window_is_told_what_is_there() {
@@ -23,8 +23,15 @@ fn what_is_delivered_goes_to_every_window_attached() {
     let step = steps_of_a_peer(&[]).remove(0);
     let events = received(&mut host, &step.clone());
     let windows: Vec<_> = events.iter().map(|(window, _)| *window).collect();
-    assert_eq!(windows, [ana, ben]);
-    assert!(events.iter().all(|(_, event)| shows(Some(event), "c")), "{events:?}");
+    assert_eq!(windows, [ana, ben, ana, ben]);
+    assert!(
+        events[..2].iter().all(|(_, event)| shows(Some(event), "c")),
+        "{events:?}"
+    );
+    assert!(
+        events[2..].iter().all(|(_, event)| lists_a_step(Some(event))),
+        "{events:?}"
+    );
 }
 
 #[test]
@@ -38,7 +45,11 @@ fn a_detached_window_is_sent_nothing_more() {
     let steps = steps_of_a_peer(&["hello"]);
     let events = received(&mut host, &steps[0].clone());
     assert!(
-        matches!(events.as_slice(), [(window, event)] if *window == ben && shows(Some(event), "c")),
+        matches!(
+            events.as_slice(),
+            [(window, event), (to, line)]
+                if (*window, *to) == (ben, ben) && shows(Some(event), "c") && lists_a_step(Some(line))
+        ),
         "{events:?}"
     );
     host.detach(ben, NOW);

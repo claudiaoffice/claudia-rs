@@ -2,6 +2,7 @@
 //! 2026-12-17): on the two first haves of the link, both wrote when each holds a step the other lacks. Then each stays
 //! on its branch, unmerged, and is told of the other's; otherwise each merges its own offline branch into main.
 
+use claudia_composes::StepDescription;
 use claudia_server::host::{KnownBranches, OtherWrote, WindowEvent};
 use claudia_server::program::{ApartBranch, PlaceBranch};
 
@@ -434,4 +435,55 @@ fn a_place_that_cannot_be_stored_at_the_meeting_closes_the_document() {
     pair.link();
     assert!(pair.ana.host().store_failed());
     assert!(pair.ana.host().is_apart());
+}
+
+/// What the history of `who` says was typed, and by whom, but the document's first two lines.
+fn typed_lines(pair: &mut Pair, who: Who) -> Vec<(String, Option<String>)> {
+    let lines = pair.side(who).host().history_lines(100);
+    let typed = lines.into_iter().skip(2).filter_map(|line| match line.description {
+        StepDescription::Typed(words) => Some((words.text, line.author_name)),
+        _ => None,
+    });
+    typed.collect()
+}
+
+/// The history says what the text shows (D3119): the other's words, on a branch the author is not on, have no line;
+/// merged, they have one, under the other's name once their presence came.
+#[test]
+fn the_history_has_the_others_words_once_their_branch_is_merged_and_not_before() {
+    let ben = |name: Option<&str>| ("!".to_owned(), name.map(str::to_owned));
+    let mut pair = apart("history-both");
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    let ana = (" red".to_owned(), Some("Ana".to_owned()));
+    assert_eq!(typed_lines(&mut pair, Who::Ana), [ana], "Ben's branch is not hers");
+
+    let mut pair = apart("history-only-ben");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    assert_eq!(typed_lines(&mut pair, Who::Ana), [ben(None)]);
+    pair.share_presence();
+    assert_eq!(typed_lines(&mut pair, Who::Ana), [ben(Some("Ben"))]);
+    assert_eq!(typed_lines(&mut pair, Who::Ben), [ben(Some("Ben"))]);
+}
+
+/// The name noted as someone wrote apart stays in their lines after a restart, before their presence comes again.
+#[test]
+fn the_history_names_someone_who_wrote_apart_after_a_restart() {
+    let mut pair = Pair::met("history-noted", &["The brown dog"]);
+    pair.types_after(Who::Ben, "The", " big");
+    pair.unlink();
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    pair.share_presence();
+    pair.kill_and_start_again(Who::Ana);
+    let named = |text: &str, name: &str| (text.to_owned(), Some(name.to_owned()));
+    assert_eq!(
+        typed_lines(&mut pair, Who::Ana),
+        [named(" big", "Ben"), named(" red", "Ana")]
+    );
 }

@@ -426,9 +426,14 @@ type Person = { id: ConnectionId; user: User; color: string }
 type Presence = { user: User; regions: Region[]; locked: boolean }
 type UndoState = { can_undo: boolean; can_redo: boolean; undo_label: string; redo_label: string }
 type Checkpoint = { id: CheckpointId; label: string; author: User | null; marks: Version; time: string }
+type StepWords = { text: string; cut: boolean }              // at most 40 characters, and whether there were more
+type StepDescription =                                       // what a step did; the window says it in its language (D3109)
+  | { kind: 'created' } | { kind: 'typed'; words: StepWords } | { kind: 'deleted'; words: StepWords }
+  | { kind: 'replaced'; deleted: StepWords; typed: StepWords }
+  | { kind: 'new_paragraph' } | { kind: 'joined_paragraphs' } | { kind: 'merged' } | { kind: 'other' }
 type LogEntry = {
   step: StepId; author: User | null; origin: 'do' | 'undo' | 'redo'; time: string
-  label: string; summary: string; of: StepId | null; kind: string; redacted: boolean
+  description: StepDescription; of: StepId | null; redacted: boolean   // author null: a name not known here (D3130)
   original?: { when: string; who: User | null; what: string; said: boolean }[]   // an import of an owner's export
 }
 type Branch = {
@@ -496,7 +501,7 @@ of protocol 3 stay.
 | `branches` | — | `Branch[]` | `kind` and `label` are new: offline work, restores and removals that crossed an edit are branches (P2P design, decisions 13, 14, 20) |
 | `peek_branch` | `{ branch: BranchId }` | `snapshot`'s answer, with `branch` | |
 | `peek_revision` | `{ step: StepId; state?: boolean }` | `{ step; entry: LogEntry; focus: Region[]; app; state_schema?; state? }` | a step is named by its id, not by `"main:12"`; the name of the method stays |
-| `log` | `{ limit?: number }` (1–5000, 200) | `LogEntry[]`, oldest first | each entry names its `step`, not a revision |
+| `log` | `{ limit?: number }` (1–5000, 200) | `LogEntry[]`, oldest first | each entry names its `step`, not a revision; the steps the author's branch shows, in the order they came to be shown (D3119) |
 | `chat` | `{ text: string; ai_mode?: 'act' \| 'propose' }` | `ChatMessage` | |
 | `chat_log` | `{ limit?: number }` | `ChatMessage[]`, oldest first | |
 | `checkpoints` | — | `Checkpoint[]`, oldest first | a checkpoint has an `id`, not a number: two replicas can save one at the same time |
@@ -515,7 +520,7 @@ of protocol 3 stay.
 ```ts
 type CommandEvent = {                // a step was applied, by anyone; viewers get step and version only
   step: StepId; version: Version; cause?: number | string   // the request's id, for its own connection (D3011)
-  author?: User | null; origin?: 'do' | 'undo' | 'redo'; time?: string; label?: string; summary?: string
+  author?: User | null; origin?: 'do' | 'undo' | 'redo'; time?: string; description?: StepDescription
 }
 type HistoryEvent = UndoState & { author: User | null }      // to that author only
 type CheckpointEvent = Checkpoint

@@ -63,6 +63,7 @@ where
         self.replica
             .create(self.folder.author(), time, Primitives(primitives), &AllowAll)
             .map_err(|error| Error::Document(Box::new(error)))?;
+        self.list_steps();
         Ok(())
     }
 

@@ -331,8 +331,8 @@ pub(crate) enum Event {
     Made(MadeHere),
 }
 
-/// The events for `window` among `events`, but its text events and its previews, which the tests of the text events
-/// and of the previews look at.
+/// The events for `window` among `events`, but its text events, its previews and the lines of the history, which the
+/// tests of the text events, of the previews and of the history look at.
 pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
     events
         .iter()
@@ -343,7 +343,11 @@ pub(crate) fn told(events: &[Event], window: WindowId) -> Vec<WindowEvent> {
         .filter(|event| {
             !matches!(
                 event,
-                WindowEvent::Text { .. } | WindowEvent::Held(_) | WindowEvent::People(_) | WindowEvent::Previews(_)
+                WindowEvent::Text { .. }
+                    | WindowEvent::StepsListed { .. }
+                    | WindowEvent::Held(_)
+                    | WindowEvent::People(_)
+                    | WindowEvent::Previews(_)
             )
         })
         .collect()

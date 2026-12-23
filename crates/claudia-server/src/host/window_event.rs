@@ -1,8 +1,8 @@
 //! What a document host sends its windows, and the token by which a window names its request.
 
-use claudia_core::replication::Dot;
+use claudia_core::replication::{Dot, VersionVector};
 
-use super::{HeldWords, PeerPerson, ProvisionalName, ShownTextOperation, WindowPlace};
+use super::{HeldWords, HistoryLine, PeerPerson, ProvisionalName, ShownTextOperation, WindowPlace};
 
 /// A window's request as it names it: protocol 4's request `id`, which the window keeps as its JSON text (`7`, or
 /// `"7"`, told apart), and the document host echoes as the `cause` of the events it caused (D3011). The document host
@@ -74,6 +74,17 @@ pub enum WindowEvent {
     /// in lock sessions, outside the history. Sent when the set changes; at a release, before the text event that
     /// brings the real characters. Protocol 4's `previews`.
     Previews(Vec<TypingPreview>),
+    /// Steps got their lines in the history (D3119), in the order listed: those one command of the document host made,
+    /// took in or let through, together, so that many at once, as a merge brings, do not fill the window's channel.
+    /// Sent after the text event that shows what they did. Protocol 4's `command`, one for each.
+    StepsListed {
+        /// The window's request that caused it; `None` for any other change (D3011).
+        cause: Option<RequestToken>,
+        /// What the replica has now.
+        version_vector: VersionVector,
+        /// The lines.
+        lines: Vec<HistoryLine>,
+    },
     /// After both devices wrote while apart: the other's branch stays apart (Taiga #1099, the design skeleton's Q3 and
     /// Q7). Protocol 4's `offline_branch`, the branch labelled with their name; sent by Taiga #1063.
     OtherWroteApart(OtherWrote),

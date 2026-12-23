@@ -219,6 +219,7 @@ impl Awaiting {
             | WindowRequest::VersionVectorNow { .. }
             | WindowRequest::Select { .. }
             | WindowRequest::Branches { .. }
+            | WindowRequest::HistoryLines { .. }
             | WindowRequest::Overview { .. }
             | WindowRequest::DebugFingerprint { .. } => {}
         }

@@ -898,7 +898,7 @@
           ]
         },
         "author": {
-          "description": "Who; none: claudia.",
+          "description": "Who; none: a person whose name is not known here (D3130).",
           "anyOf": [
             {
               "$ref": "#/definitions/User"
@@ -920,13 +920,13 @@
           "description": "When, for people only.",
           "type": "string"
         },
-        "label": {
-          "description": "What it did, in a few words.",
-          "type": "string"
-        },
-        "summary": {
-          "description": "What it did, as a sentence; it may name values.",
-          "type": "string"
+        "description": {
+          "description": "What it did (D3109).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepDescription"
+            }
+          ]
         },
         "of": {
           "description": "The step it undid or redid.",
@@ -938,10 +938,6 @@
               "type": "null"
             }
           ]
-        },
-        "kind": {
-          "description": "The kind of change.",
-          "type": "string"
         },
         "redacted": {
           "description": "Whether its content was redacted.",
@@ -964,10 +960,8 @@
         "author",
         "origin",
         "time",
-        "label",
-        "summary",
+        "description",
         "of",
-        "kind",
         "redacted"
       ]
     },
@@ -989,6 +983,178 @@
           "type": "string",
           "const": "redo"
         }
+      ]
+    },
+    "StepDescription": {
+      "description": "What a step did.",
+      "oneOf": [
+        {
+          "description": "It created the document.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "created"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It put words in.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "typed"
+            },
+            "words": {
+              "description": "The words put in.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StepWords"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "words"
+          ]
+        },
+        {
+          "description": "It took words out.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "deleted"
+            },
+            "words": {
+              "description": "The words taken out.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StepWords"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "words"
+          ]
+        },
+        {
+          "description": "It took words out and put others in.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "replaced"
+            },
+            "deleted": {
+              "description": "The words taken out.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StepWords"
+                }
+              ]
+            },
+            "typed": {
+              "description": "The words put in.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StepWords"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "deleted",
+            "typed"
+          ]
+        },
+        {
+          "description": "It put in a paragraph break and nothing else.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "new_paragraph"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It took out a paragraph break and nothing else.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "joined_paragraphs"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It merged branches, and changed no text itself.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "merged"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Something this build has no words for.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "other"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "StepWords": {
+      "description": "The words a step typed or deleted, from their start.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "description": "At most 40 characters; a paragraph break among them reads as a space.",
+          "type": "string"
+        },
+        "cut": {
+          "description": "Whether there were more.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "cut"
       ]
     },
     "OriginalEntry": {
@@ -2590,11 +2756,8 @@
             "time": {
               "type": "string"
             },
-            "label": {
-              "type": "string"
-            },
-            "summary": {
-              "type": "string"
+            "description": {
+              "$ref": "#/definitions/StepDescription"
             }
           },
           "required": [
@@ -2603,8 +2766,7 @@
             "author",
             "origin",
             "time",
-            "label",
-            "summary"
+            "description"
           ],
           "additionalProperties": false
         }
