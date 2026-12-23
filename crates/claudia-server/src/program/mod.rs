@@ -7,10 +7,12 @@ mod defaults;
 mod document_folder;
 mod document_id;
 mod durable;
+mod file_names;
 mod place;
 pub(crate) mod random;
 mod settings;
 mod versioned;
+mod working_folder;
 
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -22,6 +24,7 @@ use tokio::sync::watch;
 
 pub use command_line::CommandLine;
 pub use data_folder::DataFolder;
+pub(crate) use data_folder::NewDocument;
 pub use document_folder::DocumentFolder;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
@@ -46,15 +49,22 @@ pub struct Program {
 }
 
 impl Program {
-    /// Starts the program `line` describes: locks its data folder and reads its settings.
+    /// Starts the program `line` describes: locks its data folder, reads its settings, and locks its working folder:
+    /// the settings' own, else the usual one (D3222), which is inside the data folder when the line names one, so that a
+    /// trial never touches the person's own documents.
     ///
     /// # Errors
     ///
     /// [`Error::NoDataFolder`] when the line gives no data folder and the system has no place for one; otherwise as
     /// [`DataFolder::lock`].
     pub fn start(line: CommandLine) -> Result<Self, Error> {
-        let folder = line.data.or_else(defaults::data_folder).ok_or(Error::NoDataFolder)?;
-        let mut data = DataFolder::lock(folder)?;
+        let mut data = match line.data {
+            Some(folder) => DataFolder::lock(folder)?,
+            None => DataFolder::lock_with(
+                defaults::data_folder().ok_or(Error::NoDataFolder)?,
+                defaults::working_folder(),
+            )?,
+        };
         // The name the command line gives goes to every document that has none of its own (D3098), whose presence
         // carries it to other devices (D3161).
         if let Some(name) = line.author_name {
@@ -206,7 +216,8 @@ fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Resu
         let address = listener.local_addr().map_err(Error::Serve)?;
         tracing::info!(%address, "listening");
         let devices = bind_for_devices(program.listen()).await?;
-        tracing::info!(folder = %program.data().path().display(), "keeping the documents");
+        tracing::info!(folder = %program.data().working_folder().display(), "keeping the documents");
+        tracing::info!(folder = %program.data().path().display(), "keeping what belongs to this device");
         if let Some(web) = &program.web {
             tracing::info!(folder = %web.display(), "serving the web build");
         } else {

@@ -35,6 +35,8 @@ toml = "1.2.3"
 tower-http = { version = "0.7.1", default-features = false, features = ["fs"] }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["std", "fmt", "ansi"] }
+# Where the system keeps a person's documents, in their language (D3222).
+dirs = "7.0.0"
 
 [dev-dependencies]
 # Property tests, as the kernel's (D3040): the peer protocol's decoder on random bytes (D3160, coding standards §7) and

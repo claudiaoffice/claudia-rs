@@ -2,7 +2,7 @@
 //! of its text (D3055, D3045); and the check, as a document opens, that its file holds the document its folder names.
 
 use claudia_core::replication::{AllowAll, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Value};
-use claudia_core::storage::Store;
+use claudia_core::storage::{SealedStep, Store};
 
 use super::DocumentHost;
 use crate::Error;
@@ -33,6 +33,25 @@ impl std::fmt::Debug for NewDocumentNames {
 /// The key of the text the device's windows read and type in (D3111).
 pub(crate) fn text() -> Key {
     Key::of_document(TEXT)
+}
+
+/// The name the creating step `step` gives its document (D3097), as it came from another device; `None` when it gives
+/// none, or cannot be read. Never log it (coding standards §6).
+pub(in crate::host) fn name_given_in(step: &SealedStep) -> Option<String> {
+    let register = Key::of_document(NAME);
+    step.unseal()
+        .ok()?
+        .payload
+        .0
+        .into_iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Set {
+                register: set,
+                value: Some(Value::Text(name)),
+                ..
+            } if set == register => Some(name),
+            _ => None,
+        })
 }
 
 impl<S: Store> DocumentHost<S>

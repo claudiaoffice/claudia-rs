@@ -6,7 +6,7 @@ mod common;
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::MemoryStore;
 use claudia_server::host::{DocumentHost, HostNow, WindowCharId};
-use claudia_server::program::{DataFolder, DocumentId};
+use claudia_server::program::{DataFolder, DocumentFolder};
 use common::Scratch;
 
 fn character(counter: u64) -> WindowCharId {
@@ -20,12 +20,7 @@ fn character(counter: u64) -> WindowCharId {
 fn a_selection_is_kept_until_it_is_told_again_or_the_window_detaches() {
     let scratch = Scratch::new("window-selection");
     let data = DataFolder::lock(scratch.path()).unwrap();
-    let folder = data
-        .open_document(DocumentId::of_creating_step(Dot {
-            opening: OpeningId::from_random(3),
-            counter: 1,
-        }))
-        .unwrap();
+    let folder = DocumentFolder::open(scratch.path().join("letter"), scratch.path().join("Letter.claudia")).unwrap();
     let now = HostNow { wall_seconds: 0 };
     let (mut host, _) = DocumentHost::open(folder, data.settings(), now, |_| Ok(MemoryStore::default())).unwrap();
     let window = host.attach(HostNow { wall_seconds: 0 }).0.window;

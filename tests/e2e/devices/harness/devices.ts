@@ -2,7 +2,7 @@
 // it says in its log, stopped by closing its standard input (`--until-input-closes`, on every system), killed, started
 // again on the same ports, and read over the debug route for its fingerprint (D3100, D3101).
 import { spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { once } from 'node:events'
 
@@ -77,13 +77,27 @@ export class HarnessDevice {
     writeFileSync(join(this.data, 'settings.toml'), settings)
   }
 
-  /** Copies the file of the document `doc` from `other`'s data folder into its own, before it starts, as a person
-   *  copies a claudia file: the program makes the rest of the document's folder (D3074, D3086). */
+  /** Where the program keeps its documents: in the data folder, as one is named with `--data` (D3222). */
+  get workingFolder(): string {
+    return join(this.data, 'Claudia')
+  }
+
+  /** The names a person sees in the working folder, in order: no hidden files. */
+  filesSeen(): string[] {
+    return readdirSync(this.workingFolder).filter((name) => !name.startsWith('.')).sort()
+  }
+
+  /** Copies the file of the document `doc` from `other`'s working folder into its own, before it starts, as a person
+   *  copies a claudia file: the program makes the rest (D3074, D3220). */
   copyDocumentFrom(other: HarnessDevice, doc: string): void {
     if (this.process) throw new Error(`${this.name} runs: copy a document before it starts`)
-    const folder = join(this.data, 'documents', doc)
-    mkdirSync(folder, { recursive: true })
-    copyFileSync(join(other.data, 'documents', doc, 'document.jsonl'), join(folder, 'document.jsonl'))
+    // A document's id is its first step's: the opening's 16 hex digits and the counter, in the file's second line (D3110).
+    const [opening = '', counter = ''] = doc.split('-')
+    const first = `"id":{"o":"${opening}","n":${counter}}`
+    const file = other.filesSeen().find((name) => readFileSync(join(other.workingFolder, name), 'utf8').split('\n')[1]?.includes(first))
+    if (!file) throw new Error(`${other.name} has no file of the document ${doc}`)
+    mkdirSync(this.workingFolder, { recursive: true })
+    copyFileSync(join(other.workingFolder, file), join(this.workingFolder, file))
   }
 
   /** Starts its program and returns once it says where it listens: on any free ports the first time, the same after. */

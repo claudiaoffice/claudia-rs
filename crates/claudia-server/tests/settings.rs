@@ -29,7 +29,7 @@ fn a_missing_file_is_written_with_the_defaults() {
     let written = std::fs::read_to_string(scratch.path().join("settings.toml")).unwrap();
     assert_eq!(
         written,
-        "format = 1\nauthor_name = \"\"\n\n[locks]\nidle = 2\nlongest = 120\npause = 2\nradius = 5\n\n\
+        "format = 1\nauthor_name = \"\"\nworking_folder = \"\"\n\n[locks]\nidle = 2\nlongest = 120\npause = 2\nradius = 5\n\n\
          [listener_for_devices]\nopen = 64\nin_hello = 8\n"
     );
     assert_eq!(Settings::load(scratch.path()).unwrap(), settings);
@@ -73,6 +73,28 @@ fn a_setting_this_program_does_not_know_is_refused() {
         write(&scratch, text).unwrap();
         let error = Settings::load(scratch.path()).unwrap_err();
         assert!(matches!(error, Error::Corrupt { .. }), "{text}: {error}");
+    }
+}
+
+#[test]
+fn the_working_folder_is_a_whole_path_or_left_to_claudia() {
+    let scratch = Scratch::new("settings-working-folder");
+    write(&scratch, "format = 1\n").unwrap();
+    assert_eq!(Settings::load(scratch.path()).unwrap().working_folder(), None);
+    let texts = scratch.path().join("Texts");
+    write(
+        &scratch,
+        &format!("format = 1\nworking_folder = '{}'\n", texts.display()),
+    )
+    .unwrap();
+    assert_eq!(
+        Settings::load(scratch.path()).unwrap().working_folder(),
+        Some(texts.as_path())
+    );
+    for folder in ["Texts", "~/Texts"] {
+        write(&scratch, &format!("format = 1\nworking_folder = '{folder}'\n")).unwrap();
+        let error = Settings::load(scratch.path()).unwrap_err();
+        assert!(error.to_string().contains("must be a whole path"), "{error}");
     }
 }
 

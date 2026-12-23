@@ -61,7 +61,7 @@ impl Scratch {
     }
 
     fn folder(&self) -> DocumentFolder {
-        DocumentFolder::open(&self.0).unwrap()
+        DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap()
     }
 
     /// The openings not closed cleanly, as the folder's file lists them now.

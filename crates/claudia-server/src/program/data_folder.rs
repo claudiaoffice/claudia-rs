@@ -1,9 +1,12 @@
-//! The data folder (D3084): the settings and every document's folder, used by one program at a time.
+//! The data folder (D3084): the settings and what this device keeps of each document for itself, used by one program at a
+//! time; and the working folder its settings name, where the documents' files are (D3220, D3222).
 
-use std::fs::{File, TryLockError};
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 
-use super::{DocumentFolder, DocumentId, Settings, document_folder, durable};
+use super::document_folder::{self, Opened};
+use super::working_folder::WorkingFolder;
+use super::{DocumentFolder, DocumentId, Settings, durable};
 use crate::Error;
 use crate::error::io_error;
 
@@ -14,49 +17,86 @@ const LOCK: &str = "lock";
 /// The folder of the documents' folders, in the data folder.
 const DOCUMENTS: &str = "documents";
 
-/// The data folder, locked for this program until dropped.
+/// The working folder's name, where the settings name none: in the person's documents, or in a data folder named on the
+/// command line (D3222).
+pub(super) const WORKING: &str = "Claudia";
+
+/// The data folder and its working folder, both locked for this program until dropped.
 #[derive(Debug)]
 pub struct DataFolder {
     path: PathBuf,
     settings: Settings,
+    working: WorkingFolder,
     /// Held open for the lock; the system releases it when the program ends, a crash included.
     _lock: File,
 }
 
+/// A document's folder made for a document new here, and whether this made the folder itself, which is removed again
+/// when the document cannot be made.
+#[derive(Debug)]
+pub(crate) struct NewDocument {
+    pub(crate) folder: DocumentFolder,
+    pub(crate) undo: Undo,
+}
+
+/// What to take away when a document new here cannot be made.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Undo {
+    id: DocumentId,
+    /// Whether the document's folder was made for it; one from before stays.
+    folder_too: bool,
+}
+
 impl DataFolder {
     /// Locks the data folder at `path`, made if it is missing, and reads its settings, written with the defaults
-    /// if there are none.
+    /// if there are none. Then locks the working folder the settings name, else the folder `Claudia` inside `path`, and
+    /// looks at the documents in it.
     ///
     /// # Errors
     ///
-    /// [`Error::Locked`] when another program holds the folder; otherwise when the folder, its lock or its settings
-    /// cannot be read or written, or the settings are not what this program writes.
+    /// [`Error::Locked`] when another program holds the folder, and [`Error::WorkingFolderLocked`] when one holds the
+    /// working folder; otherwise when either folder, its lock or the settings cannot be read or written, or the settings
+    /// are not what this program writes.
     pub fn lock(path: impl Into<PathBuf>) -> Result<Self, Error> {
+        Self::lock_with(path, None)
+    }
+
+    /// As [`lock`](Self::lock), with `usual_working_folder` as the working folder where the settings name none.
+    ///
+    /// # Errors
+    ///
+    /// As [`lock`](Self::lock).
+    pub fn lock_with(path: impl Into<PathBuf>, usual_working_folder: Option<PathBuf>) -> Result<Self, Error> {
         let path = path.into();
         durable::make_folder(&path)?;
-        let lock_path = path.join(LOCK);
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&lock_path)
-            .map_err(io_error(&lock_path))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(Error::Locked { path }),
-            Err(TryLockError::Error(source)) => return Err(io_error(&lock_path)(source)),
-        }
+        let Some(lock) = durable::lock(&path.join(LOCK))? else {
+            return Err(Error::Locked { path });
+        };
         let settings = Settings::load(&path)?;
-        Ok(Self {
+        let working = settings
+            .working_folder()
+            .map(Path::to_owned)
+            .or(usual_working_folder)
+            .unwrap_or_else(|| path.join(WORKING));
+        let data = Self {
+            working: WorkingFolder::lock(working)?,
             path,
             settings,
             _lock: lock,
-        })
+        };
+        data.look()?;
+        Ok(data)
     }
 
     /// The folder itself.
-    pub(crate) fn path(&self) -> &std::path::Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The working folder, where the documents' files are (D3222).
+    #[must_use]
+    pub fn working_folder(&self) -> &Path {
+        self.working.path()
     }
 
     /// The settings, as read when the folder was locked.
@@ -71,64 +111,164 @@ impl DataFolder {
         self.settings.name_the_author(name);
     }
 
-    /// Opens the folder of the document `id`, `<data>/documents/<id>/`, for a new opening of its replica.
+    /// Opens the folder of the document `id`, `<data>/documents/<id>/`, for a new opening of the replica in its claudia
+    /// file, whose name it keeps as the one last worked on.
     ///
     /// # Errors
     ///
-    /// As [`DocumentFolder::open`].
+    /// [`Error::NoSuchDocument`] when no file of the working folder holds it; otherwise as [`DocumentFolder::open`].
     pub fn open_document(&self, id: DocumentId) -> Result<DocumentFolder, Error> {
-        Ok(DocumentFolder::open(self.path.join(DOCUMENTS).join(id.to_string()))?.of_document(id))
+        let file = self.working.file_of(id).ok_or(Error::NoSuchDocument)?;
+        let folder = self.folder_of(id);
+        if let Some(name) = file.file_name() {
+            document_folder::keep_file_name(&folder, &name.to_string_lossy())?;
+        }
+        Ok(DocumentFolder::open(folder, file)?.of_document(id))
     }
 
-    /// Makes the folder of the new document `id`, `<data>/documents/<id>/`, for the opening that creates it (D3110),
-    /// its author named `author_name` there if that is not empty (D3098).
+    /// Makes the folder and the claudia file of the new document `id`, called `name`, for the opening that creates it
+    /// (D3110), its author named `author_name` there if that is not empty (D3098).
     ///
     /// # Errors
     ///
-    /// As [`DocumentFolder::create`], when the folder exists already among them.
-    pub(crate) fn create_document(&self, id: DocumentId, author_name: &str) -> Result<DocumentFolder, Error> {
-        DocumentFolder::create(self.path.join(DOCUMENTS).join(id.to_string()), id, author_name)
+    /// When the document's folder exists already, so that no document is ever created in another's; when it or the file
+    /// cannot be made, or the system gives no random numbers. Then nothing of the document is left.
+    pub(crate) fn create_document(&self, id: DocumentId, name: &str, author_name: &str) -> Result<NewDocument, Error> {
+        let folder = self.folder_of(id);
+        let documents = self.path.join(DOCUMENTS);
+        durable::make_folder(&documents)?;
+        // Not `make_folder`: making a folder that exists fails, which no other way of making it does.
+        std::fs::create_dir(&folder).map_err(io_error(&folder))?;
+        let undo = Undo { id, folder_too: true };
+        durable::sync_folder(&documents)
+            .map_err(io_error(&documents))
+            .and_then(|()| self.make_file(id, name))
+            .and_then(|file| DocumentFolder::open_new(folder, file, id, author_name))
+            .map(|folder| NewDocument { folder, undo })
+            .inspect_err(|_| self.undo(undo))
     }
 
-    /// Whether the data folder holds the document `id`: its folder with a document's file in it. Makes nothing.
-    #[must_use]
-    pub fn has_document(&self, id: DocumentId) -> bool {
-        self.path
-            .join(DOCUMENTS)
-            .join(id.to_string())
-            .join(document_folder::FILE)
-            .is_file()
-    }
-
-    /// The ids of the documents in the data folder, in order: each folder of `<data>/documents/` whose name is a
-    /// document's id in its one form (D3110) and which holds a document's file. Anything else there is passed over: the
-    /// names are parsed here, and nowhere further in.
+    /// Makes the claudia file of the document `id`, called `name`, which comes from another device (D3190), and opens its
+    /// folder for an opening of this device's own. A folder left from when the document was here before keeps its author.
     ///
     /// # Errors
     ///
-    /// When the folder of the documents cannot be read.
-    pub fn document_ids(&self) -> Result<Vec<DocumentId>, Error> {
+    /// When the folder or the file cannot be made, or the system gives no random numbers. Then no file is left.
+    pub(crate) fn take_in_document(&self, id: DocumentId, name: &str) -> Result<NewDocument, Error> {
+        let folder = self.folder_of(id);
+        let undo = Undo {
+            id,
+            folder_too: !folder.is_dir(),
+        };
+        document_folder::forget_the_file_before(&folder)
+            .and_then(|()| self.make_file(id, name))
+            .and_then(|file| DocumentFolder::open(folder, file))
+            .map(|folder| NewDocument {
+                folder: folder.of_document(id),
+                undo,
+            })
+            .inspect_err(|_| self.undo(undo))
+    }
+
+    /// Makes the claudia file of the document `id`, called `name`; its name is in the document's folder before it is made
+    /// (D3224).
+    fn make_file(&self, id: DocumentId, name: &str) -> Result<PathBuf, Error> {
+        let folder = self.folder_of(id);
+        self.working.make(id, name, |file_name| {
+            document_folder::keep_file_name(&folder, file_name)
+        })
+    }
+
+    /// Takes away what was made for a document that could not be made: its file, if it holds nothing, and its folder. A
+    /// file that cannot be removed keeps its folder, which names it to the [sweep](Self::sweep) of the next start.
+    pub(crate) fn undo(&self, Undo { id, folder_too }: Undo) {
+        if self.working.unmake(id) && folder_too {
+            self.remove_folder(id);
+        }
+    }
+
+    /// Removes the folder of the document `id`, if it is there.
+    fn remove_folder(&self, id: DocumentId) {
+        match std::fs::remove_dir_all(self.folder_of(id)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                // Not the folder, which names the document (coding standards §6).
+                tracing::warn!("the folder of a document that could not be made could not be removed");
+            }
+            _ => {}
+        }
+    }
+
+    /// Removes what creates and fetches that did not finish left, as after a crash (D3224): a claudia file with nothing in
+    /// it that a document's folder names, and the folder too, unless the document was here before.
+    ///
+    /// # Errors
+    ///
+    /// When the folder of the documents' folders cannot be read.
+    pub(crate) fn sweep(&self) -> Result<(), Error> {
         let documents = self.path.join(DOCUMENTS);
         let entries = match std::fs::read_dir(&documents) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(io_error(&documents)(error)),
         };
-        let mut ids = Vec::new();
         for entry in entries {
             let entry = entry.map_err(io_error(&documents))?;
-            // A name that is not UTF-8 is no document's id: its lossy form has a character no id has.
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if let Ok(id) = name.parse()
-                && self.has_document(id)
-            {
-                ids.push(id);
-            } else if entry.path().join(document_folder::FILE).is_file() {
-                // Not its name, which may be a document's id in another form (§6).
-                tracing::warn!("a document's folder is not named by a document's id and is passed over");
+            // Any other name is no folder this program made.
+            if let Ok(id) = entry.file_name().to_string_lossy().parse() {
+                self.sweep_document(id);
             }
         }
-        ids.sort();
-        Ok(ids)
+        Ok(())
+    }
+
+    /// Removes what a create or fetch of the document `id` that did not finish left, if it did not.
+    fn sweep_document(&self, id: DocumentId) {
+        let folder = self.folder_of(id);
+        // A file that cannot be read is left for a person to look at, with the folder it is in.
+        let (Ok(Some(name)), Ok(opened)) = (
+            document_folder::file_name(&folder),
+            document_folder::opened(&folder, id),
+        ) else {
+            return;
+        };
+        let held_nothing = self.working.sweep(&name);
+        let never_made = match opened {
+            Opened::Never => !self.working.has(&name),
+            // Its file may be elsewhere, with all of it: only one seen to hold nothing says that it was not made.
+            Opened::ToCreate => held_nothing,
+            Opened::Before => false,
+        };
+        if never_made {
+            tracing::info!("what a create that did not finish left was removed");
+            self.remove_folder(id);
+        }
+    }
+
+    /// Looks at the working folder for the documents in it.
+    fn look(&self) -> Result<(), Error> {
+        self.working
+            .look(|id| document_folder::file_name(&self.folder_of(id)).ok().flatten())
+    }
+
+    /// Whether the working folder has a file of the document `id`, as last looked at.
+    #[must_use]
+    pub fn has_document(&self, id: DocumentId) -> bool {
+        self.working.file_of(id).is_some()
+    }
+
+    /// The ids of the documents in the working folder, looked at now, in order: of each claudia file directly in it that
+    /// holds one (D3220).
+    ///
+    /// # Errors
+    ///
+    /// When the working folder cannot be read.
+    pub fn document_ids(&self) -> Result<Vec<DocumentId>, Error> {
+        self.look()?;
+        Ok(self.working.ids())
+    }
+
+    /// The folder of the document `id`, which may not exist.
+    fn folder_of(&self, id: DocumentId) -> PathBuf {
+        self.path.join(DOCUMENTS).join(id.to_string())
     }
 }

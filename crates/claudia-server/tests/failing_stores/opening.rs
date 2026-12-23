@@ -54,12 +54,7 @@ static TRIED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_program_restarts() {
     let scratch = Scratch::new("no-store");
     let data = scratch.0.join("data");
-    std::fs::create_dir_all(data.join("documents").join(LETTER.to_string())).unwrap();
-    std::fs::write(
-        data.join("documents").join(LETTER.to_string()).join("document.jsonl"),
-        "",
-    )
-    .unwrap();
+    empty_document::make(&data, LETTER);
     let documents: Documents<FailingStore> = Documents::with_stores(DataFolder::lock(&data).unwrap(), |_| {
         TRIED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(Error::Document("the disk is gone".into()))
@@ -96,8 +91,8 @@ static SLOW_OPENING: std::sync::Barrier = std::sync::Barrier::new(2);
 #[tokio::test]
 async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
     let scratch = Scratch::new("slow-opening");
-    let data = data_with_documents(&scratch);
     empty_document::make(&scratch.0.join("data"), SLOW);
+    let data = data_with_documents(&scratch);
     let documents: Documents<FailingStore> = Documents::with_stores(data, |folder| {
         if is_slow(folder) {
             SLOW_OPENING.wait();
@@ -118,12 +113,7 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
 
 /// Whether `folder` is the document SLOW's.
 fn is_slow(folder: &DocumentFolder) -> bool {
-    let document = folder
-        .file()
-        .parent()
-        .and_then(std::path::Path::file_name)
-        .map(ToOwned::to_owned);
-    document.as_deref() == Some(std::ffi::OsStr::new(&SLOW.to_string()))
+    folder.file().file_stem() == Some(std::ffi::OsStr::new(&SLOW.to_string()))
 }
 
 /// Where the store of the document SLOW waits as it opens, until the test has read the list.
@@ -132,8 +122,8 @@ static SLOW_WHILE_LISTED: std::sync::Barrier = std::sync::Barrier::new(2);
 #[tokio::test]
 async fn a_document_slow_to_open_is_listed_without_what_it_says_and_holds_up_no_other() {
     let scratch = Scratch::new("slow-list");
-    let data = data_with_documents(&scratch);
     empty_document::make(&scratch.0.join("data"), SLOW);
+    let data = data_with_documents(&scratch);
     let documents: Documents<FailingStore> = Documents::with_stores(data, |folder| {
         if is_slow(folder) {
             SLOW_WHILE_LISTED.wait();

@@ -18,7 +18,6 @@ use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_core::storage::{SealedStep, Store};
-use claudia_document_file::JsonLinesStore;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{
@@ -144,16 +143,15 @@ impl Device {
         dials: &[SocketAddr],
     ) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
-        let folder = scratch.path().join("documents").join(DOCUMENT.to_string());
-        let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+        let mut store = crate::claudia_file::open(scratch.path(), &DOCUMENT.to_string()).unwrap();
         for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
             store.append(step).unwrap();
         }
         drop(store);
         for (id, file) in copied {
-            let folder = scratch.path().join("documents").join(id.to_string());
-            std::fs::create_dir_all(&folder).unwrap();
-            std::fs::copy(file, folder.join("document.jsonl")).unwrap();
+            // As a person copies one, under any name.
+            let copy = format!("A copy of {id}.claudia");
+            std::fs::copy(file, scratch.path().join("Claudia").join(copy)).unwrap();
         }
         // The device's author is named after the device, which their presence carries (D3162). The task runs
         // on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
@@ -232,18 +230,17 @@ impl Device {
     /// Creates a new document on the device, as a window does (Taiga #1046), and returns its id and the path of its
     /// file.
     pub(crate) async fn create(&self) -> (DocumentId, PathBuf) {
-        let id = self
-            .documents
-            .create(NewDocumentNames::default())
-            .await
-            .unwrap()
-            .document();
-        let file = self
-            .scratch
-            .path()
-            .join("documents")
-            .join(id.to_string())
-            .join("document.jsonl");
+        self.create_called("").await
+    }
+
+    /// As [`create`](Self::create), the document called `name`.
+    pub(crate) async fn create_called(&self, name: &str) -> (DocumentId, PathBuf) {
+        let names = NewDocumentNames {
+            document: name.to_owned(),
+            author: String::new(),
+        };
+        let id = self.documents.create(names).await.unwrap().document();
+        let file = self.documents.data().open_document(id).unwrap().file();
         (id, file)
     }
 
@@ -257,6 +254,22 @@ impl Device {
     /// (Taiga #1062).
     pub(crate) fn open_first_replica(&self, id: DocumentId) {
         self.documents.open_first_replica(id).unwrap();
+    }
+
+    /// The device's data folder, which its programs lock.
+    pub(crate) fn data(&self) -> &std::path::Path {
+        self.scratch.path()
+    }
+
+    /// Stops the device, every document closed cleanly: its data folder, to [start it again](Self::start_again) on.
+    pub(crate) async fn stopped(mut self) -> Scratch {
+        self.connections = None;
+        self.documents.stop().await;
+        // Its connections' tasks end in a moment, and let go of the documents, which hold the data folder's lock.
+        while Arc::strong_count(&self.documents) > 1 {
+            tokio::task::yield_now().await;
+        }
+        self.scratch
     }
 
     /// Whether the device's data folder holds a folder for the document `id`.

@@ -8,6 +8,7 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+mod claudia_file;
 mod common;
 #[expect(dead_code, reason = "the presence tests close no window and wait for no close")]
 mod window_client;

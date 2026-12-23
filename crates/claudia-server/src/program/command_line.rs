@@ -13,8 +13,10 @@ use clap::Parser;
     about = "claudia: one device, which keeps your documents and serves them to your browser"
 )]
 pub struct CommandLine {
-    /// The data folder: the settings and every document's folder. One program at a time uses it. Without it, the
-    /// system's folder for a program's data, such as ~/.local/share/claudia (D3096).
+    /// The data folder: the settings, and what belongs to this device alone, such as unfinished typing. One program at a
+    /// time uses it. Without it, the system's folder for a program's data, such as ~/.local/share/claudia (D3096), and
+    /// your documents are in the folder Claudia among your documents; with it, they are in the folder Claudia inside it.
+    /// The settings file can name another working folder (D3222).
     #[arg(long, value_name = "FOLDER")]
     pub data: Option<PathBuf>,
     /// The port on 127.0.0.1 to serve the web build and the windows' `WebSocket`s at; 0 takes any free one.

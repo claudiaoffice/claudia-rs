@@ -20,12 +20,12 @@ use claudia_server::host::{AttachedWindow, ShownTextOperation, WINDOW_EVENTS, Wi
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
 
-/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
+/// The document "letter": named by its creating step, its opening 77 (D3110).
 const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
     opening: OpeningId::from_random(0x4d),
     counter: 1,
 });
-/// The document "memo", which is empty: named by an id no creating step here makes (D3110).
+/// The document "memo", which stays empty (D3110).
 const MEMO: DocumentId = DocumentId::of_creating_step(Dot {
     opening: OpeningId::from_random(0xe0),
     counter: 1,
@@ -38,29 +38,35 @@ fn documents(scratch: &Scratch) -> Documents {
     Documents::new(DataFolder::lock(scratch.path()).unwrap())
 }
 
-fn typing(text: &str) -> Primitives {
-    Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("body"),
-        after: None,
-        text: text.to_owned(),
-    }])
+/// The steps of another device, sealed as they come over a connection: one, then `more` after it, each of which puts in one
+/// "a" at the head of the first paragraph of the document `id` (D3073).
+fn steps_in(id: DocumentId, more: usize) -> Vec<SealedStep> {
+    let insert = |after, text: String| {
+        Primitives(vec![Primitive::Insert {
+            sequence: Key::of_document("body"),
+            after,
+            text,
+        }])
+    };
+    let mut maker = Replica::new(id.creating_step().opening);
+    // As `empty_document::make` makes it.
+    let creating = maker.create(AuthorId(7), 0, insert(None, PARAGRAPH_BREAK.to_string()), &AllowAll);
+    let mut peer = Replica::new(OpeningId::from_random(78));
+    peer.receive(creating.unwrap().clone(), &AllowAll).unwrap();
+    let mut step = || {
+        let typing = insert(Some(id.creating_step()), "a".to_owned());
+        SealedStep::seal(peer.make(AuthorId(8), 0, typing, &AllowAll).unwrap())
+    };
+    (0..=more).map(|_| step()).collect()
 }
 
-/// Steps another device made, sealed as they come over a connection: the creating step, a paragraph break and "a",
-/// then `more` steps after it, each of which puts in one "a" at the head of the text, in its first paragraph (D3073).
+/// Such steps in LETTER.
 fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
-    let mut peer = Replica::new(OpeningId::from_random(77));
-    let author = AuthorId(7);
-    let first = format!("{PARAGRAPH_BREAK}a");
-    let mut steps = vec![peer.create(author, 0, typing(&first), &AllowAll).unwrap().clone()];
-    for _ in 0..more {
-        steps.push(peer.make(author, 0, typing("a"), &AllowAll).unwrap().clone());
-    }
-    steps.iter().map(SealedStep::seal).collect()
+    steps_in(LETTER, more)
 }
 
 /// Whether `event` is the text event of `step`, put in by another device and caused by no request: it puts in the
-/// character named by the step's id, a break or an "a".
+/// "a" named by the step's id.
 fn delivered(event: Option<WindowEvent>, step: &SealedStep) -> bool {
     let Some(WindowEvent::Text {
         cause: None,
@@ -70,9 +76,8 @@ fn delivered(event: Option<WindowEvent>, step: &SealedStep) -> bool {
         return false;
     };
     operations.iter().any(|operation| match operation {
-        ShownTextOperation::ParagraphBreak { paragraph, .. } => *paragraph == step.id,
         ShownTextOperation::Insert { chunk, .. } => chunk.first == WindowCharId::Real(step.id) && chunk.text == "a",
-        ShownTextOperation::Delete { .. } => false,
+        ShownTextOperation::ParagraphBreak { .. } | ShownTextOperation::Delete { .. } => false,
     })
 }
 
@@ -180,7 +185,7 @@ async fn must_not_break_every_document_host_closes_cleanly_when_the_program_stop
 }
 
 #[tokio::test]
-async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_stored() {
+async fn the_documents_of_the_working_folder_are_open_from_the_start_with_what_was_stored() {
     let scratch = Scratch::new("start");
     let step = steps_of_a_peer(0).remove(0);
     {
@@ -191,15 +196,6 @@ async fn the_documents_of_the_data_folder_are_open_from_the_start_with_what_was_
         drop(documents.attach_window(MEMO).await.unwrap());
         documents.stop().await;
     }
-    // A folder without a document's file, and one whose name is no document's id, are no documents.
-    std::fs::create_dir_all(scratch.path().join("documents").join("notes")).unwrap();
-    std::fs::create_dir_all(scratch.path().join("documents").join("not one")).unwrap();
-    std::fs::write(
-        scratch.path().join("documents").join("not one").join("document.jsonl"),
-        "",
-    )
-    .unwrap();
-
     let documents = documents(&scratch);
     documents.open_all().unwrap();
     assert_eq!(documents.data().document_ids().unwrap(), [LETTER, MEMO]);
@@ -256,9 +252,10 @@ async fn documents_have_document_hosts_of_their_own() {
     let documents = documents(&scratch);
     let mut letter = documents.attach_window(LETTER).await.unwrap();
     let mut memo = documents.attach_window(MEMO).await.unwrap();
-    let step = steps_of_a_peer(0).remove(0);
+    let step = steps_in(MEMO, 0).remove(0);
     connection(&documents, MEMO).receive(step.clone()).await;
     assert!(delivered(next(&mut memo).await, &step));
+    let step = steps_of_a_peer(0).remove(0);
     connection(&documents, LETTER).receive(step.clone()).await;
     assert!(delivered(next(&mut letter).await, &step));
 }

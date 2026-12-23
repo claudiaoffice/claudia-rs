@@ -36,12 +36,15 @@ struct Running {
 }
 
 /// Opens the document in `folder` on a store in memory, as `documents` does once the creating step came.
-fn open_in(folder: std::path::PathBuf) -> impl FnOnce() -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> {
-    move || {
+fn open_in(folder: std::path::PathBuf) -> impl FnOnce(&str) -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> {
+    move |_| {
         let now = HostNow { wall_seconds: 0 };
-        DocumentHost::open(DocumentFolder::open(&folder)?, &Settings::default(), now, |_| {
-            Ok(MemoryStore::default())
-        })
+        DocumentHost::open(
+            DocumentFolder::open(&folder, folder.join("Letter.claudia"))?,
+            &Settings::default(),
+            now,
+            |_| Ok(MemoryStore::default()),
+        )
     }
 }
 
@@ -58,7 +61,7 @@ impl Running {
         creating: &SealedStep,
         within: Duration,
         folder: std::path::PathBuf,
-        open: impl FnOnce() -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> + Send + 'static,
+        open: impl FnOnce(&str) -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> + Send + 'static,
     ) -> Self {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
@@ -256,7 +259,7 @@ async fn a_first_replica_refuses_another_documents_creating_step() {
 async fn a_first_replica_whose_document_cannot_be_opened_ends_with_the_reason() {
     let creating = creating_step();
     let folder = std::env::temp_dir().join("claudia-server-unit-never");
-    let mut host = Running::start_opening(&creating, Duration::from_secs(60), folder, || {
+    let mut host = Running::start_opening(&creating, Duration::from_secs(60), folder, |_| {
         Err(Error::Document("cannot".into()))
     });
     let (connection, _, _events) = host.attach().await;

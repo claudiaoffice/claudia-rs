@@ -10,7 +10,7 @@ use claudia_core::replication::{
 };
 use claudia_core::storage::SealedStep;
 use claudia_server::host::{DocumentHost, EditRefusal, HostNow, MadeHere, TextEdit, WindowCharId, WindowId};
-use claudia_server::program::{DocumentFolder, Settings};
+use claudia_server::program::Settings;
 
 use super::device::{text_key, token};
 use crate::common::Scratch;
@@ -49,7 +49,7 @@ pub(super) fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<Faili
         "format = 1\n[locks]\nidle = 2\nlongest = 3\n",
     )
     .unwrap();
-    let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+    let folder = super::device::document_folder(scratch.path()).unwrap();
     let settings = Settings::load(&data).unwrap();
     let (mut host, _) = DocumentHost::open(folder, &settings, HostNow { wall_seconds: 0 }, |_| Ok(store)).unwrap();
     let (carl, text) = carl();
@@ -92,7 +92,7 @@ fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
     let scratch = Scratch::new("failed-close-session");
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
     let listed = || {
-        let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+        let folder = super::device::document_folder(scratch.path()).unwrap();
         folder.not_closed_cleanly().to_vec()
     };
     let opening = listed();

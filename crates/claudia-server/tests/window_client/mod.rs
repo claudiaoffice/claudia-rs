@@ -8,7 +8,6 @@ use clap::Parser;
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
-use claudia_document_file::JsonLinesStore;
 use claudia_server::program::{CommandLine, DocumentId, Program};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -37,8 +36,7 @@ pub(crate) fn seed(data: &Path) -> Dot {
 /// Puts "letter", which reads `text`, into the data folder `data`, with an author's name, sessions idle for an hour,
 /// and a lock of `radius` words; returns the dot of its first character, the next ones counting on from it.
 pub(crate) fn seed_text(data: &Path, text: &str, radius: u32) -> Dot {
-    let folder = data.join("documents").join(LETTER);
-    let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+    let store = crate::claudia_file::open(data, LETTER).unwrap();
     let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
     let insert = |after, text: &str| {
         Primitives(vec![Primitive::Insert {

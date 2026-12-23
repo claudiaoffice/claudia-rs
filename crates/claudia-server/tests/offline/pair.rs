@@ -288,7 +288,7 @@ impl Side {
     fn new(name: &str, author: &str, made: &Replica, now: u64) -> Self {
         let scratch = Scratch::new(name);
         write_settings(&scratch, author);
-        let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+        let folder = document_folder(scratch.path()).unwrap();
         let mut file = Replica::open(
             OpeningId::from_random(1),
             open(folder.file(), folder.session()),
@@ -355,10 +355,7 @@ impl Side {
 
     /// The author's place, as the document's folder keeps it.
     pub(crate) fn place(&self) -> AuthorPlace {
-        DocumentFolder::open(self.scratch.path().join("document"))
-            .unwrap()
-            .place()
-            .unwrap()
+        document_folder(self.scratch.path()).unwrap().place().unwrap()
     }
 
     fn keep_told(&mut self, events: Vec<(WindowId, WindowEvent)>) {
@@ -414,7 +411,7 @@ fn open_host(scratch: &Scratch, now: u64) -> (DocumentHost<JsonLinesStore>, Wind
 /// As [`open_host`], or why the document did not open.
 fn try_open_host(scratch: &Scratch, now: u64) -> Result<(DocumentHost<JsonLinesStore>, WindowId, WindowEvent), Error> {
     let now = HostNow { wall_seconds: now };
-    let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+    let folder = document_folder(scratch.path()).unwrap();
     let settings = settings(scratch);
     let (mut host, _recovered) = DocumentHost::open(folder, &settings, now, |folder| {
         Ok(open(folder.file(), folder.session()))
@@ -471,7 +468,15 @@ fn document(paragraphs: &[&str]) -> Replica {
     made
 }
 
+/// The document's folder in `scratch`, and its file beside it, opened for a new opening.
+fn document_folder(scratch: &std::path::Path) -> Result<DocumentFolder, Error> {
+    DocumentFolder::open(scratch.join("document"), scratch.join("Letter.claudia"))
+}
+
 fn open(file: std::path::PathBuf, session: std::path::PathBuf) -> JsonLinesStore {
+    if !file.exists() {
+        JsonLinesStore::make(&file).unwrap();
+    }
     JsonLinesStore::open(file, session)
         .map_err(|error| Error::Document(Box::new(error)))
         .unwrap()

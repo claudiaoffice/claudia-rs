@@ -145,14 +145,18 @@ class HarnessDevice:
         return self._process is not None and self._process.poll() is None
 
     def seed(self, document: str, fixture: Path) -> None:
-        """Puts the document folder ``fixture`` into the data folder as ``document``, before the program starts: only
-        its file, as a person copies a claudia file, so that the program makes the rest (D3074, D3086). ``document``
-        must be the document's id, its creating step's dot as ``<16 hex digits>-<counter>``: the program passes over a
-        folder named otherwise and refuses one whose file holds another creating step (D3110, D3112)."""
+        """Puts the document of the folder ``fixture`` into the working folder, before the program starts, as a person
+        copies a claudia file: the program makes the rest (D3074, D3220). ``document`` is the document's id, its creating
+        step's dot as ``<16 hex digits>-<counter>``; the program reads it from the file (D3110), and the file is called
+        so here only to be found and replaced by a later seed."""
         assert not self.running, f"{self.name} runs: seed before it starts"
-        folder = self.data / "documents" / document
-        folder.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(fixture / "document.jsonl", folder / "document.jsonl")
+        self.working_folder.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(fixture / "document.jsonl", self.working_folder / f"{document}.claudia")
+
+    @property
+    def working_folder(self) -> Path:
+        """Where the program keeps its documents: in the data folder, as one is named with ``--data`` (D3222)."""
+        return self.data / "Claudia"
 
     def start(self) -> None:
         """Starts its program and returns once it says where it listens: on any free port the first time, on the same

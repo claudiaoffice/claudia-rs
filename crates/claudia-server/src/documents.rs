@@ -1,4 +1,4 @@
-//! From a document to its document host (D3081): every document of the data folder has one from the program's start
+//! From a document to its document host (D3081): every document of the working folder has one from the program's start
 //! to its stop (D3091), started again when a window attaches after a panic, and never two for one store. Each
 //! document's program run id is drawn here too (D3161).
 
@@ -22,7 +22,7 @@ use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 mod creating;
 mod first_replica;
 
-use creating::HostOpening;
+use creating::{HostOpening, HostStart};
 use first_replica::NotHere;
 
 /// The random number drawn for a document once per run of the program, and kept nowhere: a connection's hello carries
@@ -41,7 +41,7 @@ impl ProgramRunId {
 /// How a document host opens its store, from the document's folder.
 pub type OpenStore<S> = fn(&DocumentFolder) -> Result<S, Error>;
 
-/// The open documents of the data folder, each served by its document host.
+/// The open documents of the working folder, each served by its document host.
 #[derive(Debug)]
 pub struct Documents<S = JsonLinesStore> {
     data: Arc<DataFolder>,
@@ -163,14 +163,15 @@ where
         &self.data
     }
 
-    /// Opens every document of the data folder, each in a document host of its own that stays open until
+    /// Opens every document of the working folder, once what creates that did not finish left is removed (D3224), each in a document host of its own that stays open until
     /// [`stop`](Self::stop), with or without windows (D3091). A document that cannot be opened is logged, and refused,
     /// with the reason, to every window until the program restarts (D3093).
     ///
     /// # Errors
     ///
-    /// When the folder of the documents cannot be read.
+    /// When the working folder or the folder of the documents' folders cannot be read.
     pub fn open_all(&self) -> Result<(), Error> {
+        self.data.sweep()?;
         for id in self.data.document_ids()? {
             // Fails only for a document refused in this run, which stays refused (D3093).
             let _ = self.windows_channel(id, NotHere::Refuse);
@@ -202,7 +203,7 @@ where
     /// # Errors
     ///
     /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
-    /// the program restarts; [`Error::NoSuchDocument`] when the data folder has no document `id`, for which nothing is
+    /// the program restarts; [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
     /// made; when these documents start first replicas, only once no connection caught up within the time they wait
     /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
     /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
@@ -273,7 +274,7 @@ where
 
     /// Main's fingerprint of the document `id` (D3100), for the debug route only, which only a program started with
     /// `--debug` serves (D3101): `None` when no document host of it runs, as for an id that names no document of the
-    /// data folder, or when its document could not be opened. It starts no document host, so that it makes no folder.
+    /// working folder, or when its document could not be opened. It starts no document host, so that it makes no folder.
     /// It is served before the connections' requests, so it may not yet show a step a connection has passed: a test
     /// that waits for devices to agree reads it until they do.
     pub async fn debug_fingerprint(&self, id: DocumentId) -> Option<MainFingerprint> {
@@ -350,7 +351,7 @@ where
         Ok(program_run)
     }
 
-    /// Every document opened in this run, and from then on each one opened, as it is: found in the data folder or created
+    /// Every document opened in this run, and from then on each one opened, as it is: found in the working folder or created
     /// (Taiga #1046). Each is told once, when its first document host starts; a document
     /// host started again after a panic is not told again (Taiga #1132).
     pub fn opened(&self) -> mpsc::UnboundedReceiver<DocumentId> {
@@ -370,7 +371,7 @@ where
         self.documents().len()
     }
 
-    /// The windows' channel of the document host of `id`, started if none is running and the document is in the data
+    /// The windows' channel of the document host of `id`, started if none is running and the document is in the working
     /// folder, or as `not_here` says when it is not, and what says when it has ended. Never two for one store: one is
     /// started only once the last has ended.
     fn windows_channel(
@@ -390,24 +391,24 @@ where
         }
         // Checked before anything is made: opening the folder of an id with no document would make one.
         let opening = match (self.data.has_document(id), not_here) {
-            (true, _) => HostOpening::Existing,
-            (false, NotHere::FirstReplica) => HostOpening::FirstReplica,
+            (true, _) => HostStart::Opening(HostOpening::Existing),
+            (false, NotHere::FirstReplica) => HostStart::FirstReplica,
             (false, NotHere::Refuse) => return Err(Error::NoSuchDocument),
         };
         let host = self.start(&mut documents, id, opening);
         Ok((host.windows.clone(), host.state.clone()))
     }
 
-    /// Starts a document host for `id`, which opens it as `opening` says, and keeps it among `documents` as the
+    /// Starts a document host for `id`, which gets it as `start` says, and keeps it among `documents` as the
     /// document's; tells those who watch the documents opened when it is the document's first in this run (Taiga
     /// #1132). Every document host starts here, so that none is missed.
     fn start<'a>(
         &self,
         documents: &'a mut HashMap<DocumentId, KnownDocument>,
         id: DocumentId,
-        opening: HostOpening,
+        start: HostStart,
     ) -> &'a StartedHost {
-        let started = self.spawn(id, opening);
+        let started = self.spawn(id, start);
         let document = documents.entry(id).or_default();
         if document.host.is_none() {
             self.watchers().retain(|tell| tell.send(id).is_ok());
@@ -415,8 +416,8 @@ where
         document.host.insert(started)
     }
 
-    /// Spawns a document host for `id`, which opens it as `opening` says, and a watcher that says when it has ended.
-    fn spawn(&self, id: DocumentId, opening: HostOpening) -> StartedHost {
+    /// Spawns a document host for `id`, which gets it as `start` says, and a watcher that says when it has ended.
+    fn spawn(&self, id: DocumentId, start: HostStart) -> StartedHost {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
         let (presence, presence_requests) = mpsc::channel(PRESENCE_REQUESTS);
@@ -424,25 +425,23 @@ where
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
         let clock = self.clock;
-        let first_replica = matches!(opening, HostOpening::FirstReplica);
-        let open = move || opening.open(&data, id, open_store, clock.now());
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
             presence: presence_requests,
             stopping: self.stopping.subscribe(),
         };
-        let task = if first_replica {
-            let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
-            tokio::spawn(host::serve_first_replica(
-                id.creating_step(),
-                within,
-                open,
-                requests,
-                clock,
-            ))
-        } else {
-            tokio::spawn(host::serve(open, requests, clock))
+        let task = match start {
+            HostStart::FirstReplica => {
+                let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
+                let take_in = move |name: &str| creating::take_in(&data, id, name, open_store, clock.now());
+                let document = id.creating_step();
+                tokio::spawn(host::serve_first_replica(document, within, take_in, requests, clock))
+            }
+            HostStart::Opening(opening) => {
+                let open = move || opening.open(&data, id, open_store, clock.now());
+                tokio::spawn(host::serve(open, requests, clock))
+            }
         };
         tokio::spawn(async move {
             // A panic stays in its document (coding standards §6): its windows' channels are closed with it, and the

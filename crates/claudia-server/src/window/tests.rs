@@ -220,19 +220,17 @@ fn steps_of_a_peer(more: usize, size: usize) -> Vec<SealedStep> {
     steps.iter().map(SealedStep::seal).collect()
 }
 
-/// Windows on "letter", kept in the data folder of `scratch`, its creating step taken in from another device, as
-/// the steps of `steps_of_a_peer` after it can be.
+/// Windows on "letter", kept in the data folder of `scratch`, made by another device, whose steps of `steps_of_a_peer`
+/// after the creating step can be taken in.
 async fn letter(scratch: &Scratch, small: bool) -> Served<JsonLinesStore> {
-    // An empty document's file, as the program finds one (D3086, D3087).
-    let folder = scratch.0.join("documents").join(LETTER.to_string());
-    let file = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session"));
-    drop(file.unwrap_or_else(|error| panic!("{error}")));
+    let mut store =
+        crate::claudia_file::open(&scratch.0, &LETTER.to_string()).unwrap_or_else(|error| panic!("{error}"));
+    let stored = store.append(steps_of_a_peer(0, 0).remove(0));
+    stored.unwrap_or_else(|error| panic!("{error}"));
+    drop(store);
     let served = serve(Documents::new(scratch.data()), small, |windows| windows);
     // Attaching starts the document host.
     drop(served.documents.attach_window(LETTER).await);
-    let connection = served.documents.connection(LETTER);
-    let connection = connection.unwrap_or_else(|| panic!("a document host runs"));
-    assert!(connection.receive(steps_of_a_peer(0, 0).remove(0)).await);
     served
 }
 

@@ -23,7 +23,7 @@ impl Scratch {
 
     /// Ana's document host, its author named Ana, opened at second 0.
     fn host(&self) -> DocumentHost<MemoryStore> {
-        let folder = DocumentFolder::open(&self.0).unwrap();
+        let folder = DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap();
         let settings: Settings = toml::from_str("author_name = \"Ana\"").unwrap();
         DocumentHost::open(folder, &settings, at(0), |_| Ok(MemoryStore::default()))
             .unwrap()

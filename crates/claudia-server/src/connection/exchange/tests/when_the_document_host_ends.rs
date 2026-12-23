@@ -75,7 +75,7 @@ async fn a_connection_whose_program_stops_closes_stopping() {
     let documents = std::sync::Arc::new(scratch.documents(&[]));
     let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
     other.met().await;
-    other.write(&Message::Have(Have::default())).await;
+    other.write(&Message::Have(have_of(&steps_of_a_peer(0)))).await;
     assert_eq!(other.message().await, Message::CaughtUp);
     documents.stop().await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));

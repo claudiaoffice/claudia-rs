@@ -34,15 +34,22 @@ fn documents(scratch: &Scratch) -> Documents {
     Documents::new(DataFolder::lock(scratch.path()).unwrap())
 }
 
-/// The creating step of another device's document, which types `text`, and that device's main fingerprint after it.
-fn created_by_a_peer(text: &str) -> (SealedStep, MainFingerprint) {
-    let mut peer = Replica::new(OpeningId::from_random(77));
-    let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("body"),
-        after: None,
-        text: format!("{PARAGRAPH_BREAK}{text}"),
-    }]);
-    let step = SealedStep::seal(peer.create(AuthorId(7), 0, typing, &AllowAll).unwrap());
+/// A step of another device's that types `text` in LETTER, and that device's main fingerprint after it.
+fn typed_by_a_peer(text: &str) -> (SealedStep, MainFingerprint) {
+    let mut maker = Replica::new(LETTER.creating_step().opening);
+    let insert = |after, text: String| {
+        Primitives(vec![Primitive::Insert {
+            sequence: Key::of_document("body"),
+            after,
+            text,
+        }])
+    };
+    // As `empty_document::make` makes it.
+    let creating = maker.create(AuthorId(7), 0, insert(None, PARAGRAPH_BREAK.to_string()), &AllowAll);
+    let mut peer = Replica::new(OpeningId::from_random(78));
+    peer.receive(creating.unwrap().clone(), &AllowAll).unwrap();
+    let typing = insert(Some(LETTER.creating_step()), text.to_owned());
+    let step = SealedStep::seal(peer.make(AuthorId(8), 0, typing, &AllowAll).unwrap());
     (step, MainFingerprint::of(&peer))
 }
 
@@ -53,28 +60,18 @@ async fn main_fingerprint_is_read_from_the_document_host() {
     let documents = documents(&scratch);
     let mut window = documents.attach_window(LETTER).await.unwrap();
     let empty = documents.debug_fingerprint(LETTER).await.unwrap();
-    assert_eq!(empty.heads, []);
-    let (step, peers) = created_by_a_peer("hello");
+    assert_eq!(empty.heads.len(), 1, "its creating step");
+    let (step, peers) = typed_by_a_peer("hello");
     assert!(documents.connection(LETTER).unwrap().receive(step.clone()).await);
-    let after_break = Dot {
-        counter: step.id.counter + 1,
-        ..step.id
-    };
     let delivered = WindowEvent::Text {
         cause: None,
-        operations: vec![
-            ShownTextOperation::ParagraphBreak {
-                after: None,
-                paragraph: step.id,
+        operations: vec![ShownTextOperation::Insert {
+            after: Some(WindowCharId::Real(LETTER.creating_step())),
+            chunk: ShownChunk {
+                first: WindowCharId::Real(step.id),
+                text: "hello".to_owned(),
             },
-            ShownTextOperation::Insert {
-                after: Some(WindowCharId::Real(step.id)),
-                chunk: ShownChunk {
-                    first: WindowCharId::Real(after_break),
-                    text: "hello".to_owned(),
-                },
-            },
-        ],
+        }],
     };
     assert_eq!(window.next_event().await, Some(delivered));
     let fingerprint = documents.debug_fingerprint(LETTER).await.unwrap();
@@ -88,7 +85,9 @@ async fn a_document_without_a_running_document_host_has_no_fingerprint_and_gets_
     let documents = documents(&scratch);
     assert!(documents.debug_fingerprint(LETTER).await.is_none());
     assert!(!scratch.path().join("documents").join(LETTER.to_string()).exists());
+    drop(documents);
     empty_document::make(scratch.path(), MEMO);
+    let documents = self::documents(&scratch);
     drop(documents.attach_window(MEMO).await.unwrap());
     documents.stop().await;
     assert!(documents.debug_fingerprint(MEMO).await.is_none());
@@ -100,8 +99,7 @@ async fn a_document_without_a_running_document_host_has_no_fingerprint_and_gets_
 async fn a_document_that_could_not_be_opened_has_no_fingerprint_and_its_window_is_still_told_why() {
     let scratch = Scratch::new("fingerprint-refused");
     let folder = scratch.path().join("documents").join(LETTER.to_string());
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("document.jsonl"), "").unwrap();
+    empty_document::make(scratch.path(), LETTER);
     std::fs::write(folder.join("author.toml"), "format = 1\nauthor = \"12\"\n").unwrap();
     let documents = documents(&scratch);
     documents.open_all().unwrap();

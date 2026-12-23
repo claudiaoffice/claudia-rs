@@ -10,6 +10,8 @@ export VAGRANT_CWD
 readonly address_a=192.168.56.11
 readonly address_b=192.168.56.12
 readonly data=/home/vagrant/claudia-data
+# Where claudia keeps the documents when it is started with --data (D3222).
+readonly working=$data/Claudia
 readonly log=/var/log/claudia/claudia.log
 # The checkout as each VM sees it, read only.
 readonly checkout=/claudia-checkout
@@ -80,9 +82,15 @@ logs() {
   esac
 }
 
-# A's documents, one id a line: the folders of its data folder that hold a document file.
-documents_of_a() {
-  in_vm a "cd $data/documents 2>/dev/null && for id in *; do [ -f \"\$id/document.jsonl\" ] && echo \"\$id\"; done; true"
+# The documents of VM $1, one a line: the id, a tab, and the name of the claudia file in the working folder. A document's
+# id is its first step's, in the file's second line (D3110).
+documents_of() {
+  in_vm "$1" "cd $working 2>/dev/null || exit 0
+    for file in *.claudia; do
+      [ -f \"\$file\" ] || continue
+      id=\$(sed -nE '2s/^\{\"t\":\"step\",\"id\":\{\"o\":\"([0-9a-f]{16})\",\"n\":([0-9]+)\}.*/\1-\2/p' \"\$file\")
+      [ -z \"\$id\" ] || printf '%s\t%s\n' \"\$id\" \"\$file\"
+    done"
 }
 
 # The document to copy: $1 if given, else A's one document.
@@ -92,7 +100,7 @@ document_to_copy() {
     return
   fi
   local ids count
-  ids=$(documents_of_a)
+  ids=$(documents_of a | command cut -f1)
   count=$(grep -c . <<<"$ids" || true)
   case $count in
     0) echo "A has no document yet: create one in A's window first" >&2 ;;
@@ -108,32 +116,30 @@ start_claudias() {
   in_vm b "sudo systemctl start claudia.service" || true
 }
 
-# Copies only the document's file (D3086) into a folder of the same id in B's data folder. Both claudias are stopped
-# meanwhile: A so that the copy has no half-written line, B so that it opens the document when it starts (D3091). B's
-# file is written under another name and renamed, so that a copy cut short leaves no document behind.
+# Copies the document's file (D3220) into B's working folder, under the same name. Both claudias are stopped meanwhile:
+# A so that the copy has no half-written line, B so that it opens the document when it starts (D3091). B's file is
+# written under another name and renamed, so that a copy cut short leaves no document behind.
 copy_doc() {
-  local id file
+  local id name to
   id=$(document_to_copy "${1:-}")
-  if [[ ! $id =~ ^[0-9a-f]{16}-[0-9a-f]+$ ]]; then
-    echo "not a document's id: $id" >&2
-    exit 1
-  fi
-  file=$data/documents/$id/document.jsonl
-  if ! in_vm a "test -f $file"; then
+  name=$(documents_of a | awk -F '\t' -v id="$id" '$1 == id { print $2; exit }')
+  if [[ -z $name ]]; then
     echo "A has no document $id" >&2
     exit 1
   fi
+  # A name may hold spaces and quotes: quoted for the VM's shell.
+  to=$(printf '%q' "$working/$name")
   # B's replica may hold steps that A's has not: it is never overwritten.
-  if in_vm b "test -e $file"; then
-    echo "B has document $id already; it is left as it is" >&2
+  if documents_of b | command cut -f1 | grep -qxF -- "$id" || in_vm b "test -e $to"; then
+    echo "B has document $id, or a file of that name, already; it is left as it is" >&2
     exit 1
   fi
   read_ssh_settings a b
   trap 'start_claudias; rm -f "$ssh_config" "$copied"' EXIT
   in_vm b "sudo systemctl stop claudia.service"
   in_vm a "sudo systemctl stop claudia.service"
-  in_vm a "cat $file" >"$copied"
-  in_vm b "cat >$data/.copied-document && mkdir -p $data/documents/$id && mv $data/.copied-document $file" <"$copied"
+  in_vm a "cat $to" >"$copied"
+  in_vm b "mkdir -p $working && cat >$working/.copied-document && mv $working/.copied-document $to" <"$copied"
   echo "copied document $id from A to B; claudia starts again in both"
 }
 

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use claudia_core::replication::{Dot, LockKind, OpeningId, VersionVector};
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
 use claudia_server::host::{DocumentHost, HostNow, HostOutput, MadeHere, TextEdit};
-use claudia_server::program::{DocumentFolder, Settings};
+use claudia_server::program::Settings;
 
 use super::device::token;
 use super::failing::{carl, character};
@@ -88,13 +88,13 @@ const NOW: HostNow = HostNow { wall_seconds: 0 };
 
 /// Opens Ana's document host over `store` in the scratch folder: what recovering made, and the host.
 fn open(scratch: &Scratch, store: &SharedStore) -> (DocumentHost<SharedStore>, HostOutput) {
-    let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+    let folder = super::device::document_folder(scratch.path()).unwrap();
     let store = store.clone();
     DocumentHost::open(folder, &Settings::default(), NOW, |_| Ok(store)).unwrap()
 }
 
 fn listed(scratch: &Scratch) -> Vec<OpeningId> {
-    DocumentFolder::open(scratch.path().join("document"))
+    super::device::document_folder(scratch.path())
         .unwrap()
         .not_closed_cleanly()
         .to_vec()

@@ -1,7 +1,7 @@
 //! The settings file, `<data>/settings.toml` (D3085): the lock times and the radius of a lock (D3028, D3069), the
-//! author's name, and the caps on the listener for devices (D3186). Written with the defaults when it is missing; a value left out takes its default.
+//! author's name, the working folder (D3222), and the caps on the listener for devices (D3186). Written with the defaults when it is missing; a value left out takes its default.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use claudia_core::replication::LockTimes;
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,8 @@ pub struct Settings {
     /// The name of the person who writes on this device, shown to the others in presence; empty when they have
     /// given none. Never logged (coding standards §6).
     author_name: String,
+    /// Where the documents are, each as one claudia file; empty for the usual place (D3222).
+    working_folder: PathBuf,
     locks: Locks,
     listener_for_devices: CapsSetting,
 }
@@ -104,7 +106,7 @@ impl Settings {
     /// # Errors
     ///
     /// When the file cannot be read or written, is of a newer format, is not what this program writes, names a
-    /// setting it does not know, gives times that cannot work: none zero, and idle no longer than longest; or caps
+    /// setting it does not know, names a working folder by less than its whole path, gives times that cannot work: none zero, and idle no longer than longest; or caps
     /// on the listener for devices that would refuse every connection: either zero, or more in their hello than open.
     pub fn load(data: &Path) -> Result<Self, Error> {
         let path = data.join(FILE);
@@ -113,6 +115,12 @@ impl Settings {
             versioned::write(&path, &settings)?;
             return Ok(settings);
         };
+        if !settings.working_folder.as_os_str().is_empty() && !settings.working_folder.is_absolute() {
+            return Err(Error::Corrupt {
+                path,
+                reason: "the working folder must be a whole path, such as /home/ana/Texts or C:\\Texts".into(),
+            });
+        }
         let Locks {
             idle,
             longest,
@@ -148,6 +156,12 @@ impl Settings {
     #[must_use]
     pub fn radius(&self) -> u32 {
         self.locks.radius
+    }
+
+    /// The working folder the person set; `None` for the usual place (D3222).
+    #[must_use]
+    pub fn working_folder(&self) -> Option<&Path> {
+        (!self.working_folder.as_os_str().is_empty()).then_some(self.working_folder.as_path())
     }
 
     /// The author's name, empty when none is given. Never log it (coding standards §6).

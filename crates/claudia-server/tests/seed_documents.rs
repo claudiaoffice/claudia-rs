@@ -20,19 +20,30 @@ fn seeds() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/documents")
 }
 
-/// `greeting`: Ana typed "Hello, world", deleted the comma and set the title, so that its main shows a text with a
-/// character deleted, and a register. A data folder keeps it under its id, its creating step's dot,
-/// `0000000000000a7a-1` (D3110).
-fn write_greeting(folder: &Path) {
+/// Who writes the seed documents.
+const ANA: AuthorId = AuthorId(0x0a7a);
+
+/// Ana's document in the folder `folder`, in which she typed "Hello, world" as she created it.
+fn create_greeting(folder: &Path) -> Replica<JsonLinesStore> {
+    std::fs::create_dir_all(folder).unwrap();
+    JsonLinesStore::make(&folder.join("document.jsonl")).unwrap();
     let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
     let mut ana = Replica::open(OpeningId::from_random(0x0a7a), store, &AllowAll).unwrap();
-    let author = AuthorId(0x0a7a);
     let typing = Primitives(vec![Primitive::Insert {
         sequence: Key::of_document("body"),
         after: None,
         text: "Hello, world".into(),
     }]);
-    let mut comma = ana.create(author, 0, typing, &AllowAll).unwrap().id;
+    ana.create(ANA, 0, typing, &AllowAll).unwrap();
+    ana
+}
+
+/// `greeting`: Ana typed "Hello, world", deleted the comma and set the title, so that its main shows a text with a
+/// character deleted, and a register. A data folder keeps it under its id, its creating step's dot,
+/// `0000000000000a7a-1` (D3110).
+fn write_greeting(folder: &Path) {
+    let mut ana = create_greeting(folder);
+    let mut comma = ana.history().steps()[0].id;
     comma.counter += 5;
     let edits = Primitives(vec![
         Primitive::Delete {
@@ -45,13 +56,13 @@ fn write_greeting(folder: &Path) {
             replaces: Vec::new(),
         },
     ]);
-    ana.make(author, 1, edits, &AllowAll).unwrap();
+    ana.make(ANA, 1, edits, &AllowAll).unwrap();
 }
 
-/// `empty`: a document's file with no step in it, as a device has that gets a document's steps from another
-/// (Taiga #1059): seeded under the other's document id.
-fn write_empty(folder: &Path) {
-    drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
+/// `beginning`: the same document with its creating step only, as a device has it that got a copy before Ana went on: the
+/// rest comes from another device (Taiga #1059).
+fn write_beginning(folder: &Path) {
+    create_greeting(folder);
 }
 
 /// What writes one seed document into the folder it is given.
@@ -59,7 +70,7 @@ type Writer = fn(&Path);
 
 #[test]
 fn the_seed_documents_are_what_this_build_writes() {
-    let writers: [(&str, Writer); 2] = [("greeting", write_greeting), ("empty", write_empty)];
+    let writers: [(&str, Writer); 2] = [("greeting", write_greeting), ("beginning", write_beginning)];
     for (name, write) in writers {
         let scratch = Scratch::new(&format!("seeds-{name}"));
         write(scratch.path());

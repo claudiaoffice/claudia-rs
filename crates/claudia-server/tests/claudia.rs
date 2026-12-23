@@ -78,10 +78,10 @@ fn claudia_says_where_it_listens_and_a_second_one_on_its_data_folder_is_refused(
     reason = "a helper of the tests, where a panic is the failure wanted"
 )]
 fn seed_greeting(data: &std::path::Path) {
-    let folder = data.join("documents").join("0000000000000a7a-1");
+    let folder = data.join("Claudia");
     std::fs::create_dir_all(&folder).unwrap();
     let seed = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/documents/greeting");
-    std::fs::copy(seed.join("document.jsonl"), folder.join("document.jsonl")).unwrap();
+    std::fs::copy(seed.join("document.jsonl"), folder.join("Greeting.claudia")).unwrap();
 }
 
 /// Each line `running` logs, from a thread of its own, so that a test can wait for one with a timeout.
@@ -150,11 +150,22 @@ fn claudia_says_when_its_port_is_taken() {
 #[test]
 fn claudia_keeps_its_data_in_the_systems_place_when_none_is_given() {
     let scratch = Scratch::new("claudia-default-data");
+    // Windows says where a person's documents are whatever the environment says: this test must not make a folder there.
+    if cfg!(windows) {
+        let data = scratch.path().join("roaming").join("claudia");
+        std::fs::create_dir_all(&data).unwrap();
+        let text = format!(
+            "format = 1\nworking_folder = '{}'\n",
+            scratch.path().join("Claudia").display()
+        );
+        std::fs::write(data.join("settings.toml"), text).unwrap();
+    }
     let mut running = Running(
         Command::new(env!("CARGO_BIN_EXE_claudia"))
             .args(["--port", "0", "--listen", "127.0.0.1:0"])
             .env("HOME", scratch.path())
             .env("XDG_DATA_HOME", scratch.path().join("share"))
+            .env("XDG_CONFIG_HOME", scratch.path().join("config"))
             .env("APPDATA", scratch.path().join("roaming"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -173,6 +184,8 @@ fn claudia_keeps_its_data_in_the_systems_place_when_none_is_given() {
         scratch.path().join("share").join("claudia")
     };
     assert!(data.join("settings.toml").is_file());
+    let working = if cfg!(windows) { "Claudia" } else { "Documents/Claudia" };
+    assert!(scratch.path().join(working).is_dir());
 }
 
 /// With `--until-input-closes`, the program stops cleanly once its standard input closes, on every system: the stop a
