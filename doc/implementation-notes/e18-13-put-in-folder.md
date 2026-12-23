@@ -25,6 +25,9 @@ Task #1210 of E18.13. The architecture is `doc/notes/e18-13-architecture.md`, th
 
 - In `follow_files`: they change only how often the log says that the folder cannot be read.
 - `ANSWERED_WITHIN` counted backwards: every question is then asked again at the next look.
+- `look_before_fetching`: looking at the folder once more than needed changes nothing for a document that is here.
+- `is_there` and `file_now`: a file that is missing is also found changed, or fails to open, and is waited for either way.
+- `WorkingFolder::look` and `see`: whether the log says that a document has two files, or that a file cannot be read.
 - `close`: a program that stops ends a document host whose file changed one way or the other; nothing asks how.
 
 ## Until the next tasks
