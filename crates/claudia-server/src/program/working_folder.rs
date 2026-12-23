@@ -248,7 +248,9 @@ mod tests {
         assert_eq!(std::fs::read(&taken).unwrap(), b"Ana's own");
         // The folder goes away before the file is made.
         let away = path.join("away");
+        let mut tries = 0;
         let failed = folder.make(id, "Letter", |_| {
+            tries += 1;
             std::fs::rename(folder.path(), &away).map_err(io_error(&away))
         });
         std::fs::remove_dir_all(&path).unwrap();
@@ -257,5 +259,6 @@ mod tests {
             matches!(failed, Err(Error::Document(_) | Error::Io { .. })),
             "{failed:?}"
         );
+        assert_eq!(tries, 1, "no other name is tried");
     }
 }
