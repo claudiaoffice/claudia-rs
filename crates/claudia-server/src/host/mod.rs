@@ -26,7 +26,7 @@ pub use connections::{
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
     AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
-    HeldBy, HeldWords, Holder, HostClosed, HostNow, HostOutput, MadeHere, NewDocumentNames, PRESENCE_KEPT,
+    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, MadeHere, NewDocumentNames, PRESENCE_KEPT,
     PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson, PeerWindow, PlaceWindow, PresentAuthor,
     ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock,
     Welcome, WindowCharId, WindowPlace,
@@ -52,8 +52,8 @@ use crate::Error;
 use crate::program::DocumentId;
 
 /// How many events a window's channel holds. A window that lets more wait has fallen behind and is detached (D3081,
-/// D3092).
-pub const WINDOW_EVENTS: usize = 64;
+/// D3092). A step sends up to two, its text and its line in the history, so this is room for 64 steps (D3119).
+pub const WINDOW_EVENTS: usize = 128;
 
 /// How many requests of connections wait for the document host before a connection waits to send (D3092).
 pub(crate) const CONNECTION_REQUESTS: usize = 64;
@@ -130,6 +130,13 @@ pub(crate) enum WindowRequest {
     Branches {
         /// Where they go.
         answer: oneshot::Sender<KnownBranches>,
+    },
+    /// The newest lines of the history (protocol 4's `log`, D3119).
+    HistoryLines {
+        /// How many at most.
+        limit: usize,
+        /// Where they go.
+        answer: oneshot::Sender<Vec<HistoryLine>>,
     },
     /// What the replica has now: the `version` of protocol 4's answers (Taiga #1042).
     VersionVectorNow {
@@ -486,6 +493,10 @@ where
             WindowRequest::Branches { answer } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.branches());
+            }
+            WindowRequest::HistoryLines { limit, answer } => {
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(self.host.history_lines(limit));
             }
             WindowRequest::VersionVectorNow { answer } => {
                 // A window that stopped waiting is gone: its detach follows.

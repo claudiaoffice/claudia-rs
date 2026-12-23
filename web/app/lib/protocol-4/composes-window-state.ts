@@ -6,20 +6,28 @@ import { DEFAULT_AI_MODE } from '../ai-mode'
 import { translate as t } from '../i18n'
 import type { Paragraph } from '../paragraphs'
 import type { StyleView } from '../style-css'
-import type { TextState } from '../window-state'
+import type { Step, TextState } from '../window-state'
 import type { ComposesWindowState } from './device-composes-session'
 import { editorMarks } from './editor-marks'
+import type { HistoryLine } from './history-log'
+import { stepWords } from './history-words'
 import { markSourcesOf } from './mark-sources'
 import { showsNotConnected } from './other-devices'
 import type { ParagraphPlaces } from './paragraph-places'
 import { windowMarks } from './window-marks'
-import { alsoWroteNote, indicatorWords, lostDeviceBar, notConnectedBar, personName, stepNoteWords, textNoteWords } from './window-words'
+import { alsoWroteNote, authorName, indicatorWords, lostDeviceBar, notConnectedBar, personName, stepNoteWords, textNoteWords } from './window-words'
 
 /** The one style there is: every paragraph has it until styles are built. */
 export const BODY_TEXT = 'body'
 
 function bodyText(): StyleView {
   return { id: BODY_TEXT, name: t('Body text'), purpose: t('the running text'), based_on: null, css: {}, computed: {}, resolved: {}, to_name: false, origin: 'builtin', kind: 'paragraph', heading: null }
+}
+
+/** A line of the history as the History & Chat panel draws it; a step is named by its id. */
+function historyEntry({ step, author, origin, time, description }: HistoryLine): Step {
+  const words = stepWords(description)
+  return { revision: step, author: authorName(author), origin, time, label: words, summary: words }
 }
 
 /** The window's state over `device`, with the paragraphs and places of `places`. */
@@ -52,6 +60,7 @@ export function composesWindowState(device: ComposesWindowState, places: Paragra
       if (!device.me || !paragraphs.value.length) return { words: [], carets: [], previews: [] }
       return editorMarks(windowMarks(device.paragraphs, markSourcesOf(device, device.me)), places)
     }),
+    entries: computed(() => device.historyLines.map(historyEntry)),
     bar: computed(() => {
       if (device.status === 'reconnecting') return lostDeviceBar()
       return device.status === 'open' && showsNotConnected(device) ? notConnectedBar() : ''
@@ -69,7 +78,7 @@ export function composesWindowState(device: ComposesWindowState, places: Paragra
 }
 
 /** What the window keeps by itself, and what a device has none of yet. */
-function nothingYet(host: string): Omit<TextState, 'doc' | 'status' | 'error' | 'me' | 'branch' | 'people' | 'paragraphs' | 'selection' | 'styles'> {
+function nothingYet(host: string): Omit<TextState, 'doc' | 'status' | 'error' | 'me' | 'branch' | 'people' | 'paragraphs' | 'selection' | 'styles' | 'entries'> {
   return {
     app: 'composes',
     host,
@@ -77,7 +86,6 @@ function nothingYet(host: string): Omit<TextState, 'doc' | 'status' | 'error' | 
     revision: null,
     presence: {},
     typing: [],
-    entries: [],
     chat: [],
     audit: [],
     consent: null,

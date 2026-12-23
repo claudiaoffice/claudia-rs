@@ -67,6 +67,18 @@ _not_: share, alone.
 Said of a step or lock entry above a limit of D3163, 4 MiB sealed or 1,024 parents: never made, refused when it comes
 (`OverLimit`).
 
+**Step description**
+What a step did, as its line in the history says it: the kind of change and, for typing and deleting, its step words
+(`StepDescription`, D3109). A type, not a sentence: the window puts it into words.
+
+**Step words**
+The words a step typed or deleted, at most 40 characters from their start, and whether there were more (`StepWords`,
+D3109).
+
+**History line**
+A step's line in the history of a document: who, when and the step description (`HistoryLine`, D3119). A step gets it once
+the branch of the device's author shows the step.
+
 **Concurrent**
 Said of two steps when neither came after the other: made at once, each without knowing the other.
 

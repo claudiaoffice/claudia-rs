@@ -119,12 +119,14 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
                 WindowEvent::Named { .. },
                 WindowEvent::Waiting { .. },
                 WindowEvent::Text { cause: None, operations },
+                WindowEvent::StepsListed { cause: None, lines, .. },
                 WindowEvent::Held(held),
             ] if matches!(operations.as_slice(), [ShownTextOperation::Insert { chunk, .. }] if chunk.text == "!")
+                && lines.len() == 1
                 && held.len() == 1
         ),
-        "named and waiting for the session that lost, then Carl's \"!\", then the words his claim holds, drawn \
-         with no preview of his (D3176): {told:?}"
+        "named and waiting for the session that lost, then Carl's \"!\" and its line in the history, then \
+         the words his claim holds, drawn with no preview of his (D3176): {told:?}"
     );
     let Some(MadeHere::Step(result)) = output.made.first() else {
         panic!("the lost session's result is made: {output:?}");

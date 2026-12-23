@@ -279,8 +279,10 @@ impl BranchView {
         self.held_back.contains_key(&number) && !self.lifted.contains_key(&number) && !self.shown_with.contains(&number)
     }
 
-    /// Whether it holds the delivered step `number` and shows it: not hidden from this view.
-    fn shows(&self, number: usize) -> bool {
+    /// Whether it holds the step `number` of [`History::steps`] and shows it: a step hidden behind a claim is not shown
+    /// until its release (P2P design, decision 25). A refused step it holds counts as shown, though it changes nothing.
+    #[must_use]
+    pub fn shows(&self, number: usize) -> bool {
         self.holds(number) && !self.is_hidden(number)
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alsoWroteNote, caretName, heldByWords, indicatorWords, pendingWordsFor, selectedByWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
+import { alsoWroteNote, authorName, caretName, heldByWords, indicatorWords, pendingWordsFor, selectedByWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName, stepNoteWords, textNoteWords } from '~/lib/protocol-4/window-words'
 
 describe('the words of a composes window on a device', () => {
   it('says the scenarios\' sentences for the bar and the note', () => {
@@ -13,6 +13,9 @@ describe('the words of a composes window on a device', () => {
   it('never shows a person as an empty line, as a device whose author has no name sends none', () => {
     expect(personName('Ben')).toBe('Ben')
     expect(personName('')).toBe('Someone without a name')
+    expect(authorName('Ben')).toBe('Ben')
+    expect(authorName('')).toBe('Someone without a name')
+    expect(authorName(null)).toBe('Someone on another device')
     expect(myName('Ana')).toBe('Ana (you)')
     expect(myName('')).toBe('You')
   })

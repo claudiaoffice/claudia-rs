@@ -7,6 +7,7 @@ mod close;
 mod dispatch;
 mod frames;
 mod handshake;
+mod history_to_protocol;
 pub(crate) mod host_to_protocol;
 mod methods;
 mod welcome;

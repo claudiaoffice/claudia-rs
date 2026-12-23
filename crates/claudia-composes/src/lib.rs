@@ -8,12 +8,16 @@
 //! [`TextTyping`] makes the typing window's edits, protocol 4's one command [`ReplaceTextCommand`], through lock
 //! sessions: keystrokes go into the live session, and an edit of a paragraph break is a step of its own (D3120,
 //! D3121).
+//!
+//! A [`StepDescription`] says what a step did to the text, for the history (D3109).
 
 mod anchor;
 mod paragraphs;
 mod session_stretch;
+mod step_description;
 mod typing;
 
 pub use anchor::TextAnchor;
 pub use paragraphs::{Paragraph, TextChunk, paragraphs};
+pub use step_description::{STEP_WORDS_LENGTH, StepDescription, StepWords};
 pub use typing::{ReplaceTextCommand, TextTyping, TypingEnding, TypingError, TypingFailure, TypingOutcome};

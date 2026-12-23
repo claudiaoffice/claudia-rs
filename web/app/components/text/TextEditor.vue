@@ -259,7 +259,9 @@ function textBefore(el: HTMLElement, node: Node, offset: number): number {
   return count
 }
 
-function posFromDom(node: Node, offset: number): Pos | null {
+/** A point of the page as a place in the text; with `clip`, never behind the end its paragraph has now, which the page may
+ *  not show yet. */
+function posFromDom(node: Node, offset: number, clip = true): Pos | null {
   const container = root.value
   if (!container || !container.contains(node)) return null
   // a place between the paragraphs: the editor's own, or an empty text between them, where Firefox puts the caret for
@@ -276,7 +278,8 @@ function posFromDom(node: Node, offset: number): Pos | null {
   if (!el?.dataset.paragraph) return null
   const paragraph = state.paragraphs.find((b) => b.id === el.dataset.paragraph)
   if (!paragraph) return null
-  return { paragraph: paragraph.id, offset: Math.min(textBefore(el, node, offset), paragraph.text.length) }
+  const at = textBefore(el, node, offset)
+  return { paragraph: paragraph.id, offset: clip ? Math.min(at, paragraph.text.length) : at }
 }
 
 function domPoint(pos: Pos, afterOverlay: boolean): [Node, number] | null {
@@ -560,11 +563,11 @@ function onSelectionChange() {
 }
 
 /** The selection of the page as paragraph and offset, `null` if it is not in the text. */
-function domSelection(): [Pos, Pos] | null {
+function domSelection(clip = true): [Pos, Pos] | null {
   const sel = document.getSelection()
   if (!sel?.anchorNode || !sel.focusNode) return null
-  const a = posFromDom(sel.anchorNode, sel.anchorOffset)
-  const f = posFromDom(sel.focusNode, sel.focusOffset)
+  const a = posFromDom(sel.anchorNode, sel.anchorOffset, clip)
+  const f = posFromDom(sel.focusNode, sel.focusOffset, clip)
   return a && f ? [a, f] : null
 }
 
@@ -572,7 +575,10 @@ function domSelection(): [Pos, Pos] | null {
 // that the person moved it. So: look before the redraw, take over what the person changed, draw, and put the caret back.
 let before: [Pos, Pos] | null = null
 onBeforeUpdate(() => {
-  before = composing ? null : domSelection()
+  // The page still shows the text before the change: a selection typed over may reach behind the end the text has now.
+  // Clipped to that end it would look like a move of hers, and the next key would replace the letter just typed.
+  const drawn = composing ? null : domSelection(false)
+  before = drawn && key(...drawn) !== placed ? domSelection() : null
 })
 
 watch(

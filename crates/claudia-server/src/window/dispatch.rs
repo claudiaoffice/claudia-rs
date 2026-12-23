@@ -6,7 +6,7 @@ use axum::extract::ws::{Message, WebSocket};
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
 use claudia_protocol::table::METHODS;
 
-use super::{frames, host_to_protocol, methods};
+use super::{frames, history_to_protocol, host_to_protocol, methods};
 use crate::host::{AttachedWindow, WindowEvent};
 
 /// The window's `WebSocket` failed or was closed: the window task ends.
@@ -59,6 +59,7 @@ async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &st
         "presence" => methods::presence(window, params),
         "paragraphs" => methods::paragraphs(socket, window).await?,
         "snapshot" => methods::snapshot(socket, window).await?,
+        "log" => methods::log(socket, window, params).await?,
         "branches" => methods::branches(socket, window).await?,
         other => Err(refusal(other)),
     };
@@ -98,12 +99,26 @@ pub(super) async fn awaiting<T>(
 
 /// Sends `event` to the window as protocol 4 says it, the device's author named `author` (D3107).
 pub(super) async fn event(socket: &mut WebSocket, author: &str, event: WindowEvent) -> Result<(), Gone> {
-    send(socket, event_frame(event, author)).await
+    for frame in event_frames(event, author) {
+        send(socket, frame).await?;
+    }
+    Ok(())
 }
 
-/// `event` as the frame of protocol 4's event.
-fn event_frame(event: WindowEvent, author: &str) -> String {
-    match event {
+/// `event` as the frames of protocol 4's events: one, but for the lines of the history, each of which has its own.
+fn event_frames(event: WindowEvent, author: &str) -> Vec<String> {
+    let frame = match event {
+        WindowEvent::StepsListed {
+            cause,
+            version_vector,
+            lines,
+        } => {
+            return lines
+                .into_iter()
+                .map(|line| history_to_protocol::command_event(line, &version_vector, cause.as_ref()))
+                .map(|command| frames::event("command", &command))
+                .collect();
+        }
         WindowEvent::Text { cause, operations } => {
             frames::event("text", &host_to_protocol::text_event_batch(cause.as_ref(), &operations))
         }
@@ -129,7 +144,8 @@ fn event_frame(event: WindowEvent, author: &str) -> String {
         WindowEvent::OtherWroteApart(other) => {
             frames::event("offline_branch", &host_to_protocol::offline_branch_event(&other))
         }
-    }
+    };
+    vec![frame]
 }
 
 /// Why a method this build does not serve is refused: `hello` once welcomed, a method of protocol 4 not in the cut,
@@ -162,7 +178,7 @@ mod tests {
     use super::*;
 
     fn frame(event: WindowEvent) -> Value {
-        serde_json::from_str(&event_frame(event, "Ana")).unwrap_or_default()
+        serde_json::from_str(&event_frames(event, "Ana").concat()).unwrap_or_default()
     }
 
     #[test]

@@ -106,6 +106,8 @@ const filters: { id: Filter; label: string }[] = [
   { id: 'steps', label: t('Steps') },
   { id: 'chat', label: t('Chat') },
 ]
+/** Whether the session can do the menu action `id`: one that cannot says so only where the person asks for it. */
+const built = (id: string) => props.session.builtActions?.has(id) ?? true
 const canReplay = computed(() => state.status === 'open' && state.entries.length > 0)
 /** The rows the playhead can visit with the current filter, by key. */
 const visited = computed(() => new Set(state.replay ? props.session.replayItems().map(rowKey) : []))
@@ -142,7 +144,7 @@ function toggleReplay() {
 function onWheel(event: WheelEvent) {
   if (event.ctrlKey || tab.value !== 'history') return
   const delta = wheelDelta(event)
-  if (!state.replay && (delta >= 0 || !canReplay.value)) return
+  if (!state.replay && (delta >= 0 || !canReplay.value || !built('view.replay'))) return
   const steps = stepper.feed(delta)
   event.preventDefault()
   if (steps === 0) return
@@ -187,7 +189,7 @@ defineExpose({ ask, openHelp, replay: startReplay, reference: referenceThing, pi
 
 // ------------------------------------------------------------------------------ picking what to redact (E3.14, D727)
 const me = computed(() => ({ user: state.me.user, role: state.me.role }))
-const redacts = computed(() => mayRedact(me.value) && !state.replay && !state.preview)
+const redacts = computed(() => built('file.manage.redact') && mayRedact(me.value) && !state.replay && !state.preview)
 /** Pick boxes on every row: File ▸ Manage ▸ Redact History…, or a Ctrl+click on a row. */
 const picking = ref(false)
 const picked = ref<Picked>(nothingPicked())

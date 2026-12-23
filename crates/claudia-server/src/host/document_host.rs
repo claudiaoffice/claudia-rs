@@ -11,6 +11,7 @@ use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
 use crate::program::{AuthorPlace, DocumentFolder, Settings};
 
+mod history_lines;
 mod peer_places;
 mod presence;
 mod previews;
@@ -18,6 +19,8 @@ mod sessions;
 mod shown_text;
 mod windows_shown;
 
+pub use history_lines::HistoryLine;
+use history_lines::ListedSteps;
 use presence::Presences;
 pub use presence::{HeldBy, HeldWords, PeerPerson, PeerWindow, PlaceWindow, WindowPlace};
 pub use sessions::{
@@ -78,6 +81,8 @@ pub struct DocumentHost<S> {
     presences: Presences,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
+    /// The steps that have a line in the history (D3119).
+    listed: ListedSteps,
     /// The previews of lock sessions, and the set each window was sent (D3133).
     previews: previews::Previews,
     /// The connections to other devices attached (Taiga #1059).
@@ -143,6 +148,7 @@ where
             write_failed: false,
             presences: Presences::default(),
             shown: WindowsShown::default(),
+            listed: ListedSteps::default(),
             previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
@@ -155,6 +161,7 @@ where
         output.windows.extend(resumed.windows);
         output.connections.extend(resumed.connections);
         output.made.extend(resumed.made);
+        host.list_steps();
         Ok((host, output))
     }
 
@@ -268,9 +275,10 @@ where
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
     /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
-    /// each window the previews that came or changed, after the text and the held words they may hold, as at a
-    /// hand-over; and routes what this device made to the connections, after what the command passed on itself, and
-    /// then its presence and preview when they changed or are due (D3162). Returns the command's whole output.
+    /// each window the new lines of the history (D3119), and the previews that came or changed, after the text and the
+    /// held words they may hold, as at a hand-over; and routes what this device made to the connections, after what
+    /// the command passed on itself, and then its presence and preview when they changed or are due (D3162). Returns
+    /// the command's whole output.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         let (sessions, mut parts) = self.parts();
         sessions.settle(&mut parts, &mut output, now);
@@ -280,11 +288,16 @@ where
         self.previews.own(self.sessions.live_text().as_ref());
         self.previews.peers(self.peer_previews());
         self.previews.retire(&mut output.windows);
+        let asked = match &change {
+            ShownTextChange::Any { cause } => cause.clone(),
+            ShownTextChange::OnlyByWhatIsMade => None,
+        };
         match change {
             ShownTextChange::Any { cause } => self.refresh(&mut output, cause),
             ShownTextChange::OnlyByWhatIsMade if renames_or_made(&output) => self.refresh(&mut output, None),
             ShownTextChange::OnlyByWhatIsMade => {}
         }
+        self.tell_steps_listed(&mut output, asked.as_ref());
         self.tell_presence(&mut output);
         self.previews.refresh(&mut output.windows);
         let made = self.made_to_connections(&output.made);

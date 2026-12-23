@@ -82,6 +82,17 @@ fn must_not_break_a_step_made_on_a_hidden_step_waits_with_it_on_every_replica() 
         (x.id, Pending::Hidden { claim: hers.id }),
         (y.id, Pending::Hidden { claim: hers.id }),
     ];
+    let shown_steps = |replica: &mut Replica| {
+        let (history, main) = replica.history_and_branch(&Branch::Main);
+        let steps = history.steps().iter().enumerate();
+        let shown: Vec<_> = steps.filter(|(number, _)| main.shows(*number)).collect();
+        shown.iter().map(|(_, step)| step.id).collect::<Vec<_>>()
+    };
+    for replica in [&mut ana, &mut ben, &mut carl] {
+        let shown = shown_steps(replica);
+        assert_eq!(shown.len(), 2, "the creating step and the typing");
+        assert!(!shown.contains(&x.id) && !shown.contains(&y.id), "neither is shown");
+    }
     for replica in [&ana, &ben, &carl] {
         assert_eq!(text(replica), "hello world");
         assert_eq!(replica.main().pending(), waiting.into(), "both wait, on every replica");
@@ -89,6 +100,9 @@ fn must_not_break_a_step_made_on_a_hidden_step_waits_with_it_on_every_replica() 
     let released = release(&mut ana, HER, hers.id);
     receive_lock(&mut ben, &released);
     receive_lock(&mut carl, &released);
+    for replica in [&mut ana, &mut ben, &mut carl] {
+        assert_eq!(shown_steps(replica).len(), 4, "the release shows both");
+    }
     for replica in [&ana, &ben, &carl] {
         assert_eq!(text(replica), "helloXY world", "the release shows both");
         assert_eq!(

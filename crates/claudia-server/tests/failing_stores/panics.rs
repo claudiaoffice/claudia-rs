@@ -4,7 +4,7 @@ use claudia_server::documents::Documents;
 use claudia_server::host::WindowGone;
 
 use super::failing_store::{FailingStore, Then};
-use super::{LETTER, LONG, MEMO, Scratch, data_with_documents, shows, steps_of_a_peer};
+use super::{LETTER, LONG, MEMO, Scratch, data_with_documents, lists_a_step, shows, steps_of_a_peer};
 
 /// Documents whose stores, in memory and new at every opening, panic at their second append.
 fn panicking(scratch: &Scratch) -> Documents<FailingStore> {
@@ -27,6 +27,7 @@ async fn must_not_break_a_panic_stays_in_its_document() {
         letter_connection.receive(step.clone()).await;
     }
     assert!(shows(letter.next_event().await.as_ref(), "c"));
+    assert!(lists_a_step(letter.next_event().await.as_ref()));
     assert_eq!(letter.next_event().await, None);
     assert_eq!(letter.why_gone().await, WindowGone::HostEnded);
 

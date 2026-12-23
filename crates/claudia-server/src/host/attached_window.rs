@@ -5,7 +5,8 @@ use claudia_core::replication::VersionVector;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{
-    Attached, AttachedWindow, KnownBranches, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone, WindowRequest,
+    Attached, AttachedWindow, HistoryLine, KnownBranches, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone,
+    WindowRequest,
 };
 use crate::program::DocumentId;
 
@@ -45,6 +46,14 @@ impl AttachedWindow {
     pub fn branches(&self) -> impl Future<Output = Option<KnownBranches>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
         let _ = self.requests.send(WindowRequest::Branches { answer });
+        async move { answered.await.ok() }
+    }
+
+    /// The newest `limit` lines of the history, oldest first (protocol 4's `log`, D3119); `None` when the document host
+    /// has ended. Sent at once, the answer borrowing nothing.
+    pub fn history_lines(&self, limit: usize) -> impl Future<Output = Option<Vec<HistoryLine>>> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let _ = self.requests.send(WindowRequest::HistoryLines { limit, answer });
         async move { answered.await.ok() }
     }
 

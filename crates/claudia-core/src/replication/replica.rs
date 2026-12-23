@@ -365,6 +365,12 @@ impl<S: Store> Replica<S> {
         self.replicated.branch(branch)
     }
 
+    /// The history with the branch `branch`, as [`Replica::history`] and [`Replica::branch`] give them: read together,
+    /// as by what lists the steps a branch shows.
+    pub fn history_and_branch(&mut self, branch: &Branch) -> (&History<Primitives>, &BranchView) {
+        self.replicated.history_and_branch(branch)
+    }
+
     /// The branch `branch` as `author` sees it (Taiga #1117): its texts with the author's own steps that are hidden
     /// behind someone's claim shown, where they stand once the claim is released, and marked; everyone else's hidden
     /// as on the branch. What the author's windows draw, their own pending steps marked as waiting (glossary: pending

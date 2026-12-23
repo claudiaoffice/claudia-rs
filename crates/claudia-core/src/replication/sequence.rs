@@ -68,6 +68,14 @@ impl Sequence<char> {
             .collect()
     }
 
+    /// The character named `dot`, visible or a tombstone; `None` when it is not here. What a step deleted can so still
+    /// be told by the dots it names.
+    #[must_use]
+    pub fn character(&self, dot: Dot) -> Option<char> {
+        let (at, offset) = self.tree.locate(dot)?;
+        self.tree.step_chunk(at).items.get(offset).copied()
+    }
+
     /// The paragraph the character `dot` belongs to, named by its break (D3045): the nearest visible paragraph break
     /// at or before it, so a deleted character belongs to the paragraph where it stands. The same on every replica
     /// that holds the same characters (D3073):

@@ -31,6 +31,20 @@ async function opened(paragraphs = TEXT) {
 const texts = (window: ComposesWindowSession) => window.state.paragraphs.map((p) => p.text)
 
 describe('the composes window on a device', () => {
+  it('[must not break: E18.2] shows a line for each step, with who, when and what they did', async () => {
+    const { socket, state, session } = await opened()
+    const line = { origin: 'do' as const, time: '2026-12-23T14:03:12Z' }
+    const typed = (text: string) => ({ kind: 'typed' as const, words: { text, cut: false } })
+    socket.answer(socket.last('log')!.id, [{ ...line, step: 'a-1', author: null, description: typed('One'), of: null, redacted: false }])
+    await flush()
+    socket.push('command', { ...line, step: 'a-2', version: 'v2', author: 'Ana', description: typed('Two') })
+    expect(state.entries).toEqual([
+      { ...line, revision: 'a-1', author: 'Someone on another device', label: 'typed “One”', summary: 'typed “One”' },
+      { ...line, revision: 'a-2', author: 'Ana', label: 'typed “Two”', summary: 'typed “Two”' },
+    ])
+    expect(session.device.version).toBe('v2')
+  })
+
   it('[must not break: E18.2] shows the document by its name, its text, and the caret at the end', async () => {
     const { window, state } = await opened()
     expect(state).toMatchObject({ app: 'composes', doc: WELCOME.doc, name: 'Letter', status: 'open', textReady: true, me: { user: 'Ana', role: 'owner' } })

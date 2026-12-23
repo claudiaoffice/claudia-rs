@@ -1,5 +1,5 @@
 //! The `command` event (protocol 4, part 3d): a step was applied. A viewer hears its step and version only; whoever
-//! may read the history hears all five fields of what the step was, never some of them.
+//! may read the history hears all four fields of what the step was, never some of them.
 
 use std::borrow::Cow;
 
@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::ids::{StepId, User, Version};
 use crate::nullable::Nullable;
 use crate::session::Origin;
+use crate::step_description::StepDescription;
 
 /// The id of a request, as the client chose it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -37,19 +38,17 @@ pub struct CommandEvent {
 /// What a step was, as the history shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepDetail {
-    /// Who; none: claudia.
+    /// Who; none: a person whose name is not known here (D3130).
     pub author: Option<User>,
     /// How it came about.
     pub origin: Origin,
     /// When, for people only.
     pub time: String,
-    /// What it did, in a few words.
-    pub label: String,
-    /// What it did, as a sentence.
-    pub summary: String,
+    /// What it did (D3109).
+    pub description: StepDescription,
 }
 
-/// The event as it travels: the five fields of the detail side by side, each of which may be left out.
+/// The event as it travels: the four fields of the detail side by side, each of which may be left out.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireCommandEvent {
@@ -64,25 +63,22 @@ struct WireCommandEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     time: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    summary: Option<String>,
+    description: Option<StepDescription>,
 }
 
 impl TryFrom<WireCommandEvent> for CommandEvent {
     type Error = &'static str;
 
     fn try_from(wire: WireCommandEvent) -> Result<Self, Self::Error> {
-        let detail = match (wire.author, wire.origin, wire.time, wire.label, wire.summary) {
-            (Field::Present(author), Some(origin), Some(time), Some(label), Some(summary)) => Some(StepDetail {
+        let detail = match (wire.author, wire.origin, wire.time, wire.description) {
+            (Field::Present(author), Some(origin), Some(time), Some(description)) => Some(StepDetail {
                 author,
                 origin,
                 time,
-                label,
-                summary,
+                description,
             }),
-            (Field::Missing, None, None, None, None) => None,
-            _ => return Err("a command event names all of author, origin, time, label and summary, or none of them"),
+            (Field::Missing, None, None, None) => None,
+            _ => return Err("a command event names all of author, origin, time and description, or none of them"),
         };
         Ok(Self {
             step: wire.step,
@@ -95,15 +91,14 @@ impl TryFrom<WireCommandEvent> for CommandEvent {
 
 impl From<CommandEvent> for WireCommandEvent {
     fn from(event: CommandEvent) -> Self {
-        let (author, origin, time, label, summary) = match event.detail {
+        let (author, origin, time, description) = match event.detail {
             Some(detail) => (
                 Field::Present(detail.author),
                 Some(detail.origin),
                 Some(detail.time),
-                Some(detail.label),
-                Some(detail.summary),
+                Some(detail.description),
             ),
-            None => (Field::Missing, None, None, None, None),
+            None => (Field::Missing, None, None, None),
         };
         Self {
             step: event.step,
@@ -112,13 +107,13 @@ impl From<CommandEvent> for WireCommandEvent {
             author,
             origin,
             time,
-            label,
-            summary,
+            description,
         }
     }
 }
 
-/// A field that may be left out and, when present, may be `null`: the author of a step, who is `null` for claudia.
+/// A field that may be left out and, when present, may be `null`: the author of a step, who is `null` when their name is
+/// not known here.
 #[derive(Debug, Default)]
 enum Field<T> {
     /// Left out.
@@ -161,6 +156,7 @@ impl JsonSchema for CommandEvent {
         let cause = generator.subschema_for::<RequestId>();
         let author = generator.subschema_for::<Nullable<User>>();
         let origin = generator.subschema_for::<Origin>();
+        let description = generator.subschema_for::<StepDescription>();
         json_schema!({
             "description": "A step was applied, by anyone: a viewer hears its step and version only.",
             "anyOf": [
@@ -179,10 +175,9 @@ impl JsonSchema for CommandEvent {
                         "author": author,
                         "origin": origin,
                         "time": { "type": "string" },
-                        "label": { "type": "string" },
-                        "summary": { "type": "string" },
+                        "description": description,
                     },
-                    "required": ["step", "version", "author", "origin", "time", "label", "summary"],
+                    "required": ["step", "version", "author", "origin", "time", "description"],
                     "additionalProperties": false,
                 },
             ],
@@ -219,7 +214,7 @@ mod tests {
     fn the_window_that_asked_hears_its_request_as_the_cause() {
         let event: CommandEvent = serde_json::from_value(json!({
             "step": "d1:3", "version": "v3", "cause": 7,
-            "author": "ann", "origin": "do", "time": "2026-12-15T10:00:00Z", "label": "Typing", "summary": "typed"
+            "author": "ann", "origin": "do", "time": "2026-12-15T10:00:00Z", "description": {"kind": "new_paragraph"}
         }))
         .unwrap();
         assert_eq!(event.cause, Some(RequestId::Number(7)));
@@ -227,14 +222,13 @@ mod tests {
     }
 
     #[test]
-    fn a_step_by_claudia_has_a_null_author_which_is_sent() {
+    fn a_step_by_someone_not_known_here_has_a_null_author_which_is_sent() {
         let event = CommandEvent {
             detail: Some(StepDetail {
                 author: None,
                 origin: Origin::Do,
                 time: "t".to_owned(),
-                label: "l".to_owned(),
-                summary: "s".to_owned(),
+                description: StepDescription::Merged {},
             }),
             ..step()
         };
@@ -248,7 +242,7 @@ mod tests {
         for partial in [
             json!({"step": "s", "version": "v", "author": "ann", "origin": "do"}),
             json!({"step": "s", "version": "v", "author": null}),
-            json!({"step": "s", "version": "v", "author": "a", "origin": "do", "time": "t", "label": "l"}),
+            json!({"step": "s", "version": "v", "author": "a", "origin": "do", "time": "t"}),
         ] {
             let error = serde_json::from_value::<CommandEvent>(partial).unwrap_err().to_string();
             assert!(error.contains("or none of them"), "{error}");
@@ -269,7 +263,7 @@ mod tests {
         assert_eq!(viewer["required"], json!(["step", "version"]));
         assert_eq!(
             detail["required"],
-            json!(["step", "version", "author", "origin", "time", "label", "summary"])
+            json!(["step", "version", "author", "origin", "time", "description"])
         );
         assert_eq!(detail["additionalProperties"], json!(false));
     }

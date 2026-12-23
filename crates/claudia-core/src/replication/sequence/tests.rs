@@ -55,6 +55,15 @@ fn hello() -> Sequence<char> {
 }
 
 #[test]
+fn a_character_is_told_by_its_dot_also_once_deleted() {
+    let mut text = Sequence::default();
+    insert(&mut text, None, dot(ANA, 1), 1, "hello");
+    delete(&mut text, ANA, 2, 3);
+    let told: Vec<_> = (1..=6).map(|counter| text.character(dot(ANA, counter))).collect();
+    assert_eq!(told, [Some('h'), Some('e'), Some('l'), Some('l'), Some('o'), None]);
+}
+
+#[test]
 fn a_leaf_is_split_only_when_more_step_chunks_than_it_holds_come() {
     let mut sequence = Sequence::<char>::default();
     let mut lamport = 0;

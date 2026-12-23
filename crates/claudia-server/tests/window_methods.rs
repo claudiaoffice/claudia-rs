@@ -162,6 +162,13 @@ async fn a_look_out_of_the_held_words_ends_the_session_and_its_names_come_before
     let named = window.frame().await;
     assert_eq!(named["event"], json!("named"), "{named}");
     assert_eq!(named["data"]["series"], json!("~1"));
+    let command = window.frame().await;
+    assert_eq!(command["event"], json!("command"), "{command}");
+    assert_eq!(
+        command["data"].get("cause"),
+        None,
+        "no request of the window's typed it: {command}"
+    );
     assert_eq!(window.frame().await, json!({"id": 3, "ok": true, "result": {}}));
 }
 
@@ -201,6 +208,7 @@ async fn paragraphs_end_the_live_session_first_and_name_only_real_ids() {
     window.frame().await;
     window.request(4, "paragraphs", json!({})).await;
     assert_eq!(window.frame().await["event"], json!("named"));
+    assert_eq!(window.frame().await["event"], json!("command"));
     let answer = window.frame().await;
     assert_eq!(answer["id"], json!(4));
     let chunks = &answer["result"]["paragraphs"][0]["chunks"];
@@ -281,4 +289,58 @@ async fn the_limits_themselves_are_taken_and_a_frame_of_megabytes_is_read() {
     let padding = "y".repeat(2 * 1024 * 1024);
     window.request(4, "undo", json!({"padding": padding})).await;
     assert_eq!(window.frame().await["error"]["code"], json!("not_in_this_build"));
+}
+
+/// Must not break: E18.2. The history a window draws is what `log` answers, and each step made after it a `command`
+/// event: with neither, "History & Chat" stays empty while the text changes.
+#[tokio::test]
+async fn must_not_break_log_gives_the_lines_of_the_history_and_a_command_event_the_next() {
+    let (_scratch, _stop, mut window, i) = letter("window-log").await;
+    window
+        .request(2, "replace_text", json!({"after": i, "text": "!"}))
+        .await;
+    window.frame().await;
+    window.frame().await;
+    window.request(3, "log", json!({})).await;
+    let answer = window.frame().await;
+    assert_eq!(answer["id"], json!(3), "the live session goes on: {answer}");
+    let entries = answer["result"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "{answer}");
+    let hi = json!({
+        "step": "0000000000000009-2",
+        "origin": "do",
+        "author": null,
+        "time": "1970-01-01T00:00:00Z",
+        "description": {"kind": "typed", "words": {"text": "Hi", "cut": false}},
+        "of": null,
+        "redacted": false,
+    });
+    assert_eq!(entries[1], hi);
+    window.request(4, "paragraphs", json!({})).await;
+    assert_eq!(window.frame().await["event"], json!("named"));
+    let command = window.frame().await;
+    assert_eq!(command["event"], json!("command"));
+    assert_eq!(command["data"]["author"], json!("Ana"));
+    assert_eq!(command["data"]["description"]["words"]["text"], json!("!"));
+    window.frame().await;
+    window.request(5, "log", json!({"limit": 1})).await;
+    let newest = &window.frame().await["result"];
+    assert_eq!(newest.as_array().unwrap().len(), 1, "{newest}");
+    assert_eq!(newest[0]["step"], command["data"]["step"]);
+    assert_eq!(newest[0]["time"], command["data"]["time"]);
+}
+
+#[tokio::test]
+async fn log_refuses_a_limit_it_does_not_give() {
+    let (_scratch, _stop, mut window, _) = letter("window-log-limit").await;
+    for (id, limit, ok) in [(2, 0, false), (3, 1, true), (4, 5000, true), (5, 5001, false)] {
+        window.request(id, "log", json!({"limit": limit})).await;
+        let answer = window.frame().await;
+        assert_eq!(answer["ok"], json!(ok), "{limit}: {answer}");
+        if !ok {
+            assert_eq!(answer["error"]["code"], json!("bad_request"));
+        }
+    }
+    window.request(6, "log", json!({"limit": "all"})).await;
+    assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
 }

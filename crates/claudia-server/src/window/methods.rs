@@ -1,6 +1,6 @@
 //! The methods of the first P2P cut (Taiga #1042): `ping`, `replace_text`, `look`, `presence`, `paragraphs`,
-//! `snapshot` and `branches` (Taiga #1063), each with protocol 4's parameters, checks, answer and errors. A method's answer is its result or its
-//! refusal; [`Gone`] when the window went while it was served.
+//! `snapshot`, `branches` (Taiga #1063) and `log` (D3119), each with protocol 4's parameters, checks, answer and errors.
+//! A method's answer is its result or its refusal; [`Gone`] when the window went while it was served.
 
 use axum::extract::ws::WebSocket;
 use claudia_protocol::command_event::RequestId;
@@ -11,7 +11,7 @@ use claudia_protocol::handshake::App;
 use claudia_protocol::ids::Version;
 use claudia_protocol::later::TypedLater;
 use claudia_protocol::region::Region;
-use claudia_protocol::session_methods::{Regions, Snapshot, Where};
+use claudia_protocol::session_methods::{LogLimit, Regions, Snapshot, Where};
 use claudia_protocol::text::TextParagraph;
 use claudia_protocol::text_methods::{Look, Paragraphs, ReplaceText, Written};
 use serde::Serialize;
@@ -19,6 +19,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::dispatch::{Gone, awaiting, error};
+use super::history_to_protocol;
 use super::host_to_protocol::{self, BadCharId};
 use super::welcome::{MAX_TEXT, main_branch, version};
 use crate::host::{AttachedWindow, WindowCharId};
@@ -28,6 +29,12 @@ pub(super) type Answer = Result<Value, ProtocolError>;
 
 /// The most regions one `presence` may name, as protocol 3 allowed (its `limits`).
 const MAX_REGIONS: usize = 16;
+
+/// How many entries `log` gives when it names no limit.
+const LOG_ENTRIES: u32 = 200;
+
+/// The most entries `log` gives (protocol 4, part 3c).
+const MOST_LOG_ENTRIES: u32 = 5000;
 
 /// The version of composes' state in `snapshot` (protocol 4, part 3c): the first.
 const STATE_SCHEMA: u32 = 1;
@@ -123,6 +130,27 @@ pub(super) async fn branches(socket: &mut WebSocket, window: &mut AttachedWindow
         return Ok(Err(error(ErrorCode::Restarted, "the document closed; connect again")));
     };
     Ok(result(&host_to_protocol::branches(&known, &window.author_name())))
+}
+
+/// `log` (D3119): the newest lines of the history, oldest first, 200 when it names no limit. A live session goes on: what
+/// is typed in it has no line yet.
+pub(super) async fn log(socket: &mut WebSocket, window: &mut AttachedWindow, params: Value) -> Result<Answer, Gone> {
+    let limit = match parameters(params) {
+        Ok(LogLimit { limit }) => limit.unwrap_or(LOG_ENTRIES),
+        Err(refused) => return Ok(Err(refused)),
+    };
+    if !(1..=MOST_LOG_ENTRIES).contains(&limit) {
+        return Ok(Err(error(
+            ErrorCode::BadRequest,
+            format!("log gives 1 to {MOST_LOG_ENTRIES} entries"),
+        )));
+    }
+    let lines = window.history_lines(limit as usize);
+    let Some(lines) = awaiting(socket, window, lines).await? else {
+        return Ok(Err(error(ErrorCode::Restarted, "the document closed; connect again")));
+    };
+    let entries: Vec<_> = lines.into_iter().map(history_to_protocol::log_entry).collect();
+    Ok(result(&entries))
 }
 
 /// `paragraphs`: the text the window is shown, its live session ended first, so that it names no provisional id

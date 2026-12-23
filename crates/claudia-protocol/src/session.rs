@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{BranchId, CheckpointId, ConnectionId, StepId, User, Version};
 use crate::nullable::Nullable;
 use crate::region::Region;
+use crate::step_description::StepDescription;
 
 /// A window connected to the document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -80,22 +81,18 @@ pub enum Origin {
 pub struct LogEntry {
     /// The step.
     pub step: StepId,
-    /// Who; none: claudia.
+    /// Who; none: a person whose name is not known here (D3130).
     #[schemars(with = "Nullable<User>")]
     pub author: Option<User>,
     /// How it came about.
     pub origin: Origin,
     /// When, for people only.
     pub time: String,
-    /// What it did, in a few words.
-    pub label: String,
-    /// What it did, as a sentence; it may name values.
-    pub summary: String,
+    /// What it did (D3109).
+    pub description: StepDescription,
     /// The step it undid or redid.
     #[schemars(with = "Nullable<StepId>")]
     pub of: Option<StepId>,
-    /// The kind of change.
-    pub kind: String,
     /// Whether its content was redacted.
     pub redacted: bool,
     /// The history of an owner's export this step imported.

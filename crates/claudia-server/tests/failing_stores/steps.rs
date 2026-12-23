@@ -4,10 +4,10 @@
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::WindowGone;
+use claudia_server::host::{WindowEvent, WindowGone};
 
 use super::failing_store::{FailingStore, Then};
-use super::{LETTER, MEMO, NOW, Scratch, data_with_documents, opened, received, shows, steps_of_a_peer};
+use super::{LETTER, MEMO, NOW, Scratch, data_with_documents, lists_a_step, opened, received, shows, steps_of_a_peer};
 
 #[test]
 fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
@@ -20,7 +20,11 @@ fn only_what_was_stored_is_passed_on_when_a_receive_fails_part_way() {
     assert_eq!(received(&mut host, &steps[1].clone()), []);
     let events = received(&mut host, &steps[0].clone());
     assert!(
-        matches!(events.as_slice(), [(to, event)] if *to == window && shows(Some(event), "ca")),
+        matches!(
+            events.as_slice(),
+            [(to, event), (_, WindowEvent::StepsListed { lines, .. })]
+                if *to == window && shows(Some(event), "ca") && lines.len() == 2
+        ),
         "{events:?}"
     );
 }
@@ -85,6 +89,7 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
     }
     // What was stored before the failure still goes out (D3050); then the document closes.
     assert!(shows(window.next_event().await.as_ref(), "c"));
+    assert!(lists_a_step(window.next_event().await.as_ref()));
     assert_eq!(window.next_event().await, None);
     assert_eq!(window.why_gone().await, WindowGone::Refused);
     connection.closed().await;
