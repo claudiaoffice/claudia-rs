@@ -60,3 +60,10 @@ test('Typing over a selection across two paragraphs replaces it', async ({ ana, 
   await window.type('and')
   await textReads(ana, [window], ['One and four'])
 })
+
+test('Typing over words at the end of the text keeps every letter', async ({ ana, window }) => {
+  await window.write('Two words')
+  await window.select('words', 'words')
+  await window.type('men')
+  await textReads(ana, [window], ['Two men'])
+})
