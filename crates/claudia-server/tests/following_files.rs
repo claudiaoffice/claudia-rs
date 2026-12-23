@@ -358,3 +358,47 @@ async fn files_are_followed_by_themselves_until_the_program_stops() {
         .unwrap()
         .unwrap();
 }
+
+/// Must not break: E18.13. The whole working folder is away for a moment, as on a drive that was taken out: that is not every
+/// document taken out one by one. They stay, and go on once the folder is back.
+#[cfg(unix)]
+#[tokio::test]
+async fn must_not_break_documents_stay_while_the_working_folder_cannot_be_read() {
+    let scratch = Scratch::new("follow-no-folder");
+    let ana = Arc::new(started(scratch.path()));
+    let mut window = typed(&ana, "Hello world").await;
+    let id = window.document();
+    let following = tokio::spawn({
+        let ana = Arc::clone(&ana);
+        async move { ana.follow_files().await }
+    });
+    let away = scratch.path().join("drive");
+    std::fs::rename(working(scratch.path()), &away).unwrap();
+    // Two looks of its own, and two asked for.
+    tokio::time::sleep(Duration::from_millis(4200)).await;
+    assert!(ana.look_again().await.is_err() && ana.look_again().await.is_err());
+    // Ending the typing could not write to the file: its window comes again by itself, and is asked to wait.
+    let _ = window.shown_text().await;
+    assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+    assert!(matches!(ana.attach_window(id).await, Err(Error::FileChanging)));
+    assert_eq!(listed(&ana).await, [None], "listed, its name to come");
+    std::fs::rename(&away, working(scratch.path())).unwrap();
+    looked(&ana).await;
+    assert_eq!(text_of(&ana, id).await, "Hello world");
+    ana.stop().await;
+    following.await.unwrap();
+}
+
+/// What this device keeps of the file is damaged: the document is refused, and nothing is written over.
+#[tokio::test]
+async fn a_damaged_last_step_keeps_the_document_closed_and_is_left_as_it_is() {
+    let scratch = Scratch::new("follow-damaged");
+    let (data, id) = anas(&scratch, "Hello").await;
+    let kept = beside(&data, id, "file.toml");
+    let damaged = "format = 1\nname = \"Thesis.claudia\"\nlast_step = \"yesterday\"\n";
+    std::fs::write(&kept, damaged).unwrap();
+    let ana = started(&data);
+    assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
+    ana.stop().await;
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), damaged);
+}

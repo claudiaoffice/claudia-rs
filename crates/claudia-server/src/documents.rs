@@ -422,7 +422,9 @@ where
             }
         }
         if let Some(file) = self.data.working().file_now(id) {
-            if !file.settled {
+            // Also while the whole working folder is away: opening it would fail, and be taken for a file that cannot be
+            // opened, though it comes back as it was.
+            if !file.settled || !file.path.exists() {
                 return Err(Error::FileChanging);
             }
             self.data.working().vouch(id, &file);
