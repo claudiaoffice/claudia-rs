@@ -492,7 +492,9 @@ function keepInView(point: [Node, number]) {
   const range = document.createRange()
   range.setStart(point[0], point[1])
   range.collapse(true)
-  const rect = range.getClientRects()[0] ?? (point[0] as HTMLElement).getBoundingClientRect?.()
+  // Between two elements (beside a preview) a caret may have no box of its own: the element behind it has.
+  const beside = point[0].childNodes[point[1]]
+  const rect = range.getClientRects()[0] ?? (beside instanceof Element ? beside : (point[0] as HTMLElement)).getBoundingClientRect?.()
   if (!rect) return
   const view = box.getBoundingClientRect()
   if (rect.bottom > view.bottom - 24) box.scrollTop += rect.bottom - view.bottom + 48
@@ -502,8 +504,10 @@ function keepInView(point: [Node, number]) {
 /** What we last put on the page: a page that still shows it has not been touched by the person since. */
 let placed: string | null = null
 /** What the page reads where we put the caret, when that is another place than hers: hers is in words that someone's
- *  preview covers, so the page can only show it beside the preview. Reading it back is no move of hers. */
+ *  preview covers, so the page can only show it beside the preview. Reading it back is no move of hers, until she
+ *  presses a key that moves the caret, or the mouse. */
 let standIn: string | null = null
+const MOVES = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'])
 const key = (a: Pos, f: Pos): string => `${a.paragraph}:${a.offset}-${f.paragraph}:${f.offset}`
 
 /** Take the selection of the page as the person's. `always`: a click or key was seen; otherwise only if the page
@@ -682,6 +686,7 @@ function keepsCaretInText(event: KeyboardEvent): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (MOVES.has(event.key)) standIn = null
   if (fromTable(event) || composing || leadsPastObjects(event) || keepsCaretInText(event)) return
   if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return
   adoptSelection()
@@ -690,15 +695,18 @@ function onKeydown(event: KeyboardEvent) {
 
 function onCompositionStart(event: CompositionEvent) {
   if (fromTable(event)) return
+  adoptSelection() // the page may have moved the caret before it told us
   void props.session.flush()
   composing = true
 }
 
 async function onCompositionEnd(event: CompositionEvent) {
   if (fromTable(event)) return
-  composing = false
+  const typing = document.activeElement === root.value
   renderKey.value++ // throw away what the browser put on the page by itself
   await nextTick()
+  composing = false // only now: until then the page's caret is behind what the browser put there
+  if (typing) root.value?.focus() // the text is drawn in a new element, which does not have the keyboard
   if (event.data) props.session.type(event.data)
   placeSelection()
 }
@@ -737,6 +745,7 @@ function onCopy(event: ClipboardEvent) {
 
 /** A press on a preview: its words are not in the text, so the caret goes to the nearer end of those it replaces. */
 function onMousedown(event: MouseEvent) {
+  standIn = null
   const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-preview]') : null
   const preview = pressed && state.others?.previews.find((p) => p.key === pressed.dataset.preview)
   if (!preview || event.button !== 0) return

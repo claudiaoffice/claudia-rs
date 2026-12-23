@@ -2,8 +2,9 @@
 // queue of edits not answered yet drawn on top of it at once, one `replace_text` on its way at a time, the caret and the
 // selection kept on ids. Events that come while an edit is on its way wait and are applied with its answer, so an edit
 // leaves the queue by its answer, never by an event (D3132). A feature module of the session (D3117).
+import { markRaw } from 'vue'
 import type { CharId, NamedEvent, TextEventBatch, Welcome, Written } from '../protocol-4.generated'
-import { anchorIndex, drawnCharacters, drawnParagraphs, isUnanswered, sameDrawnId, Unplaceable, type DrawnCharacter, type DrawnParagraph, type UnansweredEdit, type WindowAnchor } from './drawn-text'
+import { anchorIndex, drawnCharacters, drawnParagraphs, isUnanswered, sameDrawnId, Unplaceable, withEdit, type DrawnCharacter, type DrawnParagraph, type UnansweredEdit, type WindowAnchor } from './drawn-text'
 import { answeredIds, editWithPlaces, namesEditOf, placeAfterChange, removeAfterChange, renamedAnchor, renamedChar, wireEdit, withAnswered } from './edit-places'
 import { Refused } from './framing'
 import { locksOf, type PeopleState } from './people'
@@ -42,6 +43,9 @@ const RELOADS = 3
 const LOADS = 3
 /** How long the caret rests before the others are told where it is. */
 export const LOOK_PAUSE_MS = 150
+
+/** What a key makes of the drawn text and the selection. */
+type EditOf = (drawn: DrawnCharacter[], selection: Selection, seq: number) => Made | null
 
 /** Told when characters the window draws get other ids, before they are drawn under them (D3120). */
 export interface RenameListener {
@@ -106,12 +110,11 @@ export class TextView {
   /** Text typed at the caret or over the selection; a line break in it makes a paragraph. */
   type(text: string): void {
     const parts = text.replace(/\r\n?|\n/g, PARAGRAPH_BREAK).split(PARAGRAPH_BREAK)
-    for (const [i, part] of parts.entries()) {
-      if (i > 0 && !this.make(enter)) return
-      for (const piece of cutInto(part, this.maxText)) {
-        if (!this.make((drawn, selection, seq) => typing(drawn, selection, seq, piece))) return
-      }
-    }
+    const edits = parts.flatMap((part, i): EditOf[] => [
+      ...(i > 0 ? [enter] : []),
+      ...cutInto(part, this.maxText).map((piece): EditOf => (drawn, selection, seq) => typing(drawn, selection, seq, piece)),
+    ])
+    this.make(...edits)
   }
 
   enter(): void {
@@ -158,8 +161,16 @@ export class TextView {
     return this.state.status === 'open' && this.state.textReady && this.drawn.length > 0
   }
 
-  /** Makes, draws and queues an edit; false when it was refused or could not be made. */
-  private make(edit: (drawn: DrawnCharacter[], selection: Selection, seq: number) => Made | null): boolean {
+  /** Makes and queues edits, one after the other up to one that is refused or cannot be made, and draws them at once. */
+  private make(...edits: EditOf[]): void {
+    const made = edits.findIndex((edit) => !this.makeOne(edit))
+    if (made === 0 || !edits.length) return
+    this.draw()
+    this.pump()
+  }
+
+  /** Makes and queues an edit; false when it was refused or could not be made. */
+  private makeOne(edit: EditOf): boolean {
     if (!this.canType()) return false
     const made = edit(this.drawn, { caret: this.caret, mark: this.mark }, this.nextSeq)
     if (!made) return false
@@ -172,19 +183,20 @@ export class TextView {
     this.state.note = null
     this.queued(made)
     this.mark = this.caret
-    this.redraw()
-    this.pump()
     return true
   }
 
   private queued(made: Made) {
+    const drawn = withEdit(this.drawn, made.edit)
     const last = this.queue.at(-1)
     const joined = last && last.seq !== this.sent?.seq ? mergedInto(last, made.edit, this.maxText) : null
     if (joined) {
       this.queue = joined.edit ? [...this.queue.slice(0, -1), joined.edit] : this.queue.slice(0, -1)
       this.caret = joined.anchor(made.caret)
+      this.drawn = made.edit.text ? drawn.map((c) => renamedCharacter(c, joined.anchor)) : drawn
       return
     }
+    this.drawn = drawn
     this.queue.push(made.edit)
     this.caret = made.caret
     if (made.look) this.lookAfter.add(made.edit.seq)
@@ -473,7 +485,12 @@ export class TextView {
         this.takeBack(lost)
       }
     }
-    this.state.paragraphs = drawnParagraphs(this.drawn)
+    this.draw()
+  }
+
+  private draw() {
+    // raw: a proxy for every character of a long text would cost more than all the rest of a key press
+    this.state.paragraphs = markRaw(drawnParagraphs(this.drawn))
     this.showPlaces()
   }
 
@@ -521,4 +538,11 @@ export class TextView {
 
 function idKey(id: CharId): string {
   return `${id[0]}:${id[1]}`
+}
+
+/** `c` under the name that `anchor` gives its id; itself when that is the one it has. */
+function renamedCharacter(c: DrawnCharacter, anchor: (anchor: WindowAnchor) => WindowAnchor): DrawnCharacter {
+  if (!isUnanswered(c.id)) return c
+  const id = anchor(c.id)
+  return id === null || id === c.id ? c : { ...c, id }
 }

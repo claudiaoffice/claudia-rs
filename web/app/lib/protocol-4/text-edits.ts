@@ -115,12 +115,12 @@ function isEmpty(selection: Selection): boolean {
 
 /** The places of an edit that replaces the selection: after the character before it, removing what it covers. */
 function replacing(drawn: readonly DrawnCharacter[], selection: Selection): Pick<UnansweredEdit, 'after' | 'remove'> {
+  if (isEmpty(selection)) return { after: selection.caret, remove: null }
   const caret = anchorIndex(drawn, selection.caret)
   const mark = anchorIndex(drawn, selection.mark)
   const from = Math.min(caret, mark)
   const to = Math.max(caret, mark)
   const after = drawn[from - 1]?.id ?? null
-  if (from === to) return { after: selection.caret, remove: null }
   return { after, remove: { from: idAt(drawn, from), to: idAt(drawn, to - 1) } }
 }
 

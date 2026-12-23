@@ -170,11 +170,15 @@ function ifBuilt(action: string, act: () => void) {
   if (session.builtActions?.has(action) ?? true) act()
   else session.notBuilt?.()
 }
-// A session that shows itself before its text is loaded: the keyboard is the text's once it can be typed in.
-watch(
+// A session that shows itself before its text is loaded: the keyboard is the text's once it can be typed in. Only the
+// first time: when the text is loaded again, she may be writing in the chat.
+const stopWaiting = watch(
   () => state.textReady,
-  (ready, before) => {
-    if (ready && !before) void nextTick(() => editor.value?.focus())
+  async (ready) => {
+    if (!ready) return
+    await nextTick()
+    stopWaiting()
+    editor.value?.focus()
   },
   { immediate: true },
 )

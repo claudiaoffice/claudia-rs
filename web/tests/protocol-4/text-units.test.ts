@@ -54,6 +54,11 @@ describe('deleting by words', () => {
     expect(wordBefore('über', 4)).toBe(0)
   })
 
+  it('takes an emoji whole, with the invisible sign that makes it one', () => {
+    expect(wordBefore('I \u2764\uFE0F', 4)).toBe(2)
+    expect(wordAfter('\u2764\uFE0F x', 0)).toBe(2)
+  })
+
   it('stays at the ends of the text, and counts in scalar values', () => {
     expect(wordBefore('Hi', 0)).toBe(0)
     expect(wordAfter('Hi', 2)).toBe(2)

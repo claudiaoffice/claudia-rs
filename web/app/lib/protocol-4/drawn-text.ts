@@ -59,9 +59,12 @@ export function sameDrawnId(a: WindowAnchor, b: WindowAnchor): boolean {
 
 /** The drawn text: `windowCharacters` with `edits` applied in order. An edit whose place is not there is `Unplaceable`. */
 export function drawnCharacters(windowCharacters: readonly WindowCharacter[], edits: readonly UnansweredEdit[]): DrawnCharacter[] {
-  let drawn: DrawnCharacter[] = windowCharacters.map((c) => ({ id: c.id, ch: c.ch }))
-  for (const edit of edits) drawn = withEdit(drawn, edit)
-  return drawn
+  const drawn: DrawnCharacter[] = windowCharacters.map((c) => ({ id: c.id, ch: c.ch }))
+  if (edits.length < 2) return edits.reduce(withEdit, drawn)
+  // Many edits wait after a paste: linked and found by id, each costs what it changes and not the length of the text.
+  const text = new LinkedText(drawn)
+  for (const edit of edits) text.apply(edit)
+  return text.characters()
 }
 
 /** The index in `drawn` of the place right after `anchor`: 0 for the head, -1 when it is not drawn. */
@@ -81,7 +84,8 @@ export function drawnParagraphs(drawn: readonly DrawnCharacter[]): DrawnParagrap
   return paragraphs
 }
 
-function withEdit(drawn: DrawnCharacter[], edit: UnansweredEdit): DrawnCharacter[] {
+/** `drawn` with `edit` applied. */
+export function withEdit(drawn: DrawnCharacter[], edit: UnansweredEdit): DrawnCharacter[] {
   let kept = drawn
   if (edit.remove) {
     const from = placed(drawn, edit.remove.from, edit.seq)
@@ -99,4 +103,78 @@ function placed(drawn: readonly DrawnCharacter[], id: DrawnId, seq: number): num
   const at = anchorIndex(drawn, id)
   if (at < 0) throw new Unplaceable(seq)
   return at
+}
+
+/** A character with the ones around it that are still drawn. */
+interface Link {
+  c: DrawnCharacter
+  before: Link | null
+  next: Link | null
+  gone: boolean
+}
+
+/** A drawn text that edits are applied to one after the other, each character found by its id. */
+class LinkedText {
+  private head: Link | null = null
+  private byId = new Map<string | number, Map<number, Link>>()
+
+  constructor(drawn: readonly DrawnCharacter[]) {
+    this.insert(null, drawn)
+  }
+
+  apply(edit: UnansweredEdit): void {
+    if (edit.remove) this.remove(edit.seq, edit.remove.from, edit.remove.to)
+    const after = edit.after === null ? null : this.find(edit.after, edit.seq)
+    this.insert(after, scalarsOf(edit.text).map((ch, k) => ({ id: { edit: edit.seq, k }, ch })))
+  }
+
+  characters(): DrawnCharacter[] {
+    const all: DrawnCharacter[] = []
+    for (let link = this.head; link; link = link.next) all.push(link.c)
+    return all
+  }
+
+  private insert(after: Link | null, characters: readonly DrawnCharacter[]) {
+    const next = after ? after.next : this.head
+    let last = after
+    for (const c of characters) {
+      const link: Link = { c, before: last, next: null, gone: false }
+      if (last) last.next = link
+      else this.head = link
+      this.remember(link)
+      last = link
+    }
+    if (last) last.next = next
+    if (next) next.before = last
+  }
+
+  private remove(seq: number, from: DrawnId, to: DrawnId) {
+    const first = this.find(from, seq)
+    const last = this.find(to, seq)
+    const removed: Link[] = []
+    for (let link: Link | null = first; link; link = link === last ? null : link.next) removed.push(link)
+    if (removed.at(-1) !== last) throw new Unplaceable(seq) // `to` comes before `from`
+    for (const link of removed) link.gone = true
+    if (first.before) first.before.next = last.next
+    else this.head = last.next
+    if (last.next) last.next.before = first.before
+  }
+
+  private remember(link: Link) {
+    const [series, n] = placeOfId(link.c.id)
+    const ofSeries = this.byId.get(series) ?? new Map<number, Link>()
+    this.byId.set(series, ofSeries.set(n, link))
+  }
+
+  private find(id: DrawnId, seq: number): Link {
+    const [series, n] = placeOfId(id)
+    const link = this.byId.get(series)?.get(n)
+    if (!link || link.gone) throw new Unplaceable(seq)
+    return link
+  }
+}
+
+/** The two parts of a drawn id; an edit's number is never a series, which is text. */
+function placeOfId(id: DrawnId): [string | number, number] {
+  return isUnanswered(id) ? [id.edit, id.k] : [id[0], id[1]]
 }

@@ -26,6 +26,8 @@ const functions = ref<FunctionSummary[]>([])
 const topics = ref<HelpTopicSummary[]>([])
 const open = ref<{ kind: 'function'; data: FunctionHelp } | { kind: 'topic'; data: HelpTopic } | null>(null)
 const loading = ref(false)
+/** This session has no guides yet: said in their place, instead of that none matches. */
+const notBuilt = ref(false)
 
 let generation = 0
 async function runSearch() {
@@ -38,6 +40,7 @@ async function runSearch() {
   if (mine !== generation) return // a newer search started before this one answered; drop the stale result
   functions.value = found === false ? [] : found
   topics.value = topicsFound === false ? [] : topicsFound
+  notBuilt.value = topicsFound === false && !!props.session.builtActions
   loading.value = false
 }
 watch(query, runSearch)
@@ -125,10 +128,11 @@ defineExpose({ focus, showTopic })
             </button>
           </li>
         </ul>
+        <p v-else-if="notBuilt" class="empty">{{ t('This is not in this build yet.') }}</p>
         <p v-else-if="!loading" class="empty">{{ t('No guide matches "{query}".', { query }) }}</p>
       </section>
 
-      <TransText tag="p" class="askHint" :text="t('Not finding it? Say {mention} in the chat.')"><template #mention><b>@ai</b></template></TransText>
+      <TransText v-if="!notBuilt" tag="p" class="askHint" :text="t('Not finding it? Say {mention} in the chat.')"><template #mention><b>@ai</b></template></TransText>
     </div>
   </div>
 </template>

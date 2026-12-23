@@ -78,6 +78,7 @@ export class ParagraphPlaces {
   /** The drawn characters `from` to `to`, both included, as stretches of the paragraphs they are in; breaks have none. */
   stretches(from: number, to: number): Stretch[] {
     return this.known.flatMap((p) => {
+      if (to < p.first || from > p.first + p.text.length) return [] // no stretch of it, seen without counting its text
       const scalars = scalarsOf(p.text)
       const first = Math.max(0, from - p.first)
       const end = Math.min(scalars.length, to + 1 - p.first)

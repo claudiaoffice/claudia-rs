@@ -27,10 +27,19 @@ window of Taiga #1048 is gone. The history is the third slice.
   with them the caret, stay too.
 - **U+FFFC** stands for a reference or an object in the drawn text, so it is taken out of typed and pasted text.
 - **Ctrl+Backspace and Ctrl+Delete** take a word, or a run of signs, with the spaces between it and the caret.
+- **A key that moves the caret, or the mouse, ends the stand-in:** from then on what the page reads is hers.
+- **Composed letters** (dead keys, input methods). The caret is read as the composition starts, and the page's caret counts
+  again only once the text is drawn afresh after it, which also gives the text the keyboard back. Before, "é" inside a word
+  went one place too far, and the next key was lost.
+- **Long texts.** A paste makes one edit per line and break and draws once. Several unsent edits are applied over a linked
+  text (`LinkedText`), and what is drawn is not made reactive character by character. Measured in Chromium on 2026-12-23
+  with paragraphs of 450 characters: pasting 200 of them takes about 0.4 to 0.7 s (27 s before), and a key in a text of 250
+  such paragraphs about 20 ms. In 650 of them a key takes about 90 ms, and pasting 400 at once 2 to 4 s.
 - **File ▸ Open…** inside a device's text opens on the device too (`onDevice` of `OpenDialog`).
 
 ## Assumptions and limits
 
+- Each pasted line and break is sent as a request of its own, one after the other, so a long paste is on its way for a while.
 - There is one style, body text. Every paragraph has it.
 - Undo is offered and says that it is not in this build yet.
 - The preview's own text is read-only: a click goes to the nearer end of the words it replaces.

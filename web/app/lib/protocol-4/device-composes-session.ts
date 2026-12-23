@@ -138,6 +138,13 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
     return this.state.me.role === 'viewer'
   }
 
+  /** Refuses a change to someone who may only look, and tells her so: nothing is drawn or sent. */
+  private refused(): boolean {
+    if (!this.device.me || !this.readOnly) return false
+    this.tellLookOnly()
+    return true
+  }
+
   tellLookOnly(): void {
     this.notice(lookOnlyWords(t), 'warning')
   }
@@ -190,10 +197,12 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
   }
 
   type(text: string): void {
+    if (this.refused()) return
     this.text.type(withoutPlaceholders(text))
   }
 
   newline(): undefined {
+    if (this.refused()) return
     this.text.enter()
   }
 
@@ -202,21 +211,25 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
   }
 
   replaceSelection(text: string): undefined {
+    if (this.refused()) return
     if (text) this.type(text)
     else if (!this.isCollapsed()) this.text.backspace()
   }
 
   cut(): string {
+    if (this.refused()) return ''
     const text = this.selectedText()
     if (text) this.text.backspace()
     return text
   }
 
   deleteBackward(word = false): void {
+    if (this.refused()) return
     this.text.backspace(word)
   }
 
   deleteForward(word = false): void {
+    if (this.refused()) return
     this.text.deleteForward(word)
   }
 

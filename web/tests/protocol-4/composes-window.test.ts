@@ -112,6 +112,25 @@ describe('the composes window on a device', () => {
     expect(state.notice).toBeNull()
   })
 
+  it('leaves the text as it is for someone who may only look, and tells her', async () => {
+    const { window, session, state, socket } = await opened()
+    session.device.me = { ...session.device.me!, role: 'viewer' }
+    const edits = [() => window.type('x'), () => window.newline(), () => window.paste('x'), () => window.replaceSelection('x'), () => window.cut(), () => window.deleteBackward(), () => window.deleteForward()]
+    for (const edit of edits) {
+      state.notice = null
+      void edit()
+      expect(state.notice).toMatchObject({ text: 'You can only look at this document.' })
+    }
+    expect(texts(window)).toEqual(['One', 'Two'])
+    expect(socket.last('replace_text')).toBeUndefined()
+  })
+
+  it('does not claim that no guide was found', async () => {
+    const { window, state } = await opened()
+    expect(await window.helpSearch('print')).toBe(false)
+    expect(state.notice).toBeNull()
+  })
+
   it('leaves Tab to the browser, and a pasted fence to be pasted as text', async () => {
     const { window, state } = await opened()
     expect(window.tab(false)).toBe(false)
