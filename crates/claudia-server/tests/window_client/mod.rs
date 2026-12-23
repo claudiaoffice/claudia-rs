@@ -168,6 +168,11 @@ impl Client {
                     let (code, reason) = frame.map_or((1005, String::new()), |CloseFrame { code, reason }| {
                         (code.into(), reason.to_string())
                     });
+                    // Reading on answers the close, as a browser does, until claudia lets go of the socket.
+                    let answered = async { while let Some(Ok(_)) = self.socket.next().await {} };
+                    tokio::time::timeout(PATIENCE, answered)
+                        .await
+                        .expect("claudia lets go once answered");
                     return Came::Closed(code, reason);
                 }
                 Some(Ok(_)) => {}

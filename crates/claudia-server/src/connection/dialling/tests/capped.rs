@@ -74,6 +74,21 @@ async fn met(counts: &mut watch::Receiver<KeptCounts>, met: u64) {
     timeout(Duration::from_secs(10), waited).await.unwrap().unwrap();
 }
 
+/// The other end reads the whole refusal, and the listener lets go once that end has closed: a connection dropped at once
+/// could take the closing with it.
+#[tokio::test]
+async fn a_refused_connection_is_let_go_once_the_other_end_closed() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let (mut other, taken) = tokio::join!(Other::open(&address), listener.accept());
+    // What it had sent already is read, and passed over.
+    other.hello(1).await;
+    let refusing = tokio::spawn(refuse(taken.unwrap().0));
+    assert_eq!(other.answer().await, refusal());
+    drop(other);
+    timeout(Duration::from_secs(10), refusing).await.unwrap().unwrap();
+}
+
 /// Must not break: E18.9. The key risk of Taiga #1131: anyone who reaches the listener opens connections without
 /// end, each held for the 5 s of its hello.
 #[tokio::test]
