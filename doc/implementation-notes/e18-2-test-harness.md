@@ -31,9 +31,10 @@ D3101, undecided until the owner agrees their text. It builds on #1043's branch 
   (`program::interrupted`). A kill ends it at once. It starts again on the same port and data folder, so that windows
   and, later, the other devices find it where it was; each start has a log of its own. On Linux each program ends
   with the test process (`tests/e2e/ends_with_parent.py`).
-- **Three systems**: the harness runs on Linux, Windows and macOS, and CI runs it on all three (the owner,
-  2026-12-19), each with `fail-fast` off. The only difference in the harness is the stop; paths come from `pathlib`,
-  ports from the program's log, and the seed's file keeps LF line endings everywhere (`.gitattributes`).
+- **Three systems**: the harness runs on Linux, Windows and macOS, and CI runs it on Linux and Windows, each
+  with `fail-fast` off. CI ran it on macOS too until 2026-12-23, when the owner took it out: we almost never got a
+  runner. The only difference in the harness is the stop; paths come from `pathlib`, ports from the program's log, and
+  the seed's file keeps LF line endings everywhere (`.gitattributes`).
   `tests/e2e/devices/README.md` says how to run it on each.
 - **A seed document** is a document's file put into a data folder before the program starts, as a person copies a
   claudia file; the program makes the rest of the folder. The one seed, `greeting`, has a deleted character and a

@@ -12,7 +12,7 @@ Tests that span crates and the UI; each crate keeps its own unit and integration
 | `conformance/` | The protocol's conformance suite, run against a server by URL |
 | `golden/`      | The golden files of import and export                         |
 
-`e2e/devices/` starts the Rust program `claudia` and runs on Linux, Windows and macOS, in CI on all three (job
+`e2e/devices/` starts the Rust program `claudia` and runs on Linux, Windows and macOS, in CI on the first two (job
 `devices`); its `README.md` says how to run it on each (Taiga #1049). The rest of `e2e/` was imported from
 `claudiaoffice/claudia` at commit 52af93e. It does not run yet: it still imports the Python packages of the source and
 starts its server, until the black-box task of E18.0 cuts those ties.

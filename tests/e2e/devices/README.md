@@ -33,7 +33,8 @@ configured here.
 
 ## Running it
 
-The harness runs on Linux, Windows and macOS, in CI on all three (the job `devices` of `.github/workflows/gate.yml`).
+The harness runs on Linux, Windows and macOS, in CI on Linux and Windows (the job `devices` of
+`.github/workflows/gate.yml`); on macOS it is run by hand.
 It needs Rust, Node 22 and [uv](https://docs.astral.sh/uv/). On Linux and macOS, from the top of the repository:
 
 ```bash
