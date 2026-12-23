@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::BufReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{BlobAddress, SealedLock, SealedStep, Store};
@@ -26,30 +26,47 @@ pub struct JsonLinesStore {
     guard: Guard,
     index: Index,
     /// How long the file is that the store vouches for: every line in it is whole and on the disk. What comes after,
-    /// a torn tail or what a failed write left, is cut off before the next write.
+    /// up to `end`, is a torn tail or what a failed write left, and is cut off before the next write.
     length: u64,
+    /// How long the store left the file, or found it at opening. A file of another length was changed by somebody else,
+    /// and is not written to (D3223).
+    end: u64,
+    /// The end of the last line the store vouches for, at most [`KNOWN_ENDING`] bytes, by which it knows its file.
+    ending: Vec<u8>,
     /// A flush failed: the store writes nothing more, as a flush retried may report success without the data. The line
     /// may still be in the system's cache, which a new store would read and write after: it is opened again only after
     /// the program restarts.
     failed: bool,
 }
 
+/// How many bytes of the last line the store compares before it writes: more than the line's CRC, which tells one line
+/// from another.
+const KNOWN_ENDING: u64 = 64;
+
 impl JsonLinesStore {
-    /// The store in the file at `file`, made with its first line if it does not exist, its saved session at
-    /// `session`. Reads every line once; passes over a torn last line, which only a crash leaves; deletes temporary
+    /// Makes a document's file at `file`, with its first line and no step, for [`JsonLinesStore::open`] to open; its
+    /// folder must exist. A crash can leave the first line cut short, which [`first_step`](crate::first_step) reads as a
+    /// file with no step.
+    ///
+    /// # Errors
+    ///
+    /// When something has the name already, which is left as it is: an [`Error::Io`] of the kind `AlreadyExists`; and
+    /// when the file cannot be written, which then may be left with no whole line.
+    pub fn make(file: &Path) -> Result<(), Error> {
+        durable::write_new(file, record::header(record::DOCUMENT).as_bytes())
+    }
+
+    /// The store in the file at `file`, which [`JsonLinesStore::make`] made, its saved session at `session`. Reads every line once; passes over a torn last line, which only a crash leaves; deletes temporary
     /// files a crash left; and compacts the file when its dead lines pass 1 MiB and a quarter of it.
     ///
     /// # Errors
     ///
-    /// When another store in this program has the file open; when the file cannot be read or made; when it is of a newer format,
+    /// When the file is missing, which is never made here, so that a document whose file is gone does not come back empty
+    /// (D3223); when another store in this program has it open; when it cannot be read; when it is of a newer format,
     /// which is then left as it is; when its first line is not this store's; when a line is damaged or a step or blob
     /// kept twice, which is refused, never repaired; and when the folder cannot be flushed after a compaction.
     pub fn open(file: impl Into<PathBuf>, session: impl Into<PathBuf>) -> Result<Self, Error> {
         let path = file.into();
-        durable::make_parent(&path)?;
-        if !path.try_exists().map_err(io_error(&path))? {
-            durable::write(&path, record::header(record::DOCUMENT).as_bytes())?;
-        }
         let guard = Guard::take(&path)?;
         let store = Self::open_as_it_is(path, session.into(), guard)?;
         if compact::is_worth_it(&store.index, store.length) && compact::compact(&store.path, &store.file, &store.index)?
@@ -71,6 +88,8 @@ impl JsonLinesStore {
         // Only now: a file this version refuses, such as one of a newer format, is left as it is with its own.
         durable::remove_temporary(&path)?;
         durable::remove_temporary(&session)?;
+        let known = scanned.length.min(KNOWN_ENDING);
+        let ending = durable::read_at(&file, scanned.length - known, known).map_err(io_error(&path))?;
         Ok(Self {
             path,
             session,
@@ -78,6 +97,8 @@ impl JsonLinesStore {
             guard,
             index: scanned.index,
             length: scanned.length,
+            end: scanned.end,
+            ending,
             failed: false,
         })
     }
@@ -96,23 +117,58 @@ impl JsonLinesStore {
                 path: self.path.clone(),
             });
         }
-        let on_disk = self.file.metadata().map_err(io_error(&self.path))?.len();
-        if on_disk < self.length {
-            return Err(self.corrupt("the file is shorter than the store wrote it"));
-        }
-        if on_disk > self.length {
+        self.check_unchanged()?;
+        if self.end > self.length {
             self.file.set_len(self.length).map_err(io_error(&self.path))?;
+            self.end = self.length;
         }
         let line = record::line(record);
-        durable::write_at(&self.file, &line, self.length).map_err(io_error(&self.path))?;
+        durable::write_at(&self.file, &line, self.length).map_err(|error| self.write_failed(error))?;
         self.file.sync_data().map_err(|error| self.flush_failed(error))?;
         let place = Place {
             offset: self.length,
             length: line.len() as u64,
         };
         self.length += place.length;
+        self.end = self.length;
+        self.ending = line[line
+            .len()
+            .saturating_sub(usize::try_from(KNOWN_ENDING).unwrap_or(usize::MAX))..]
+            .to_vec();
         self.index.add(record, place);
         Ok(())
+    }
+
+    /// Checks that the file is as this store left it, as a person or another program can reach it (D3223): as long, with
+    /// the same last line, and, where the system tells one file from another, still the one its path leads to. It
+    /// leaves a moment before the write in which the file can still change.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Changed`] when it is not; nothing is written, and nothing cut off.
+    fn check_unchanged(&self) -> Result<(), Error> {
+        let changed = || Error::Changed {
+            path: self.path.clone(),
+        };
+        let on_disk = self.file.metadata().map_err(io_error(&self.path))?.len();
+        if on_disk != self.end {
+            return Err(changed());
+        }
+        let known = self.ending.len() as u64;
+        let ending = durable::read_at(&self.file, self.length - known, known).map_err(io_error(&self.path))?;
+        if ending != self.ending || !durable::leads_to(&self.path, &self.file).map_err(io_error(&self.path))? {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    /// Keeps how long a write that failed with `error` left the file, as a full disk does, so that what it left is cut
+    /// off before the next one.
+    fn write_failed(&mut self, error: std::io::Error) -> Error {
+        if let Ok(left) = self.file.metadata() {
+            self.end = left.len();
+        }
+        io_error(&self.path)(error)
     }
 
     /// Refuses every write from now on, after a flush failed with `error`, and cuts off the line it left, if the system
@@ -247,20 +303,53 @@ mod tests {
 
     use super::*;
 
-    /// A failed flush cannot be caused without a file system that fails on purpose; what follows it can.
-    #[test]
-    fn a_failed_flush_cuts_off_its_line_and_refuses_every_write_after_it() {
-        let folder = std::env::temp_dir().join(format!("claudia-document-file-failed-{}", std::process::id()));
+    /// A new store in a folder of the test's own, which the test deletes.
+    fn new_store(test: &str) -> (PathBuf, JsonLinesStore) {
+        let folder = std::env::temp_dir().join(format!("claudia-document-file-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
-        let before = std::fs::read(folder.join("document.jsonl")).unwrap();
-        let step = SealedStep {
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("document.jsonl");
+        JsonLinesStore::make(&file).unwrap();
+        let store = JsonLinesStore::open(file, folder.join("session")).unwrap();
+        (folder, store)
+    }
+
+    fn step() -> SealedStep {
+        SealedStep {
             id: Dot {
                 opening: OpeningId::from_random(1),
                 counter: 1,
             },
             bytes: vec![1],
-        };
+        }
+    }
+
+    /// A write that failed part way, as a full disk leaves it, is cut off by the next write. It cannot be caused without
+    /// a file system that fails on purpose; what follows it can.
+    #[test]
+    fn what_a_failed_write_left_is_cut_off_before_the_next_write() {
+        let (folder, mut store) = new_store("failed-write");
+        let line = record::line(&Record::Step(step()));
+        let whole = [std::fs::read(folder.join("document.jsonl")).unwrap(), line.clone()].concat();
+        durable::write_at(
+            &store.file,
+            b"{\"t\":\"step\",\"id\":{\"o\":\"00000000000000",
+            store.length,
+        )
+        .unwrap();
+        let error = store.write_failed(std::io::Error::other("the disk is full"));
+        assert!(error.to_string().ends_with("the disk is full"));
+        store.append(step()).unwrap();
+        assert_eq!(std::fs::read(folder.join("document.jsonl")).unwrap(), whole);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A failed flush cannot be caused without a file system that fails on purpose; what follows it can.
+    #[test]
+    fn a_failed_flush_cuts_off_its_line_and_refuses_every_write_after_it() {
+        let (folder, mut store) = new_store("failed-flush");
+        let before = std::fs::read(folder.join("document.jsonl")).unwrap();
+        let step = step();
         let line = record::line(&Record::Step(step.clone()));
         durable::write_at(&store.file, &line, store.length).unwrap();
         let error = store.flush_failed(std::io::Error::other("the disk failed"));
