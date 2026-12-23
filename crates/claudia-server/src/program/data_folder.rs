@@ -337,6 +337,26 @@ mod tests {
         std::fs::remove_dir_all(&path).unwrap();
     }
 
+    /// What fits only the file before must be gone before the document is taken in, or it would be taken for the new
+    /// file's.
+    #[test]
+    fn a_document_is_not_taken_in_beside_what_cannot_be_forgotten() {
+        let path = std::env::temp_dir().join(format!("claudia-server-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let data = DataFolder::lock(&path).unwrap();
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        // A folder in the session's place cannot be removed as a file.
+        std::fs::create_dir_all(data.folder_of(id).join("session")).unwrap();
+        let refused = data.take_in_document(id, "Thesis");
+        let made = path.join(WORKING).join("Thesis.claudia").exists();
+        std::fs::remove_dir_all(&path).unwrap();
+        assert!(matches!(refused, Err(Error::Io { .. })), "{refused:?}");
+        assert!(!made);
+    }
+
     /// The names of documents reach no log through what is printed for debugging (coding standards §6).
     #[test]
     fn no_documents_name_is_in_what_debug_prints() {

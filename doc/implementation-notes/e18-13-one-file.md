@@ -18,6 +18,14 @@ architecture is `doc/notes/e18-13-architecture.md`, the decisions D3220–D3224.
 - Documents made before this are neither moved nor converted: the owner said the trial documents need not be (#1185).
 - The front page still shows a document's name, not its file's.
 
+## Mutants that survive
+
+`cargo mutants` on the changed files leaves these, each for a reason:
+
+- In `remove_folder` and `WorkingFolder::look`: they change only whether a line is written to the log.
+- Windows' `leads_to` in `claudia-document-file/src/durable.rs`: not built on Linux, where the run was.
+- `windows_channel`: looking at the folder once more than needed changes nothing for a document that is here.
+
 ## Until the next tasks
 
 - A file put into the working folder is a document from the next start on (#1210).

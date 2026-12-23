@@ -219,3 +219,43 @@ fn remove_if_empty(path: &Path) {
         tracing::warn!("a claudia file with nothing in it could not be removed");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{Dot, OpeningId};
+
+    use super::*;
+
+    /// A name that is taken only once the folder was listed, or that the file system holds for another's, is passed over
+    /// too; any other failure is said.
+    #[test]
+    fn a_name_taken_meanwhile_is_passed_over_and_another_failure_is_said() {
+        let path = std::env::temp_dir().join(format!("claudia-server-working-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let folder = WorkingFolder::lock(path.join("Claudia")).unwrap();
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        let taken = folder.path().join("Thesis.claudia");
+        let made = folder.make(id, "Thesis", |name| {
+            if name == "Thesis.claudia" {
+                std::fs::write(&taken, "Ana's own").unwrap();
+            }
+            Ok(())
+        });
+        assert_eq!(made.unwrap(), folder.path().join("Thesis 2.claudia"));
+        assert_eq!(std::fs::read(&taken).unwrap(), b"Ana's own");
+        // The folder goes away before the file is made.
+        let away = path.join("away");
+        let failed = folder.make(id, "Letter", |_| {
+            std::fs::rename(folder.path(), &away).map_err(io_error(&away))
+        });
+        std::fs::remove_dir_all(&path).unwrap();
+        // Windows does not rename a folder with an open file in it: then that is what failed.
+        assert!(
+            matches!(failed, Err(Error::Document(_) | Error::Io { .. })),
+            "{failed:?}"
+        );
+    }
+}

@@ -341,6 +341,16 @@ async fn must_not_break_a_create_that_did_not_finish_under_the_name_of_a_moved_f
     assert!(moved.join("session").exists() && moved.join("author.toml").exists());
 }
 
+/// Unfinished typing is never cleaned up, whatever else says that the document's create did not finish.
+#[tokio::test]
+async fn must_not_break_a_folder_with_unfinished_typing_is_never_removed() {
+    let scratch = Scratch::new("sweep-session");
+    let (folder, _) = crash(scratch.path(), &Crashed::AsItWasCreated);
+    std::fs::write(folder.join("session"), "typed and not finished").unwrap();
+    started(scratch.path()).stop().await;
+    assert!(folder.join("session").exists());
+}
+
 /// A file with nothing in it at all, under the name of a document that was here, is a person's copy that just begins.
 #[tokio::test]
 async fn must_not_break_a_file_being_put_back_as_claudia_starts_is_not_removed() {

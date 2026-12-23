@@ -119,3 +119,30 @@ fn create_not_finished(folder: &DocumentFolder, id: DocumentId) -> bool {
     let creating = id.creating_step().opening;
     creating != folder.opening() && folder.not_closed_cleanly().contains(&creating)
 }
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{AuthorId, OpeningId};
+
+    use super::*;
+
+    #[test]
+    fn the_name_given_is_the_documents_name_and_no_other_word_kept_in_the_step() {
+        let set = |register: &str, value: &str| Primitive::Set {
+            register: Key::of_document(register),
+            value: Some(Value::Text(value.to_owned())),
+            replaces: Vec::new(),
+        };
+        let given = |primitives| {
+            let mut peer = Replica::new(OpeningId::from_random(7));
+            let step = peer.create(AuthorId(7), 0, Primitives(primitives), &AllowAll);
+            name_given_in(&SealedStep::seal(step.unwrap()))
+        };
+        assert_eq!(
+            given(vec![set("author", "Ana"), set(NAME, "Thesis")]).as_deref(),
+            Some("Thesis")
+        );
+        assert_eq!(given(vec![set("author", "Ana")]), None);
+        assert_eq!(given(Vec::new()), None);
+    }
+}
