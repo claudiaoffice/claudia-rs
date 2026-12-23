@@ -25,12 +25,13 @@ copied to this project in web/.
 3. **Small commits.** About 500 changed lines per commit at most, each with a meaningful message.
 4. **The code is the documentation.** Every public item has a doc comment, and the API reference is generated from
    them (`cargo doc`). Design decisions go to the decision log (`doc/decisions/`), not into code comments; stories,
-   their tasks and their history live in Taiga.
+   their tasks, bugs and their history live in Taiga; reminders, postponed work and technical debt go into
+   `doc/open-points.md`.
 5. **Interfaces are versioned.** A change to a public interface (the protocol between the core and the UI, the
    protocol between peers, the document file) needs a new version and a changelog entry. The protocol version is part
    of the handshake.
 6. **Debt is looked for regularly.** The gate (`doc/coding-standards.md` §1) runs on every push and once a week. A
-   finding is fixed or recorded in Taiga.
+   finding is fixed or recorded: debt in `doc/open-points.md`, a bug as a Taiga issue.
 7. **The kernel stays pure.** `claudia-core` does no I/O (no files, network, clock or randomness of its own) and knows
    no app. Every crate it depends on is a decision.
 
@@ -86,12 +87,14 @@ Report on every point: done, or not applicable yet and why.
 | Import and export to the office formats work for the feature                                              | once the formats are ported (M10)  |
 | All desktop clients work with the latest core; web and desktop clients do not diverge in function         | once the shells are ported (M12)   |
 
-Until a point applies, the work it would cover is listed in Taiga, on the story of the milestone that brings it.
+Until a point applies, the work it would cover is listed in `doc/open-points.md`, with the milestone that brings it.
 
 ## Bugs, assumptions and notes
 
 - Report bugs you find with a size from 1 (huge) to 3 (small). Fix bugs that come from your own work; log the others
   as Taiga issues.
+- Put reminders, postponed work and technical debt into `doc/open-points.md`, each with when it matters; never make them
+  Taiga tasks.
 - List the assumptions you made about behaviour in the implementation note (`doc/implementation-notes/`) and as a
   comment on the story.
 - Behaviours and key shortcuts are defined centrally in the menu workbook, `doc/notes/claudia-menus.xlsx`.
@@ -101,7 +104,8 @@ Until a point applies, the work it would cover is listed in Taiga, on the story 
 
 A pull request is one idea, small enough to review in one sitting, with its tests, docs and changelog entry. When the
 owner accepts a feature, it is merged into `main` and pushed; then check the CI logs and fix the code until CI is green.
-When CI is green, agree with the owner on the backlog update: the story's status and its open points.
+When CI is green, agree with the owner on the backlog update: the story's status, and what goes from it into
+`doc/open-points.md`.
 
 Git identity: `claudia-guy`, `hello@claudia-office.de`.
 
