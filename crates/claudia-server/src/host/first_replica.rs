@@ -211,7 +211,7 @@ impl Awaiting {
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
             WindowRequest::Attach { channels, answer } => self.windows.wait(channels, answer),
-            // No window is attached, and there is no fingerprint yet: dropping the answer says so.
+            // No window is attached, and there is no document yet to tell of: dropping the answer says so.
             WindowRequest::Detach(_)
             | WindowRequest::ReplaceText { .. }
             | WindowRequest::Look { .. }
@@ -219,6 +219,7 @@ impl Awaiting {
             | WindowRequest::VersionVectorNow { .. }
             | WindowRequest::Select { .. }
             | WindowRequest::Branches { .. }
+            | WindowRequest::Overview { .. }
             | WindowRequest::DebugFingerprint { .. } => {}
         }
     }

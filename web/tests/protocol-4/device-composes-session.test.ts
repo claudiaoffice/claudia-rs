@@ -16,6 +16,7 @@ function device(features: WindowFeature[] = []) {
   const time = new ManualTime()
   const opening: DeviceOpening = {
     doc: 'typed',
+    name: 'Thesis',
     url: (doc) => `ws://device/api/docs/${doc}/ws`,
     user: 'Ana',
     password: '',
@@ -41,8 +42,8 @@ describe('a composes window on a claudia device', () => {
   it('[must not break: E18.2] connects, takes the welcome, and shows who is here and what they lock', async () => {
     const d = device()
     const session = await d.open({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }], created: true })
-    expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, locale: 'en' } })
-    expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
+    expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, name: 'Thesis', locale: 'en' } })
+    expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, name: 'Letter', me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
     expect(locksOf(session.state)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
   })
 
@@ -68,6 +69,23 @@ describe('a composes window on a claudia device', () => {
     d.sockets[0]!.refuse(1, 'not_found', 'There is no such document.')
     await expect(opening).rejects.toMatchObject({ code: 'not_found' })
     expect(d.sockets[0]!.closedWith).toBe(1000)
+  })
+
+  it.each(['bad_request', 'not_found'] as const)('says in its own words that no document has the name typed (%s)', async (code) => {
+    const d = device()
+    const answer = openOnDevice({ ...d.opening, create: false, doc: 'Thesis' })
+    d.sockets[0]!.open()
+    d.sockets[0]!.refuse(1, code, "not a document's id")
+    await expect(answer).rejects.toMatchObject({ code, message: 'There is no document “Thesis” here.' })
+  })
+
+  it('refuses a name of more than 200 characters before it asks the device', async () => {
+    const long = 'é'.repeat(201)
+    for (const names of [{ name: long }, { user: long }]) {
+      const d = device()
+      await expect(openOnDevice({ ...d.opening, ...names })).rejects.toMatchObject({ message: 'A name has at most 200 characters.' })
+      expect(d.sockets).toHaveLength(0)
+    }
   })
 
   it('refuses a device document of another app, and closes its socket', async () => {

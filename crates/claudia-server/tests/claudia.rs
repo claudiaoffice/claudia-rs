@@ -145,11 +145,34 @@ fn claudia_says_when_its_port_is_taken() {
     assert!(said.contains(&format!("cannot serve at 127.0.0.1:{port}")), "{said}");
 }
 
+/// E18.2: a person starts `claudia` with no flags; here only the ports are given, so that tests can run side by side. Its
+/// data folder is the system's place for a program's data, which this test points into its own folder.
 #[test]
-fn claudia_without_a_data_folder_says_what_is_missing() {
-    let output = Command::new(env!("CARGO_BIN_EXE_claudia")).output().unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8(output.stderr).unwrap().contains("--data"));
+fn claudia_keeps_its_data_in_the_systems_place_when_none_is_given() {
+    let scratch = Scratch::new("claudia-default-data");
+    let mut running = Running(
+        Command::new(env!("CARGO_BIN_EXE_claudia"))
+            .args(["--port", "0", "--listen", "127.0.0.1:0"])
+            .env("HOME", scratch.path())
+            .env("XDG_DATA_HOME", scratch.path().join("share"))
+            .env("APPDATA", scratch.path().join("roaming"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let says = log_lines(&mut running);
+    let keeping = said(&says, "keeping the documents").unwrap();
+    assert!(keeping.contains(&scratch.path().display().to_string()), "{keeping}");
+    let data = if cfg!(windows) {
+        scratch.path().join("roaming").join("claudia")
+    } else if cfg!(target_os = "macos") {
+        scratch.path().join("Library/Application Support/claudia")
+    } else {
+        scratch.path().join("share").join("claudia")
+    };
+    assert!(data.join("settings.toml").is_file());
 }
 
 /// With `--until-input-closes`, the program stops cleanly once its standard input closes, on every system: the stop a

@@ -35,3 +35,5 @@ channel serves as well, before the connections. Fable's second opinion (2026-12-
 could not open its document, waiting only for an attach, would have dropped a fingerprint asked first and then never
 answered the next window; #1043 now ends such a document host at once (D3093), and a test asks a fingerprint before
 the window.
+
+Extended, 2026-12-23, by D3099: the `Origin` is checked on every request that names one, not only a `WebSocket`'s.

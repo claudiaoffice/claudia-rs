@@ -31,3 +31,7 @@ Second opinion (Fable): agreed; the web must reconnect to the welcome's `doc`, w
 shared `intercom` file. Taiga #1042.
 
 Agreed by the owner on 2026-12-19, as written (decisions review).
+
+Superseded in part, 2026-12-23, by D3098: gone is that the welcome's `user` is always the settings' or `--author-name`'s;
+it is the name typed as the document was created here, if there is one. The hello's `name` and `user` are read when it creates
+(D3097). What stands: everything else.

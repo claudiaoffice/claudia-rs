@@ -116,15 +116,15 @@ export class ComposesWindow {
     readonly name: string,
   ) {}
 
-  /** Creates a composes document through the start page, as `name` asks, and returns its window. The device names the
-   *  document by the id of its creating step, not by `name` (D3074). */
+  /** Creates a composes document through the start page, as `name` asks, and returns its window. The document is
+   *  called `name` (D3097); its id is its creating step's (D3074). */
   static async create(window: HarnessWindow, name: string, label = 'her window'): Promise<ComposesWindow> {
     const requests = new AnsweredRequests(window)
     await window.page.goto(`${window.device.url}/?app=composes`)
     await signIn(window, name)
     await window.page.getByRole('button', { name: 'Create document' }).click()
     await waitForText(window)
-    return new ComposesWindow(window, requests, await window.page.locator('h1').innerText(), label)
+    return new ComposesWindow(window, requests, await shownDocument(window), label)
   }
 
   /** Opens the document `doc` through the start page and returns its window. */
@@ -336,7 +336,14 @@ async function signIn(window: HarnessWindow, doc: string): Promise<void> {
   await window.page.fill('input[name=password]', PASSWORD)
 }
 
+/** The id of the document `window` shows, which its title does not say (D3097). */
+export async function shownDocument(window: HarnessWindow): Promise<string> {
+  const id = await window.page.getByTestId('device-composes-window').getAttribute('data-document')
+  if (!id) throw new Error('the window shows no document')
+  return id
+}
+
 /** Waits until the window has opened its document and loaded its text. */
-async function waitForText(window: HarnessWindow): Promise<void> {
+export async function waitForText(window: HarnessWindow): Promise<void> {
   await window.page.waitForSelector('[data-testid=device-text][aria-busy=false]', { timeout: SHOW_MS })
 }

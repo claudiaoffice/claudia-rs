@@ -9,8 +9,10 @@ import { WindowSocket } from './window-socket'
 
 /** What the person typed to open or create a document. */
 export interface DeviceOpening {
-  /** The document's id as typed; a hello that creates ignores it, and the welcome's `doc` names the new one. */
+  /** The document's id; a hello that creates ignores it, and the welcome's `doc` names the new one. */
   doc: string
+  /** What a new document is called (D3097). */
+  name?: string
   /** The window socket's address for a document id. */
   url: (doc: string) => string
   user: string
@@ -20,6 +22,9 @@ export interface DeviceOpening {
   socket?: (url: string) => SocketLike
 }
 
+/** The longest name of a document or an author, in characters, as the device takes it (D3097). */
+const LONGEST_NAME = 200
+
 /** Open the document: the session, welcomed and open. The opening's socket stays the session's, so that the device sees
  *  one window come, not one that comes, goes and comes again. A refused hello, or a socket closed before the welcome,
  *  is thrown. */
@@ -27,12 +32,19 @@ export async function openOnDevice(
   opening: DeviceOpening,
   options: DeviceLinkOptions & { features?: WindowFeature[] } = {},
 ): Promise<DeviceComposesSession> {
+  const names = opening.create ? [opening.name ?? '', opening.user] : []
+  if (names.some((name) => [...name].length > LONGEST_NAME)) {
+    throw new Refused('bad_request', t('A name has at most {n} characters.', { n: LONGEST_NAME }))
+  }
   const first = socketOf(opening, opening.doc, opening.create === true)
   let welcome
   try {
     welcome = await first.connect()
   } catch (error) {
     first.abandon() // a hello refused by an answer leaves the socket open
+    // A name the list does not know was sent as an id, which it is not (`documentToOpen`), or names nothing here.
+    const unknown = !opening.create && error instanceof Refused && (error.code === 'bad_request' || error.code === 'not_found')
+    if (unknown) throw new Refused(error.code, t('There is no document “{name}” here.', { name: opening.doc }))
     throw error
   }
   if (welcome.app !== 'composes') {
@@ -49,7 +61,10 @@ export async function openOnDevice(
 
 function socketOf(opening: DeviceOpening, doc: string, create: boolean): WindowSocket {
   const hello: Hello = { protocol: 4, user: opening.user, password: opening.password }
-  if (create) hello.create = true
+  if (create) {
+    hello.create = true
+    if (opening.name !== undefined) hello.name = opening.name
+  }
   if (opening.locale !== undefined) hello.locale = opening.locale
   return new WindowSocket({ url: opening.url(doc), hello, socket: opening.socket })
 }

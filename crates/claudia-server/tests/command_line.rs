@@ -6,16 +6,15 @@ use clap::Parser;
 use claudia_server::program::CommandLine;
 
 #[test]
-fn only_the_data_folder_must_be_given() {
-    let line = CommandLine::try_parse_from(["claudia", "--data", "here"]).unwrap();
-    assert_eq!(line.data, PathBuf::from("here"));
+fn nothing_must_be_given() {
+    let line = CommandLine::try_parse_from(["claudia"]).unwrap();
+    assert_eq!(line.data, None);
     assert_eq!(line.port, 8765);
     assert_eq!(line.author_name, None);
     assert_eq!(line.devices, Vec::<String>::new());
     assert_eq!(line.listen, "127.0.0.1:8766".parse().unwrap());
     assert_eq!(line.web, None);
     assert!(!line.debug);
-    assert!(CommandLine::try_parse_from(["claudia"]).is_err());
 }
 
 #[test]
@@ -39,12 +38,19 @@ fn every_option_is_read() {
         "--debug",
     ])
     .unwrap();
+    assert_eq!(line.data, Some(PathBuf::from("here")));
     assert_eq!(line.listen, "0.0.0.0:9001".parse().unwrap());
     assert_eq!(line.port, 9000);
     assert_eq!(line.author_name.as_deref(), Some("Ann"));
     assert_eq!(line.devices, ["192.0.2.7:8765", "ben.local:8765"]);
     assert_eq!(line.web, Some(PathBuf::from("web/.output/public")));
     assert!(line.debug);
+}
+
+/// The debug route answers with the documents' content, so it never serves the default folder's.
+#[test]
+fn the_debug_route_is_refused_without_a_data_folder() {
+    assert!(CommandLine::try_parse_from(["claudia", "--debug"]).is_err());
 }
 
 #[test]

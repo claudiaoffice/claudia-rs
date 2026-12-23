@@ -1,7 +1,7 @@
 //! Creating a document (Taiga #1046): its creating step, which names it and main and holds the first paragraph break
 //! of its text (D3055, D3045); and the check, as a document opens, that its file holds the document its folder names.
 
-use claudia_core::replication::{AllowAll, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_core::replication::{AllowAll, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Value};
 use claudia_core::storage::Store;
 
 use super::DocumentHost;
@@ -10,6 +10,25 @@ use crate::program::{DocumentFolder, DocumentId};
 
 /// The name of the text the device's windows read and type in, in a compose (D3111).
 const TEXT: &str = "text";
+
+/// The register of the document that holds its name (D3097).
+const NAME: &str = "name";
+
+/// The names a person gives as they create a document, each empty when they give none.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct NewDocumentNames {
+    /// What the document is called, kept in the document, so that it travels with it (D3097).
+    pub document: String,
+    /// The author's name, kept beside the document on this device (D3098).
+    pub author: String,
+}
+
+impl std::fmt::Debug for NewDocumentNames {
+    /// Leaves the names out, so that they reach no log (coding standards §6).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewDocumentNames").finish_non_exhaustive()
+    }
+}
 
 /// The key of the text the device's windows read and type in (D3111).
 pub(crate) fn text() -> Key {
@@ -21,22 +40,38 @@ where
     S::Error: Send + Sync + 'static,
 {
     /// Creates the document in this document host's empty replica: makes its creating step, of the first paragraph
-    /// break of its text (D3045), by the device's author at `time`, in whole seconds since 1970 (D3055). Its dot is
+    /// break of its text (D3045) and its name `name`, if that is not empty (D3097), by the device's author at `time`, in
+    /// whole seconds since 1970 (D3055). Its dot is
     /// the document's id, as the opening that creates it makes no other dot first (D3110).
     ///
     /// # Errors
     ///
     /// When the replica holds a step already, or the store fails; then no step is made.
-    pub fn create(&mut self, time: u64) -> Result<(), Error> {
-        let first_break = Primitives(vec![Primitive::Insert {
+    pub fn create(&mut self, time: u64, name: &str) -> Result<(), Error> {
+        let mut primitives = vec![Primitive::Insert {
             sequence: text(),
             after: None,
             text: PARAGRAPH_BREAK.to_string(),
-        }]);
+        }];
+        if !name.is_empty() {
+            primitives.push(Primitive::Set {
+                register: Key::of_document(NAME),
+                value: Some(Value::Text(name.to_owned())),
+                replaces: Vec::new(),
+            });
+        }
         self.replica
-            .create(self.folder.author(), time, first_break, &AllowAll)
+            .create(self.folder.author(), time, Primitives(primitives), &AllowAll)
             .map_err(|error| Error::Document(Box::new(error)))?;
         Ok(())
+    }
+
+    /// What the document is called, on main (D3097); `None` when it has no name. Never log it (coding standards §6).
+    pub(crate) fn document_name(&self) -> Option<&str> {
+        match self.replica.content().registers().value(&Key::of_document(NAME)) {
+            Some(Value::Text(name)) => Some(name),
+            _ => None,
+        }
     }
 }
 

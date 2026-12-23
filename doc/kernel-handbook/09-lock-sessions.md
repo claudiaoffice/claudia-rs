@@ -144,7 +144,7 @@ the host's. When the caret leaves the locked text (a click, the arrow keys, typi
 session and claims the new place at once, so the lock moves with the caret.
 
 The times are whole seconds, set by the host (`Replica::set_lock_times`); the defaults are a first guess for experiment:
-idle 5 s, longest 120 s, pause 2 s. The longest time also says how old a claim may be and still refuse a step (chapter
+idle 2 s, longest 120 s, pause 2 s. The longest time also says how old a claim may be and still refuse a step (chapter
 8).
 
 ### Undo inside a session

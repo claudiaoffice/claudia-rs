@@ -30,17 +30,32 @@ const REPLICA: &str = "replica.toml";
 const OPENINGS: &str = "openings.toml";
 
 /// A document's folder, `<data>/documents/<id>/`, as one opening of its replica sees it.
-#[derive(Debug)]
 pub struct DocumentFolder {
     folder: PathBuf,
     /// The document's id, which names the folder, when it was opened by its id (D3110).
     id: Option<DocumentId>,
     author: AuthorId,
+    /// The author's name in this document, empty when they gave none. Never logged (coding standards §6).
+    author_name: String,
     /// The replica id, which keys this device's acknowledgements (D3162).
     replica: [u8; 8],
     opening: OpeningId,
     /// The openings not closed cleanly, as the file lists them.
     list: Vec<OpeningId>,
+}
+
+impl std::fmt::Debug for DocumentFolder {
+    /// Leaves the author's name out, so that it reaches no log (coding standards §6).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentFolder")
+            .field("folder", &self.folder)
+            .field("id", &self.id)
+            .field("author", &self.author)
+            .field("replica", &self.replica)
+            .field("opening", &self.opening)
+            .field("list", &self.list)
+            .finish_non_exhaustive()
+    }
 }
 
 impl DocumentFolder {
@@ -57,7 +72,7 @@ impl DocumentFolder {
 
     /// Opens the folder as [`open`](Self::open) does, with the random numbers `draw` gives.
     fn open_drawing(folder: PathBuf, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<Self, Error> {
-        let author = author(&folder.join(AUTHOR), draw)?;
+        let (author, author_name) = author(&folder.join(AUTHOR), "", draw)?;
         let list = list(&folder.join(OPENINGS))?;
         // An id on the list was used; 64 random bits meet one almost never, but never is the rule (D3074).
         let opening = loop {
@@ -71,6 +86,7 @@ impl DocumentFolder {
             folder,
             id: None,
             author,
+            author_name,
             replica,
             opening,
             list,
@@ -78,21 +94,22 @@ impl DocumentFolder {
     }
 
     /// Makes the folder of the new document `id` at `folder`, which must not exist, for the opening that creates the
-    /// document: the one of its creating step, whose dot is the id (D3055, D3110). Draws the author id and keeps it
-    /// before the store is first made (D3086); the list of openings not closed cleanly is empty.
+    /// document: the one of its creating step, whose dot is the id (D3055, D3110). Draws the author id and keeps it,
+    /// with the name `author_name` if it is not empty (D3098), before the store is first made (D3086); the list of openings not closed cleanly is empty.
     ///
     /// # Errors
     ///
     /// When the folder exists already, so that no document is ever created in another's folder; when it or the
     /// author file cannot be made, or the system gives no random numbers.
-    pub(crate) fn create(folder: PathBuf, id: DocumentId) -> Result<Self, Error> {
-        Self::create_drawing(folder, id, &mut random::draw)
+    pub(crate) fn create(folder: PathBuf, id: DocumentId, author_name: &str) -> Result<Self, Error> {
+        Self::create_drawing(folder, id, author_name, &mut random::draw)
     }
 
     /// Makes the folder as [`create`](Self::create) does, with the random numbers `draw` gives.
     fn create_drawing(
         folder: PathBuf,
         id: DocumentId,
+        author_name: &str,
         draw: &mut impl FnMut() -> Result<u64, Error>,
     ) -> Result<Self, Error> {
         let documents = folder.parent().unwrap_or(&folder);
@@ -101,8 +118,8 @@ impl DocumentFolder {
         std::fs::create_dir(&folder).map_err(io_error(&folder))?;
         let made = durable::sync_folder(documents)
             .map_err(io_error(documents))
-            .and_then(|()| author(&folder.join(AUTHOR), draw))
-            .and_then(|author| Ok((author, replica(&folder.join(REPLICA), draw)?)));
+            .and_then(|()| author(&folder.join(AUTHOR), author_name, draw))
+            .and_then(|(author, _)| Ok((author, replica(&folder.join(REPLICA), draw)?)));
         let (author, replica) = match made {
             Ok(made) => made,
             Err(error) => {
@@ -118,6 +135,7 @@ impl DocumentFolder {
             folder,
             id: Some(id),
             author,
+            author_name: author_name.to_owned(),
             replica,
             opening: id.creating_step().opening,
             list: Vec::new(),
@@ -144,6 +162,13 @@ impl DocumentFolder {
     #[must_use]
     pub fn author(&self) -> AuthorId {
         self.author
+    }
+
+    /// The name the author gave as they created the document here (D3098); `None` when they gave none, as in a document
+    /// that came from another device. Never log it (coding standards §6).
+    #[must_use]
+    pub fn author_name(&self) -> Option<&str> {
+        (!self.author_name.is_empty()).then_some(self.author_name.as_str())
     }
 
     /// The replica id of this device's replica of the document, the same at every opening, which keys its
@@ -241,11 +266,14 @@ impl DocumentFolder {
     }
 }
 
-/// The author file: the author id as 16 hexadecimal digits, as TOML's integers stop at 2⁶³.
+/// The author file: the author id as 16 hexadecimal digits, as TOML's integers stop at 2⁶³, and the author's name in
+/// this document, left out when they gave none (D3098).
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AuthorFile {
     author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    name: String,
 }
 
 /// The replica file: the replica id as 16 hexadecimal digits.
@@ -273,19 +301,24 @@ fn list(path: &Path) -> Result<Vec<OpeningId>, Error> {
         .collect()
 }
 
-/// The author id kept at `path`, or a new one, kept there before it is returned.
-fn author(path: &Path, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<AuthorId, Error> {
+/// The author id and name kept at `path`, or a new id with the name `new_name`, kept there before it is returned.
+fn author(
+    path: &Path,
+    new_name: &str,
+    draw: &mut impl FnMut() -> Result<u64, Error>,
+) -> Result<(AuthorId, String), Error> {
     if let Some(file) = versioned::read::<AuthorFile>(path)? {
-        return Ok(AuthorId(hex(path, &file.author)?));
+        return Ok((AuthorId(hex(path, &file.author)?), file.name));
     }
     let author = AuthorId(draw()?);
     versioned::write(
         path,
         &AuthorFile {
             author: hex_of(author.0.to_be_bytes()),
+            name: new_name.to_owned(),
         },
     )?;
-    Ok(author)
+    Ok((author, new_name.to_owned()))
 }
 
 /// The replica id kept at `path`, or a new one, kept there before it is returned.
@@ -368,7 +401,7 @@ mod tests {
             counter: 1,
         });
         let mut draw = || Err(Error::NoRandomness(getrandom::Error::UNSUPPORTED));
-        let refused = DocumentFolder::create_drawing(folder.join("document"), id, &mut draw);
+        let refused = DocumentFolder::create_drawing(folder.join("document"), id, "", &mut draw);
         let left = folder.join("document").exists();
         let _ = std::fs::remove_dir_all(&folder);
         assert!(matches!(refused, Err(Error::NoRandomness(_))));

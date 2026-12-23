@@ -13,8 +13,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
-    ConnectionKey, ConnectionRequest, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries, MainFingerprint,
-    PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock, WindowRequest,
+    ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries,
+    MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock,
+    WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -286,6 +287,52 @@ where
         answered.await.ok()
     }
 
+    /// What the list of documents says of each (D3099), the one changed last first; `None` for a document that did not
+    /// answer `within` that time, as one whose long file is still read, so that it holds up no other. A document that
+    /// could not be opened, whose store failed, or that has not come from another device yet, is left out. A document
+    /// host that ended, as after a panic, is started again. Names are in it: never log it (coding standards §6).
+    pub async fn overviews(&self, within: Duration) -> Vec<(DocumentId, Option<DocumentOverview>)> {
+        let deadline = tokio::time::Instant::now() + within;
+        let ids: Vec<_> = {
+            let documents = self.documents();
+            let opened = documents.iter().filter(|(_, document)| document.host.is_some());
+            opened.map(|(&id, _)| id).collect()
+        };
+        // Every document is asked before the first answer is waited for.
+        let mut asked = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(answered) = self.ask_overview(id).await {
+                asked.push((id, answered));
+            }
+        }
+        let mut overviews = Vec::with_capacity(asked.len());
+        for (id, answered) in asked {
+            match tokio::time::timeout_at(deadline, answered).await {
+                Ok(Ok(overview)) => overviews.push((id, Some(overview))),
+                // The question was dropped: the document could not be opened, or is not here yet.
+                Ok(Err(_)) => {}
+                Err(_) => overviews.push((id, None)),
+            }
+        }
+        // By id where two changed in the same second, so that the list does not jump.
+        overviews.sort_by_key(|(id, overview)| (std::cmp::Reverse(overview.as_ref().map(|known| known.changed)), *id));
+        overviews
+    }
+
+    /// Asks the document host of `id` for its overview, started again if it has ended; `None` when the document is
+    /// refused.
+    async fn ask_overview(&self, id: DocumentId) -> Option<oneshot::Receiver<DocumentOverview>> {
+        loop {
+            let (windows, ended) = self.windows_channel(id, NotHere::Refuse).ok()?;
+            let (answer, answered) = oneshot::channel();
+            if windows.send(WindowRequest::Overview { answer }).is_ok() {
+                return Some(answered);
+            }
+            // It has ended, and its watcher says so in a moment: then another is started.
+            wait_for_the_end(ended).await;
+        }
+    }
+
     /// The program run id of the document `id` (D3161): drawn the first time it is asked for in this run, the same
     /// afterwards.
     ///
@@ -377,6 +424,7 @@ where
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
         let clock = self.clock;
+        let first_replica = matches!(opening, HostOpening::FirstReplica);
         let open = move || opening.open(&data, id, open_store, clock.now());
         let requests = HostRequests {
             windows: windows_requests,
@@ -384,7 +432,7 @@ where
             presence: presence_requests,
             stopping: self.stopping.subscribe(),
         };
-        let task = if let HostOpening::FirstReplica = opening {
+        let task = if first_replica {
             let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
             tokio::spawn(host::serve_first_replica(
                 id.creating_step(),

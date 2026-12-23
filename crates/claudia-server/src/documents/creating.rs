@@ -8,7 +8,7 @@ use claudia_core::storage::Store;
 
 use super::{Documents, HostState, OpenStore};
 use crate::Error;
-use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput};
+use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput, NewDocumentNames};
 use crate::program::{DataFolder, DocumentId, random};
 
 /// Where new documents' ids come from, and when they are created: the system's, unless a test sets its own.
@@ -30,7 +30,7 @@ impl Default for Sources {
 }
 
 /// How a document host opens its document.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub(super) enum HostOpening {
     /// The document is in the data folder: its file is replayed.
     Existing,
@@ -40,6 +40,8 @@ pub(super) enum HostOpening {
         id: DocumentId,
         /// When it is created.
         time: u64,
+        /// The names the person gave.
+        names: NewDocumentNames,
     },
     /// The document is another device's, and its creating step has come from there (Taiga #1062): its folder is made,
     /// and its replica opened empty, to take the step in.
@@ -61,21 +63,24 @@ impl HostOpening {
     {
         match self {
             Self::Existing => DocumentHost::open(data.open_document(id)?, data.settings(), now, open_store),
-            Self::Create { id, time } => {
+            Self::Create { id, time, names } => {
                 let now = HostNow { wall_seconds: time };
-                in_a_new_folder(data, id, open_store, now, |host| host.create(time))
+                in_a_new_folder(data, id, &names.author, open_store, now, |host| {
+                    host.create(time, &names.document)
+                })
             }
-            Self::FirstReplica => in_a_new_folder(data, id, open_store, now, |_| Ok(())),
+            Self::FirstReplica => in_a_new_folder(data, id, "", open_store, now, |_| Ok(())),
         }
     }
 }
 
-/// Makes the folder of the new document `id` in `data`, opens it as any document opens (D3090) at `now`, and makes
+/// Makes the folder of the new document `id` in `data`, its author named `author_name` there (D3098), opens it as any document opens (D3090) at `now`, and makes
 /// in it what `make` makes. When that fails, the folder just made goes again, so that no folder is left with no
 /// document in it; one the call did not make is never touched.
 fn in_a_new_folder<S: Store>(
     data: &DataFolder,
     id: DocumentId,
+    author_name: &str,
     open_store: OpenStore<S>,
     now: HostNow,
     make: impl FnOnce(&mut DocumentHost<S>) -> Result<(), Error>,
@@ -83,7 +88,7 @@ fn in_a_new_folder<S: Store>(
 where
     S::Error: Send + Sync + 'static,
 {
-    let folder = data.create_document(id)?;
+    let folder = data.create_document(id, author_name)?;
     let path = folder.path().to_owned();
     let opened = DocumentHost::open(folder, data.settings(), now, open_store).and_then(|(mut host, output)| {
         make(&mut host)?;
@@ -100,7 +105,7 @@ impl<S: Store + Send + 'static> Documents<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Creates a new document, in a document host of its own that stays open until the program stops (D3091), and
+    /// Creates a new document with the names `names`, in a document host of its own that stays open until the program stops (D3091), and
     /// attaches a window to it: the window's `hello` with `create` (the design skeleton, §2.8). Its id is the dot of
     /// its creating step, drawn here (D3110).
     ///
@@ -111,8 +116,8 @@ where
     /// step cannot be made, which leaves nothing of it on the disk; [`Error::DocumentHostEnded`] when the document host
     /// ended before it answered, as when it panics as it creates: it is not started again, as the folder may hold no
     /// creating step (D3112).
-    pub async fn create(&self) -> Result<AttachedWindow, Error> {
-        let id = self.start_creating()?;
+    pub async fn create(&self, names: NewDocumentNames) -> Result<AttachedWindow, Error> {
+        let id = self.start_creating(names)?;
         self.attach(id, false).await
     }
 
@@ -136,7 +141,7 @@ where
     /// creating step's dot, which names the folder, is that opening's first (D3110). An id whose document host has not
     /// ended is drawn again (D3074); one that meets a folder on the disk only makes its document host fail at the
     /// folder, which it never touches.
-    fn start_creating(&self) -> Result<DocumentId, Error> {
+    fn start_creating(&self, names: NewDocumentNames) -> Result<DocumentId, Error> {
         let mut documents = self.documents();
         // Under the lock, so that `stop` waits for this document host too.
         if *self.stopping.borrow() {
@@ -151,7 +156,7 @@ where
             }
         };
         let time = self.clock.tells((self.creating.clock)());
-        self.start(&mut documents, id, HostOpening::Create { id, time });
+        self.start(&mut documents, id, HostOpening::Create { id, time, names });
         Ok(id)
     }
 }

@@ -14,9 +14,11 @@ mod window_client;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use claudia_server::host::{DocumentOverview, NewDocumentNames};
+use claudia_server::program::DocumentFolder;
 use common::Scratch;
 use serde_json::json;
-use window_client::{Client, LETTER, seed, serve};
+use window_client::{Client, LETTER, seed, serve, serve_once_free};
 
 #[tokio::test]
 async fn a_hello_is_welcomed_with_the_document_the_author_and_the_window() {
@@ -118,6 +120,66 @@ async fn a_hello_that_creates_is_welcomed_to_a_new_document_whatever_the_url_nam
     assert_eq!(opened["created"], json!(false));
 }
 
+/// The welcome to a window that creates a document with `hello`'s parameters at `address`.
+async fn created(address: &str, hello: serde_json::Value) -> serde_json::Value {
+    let mut window = Client::open(address, "new").await;
+    window.hello(hello).await;
+    window.frame().await["result"].clone()
+}
+
+/// Must not break: E18.2. The key risk of creating with names: what the person typed on the front page is theirs, so the
+/// document keeps its name and theirs, also after claudia was restarted, whoever says hello then (D3097, D3098).
+#[tokio::test]
+async fn must_not_break_a_document_keeps_the_names_typed_as_it_was_created_after_a_restart() {
+    let scratch = Scratch::new("window-names");
+    seed(scratch.path());
+    let (address, stop) = serve(scratch.path()).await;
+    let hello = json!({"create": true, "user": " Cleo ", "name": " Thesis "});
+    let welcome = created(&address, hello).await;
+    assert_eq!((&welcome["name"], &welcome["user"]), (&json!("Thesis"), &json!("Cleo")));
+    let doc = welcome["doc"].as_str().unwrap().to_owned();
+    drop(stop);
+    let (address, _stop) = serve_once_free(scratch.path()).await;
+    let (_window, again) = Client::welcomed(&address, &doc).await;
+    assert_eq!((&again["name"], &again["user"]), (&json!("Thesis"), &json!("Cleo")));
+    let (_window, other) = Client::welcomed(&address, LETTER).await;
+    assert_eq!(
+        (&other["name"], &other["user"]),
+        (&json!(""), &json!("Ana")),
+        "a document with no names of its own: the settings' author"
+    );
+}
+
+#[tokio::test]
+async fn a_document_created_without_names_has_none_and_the_settings_author() {
+    let scratch = Scratch::new("window-no-names");
+    seed(scratch.path());
+    let (address, _stop) = serve(scratch.path()).await;
+    let welcome = created(&address, json!({"create": true, "user": " ", "name": "  "})).await;
+    assert_eq!((&welcome["name"], &welcome["user"]), (&json!(""), &json!("Ana")));
+}
+
+#[tokio::test]
+async fn a_name_longer_than_200_characters_is_refused_and_creates_nothing() {
+    let scratch = Scratch::new("window-long-names");
+    seed(scratch.path());
+    let (address, _stop) = serve(scratch.path()).await;
+    let longest = "ü".repeat(200);
+    let welcome = created(&address, json!({"create": true, "user": longest, "name": longest})).await;
+    assert_eq!((&welcome["name"], &welcome["user"]), (&json!(longest), &json!(longest)));
+    for field in ["user", "name"] {
+        let mut window = Client::open(&address, "new").await;
+        window.hello(json!({"create": true, field: "ü".repeat(201)})).await;
+        let (code, frames) = window.closed().await;
+        assert_eq!(
+            (code, &frames[0]["error"]["code"]),
+            (4400, &json!("bad_request")),
+            "{field}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(scratch.path().join("documents")).unwrap().count(), 2);
+}
+
 #[tokio::test]
 async fn a_window_is_told_of_the_other_windows_of_its_author() {
     let scratch = Scratch::new("window-people");
@@ -170,4 +232,34 @@ async fn a_binary_first_frame_is_refused_with_4400() {
     let (code, frames) = window.closed().await;
     assert_eq!(code, 4400);
     assert_eq!(frames[0]["error"]["code"], json!("bad_request"));
+}
+
+/// Must not break: E18.2. The key risk of names in memory: a `{:?}` in a log line would write a person's own words into
+/// it (coding standards §6).
+#[test]
+fn must_not_break_no_name_is_in_what_debug_prints() {
+    let scratch = Scratch::new("handshake-debug");
+    let names = NewDocumentNames {
+        document: "Thesis".to_owned(),
+        author: "Cleo".to_owned(),
+    };
+    let overview = DocumentOverview {
+        name: Some("Thesis".to_owned()),
+        changed: 7,
+        windows: 1,
+    };
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    std::fs::write(
+        scratch.path().join("author.toml"),
+        "format = 1\nauthor = \"0000000000000007\"\nname = \"Cleo\"\n",
+    )
+    .unwrap();
+    let folder = DocumentFolder::open(scratch.path()).unwrap();
+    assert_eq!(folder.author_name(), Some("Cleo"));
+    let printed = format!("{names:?} {overview:?} {folder:?}");
+    assert!(!printed.contains("Thesis") && !printed.contains("Cleo"), "{printed}");
+    // The rest is there, so that a log can still tell what it was.
+    for told in ["NewDocumentNames", "changed: 7", "DocumentFolder", "opening: "] {
+        assert!(printed.contains(told), "{told} in {printed}");
+    }
 }

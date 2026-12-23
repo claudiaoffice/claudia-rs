@@ -51,3 +51,5 @@ Superseded in part, 2026-12-19, by D3110: gone is "its form is Taiga #1046's"; `
 
 Amended, 2026-12-20, by D3183 (the owner's answer to the design skeleton's Q5, 2026-12-18): the folder also holds
 `place.toml`, where the author works.
+
+Extended, 2026-12-23, by D3098: `author.toml` also holds the author's `name` in the document, if they gave one.

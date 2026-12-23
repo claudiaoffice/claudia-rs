@@ -10,6 +10,10 @@ use super::close::Close;
 use super::dispatch::error;
 use super::frames;
 use crate::Error;
+use crate::host::NewDocumentNames;
+
+/// The most characters a name given as a document is created may have (D3097).
+const LONGEST_NAME: usize = 200;
 
 /// A hello refused: the answer to it, and how the window closes then.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +63,22 @@ pub(super) fn read(text: &str) -> Result<(RequestId, Hello), HelloRefused> {
     }
     let hello = serde_json::from_value(request.params).map_err(|error| HelloRefused::bad(id, error.to_string()))?;
     Ok((request.id, hello))
+}
+
+/// The names `hello`, the request `id`, gives the document it creates, without the white space around them.
+pub(super) fn new_document_names(id: &RequestId, hello: &Hello) -> Result<NewDocumentNames, HelloRefused> {
+    let named = |what: &str, name: &str| {
+        let name = name.trim();
+        if name.chars().count() > LONGEST_NAME {
+            let message = format!("{what} is longer than {LONGEST_NAME} characters");
+            return Err(HelloRefused::bad(Some(id.clone()), message));
+        }
+        Ok(name.to_owned())
+    };
+    Ok(NewDocumentNames {
+        document: named("the document's name", hello.name.as_deref().unwrap_or_default())?,
+        author: named("the user's name", &hello.user.0)?,
+    })
 }
 
 /// The hello `id` refused because its document could not be opened, as `failed` says.

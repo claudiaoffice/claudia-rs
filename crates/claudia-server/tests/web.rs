@@ -71,10 +71,13 @@ async fn the_web_build_is_served_at_the_root() {
 }
 
 #[tokio::test]
-async fn without_a_web_build_nothing_is_served_at_the_root() {
+async fn without_a_web_build_the_root_says_how_to_make_one() {
     let scratch = Scratch::new("web-none");
     let (address, _stop) = serve(&scratch, None).await;
-    assert_eq!(get(&address, "/").await.0, "HTTP/1.1 404 Not Found");
+    let (status, body) = get(&address, "/").await;
+    assert_eq!(status, "HTTP/1.1 404 Not Found");
+    assert!(body.contains("npm run build"), "{body}");
+    assert_eq!(get(&address, "/admin").await.1, "");
 }
 
 #[tokio::test]
