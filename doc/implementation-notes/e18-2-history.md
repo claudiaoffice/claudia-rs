@@ -38,7 +38,7 @@ the second letter replaced the first. The comparison now takes the places as the
 ## Assumptions and limits
 
 - A paste gives a line for each paragraph and one for each break between them, as each is a step (D3121). Two hundred pasted
-  paragraphs are about 400 lines.
+  paragraphs are about 400 lines. The owner chose to keep it so (2026-12-23).
 - A line tells what is left at the end of the lock session, not each key: letters typed and deleted again are not in it.
 - A time is that of the end of the lock session, by the clock of the device that made the step.
 - The words are cut after 40 code points, which can split an emoji made of several.
