@@ -5,11 +5,11 @@
 
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{AuthorId, OpeningId};
+use claudia_core::replication::{AuthorId, Dot, OpeningId};
 use serde::{Deserialize, Serialize};
 
 use super::place::{AuthorPlace, PLACE};
-use super::{DocumentId, random, versioned};
+use super::{DocumentId, DotText, random, versioned};
 use crate::Error;
 use crate::error::io_error;
 
@@ -232,6 +232,59 @@ impl DocumentFolder {
         place.write(&self.folder.join(PLACE))
     }
 
+    /// The last step in the document's file as this device last had it (D3227); `None` when none is kept.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read, or is not what this program writes.
+    pub(crate) fn last_step(&self) -> Result<Option<Dot>, Error> {
+        let path = self.folder.join(FILE);
+        let kept = versioned::read::<FileFile>(&path)?.and_then(|file| file.last_step);
+        kept.map(|text| {
+            text.parse().map(DocumentId::creating_step).map_err(|_| Error::Corrupt {
+                path,
+                reason: "not a step's id".to_owned(),
+            })
+        })
+        .transpose()
+    }
+
+    /// Keeps `last` as the last step in the document's file. A folder that names no file, as a test's own, keeps none.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read or written.
+    pub(crate) fn keep_last_step(&self, last: Dot) -> Result<(), Error> {
+        let path = self.folder.join(FILE);
+        let last = Some(DotText(last).to_string());
+        match versioned::read::<FileFile>(&path)? {
+            Some(file) if file.last_step != last => versioned::write(
+                &path,
+                &FileFile {
+                    last_step: last,
+                    ..file
+                },
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    /// Draws the replica id anew, as the document's file went back in time: the old one vouched for steps the file no
+    /// longer has (D3227).
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written, or the system gives no random numbers.
+    pub(crate) fn draw_replica_anew(&mut self) -> Result<(), Error> {
+        let path = self.folder.join(REPLICA);
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io_error(&path)(error)),
+            _ => {}
+        }
+        self.replica = replica(&path, &mut random::draw)?;
+        Ok(())
+    }
+
     /// Writes `list` as the list, and keeps it once it is on the disk.
     fn keep(&mut self, list: Vec<OpeningId>) -> Result<(), Error> {
         write_list(&self.folder.join(OPENINGS), &list)?;
@@ -261,14 +314,32 @@ pub(super) fn has_session(folder: &Path) -> bool {
 ///
 /// When it cannot be written, or the one kept cannot be read or is of a newer format, which is left as it is.
 pub(super) fn keep_file_name(folder: &Path, name: &str) -> Result<(), Error> {
-    if file_name(folder)?.as_deref() == Some(name) {
+    let kept = versioned::read::<FileFile>(&folder.join(FILE))?;
+    if kept.as_ref().is_some_and(|file| file.name == name) {
         return Ok(());
     }
-    versioned::write(&folder.join(FILE), &FileFile { name: name.to_owned() })
+    let file = FileFile {
+        name: name.to_owned(),
+        last_step: kept.and_then(|file| file.last_step),
+    };
+    versioned::write(&folder.join(FILE), &file)
+}
+
+/// Keeps, in the document's folder `folder`, that the document has met another device: its file came from elsewhere, where
+/// somebody may go on writing in it (D3226).
+///
+/// # Errors
+///
+/// When the author's place cannot be read or written.
+pub(super) fn keep_that_it_came_from_elsewhere(folder: &Path) -> Result<(), Error> {
+    let path = folder.join(PLACE);
+    let mut place = AuthorPlace::read(&path)?;
+    place.has_met = true;
+    place.write(&path)
 }
 
 /// Forgets, in the document's folder `folder`, what fits only the document's file that was here before: where the
-/// author works, the saved session and the replica id; and, on the list of openings not closed cleanly, the one that made
+/// author works, the saved session, the replica id and the file's name; and, on the list of openings not closed cleanly, the one that made
 /// the creating step of the document `id`, which would say that its create did not finish (D3112). The document is
 /// fetched from another device anew (D3220). The author stays, and so do the other openings.
 ///
@@ -276,7 +347,7 @@ pub(super) fn keep_file_name(folder: &Path, name: &str) -> Result<(), Error> {
 ///
 /// When a file cannot be removed, or the list cannot be read or written.
 pub(super) fn forget_the_file_before(folder: &Path, id: DocumentId) -> Result<(), Error> {
-    for path in [PLACE, SESSION, REPLICA].map(|name| folder.join(name)) {
+    for path in [PLACE, SESSION, REPLICA, FILE].map(|name| folder.join(name)) {
         match std::fs::remove_file(&path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io_error(&path)(error)),
             _ => {}
@@ -330,6 +401,9 @@ fn write_list(path: &Path, openings: &[OpeningId]) -> Result<(), Error> {
 #[serde(deny_unknown_fields)]
 struct FileFile {
     name: String,
+    /// The last step in the file as this device last had it, by which a file that went back in time is known (D3227).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_step: Option<String>,
 }
 
 /// The author file: the author id as 16 hexadecimal digits, as TOML's integers stop at 2⁶³, and the author's name in

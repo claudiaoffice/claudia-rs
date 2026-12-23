@@ -94,6 +94,11 @@ impl Device {
         open(folder.file(), folder.session()).session().unwrap()
     }
 
+    /// The document's file, which a person may copy, and put back later.
+    pub(crate) fn file(&self) -> PathBuf {
+        document_folder(self.scratch.path()).unwrap().file()
+    }
+
     /// Puts `sealed` in place of the saved session, as a version of another format left it, while the device is
     /// stopped or killed.
     pub(crate) fn save_session(&self, sealed: &[u8]) {

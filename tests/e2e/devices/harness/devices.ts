@@ -87,10 +87,9 @@ export class HarnessDevice {
     return readdirSync(this.workingFolder).filter((name) => !name.startsWith('.')).sort()
   }
 
-  /** Copies the file of the document `doc` from `other`'s working folder into its own, before it starts, as a person
-   *  copies a claudia file: the program makes the rest (D3074, D3220). */
+  /** Copies the file of the document `doc` from `other`'s working folder into its own, as a person copies a claudia file,
+   *  before it starts or while it runs: the program makes the rest (D3074, D3220, D3225). */
   copyDocumentFrom(other: HarnessDevice, doc: string): void {
-    if (this.process) throw new Error(`${this.name} runs: copy a document before it starts`)
     // A document's id is its first step's: the opening's 16 hex digits and the counter, in the file's second line (D3110).
     const [opening = '', counter = ''] = doc.split('-')
     const first = `"id":{"o":"${opening}","n":${counter}}`

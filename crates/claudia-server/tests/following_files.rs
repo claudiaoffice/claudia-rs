@@ -1,0 +1,360 @@
+//! The documents follow the files of the working folder while the program runs (Taiga #1210, D3225–D3227): a file a person
+//! puts into it, renames, takes out or replaces by yesterday's backup.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudia_server::Error;
+use claudia_server::documents::Documents;
+use claudia_server::host::{AttachedWindow, NewDocumentNames, RequestToken, TextEdit, WindowEvent, WindowGone};
+use claudia_server::program::{DataFolder, DocumentId};
+use common::Scratch;
+
+/// Longer than a file must stay the same before it counts (D3225).
+const SETTLED: Duration = Duration::from_millis(1100);
+
+/// The documents of the data folder at `data`, opened as the program opens them at its start.
+fn started(data: &Path) -> Documents {
+    let documents = Documents::new(DataFolder::lock(data).unwrap());
+    documents.open_all().unwrap();
+    documents
+}
+
+/// Looks at the working folder, and again once what came has settled.
+async fn looked(documents: &Documents) {
+    documents.look_again().await.unwrap();
+    tokio::time::sleep(SETTLED).await;
+    documents.look_again().await.unwrap();
+}
+
+/// Creates "Thesis" with `text` typed in it, and returns its window, still typing.
+async fn typed(documents: &Documents, text: &str) -> AttachedWindow {
+    let names = NewDocumentNames {
+        document: "Thesis".to_owned(),
+        author: "Ana".to_owned(),
+    };
+    let window = documents.create(names).await.unwrap();
+    type_at_the_head(&window, text).await;
+    window
+}
+
+async fn type_at_the_head(window: &AttachedWindow, text: &str) {
+    let edit = TextEdit {
+        after: None,
+        remove: None,
+        text: text.to_owned(),
+    };
+    window.replace_text(RequestToken("1".to_owned()), edit).await.unwrap();
+}
+
+/// The text a window attached now is shown.
+async fn text_of(documents: &Documents, id: DocumentId) -> String {
+    let window = documents.attach_window(id).await.unwrap();
+    let text = window.shown_text().await.unwrap();
+    let chunks = text.paragraphs.iter().flat_map(|paragraph| &paragraph.chunks);
+    chunks.map(|chunk| chunk.text.as_str()).collect()
+}
+
+/// The names in the front page's list, `None` for a document that did not say its name.
+async fn listed(documents: &Documents) -> Vec<Option<String>> {
+    let overviews = documents.overviews(Duration::from_secs(5)).await;
+    overviews
+        .into_iter()
+        .map(|(_, overview)| overview.and_then(|known| known.name))
+        .collect()
+}
+
+/// Why `window` was let go, once it was.
+async fn why_let_go(window: &mut AttachedWindow) -> WindowGone {
+    let ended = async { while window.next_event().await.is_some() {} };
+    tokio::time::timeout(Duration::from_secs(5), ended).await.unwrap();
+    window.why_gone().await
+}
+
+fn working(data: &Path) -> PathBuf {
+    data.join("Claudia")
+}
+
+fn thesis(data: &Path) -> PathBuf {
+    working(data).join("Thesis.claudia")
+}
+
+/// Ana's document "Thesis", closed: her data folder, its id and its file.
+async fn anas(scratch: &Scratch, text: &str) -> (PathBuf, DocumentId) {
+    let data = scratch.path().join("ana");
+    let ana = started(&data);
+    let id = typed(&ana, text).await.document();
+    ana.stop().await;
+    (data, id)
+}
+
+/// Must not break: E18.13. The key risk of the story: Ben puts Ana's file into his folder, and it is not the document.
+#[tokio::test]
+async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_history() {
+    let scratch = Scratch::new("follow-put");
+    let (ana, id) = anas(&scratch, "Hello world").await;
+    let ben = started(&scratch.path().join("ben"));
+    let mut opened = ben.opened();
+    assert_eq!(listed(&ben).await, []);
+    std::fs::copy(
+        thesis(&ana),
+        working(&scratch.path().join("ben")).join("From Ana.claudia"),
+    )
+    .unwrap();
+    looked(&ben).await;
+    assert_eq!(opened.recv().await, Some(id), "the diallers are told of it");
+    assert_eq!(listed(&ben).await, [Some("Thesis".to_owned())]);
+    assert_eq!(text_of(&ben, id).await, "Hello world");
+    let mut window = ben.attach_window(id).await.unwrap();
+    assert!(window.history_lines(10).await.unwrap().len() >= 2);
+    // Somebody may go on writing in the original: Ben is on a branch of his own until he meets another device (D3226).
+    if !window.welcome().apart {
+        let apart = async {
+            while !matches!(
+                window.next_event().await.unwrap(),
+                WindowEvent::Connected { apart: true, .. }
+            ) {}
+        };
+        tokio::time::timeout(Duration::from_secs(5), apart).await.unwrap();
+    }
+    ben.stop().await;
+}
+
+/// Must not break: E18.13. A copy that is still being made, or that stalled, must not be opened half-way: a write would
+/// damage it.
+#[tokio::test]
+async fn must_not_break_a_file_still_being_copied_is_not_opened() {
+    let scratch = Scratch::new("follow-half");
+    let (ana, id) = anas(&scratch, "Hello world").await;
+    let whole = std::fs::read(thesis(&ana)).unwrap();
+    let ben = started(&scratch.path().join("ben"));
+    let copy = thesis(&scratch.path().join("ben"));
+    // Its first steps are there, and half a line.
+    std::fs::write(&copy, &whole[..whole.len() - 10]).unwrap();
+    looked(&ben).await;
+    assert!(matches!(ben.attach_window(id).await, Err(Error::NoSuchDocument)));
+    assert_eq!(
+        std::fs::read(&copy).unwrap(),
+        whole[..whole.len() - 10],
+        "left as it is"
+    );
+    std::fs::write(&copy, &whole).unwrap();
+    ben.look_again().await.unwrap();
+    assert!(
+        matches!(ben.attach_window(id).await, Err(Error::NoSuchDocument)),
+        "it may still change"
+    );
+    looked(&ben).await;
+    assert_eq!(text_of(&ben, id).await, "Hello world");
+    ben.stop().await;
+}
+
+/// What claudia writes itself is no change from outside: a window stays open while its document is saved.
+#[tokio::test]
+async fn a_document_that_claudia_writes_stays_open() {
+    let scratch = Scratch::new("follow-own");
+    let ana = started(scratch.path());
+    let mut window = typed(&ana, "Hello").await;
+    looked(&ana).await;
+    // Ends the typing, which writes the file.
+    window.shown_text().await.unwrap();
+    looked(&ana).await;
+    type_at_the_head(&window, "Oh ").await;
+    while window.event_now().is_some() {}
+    let gone = tokio::time::timeout(Duration::from_millis(50), window.why_gone()).await;
+    assert!(gone.is_err(), "still open");
+    ana.stop().await;
+}
+
+/// Must not break: E18.13. A person renames the file while they type: it is the same document, by the same name, open again
+/// at once, and nothing typed is lost.
+#[tokio::test]
+async fn must_not_break_a_file_renamed_while_typing_stays_the_document_with_every_word() {
+    let scratch = Scratch::new("follow-renamed");
+    let ana = started(scratch.path());
+    let mut window = typed(&ana, "Hello world").await;
+    let id = window.document();
+    // What claudia wrote as the typing began is known by now.
+    ana.look_again().await.unwrap();
+    std::fs::rename(thesis(scratch.path()), working(scratch.path()).join("Old.claudia")).unwrap();
+    // One look is enough: it is the same file.
+    ana.look_again().await.unwrap();
+    assert_eq!(
+        why_let_go(&mut window).await,
+        WindowGone::HostEnded,
+        "it connects again"
+    );
+    assert_eq!(text_of(&ana, id).await, "Hello world");
+    assert_eq!(listed(&ana).await, [Some("Thesis".to_owned())]);
+    let window = ana.attach_window(id).await.unwrap();
+    type_at_the_head(&window, "Oh ").await;
+    ana.stop().await;
+    assert!(!thesis(scratch.path()).exists(), "none is made under the old name");
+}
+
+/// A file taken out leaves the list, and a window left open on it does not bring it back; put back, it opens again.
+#[tokio::test]
+async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
+    let scratch = Scratch::new("follow-gone");
+    let ana = started(scratch.path()).with_first_replicas(Duration::from_millis(100));
+    let mut window = typed(&ana, "Hello world").await;
+    let id = window.document();
+    let away = scratch.path().join("away");
+    std::fs::rename(thesis(scratch.path()), &away).unwrap();
+    // Not at the first look, which may fall in the middle of a rename.
+    ana.look_again().await.unwrap();
+    ana.look_again().await.unwrap();
+    assert_eq!(why_let_go(&mut window).await, WindowGone::FileGone);
+    assert_eq!(listed(&ana).await, []);
+    assert!(matches!(ana.attach_window(id).await, Err(Error::NoSuchDocument)));
+    std::fs::rename(&away, thesis(scratch.path())).unwrap();
+    looked(&ana).await;
+    assert_eq!(
+        text_of(&ana, id).await,
+        "Hello world",
+        "what was not finished is still there"
+    );
+    ana.stop().await;
+}
+
+/// A write to a file somebody moved is refused, but closes the document only until the file is found again.
+#[tokio::test]
+async fn a_write_refused_as_the_file_was_moved_does_not_close_the_document_for_good() {
+    let scratch = Scratch::new("follow-refused");
+    let ana = started(scratch.path());
+    let mut window = typed(&ana, "Hello world").await;
+    let id = window.document();
+    std::fs::rename(thesis(scratch.path()), working(scratch.path()).join("Old.claudia")).unwrap();
+    // Ending the typing writes to the file, which is not there.
+    let _ = window.shown_text().await;
+    assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+    // Renamed right after claudia wrote to it, it settles like a file that is new.
+    looked(&ana).await;
+    assert_eq!(text_of(&ana, id).await, "Hello world");
+    ana.stop().await;
+}
+
+/// The files this device keeps beside the document `id` in the data folder `data`.
+fn beside(data: &Path, id: DocumentId, file: &str) -> PathBuf {
+    data.join("documents").join(id.to_string()).join(file)
+}
+
+/// Must not break: E18.13. Ana puts yesterday's backup back, claudia running or not: she sees yesterday's text, types on,
+/// and nothing she had beside the newer file gets into it.
+#[tokio::test]
+async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
+    for running in [true, false] {
+        let scratch = Scratch::new(&format!("follow-backup-{running}"));
+        let (data, id) = anas(&scratch, "Hello").await;
+        let backup = scratch.path().join("backup");
+        std::fs::copy(thesis(&data), &backup).unwrap();
+        let ana = started(&data);
+        let window = ana.attach_window(id).await.unwrap();
+        type_at_the_head(&window, "Well. ").await;
+        window.shown_text().await.unwrap();
+        // And typing that is not finished.
+        type_at_the_head(&window, "Oh. ").await;
+        let replica = std::fs::read(beside(&data, id, "replica.toml")).unwrap();
+        let ana = if running {
+            std::fs::copy(&backup, thesis(&data)).unwrap();
+            looked(&ana).await;
+            ana
+        } else {
+            ana.stop().await;
+            drop((window, ana));
+            std::fs::copy(&backup, thesis(&data)).unwrap();
+            // As if where she works were on a branch the backup does not know.
+            let place = "format = 1\nbranch = \"00000000000000ab-7\"\nhas_met = false\n";
+            std::fs::write(beside(&data, id, "place.toml"), place).unwrap();
+            started(&data)
+        };
+        assert_eq!(text_of(&ana, id).await, "Hello", "running: {running}");
+        let window = ana.attach_window(id).await.unwrap();
+        type_at_the_head(&window, "Now ").await;
+        assert_ne!(
+            std::fs::read(beside(&data, id, "replica.toml")).unwrap(),
+            replica,
+            "the old one vouched for steps that are gone"
+        );
+        ana.stop().await;
+        drop((window, ana));
+        let ana = started(&data);
+        assert_eq!(text_of(&ana, id).await, "Now Hello");
+        ana.stop().await;
+        let place = std::fs::read_to_string(beside(&data, id, "place.toml")).unwrap_or_default();
+        assert!(!place.contains("00000000000000ab"), "{place}");
+        assert!(running || place.contains("has_met = true"), "{place}");
+    }
+}
+
+/// A document whose file could not be opened is opened once another file is there, without a restart.
+#[tokio::test]
+async fn a_document_that_could_not_be_opened_opens_from_another_file() {
+    let scratch = Scratch::new("follow-refused-file");
+    let (data, id) = anas(&scratch, "Hello world").await;
+    let whole = std::fs::read(thesis(&data)).unwrap();
+    // Whole lines, the last of which is none of claudia's.
+    std::fs::write(
+        thesis(&data),
+        [&whole[..], b"{\"t\":\"nonsense\"}\n", &whole[..]].concat(),
+    )
+    .unwrap();
+    let ana = started(&data);
+    assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
+    looked(&ana).await;
+    assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
+    std::fs::write(thesis(&data), &whole).unwrap();
+    looked(&ana).await;
+    assert_eq!(text_of(&ana, id).await, "Hello world");
+    ana.stop().await;
+}
+
+/// A window waits for a document that no device brings, and a person puts its file into the folder: it opens from there.
+#[tokio::test]
+async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_folder() {
+    let scratch = Scratch::new("follow-waiting");
+    let (ana, id) = anas(&scratch, "Hello world").await;
+    let ben = started(&scratch.path().join("ben")).with_first_replicas(Duration::from_secs(30));
+    let ben = Arc::new(ben);
+    let waiting = tokio::spawn({
+        let ben = Arc::clone(&ben);
+        async move { ben.attach_window(id).await.map(|window| window.document()) }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::copy(thesis(&ana), thesis(&scratch.path().join("ben"))).unwrap();
+    looked(&ben).await;
+    let answered = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
+    assert_eq!(answered.unwrap().unwrap(), id);
+    ben.stop().await;
+}
+
+/// Without anyone asking for the list, a file that comes is noticed; and following ends with the program.
+#[tokio::test]
+async fn files_are_followed_by_themselves_until_the_program_stops() {
+    let scratch = Scratch::new("follow-itself");
+    let (ana, id) = anas(&scratch, "Hello world").await;
+    let ben = Arc::new(started(&scratch.path().join("ben")));
+    let mut opened = ben.opened();
+    let following = tokio::spawn({
+        let ben = Arc::clone(&ben);
+        async move { ben.follow_files().await }
+    });
+    std::fs::copy(thesis(&ana), thesis(&scratch.path().join("ben"))).unwrap();
+    let came = tokio::time::timeout(Duration::from_secs(10), opened.recv())
+        .await
+        .unwrap();
+    assert_eq!(came, Some(id));
+    ben.stop().await;
+    tokio::time::timeout(Duration::from_secs(5), following)
+        .await
+        .unwrap()
+        .unwrap();
+}

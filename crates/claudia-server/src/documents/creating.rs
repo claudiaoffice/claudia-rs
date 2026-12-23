@@ -163,7 +163,7 @@ where
             let opening = OpeningId::from_random((self.creating.draw)()?);
             let id = DocumentId::of_creating_step(Dot { opening, counter: 1 });
             let started = documents.get(&id).and_then(|document| document.host.as_ref());
-            if started.is_none_or(|host| host.state() == HostState::Ended) {
+            if started.is_none_or(|host| matches!(host.state(), HostState::Ended | HostState::FileChanged)) {
                 break id;
             }
         };

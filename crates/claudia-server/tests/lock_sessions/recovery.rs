@@ -2,7 +2,7 @@
 //! a lock session makes the saved session's result and releases the crashed opening's claims, before any window is
 //! served, and takes it off the list of openings not closed cleanly.
 
-use claudia_core::replication::LockKind;
+use claudia_core::replication::{LockEntry, LockKind};
 use claudia_server::host::MadeHere;
 
 use super::device::{Device, Event};
@@ -86,4 +86,56 @@ fn a_saved_session_of_another_format_stays_and_the_document_opens() {
     assert_eq!(ana.not_closed_cleanly(), [crashed, vec![ana.opening()]].concat());
     ana.kill();
     assert_eq!(ana.saved_session(), Some(vec![1]), "the session stays saved");
+}
+
+/// Must not break: E18.13. The key risk of a backup put back: a claim of Ana's that the file no longer has comes back from
+/// Ben's device, and would hold her own words for good, as no opening ends it any more (D3227).
+#[test]
+fn must_not_break_a_claim_that_comes_back_after_a_backup_was_put_back_is_released() {
+    let mut ana = Device::new("claim-back", &[DOG]);
+    let backup = std::fs::read(ana.file()).unwrap();
+    let window = ana.attach();
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let claims: Vec<LockEntry> = ana.ben.lock_entries().into_iter().cloned().collect();
+    assert_eq!(claims.len(), 1);
+    ana.kill();
+    std::fs::write(ana.file(), backup).unwrap();
+    assert_eq!(ana.start_again(), [], "what was typed after the backup is in no step");
+    let (_, shown) = ana.attach_shown();
+    let shown: String = shown.paragraphs[0]
+        .chunks
+        .iter()
+        .map(|chunk| chunk.text.as_str())
+        .collect();
+    assert_eq!(shown, DOG);
+    let events = ana.receive_lock(&claims[0]);
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, Event::Made(MadeHere::Lock(release))
+            if release.kind == LockKind::Release { claim: claims[0].id })),
+        "{events:?}"
+    );
+    assert_eq!(ana.ben_claims(), [], "released at Ben's too");
+    // Once: what is released already is left alone.
+    assert_eq!(ana.receive_lock(&claims[0]), []);
+}
+
+/// A claim of somebody else's is theirs to release, whichever opening made it.
+#[test]
+fn a_claim_of_another_author_is_not_released() {
+    let mut ana = Device::new("claim-other", &[DOG]);
+    let window = ana.attach();
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let mut claim = ana.ben.lock_entries()[0].clone();
+    ana.kill();
+    let mut other = Device::new("claim-other-here", &[DOG]);
+    claim.author = claudia_core::replication::AuthorId(claim.author.0 ^ 1);
+    let events = other.receive_lock(&claim);
+    assert!(
+        !events.iter().any(|event| matches!(event, Event::Made(_))),
+        "{events:?}"
+    );
 }

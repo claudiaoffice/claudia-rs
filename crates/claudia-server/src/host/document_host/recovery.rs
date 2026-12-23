@@ -25,8 +25,21 @@ where
             .copied()
             .filter(|listed| *listed != opening)
             .collect();
+        // Also those the list does not know, as when it was forgotten with a file taken away (D3227).
+        let mut ended = crashed.clone();
+        ended.extend(
+            self.openings_of_dead_claims()
+                .iter()
+                .filter(|opening| !crashed.contains(opening)),
+        );
         let mut output = HostOutput::default();
-        match self.replica.recover(&crashed, now.wall_seconds, &AllowAll) {
+        let mut recovered = self.replica.recover(&ended, now.wall_seconds, &AllowAll);
+        if matches!(recovered, Err(RecoverError::NotFound { .. })) && self.forget_saved_session().is_ok() {
+            // The file went back in time, or is another copy: the typing fits it nowhere (D3227).
+            tracing::warn!("unfinished typing that does not fit the document's file was left out");
+            recovered = self.replica.recover(&ended, now.wall_seconds, &AllowAll);
+        }
+        match recovered {
             Ok(recovered) => {
                 output.made.extend(recovered.step.map(MadeHere::Step));
                 output.made.extend(recovered.releases.into_iter().map(MadeHere::Lock));

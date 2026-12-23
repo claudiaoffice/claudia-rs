@@ -37,6 +37,20 @@ pub struct JsonLinesStore {
     /// may still be in the system's cache, which a new store would read and write after: it is opened again only after
     /// the program restarts.
     failed: bool,
+    /// A write was refused, as somebody else changed the file (D3223): kept, as the file may be put back a moment later.
+    changed: bool,
+}
+
+/// How a document's file stands to what its store wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    /// It is as the store left it, or found it.
+    AsItWas,
+    /// Somebody else changed, moved or deleted it, or it cannot be looked at: the store wrote nothing since. It may be
+    /// opened again.
+    Changed,
+    /// A flush failed: it must not be opened again before the program restarts.
+    Failed,
 }
 
 /// How many bytes of the last line the store compares before it writes: more than the line's CRC, which tells one line
@@ -101,7 +115,20 @@ impl JsonLinesStore {
             end: scanned.end,
             ending,
             failed: false,
+            changed: false,
         })
+    }
+
+    /// How the file stands to what this store wrote, looked at now.
+    #[must_use]
+    pub fn file_state(&self) -> FileState {
+        if self.failed {
+            FileState::Failed
+        } else if self.changed || self.check_unchanged().is_err() {
+            FileState::Changed
+        } else {
+            FileState::AsItWas
+        }
     }
 
     /// Writes `record` as the next line, and takes it in.
@@ -118,7 +145,7 @@ impl JsonLinesStore {
                 path: self.path.clone(),
             });
         }
-        self.check_unchanged()?;
+        self.check_unchanged().inspect_err(|_| self.changed = true)?;
         if self.end > self.length {
             self.file.set_len(self.length).map_err(io_error(&self.path))?;
             self.end = self.length;
@@ -342,6 +369,43 @@ mod tests {
         assert!(error.to_string().ends_with("the disk is full"));
         store.append(step()).unwrap();
         assert_eq!(std::fs::read(folder.join("document.jsonl")).unwrap(), whole);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Must not break: E18.13. A file that somebody replaced may be opened again, as nothing was written to it; after a
+    /// failed flush never, whatever else happened to the file.
+    #[test]
+    fn must_not_break_a_failed_flush_is_told_from_a_file_somebody_changed() {
+        let (folder, mut store) = new_store("file-state");
+        let file = folder.join("document.jsonl");
+        assert_eq!(store.file_state(), FileState::AsItWas);
+        store.append(step()).unwrap();
+        assert_eq!(store.file_state(), FileState::AsItWas, "its own write is no change");
+        let whole = std::fs::read(&file).unwrap();
+        std::fs::write(&file, [&whole[..], b"more\n"].concat()).unwrap();
+        assert_eq!(store.file_state(), FileState::Changed);
+        let mut next = step();
+        next.id.counter = 2;
+        assert!(matches!(store.append(next), Err(Error::Changed { .. })));
+        std::fs::write(&file, &whole).unwrap();
+        assert_eq!(store.file_state(), FileState::Changed, "a write was refused meanwhile");
+        store.flush_failed(std::io::Error::other("the disk failed"));
+        assert_eq!(store.file_state(), FileState::Failed);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_ends_whole_only_after_a_line_break() {
+        let (folder, store) = new_store("ends-whole");
+        let file = folder.join("document.jsonl");
+        assert!(crate::ends_whole(&file).unwrap());
+        drop(store);
+        for cut_short in ["", "{\"claudia\":2,"] {
+            std::fs::write(&file, cut_short).unwrap();
+            assert!(!crate::ends_whole(&file).unwrap(), "{cut_short:?}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(crate::ends_whole(&file).is_err());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

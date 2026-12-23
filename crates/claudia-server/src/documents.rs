@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use claudia_core::storage::{SealedStep, Store};
-use claudia_document_file::JsonLinesStore;
+use claudia_document_file::{FileState, JsonLinesStore};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
@@ -21,6 +21,7 @@ use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
 mod creating;
 mod first_replica;
+mod following_files;
 
 use creating::{HostOpening, HostStart};
 use first_replica::NotHere;
@@ -46,6 +47,8 @@ pub type OpenStore<S> = fn(&DocumentFolder) -> Result<S, Error>;
 pub struct Documents<S = JsonLinesStore> {
     data: Arc<DataFolder>,
     open_store: OpenStore<S>,
+    /// How a store says how its document's file stands (D3225): always as it was for stores that keep none.
+    file_state: fn(&S) -> FileState,
     /// Every document opened or asked for in this run.
     known: Mutex<HashMap<DocumentId, KnownDocument>>,
     /// Set when the program stops: every document host closes (D3091).
@@ -55,6 +58,10 @@ pub struct Documents<S = JsonLinesStore> {
     /// Who is told each document opened in this run (Taiga #1132). Locked only while `known` is, so that no document
     /// is told twice or missed.
     opened: Mutex<Vec<mpsc::UnboundedSender<DocumentId>>>,
+    /// Told at each document host started, for a dialler that waits for its document to be open again (D3225).
+    starts: watch::Sender<()>,
+    /// Held while the working folder is looked at and its documents follow it, one look at a time.
+    looking: tokio::sync::Mutex<()>,
     /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
     clock: WallClock,
     /// How long a window of a first replica waits for its welcome (Taiga #1062); `None` when a window's hello for a
@@ -98,13 +105,15 @@ enum HostState {
     OpenFailed(Arc<str>),
     /// A write to its store failed: the document stays closed until the program restarts (D3093).
     StoreFailed,
+    /// Somebody else changed, moved or took away its file: it is opened again from what is there, if anything (D3225).
+    FileChanged,
 }
 
 impl HostState {
     /// Why the document is refused, in this state.
     fn refusal(&self) -> Option<Error> {
         match self {
-            Self::Running | Self::Ended => None,
+            Self::Running | Self::Ended | Self::FileChanged => None,
             Self::OpenFailed(reason) => Some(Error::Document(reason.to_string().into())),
             Self::StoreFailed => Some(Error::StoreFailed),
         }
@@ -124,9 +133,11 @@ impl Documents {
     /// The documents of `data`, each kept in one file of JSON Lines (D3087).
     #[must_use]
     pub fn new(data: DataFolder) -> Self {
-        Self::with_stores(data, |folder| {
+        let mut documents = Self::with_stores(data, |folder| {
             JsonLinesStore::open(folder.file(), folder.session()).map_err(|error| Error::Document(Box::new(error)))
-        })
+        });
+        documents.file_state = JsonLinesStore::file_state;
+        documents
     }
 }
 
@@ -140,10 +151,13 @@ where
         Self {
             data: Arc::new(data),
             open_store,
+            file_state: |_| FileState::AsItWas,
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
             opened: Mutex::new(Vec::new()),
+            starts: watch::Sender::new(()),
+            looking: tokio::sync::Mutex::new(()),
             first_replicas: None,
             clock: WallClock::SYSTEM,
         }
@@ -203,7 +217,8 @@ where
     /// # Errors
     ///
     /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
-    /// the program restarts; [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
+    /// the program restarts or the file changes; [`Error::FileChanging`] when its file has just changed, or is still being
+    /// written; [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
     /// made; when these documents start first replicas, only once no connection caught up within the time they wait
     /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
     /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
@@ -301,12 +316,16 @@ where
         };
         // Every document is asked before the first answer is waited for.
         let mut asked = Vec::with_capacity(ids.len());
+        let mut changing = Vec::new();
         for id in ids {
-            if let Some(answered) = self.ask_overview(id).await {
-                asked.push((id, answered));
+            match self.ask_overview(id).await {
+                Ok(answered) => asked.push((id, answered)),
+                // Its file is here: it stays listed, its name to come (D3225).
+                Err(Error::FileChanging) => changing.push((id, None)),
+                Err(_) => {}
             }
         }
-        let mut overviews = Vec::with_capacity(asked.len());
+        let mut overviews = changing;
         for (id, answered) in asked {
             match tokio::time::timeout_at(deadline, answered).await {
                 Ok(Ok(overview)) => overviews.push((id, Some(overview))),
@@ -320,14 +339,13 @@ where
         overviews
     }
 
-    /// Asks the document host of `id` for its overview, started again if it has ended; `None` when the document is
-    /// refused.
-    async fn ask_overview(&self, id: DocumentId) -> Option<oneshot::Receiver<DocumentOverview>> {
+    /// Asks the document host of `id` for its overview, started again if it has ended; or why the document is refused.
+    async fn ask_overview(&self, id: DocumentId) -> Result<oneshot::Receiver<DocumentOverview>, Error> {
         loop {
-            let (windows, ended) = self.windows_channel(id, NotHere::Refuse).ok()?;
+            let (windows, ended) = self.windows_channel(id, NotHere::Refuse)?;
             let (answer, answered) = oneshot::channel();
             if windows.send(WindowRequest::Overview { answer }).is_ok() {
-                return Some(answered);
+                return Ok(answered);
             }
             // It has ended, and its watcher says so in a moment: then another is started.
             wait_for_the_end(ended).await;
@@ -385,14 +403,29 @@ where
             return Err(Error::Stopping);
         }
         let started = documents.get(&id).and_then(|document| document.host.as_ref());
-        if let Some(host) = started.filter(|host| host.state() != HostState::Ended) {
-            let channel = (host.windows.clone(), host.state.clone());
-            return host.state().refusal().map_or(Ok(channel), Err);
+        if let Some(host) = started {
+            match host.state() {
+                HostState::Running => return Ok((host.windows.clone(), host.state.clone())),
+                HostState::Ended | HostState::FileChanged => {}
+                // What could not be opened was another file.
+                HostState::OpenFailed(_) if self.has_another_file(id) => {}
+                refused => return Err(refused.refusal().unwrap_or(Error::DocumentHostEnded)),
+            }
         }
         // Checked before anything is made: opening the folder of an id with no document would make one.
         if matches!(not_here, NotHere::FirstReplica) && !self.data.has_document(id) {
             // Fetching the document would drop what is kept of it here, which fits its file.
             self.data.look_for(id)?;
+            // Asked for by a window left open, which would bring back what the person just took away.
+            if !self.data.has_document(id) && self.data.working().is_just_gone(id) {
+                return Err(Error::NoSuchDocument);
+            }
+        }
+        if let Some(file) = self.data.working().file_now(id) {
+            if !file.settled {
+                return Err(Error::FileChanging);
+            }
+            self.data.working().vouch(id, &file);
         }
         let opening = match (self.data.has_document(id), not_here) {
             (true, _) => HostStart::Opening(HostOpening::Existing),
@@ -417,7 +450,9 @@ where
         if document.host.is_none() {
             self.watchers().retain(|tell| tell.send(id).is_ok());
         }
-        document.host.insert(started)
+        let host = document.host.insert(started);
+        self.starts.send_replace(());
+        host
     }
 
     /// Spawns a document host for `id`, which gets it as `start` says, and a watcher that says when it has ended.
@@ -428,6 +463,7 @@ where
         let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
+        let file_state = self.file_state;
         let clock = self.clock;
         let requests = HostRequests {
             windows: windows_requests,
@@ -438,12 +474,19 @@ where
         let task = match start {
             HostStart::FirstReplica => {
                 let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
-                let take_in = move |name: &str| creating::take_in(&data, id, name, open_store, clock.now());
+                let take_in = move |name: &str| {
+                    creating::take_in(&data, id, name, open_store, clock.now())
+                        .map(|(host, made)| (host.following_its_file(file_state), made))
+                };
                 let document = id.creating_step();
                 tokio::spawn(host::serve_first_replica(document, within, take_in, requests, clock))
             }
             HostStart::Opening(opening) => {
-                let open = move || opening.open(&data, id, open_store, clock.now());
+                let open = move || {
+                    opening
+                        .open(&data, id, open_store, clock.now())
+                        .map(|(host, made)| (host.following_its_file(file_state), made))
+                };
                 tokio::spawn(host::serve(open, requests, clock))
             }
         };
@@ -453,6 +496,7 @@ where
             let ended = match task.await {
                 Ok(HostEnd::StoreFailed) => HostState::StoreFailed,
                 Ok(HostEnd::OpenFailed(reason)) => HostState::OpenFailed(reason.into()),
+                Ok(HostEnd::FileChanged) => HostState::FileChanged,
                 Ok(HostEnd::Closed) => HostState::Ended,
                 Err(error) => {
                     if error.is_panic() {

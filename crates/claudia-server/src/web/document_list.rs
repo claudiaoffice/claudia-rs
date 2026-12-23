@@ -56,6 +56,9 @@ async fn list<S: Store + Send + 'static>(State(documents): State<Arc<Documents<S
 where
     S::Error: Send + Sync + 'static,
 {
+    // What a person just did in the working folder shows at once. When the folder cannot be read, or slowly, the list is
+    // what is known.
+    let _ = tokio::time::timeout(WITHIN, documents.look_again()).await;
     let documents = documents
         .overviews(WITHIN)
         .await

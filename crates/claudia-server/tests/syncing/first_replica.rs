@@ -122,7 +122,14 @@ async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
     std::fs::rename(&file, &away).unwrap();
     let b = Device::start_again(data, &[a.address()]).await;
     std::fs::rename(&away, &file).unwrap();
-    drop(b.window_on(thesis).await);
+    // It may still be being copied: the window is asked to come again, as its web does by itself (D3225).
+    let window = loop {
+        match b.documents().attach_window(thesis).await {
+            Err(claudia_server::Error::FileChanging) => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+            answered => break answered.unwrap(),
+        }
+    };
+    drop(window);
     assert_eq!(
         claudia_files(b.data())
             .iter()
@@ -314,4 +321,33 @@ impl Peer {
             }
         }
     }
+}
+
+/// Must not break: E18.13. A file taken out and put back connects again at once: the dialler that was told that the document
+/// is not here does not wait out its 30 s (D3164, D3225).
+#[tokio::test]
+async fn must_not_break_a_file_put_back_connects_again_at_once() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    let (file, away) = (b.data().join("Claudia").join("Thesis.claudia"), b.data().join("away"));
+    std::fs::rename(&file, &away).unwrap();
+    b.documents().look_again().await.unwrap();
+    b.documents().look_again().await.unwrap();
+    // Long enough for the dialler to dial again, and to be refused.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(b.documents().connection(thesis).is_none());
+    std::fs::rename(&away, &file).unwrap();
+    b.documents().look_again().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    b.documents().look_again().await.unwrap();
+    let connected = async {
+        while !b.window_on(thesis).await.welcome().connected {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), connected)
+        .await
+        .unwrap();
 }

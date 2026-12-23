@@ -150,6 +150,8 @@ enum Waited {
     Came(Awaiting, FirstFrame),
     /// The program stops.
     Stopping,
+    /// A person put the document's file into the working folder meanwhile (D3225).
+    FileCame,
 }
 
 /// Runs the document host of a first replica of the document whose creating step is `document` (D3190): until that
@@ -170,6 +172,8 @@ where
         Waited::Came(awaiting, frame) => (awaiting, frame),
         // Nothing was opened: nothing to close. The windows waiting are let go with their answers.
         Waited::Stopping => return HostEnd::Closed,
+        // The windows ask again, and are answered from the file.
+        Waited::FileCame => return HostEnd::FileChanged,
     };
     let name = frame
         .steps
@@ -200,7 +204,10 @@ async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut H
             biased;
             // Fails when the program's documents are gone, which stops the document host as well.
             _ = requests.stopping.wait_for(|stopping| *stopping) => return Waited::Stopping,
-            Some(request) = requests.windows.recv() => awaiting.serve_window(request),
+            Some(request) = requests.windows.recv() => match request {
+                WindowRequest::CheckFile { file: Some(_), .. } => return Waited::FileCame,
+                request => awaiting.serve_window(request),
+            },
             Some(request) = requests.presence.recv() => awaiting.serve_presence(request),
             Some(request) = requests.connections.recv() => {
                 if let Some(frame) = awaiting.serve_connection(request) {
@@ -226,6 +233,7 @@ impl Awaiting {
             | WindowRequest::Branches { .. }
             | WindowRequest::HistoryLines { .. }
             | WindowRequest::Overview { .. }
+            | WindowRequest::CheckFile { .. }
             | WindowRequest::DebugFingerprint { .. } => {}
         }
     }
