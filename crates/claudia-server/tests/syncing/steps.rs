@@ -217,7 +217,8 @@ async fn must_not_break_a_document_created_while_the_program_runs_reaches_the_de
 
 /// The creating step of the document `id`, read from a copy of its `file`.
 pub(crate) fn creating_step_of(id: claudia_server::program::DocumentId, file: &std::path::Path) -> SealedStep {
-    let scratch = crate::common::Scratch::new("creating-step-of");
+    // Tests of one process call this at the same time, each for its own document.
+    let scratch = crate::common::Scratch::new(&format!("creating-step-of-{id}"));
     std::fs::create_dir_all(scratch.path()).unwrap();
     let copy = scratch.path().join("document.jsonl");
     std::fs::copy(file, &copy).unwrap();
