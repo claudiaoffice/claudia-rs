@@ -49,7 +49,23 @@ fn must_not_break_lines_somebody_else_added_are_never_cut_off() {
     std::fs::write(folder.file(), &others).unwrap();
     let error = refused(&mut store);
     assert!(matches!(error, Error::Changed { .. }), "{error}");
+    assert!(error.to_string().contains("claudia did not write"), "{error}");
     assert_eq!(std::fs::read(folder.file()).unwrap(), others);
+}
+
+/// On every system: what is typed must not go into a file the person moved away.
+#[test]
+fn a_file_moved_away_is_not_written_to() {
+    let folder = Folder::new("moved-away");
+    let mut store = folder.open();
+    store.append(sealed(ANA, 1)).unwrap();
+    let away = folder.0.join("away");
+    std::fs::rename(folder.file(), &away).unwrap();
+    let kept = std::fs::read(&away).unwrap();
+    let error = refused(&mut store);
+    assert!(matches!(error, Error::Changed { .. }), "{error}");
+    assert!(!folder.file().exists());
+    assert_eq!(std::fs::read(&away).unwrap(), kept);
 }
 
 #[test]

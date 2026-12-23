@@ -14,7 +14,7 @@ from typing import Any
 
 from claudia_devices import AGREE_SECONDS, DeviceFingerprint, HarnessDevice, HarnessDevices
 from claudia_windows import HarnessWindow
-from test_devices import GREETING, GREETING_ID, SEEDS
+from test_devices import GREETING, GREETING_ID
 from test_window_socket import PARAGRAPH_BREAK, answer, hello, on_the_device
 
 #: Ana's settings: a lock session ends only when its window closes or the device stops, within the test.

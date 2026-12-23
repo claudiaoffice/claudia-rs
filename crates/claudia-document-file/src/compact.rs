@@ -19,7 +19,7 @@ pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
 /// Writes the first line and the live lines of `file`, at `path`, to a temporary file, and renames it over the file.
 /// The file is a person's (D3223): a link at `path` stays, and the file it leads to is replaced; who may read it stays too.
 /// Whether it renamed it, and flushed the folder: then the file must be opened anew, as `file` is the one replaced. A
-/// failure before the rename leaves the file as it was; a temporary file it leaves is deleted at the next opening.
+/// failure before the rename leaves the file as it was; a temporary file it could not delete goes at the next opening.
 ///
 /// # Errors
 ///
@@ -35,11 +35,9 @@ pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> Result<bool, E
         return Ok(false);
     }
     // The person may have put another file there meanwhile (D3223).
-    if !durable::leads_to(path, file).unwrap_or(false) {
+    let replaced = durable::leads_to(path, file).unwrap_or(false) && std::fs::rename(&temporary, path).is_ok();
+    if !replaced {
         let _ = std::fs::remove_file(&temporary);
-        return Ok(false);
-    }
-    if std::fs::rename(&temporary, path).is_err() {
         return Ok(false);
     }
     durable::sync_parent(path)?;
@@ -86,8 +84,7 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// A compaction whose rename fails, here as a folder is in the file's place, is no error either: the temporary file
-    /// is left for the next opening to delete.
+    /// A compaction whose rename fails, here as a folder is in the file's place, is no error either, and leaves no temporary file.
     #[test]
     fn a_compaction_whose_rename_fails_does_nothing() {
         let folder = folder("no-rename");

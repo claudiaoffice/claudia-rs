@@ -120,7 +120,7 @@ start_claudias() {
 # A so that the copy has no half-written line, B so that it opens the document when it starts (D3091). B's file is
 # written under another name and renamed, so that a copy cut short leaves no document behind.
 copy_doc() {
-  local id name to
+  local id name to there
   id=$(document_to_copy "${1:-}")
   name=$(documents_of a | awk -F '\t' -v id="$id" '$1 == id { print $2; exit }')
   if [[ -z $name ]]; then
@@ -130,7 +130,9 @@ copy_doc() {
   # A name may hold spaces and quotes: quoted for the VM's shell.
   to=$(printf '%q' "$working/$name")
   # B's replica may hold steps that A's has not: it is never overwritten.
-  if documents_of b | command cut -f1 | grep -qxF -- "$id" || in_vm b "test -e $to"; then
+  # Asked first, on its own: when B cannot be asked, nothing is copied.
+  there=$(documents_of b | command cut -f1)
+  if grep -qxF -- "$id" <<<"$there" || in_vm b "test -e $to"; then
     echo "B has document $id, or a file of that name, already; it is left as it is" >&2
     exit 1
   fi
