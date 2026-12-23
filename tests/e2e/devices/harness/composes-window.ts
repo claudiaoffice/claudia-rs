@@ -255,6 +255,23 @@ export class ComposesWindow {
     return (await this.peerCarets()).some((caret) => caret.name === name && caret.place[0] === paragraph && caret.place[1] === at + words.length)
   }
 
+  /** The lines of the history in History & Chat, oldest first, as a person reads them. */
+  async history(): Promise<{ who: string; what: string; time: string }[]> {
+    return this.window.page.locator('[data-row^="c:"]').evaluateAll((rows) =>
+      rows.map((row) => {
+        const read = (part: string) => (row.querySelector(part)?.textContent ?? '').trim()
+        return { who: read('.who'), what: read('.what'), time: read('time') }
+      }),
+    )
+  }
+
+  /** What the lines of the history say was done, oldest first, but the first: that the document was created. */
+  async done(): Promise<string[]> {
+    const [first, ...others] = (await this.history()).map(({ what }) => what)
+    if (first !== undefined && first !== 'created the document') throw new Error(`the first line says ${first}`)
+    return others
+  }
+
   /** The bar across the window, as while the device is apart or the window lost its device; empty when there is none. */
   async bar(): Promise<string> {
     // Read in one step: a bar counted and then read may be gone in between, and the read would wait for it.
