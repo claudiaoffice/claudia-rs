@@ -45,7 +45,7 @@ and in CI. Style is never discussed in review; the tool decides.
 - Every public item has a doc comment (`missing_docs` is denied).
 
 **Enforced by.** The gate command, in CI.
-**Status.** Planned (M0).
+**Status.** actively follow
 
 ## 2. Tests
 
@@ -53,7 +53,7 @@ and in CI. Style is never discussed in review; the tool decides.
 
 - **Specs first for user-visible behaviour.** Before coding, the behaviour is written as Gherkin scenarios in
   `doc/specs`, in user language and without selectors, tagged `@core` or `@extended`, and reviewed by the owner.
-  Tests are written against the approved scenarios.
+  Tests are written against the approved scenarios. New e2e tests are written in typescript, old python-based e2e tests are transferred when behavior becomes available.
 - **Tests check behaviour, not implementation details.** They assert truths that stay true under safe refactoring.
 - **Must not break.** Every story has at least one test of its key risk, marked with the story's id:
   - **Rust:** the test's name starts with `must_not_break_`, and its doc comment begins
@@ -84,7 +84,7 @@ and in CI. Style is never discussed in review; the tool decides.
 
 **Enforced by.** `cargo nextest`, `proptest`, `cargo mutants`, the coverage ratchet, Playwright, review of the
 scenarios, a check that every done story has a marked test or an exemption.
-**Status.** Planned.
+**Status.** actively follow
 
 ## 3. Crates, boundaries and layering
 
@@ -107,7 +107,7 @@ and items are private unless they must be public.
 
 **Enforced by.** A check over `cargo metadata` that compares the dependency graph with the layering; for TypeScript an
 equivalent boundary rule in the linter.
-**Status.** Planned.
+**Status.** follow
 
 ## 4. Versioned interfaces and compatibility
 
@@ -131,7 +131,7 @@ strings.
   fails on warnings.
 
 **Enforced by.** Docs build in CI; schema generation checked for drift; compatibility tests with fixtures; review.
-**Status.** Planned.
+**Status.** follow.
 
 ## 5. Readable code
 
@@ -151,7 +151,7 @@ strings.
 
 **Enforced by.** clippy, rustc's `dead_code`, review; review asks the naming question for each new name in the
 diff.
-**Status.** Planned.
+**Status.** follow.
 
 ## 6. Errors, logging and privacy
 
@@ -197,7 +197,7 @@ test that runs the journeys and scans the logs for planted secrets and names.
 
 **Enforced by.** `cargo deny` (advisories, licences, banned and duplicate crates, sources), `npm audit`, a secret
 scanner, parser-limit tests, review.
-**Status.** Planned.
+**Status.** follow.
 
 ## 8. Decision records
 
@@ -215,7 +215,7 @@ scanner, parser-limit tests, review.
 **Enforced by.** Review, and a check in the gate: file names follow the pattern, no number is used twice, every number
 comes from a handed-out range or is imported from the predecessor (`imported-from`), and every `D<n>` cited in the code,
 in a story or in another decision exists; a number below 3000 that is not here is the predecessor's.
-**Status.** Planned.
+**Status.** follow.
 
 ## 9. Technical debt
 
@@ -229,7 +229,7 @@ in a story or in another decision exists; a number below 3000 that is not here i
 - Duplication, unused code and slow code are checked on a schedule, not only when someone notices.
 
 **Enforced by.** The coverage ratchet, `cargo mutants`, `cargo machete` (unused dependencies), the weekly CI run.
-**Status.** Planned.
+**Status.** follow.
 
 ## 10. Change workflow
 
@@ -243,7 +243,7 @@ in a story or in another decision exists; a number below 3000 that is not here i
 - The definition of done is in `CONTRIBUTING.md`. Every patch is reviewed against this document before it is merged.
 
 **Enforced by.** Review, branch protection, CI.
-**Status.** Planned.
+**Status.** follow.
 
 ## 11. Internationalisation
 
