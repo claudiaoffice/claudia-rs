@@ -159,8 +159,14 @@ impl DataFolder {
     ///
     /// # Errors
     ///
-    /// When the folder or the file cannot be made, or the system gives no random numbers. Then no file is left.
+    /// [`Error::FileChanging`] when a file of the document came into the working folder meanwhile, which is taken instead: what
+    /// is kept of the document here fits that file, and stays. Otherwise when the folder or the file cannot be made, or the
+    /// system gives no random numbers. Then no file is left.
     pub(crate) fn take_in_document(&self, id: DocumentId, name: &str) -> Result<NewDocument, Error> {
+        // Also one that cannot be read, or not yet: whoever asks for the document next is told so.
+        if self.look_for(id).is_err() || self.has_document(id) {
+            return Err(Error::FileChanging);
+        }
         let folder = self.folder_of(id);
         let undo = Undo {
             id,

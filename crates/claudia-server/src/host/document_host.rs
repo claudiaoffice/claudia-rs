@@ -183,7 +183,12 @@ where
 
     /// Whether the document's file is still the one at `path`, as this document host left it (D3225).
     pub(crate) fn has_its_file_at(&self, path: &std::path::Path) -> bool {
-        self.folder.file() == path && (self.file_state)(self.replica.store()) == FileState::AsItWas
+        self.folder.file() == path && self.has_its_file()
+    }
+
+    /// Whether the document's file is still where it was, as this document host left it (D3225).
+    pub(crate) fn has_its_file(&self) -> bool {
+        self.folder.file().exists() && (self.file_state)(self.replica.store()) == FileState::AsItWas
     }
 
     /// Attaches a new window at `now`: it is sent every event from now on, and is told what is there now, so that it

@@ -233,8 +233,10 @@ async function loadServer() {
 
 /** The list alone, asked for again while the page is shown; one that cannot be read leaves the list as it is. */
 async function refreshList() {
-  const listing = await fetchDocsListing(origin.value)
-  if ('error' in listing) return
+  const [from, before] = [origin.value, documents.value]
+  const listing = await fetchDocsListing(from)
+  // Nor one that was changed here meanwhile, as by deleting a document or choosing another server: it is older than that.
+  if ('error' in listing || origin.value !== from || documents.value !== before) return
   listError.value = ''
   // Only a list that changed, so that nothing the person is about to press is drawn anew.
   if (JSON.stringify(listing.documents) !== JSON.stringify(documents.value)) documents.value = listing.documents

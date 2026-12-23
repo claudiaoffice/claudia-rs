@@ -24,6 +24,10 @@ const SETTLED_AFTER: Duration = Duration::from_secs(1);
 /// The same for a file that ends within a line: a copy that stalls looks so, but also a whole copy made as somebody typed.
 const CUT_SHORT_SETTLED_AFTER: Duration = Duration::from_secs(10);
 
+/// How long a file must have been out of sight before it is gone, or given up for a copy of it: a rename under way can hide it
+/// from a look, and looks can follow each other closely (D3225).
+const GONE_AFTER: Duration = Duration::from_secs(1);
+
 /// How long a document counts as just gone, for windows that ask for it by themselves (D3225).
 const JUST_GONE: Duration = Duration::from_secs(5);
 
@@ -65,8 +69,8 @@ struct Here {
     vouched: bool,
     /// Whether it may be opened: it is not being written to.
     settled: bool,
-    /// Whether the last look did not find it: a second makes it gone, as a rename under way can hide it from one.
-    missed: bool,
+    /// Since when no look has found it, if the last did not.
+    missed_since: Option<Instant>,
 }
 
 /// By what a file that changed is told from one that did not, without reading it.
@@ -115,6 +119,18 @@ struct Seen {
     document: Option<DocumentId>,
     /// Whether it cannot be read: it is tried again at each look.
     unreadable: bool,
+}
+
+impl FileNow {
+    /// Whether the file is there.
+    pub(crate) fn is_there(&self) -> bool {
+        self.path.exists()
+    }
+
+    /// Whether the file is still as the last look, or claudia's making it, found it.
+    pub(crate) fn is_as_seen(&self) -> bool {
+        self.stamp.is_some() && Stamp::of(&self.path) == self.stamp
+    }
 }
 
 /// A document's file as its document host is asked about it.
@@ -174,7 +190,7 @@ impl WorkingFolder {
         self.files().here.get(&id).map(|here| FileNow {
             path: here.path.clone(),
             vouched: here.vouched,
-            settled: here.settled && !here.missed,
+            settled: here.settled && here.missed_since.is_none(),
             stamp: here.stamp,
         })
     }
@@ -238,7 +254,7 @@ impl WorkingFolder {
         for (&id, file) in &known {
             match follow(id, file, &seen, found.get(&id).map_or(&[], Vec::as_slice)) {
                 Some(followed) => {
-                    if followed.missed {
+                    if followed.missed_since.is_some() {
                         coming.insert(id);
                     }
                     here.insert(id, followed);
@@ -262,7 +278,7 @@ impl WorkingFolder {
                         stamp: Some(file.stamp),
                         vouched: false,
                         settled: true,
-                        missed: false,
+                        missed_since: None,
                     },
                 );
             } else {
@@ -357,7 +373,7 @@ impl WorkingFolder {
                         stamp: Stamp::of(&path),
                         vouched: true,
                         settled: true,
-                        missed: false,
+                        missed_since: None,
                     };
                     let mut files = self.files();
                     files.here.insert(id, made);
@@ -432,7 +448,7 @@ impl WorkingFolder {
 /// when it is gone.
 fn follow(id: DocumentId, known: &Here, seen: &BTreeMap<PathBuf, Seen>, paths: &[PathBuf]) -> Option<Here> {
     let mut now = known.clone();
-    now.missed = false;
+    now.missed_since = None;
     // One with no step yet is being made here, or written over; one that cannot be read is not gone.
     let in_place = seen
         .get(&known.path)
@@ -446,20 +462,22 @@ fn follow(id: DocumentId, known: &Here, seen: &BTreeMap<PathBuf, Seen>, paths: &
         now.settled = now.settled || is_settled(&known.path, file);
         return Some(now);
     }
+    let missed_since = known.missed_since.unwrap_or_else(Instant::now);
+    let is_away = missed_since.elapsed() >= GONE_AFTER;
     // The same file under another name was only renamed. The same document in another file is a copy, which settles first.
     let renamed = paths.iter().find(|path| Some(seen[*path].stamp) == known.stamp);
-    let moved = renamed.or_else(|| paths.iter().find(|path| is_settled(path, &seen[*path])));
-    if let Some(path) = moved {
+    let copy = || paths.iter().find(|path| is_away && is_settled(path, &seen[*path]));
+    if let Some(path) = renamed.or_else(copy) {
         return Some(Here {
             path: path.clone(),
             stamp: Some(seen[path].stamp),
             vouched: false,
             settled: true,
-            missed: false,
+            missed_since: None,
         });
     }
-    now.missed = true;
-    (!known.missed || !paths.is_empty()).then_some(now)
+    now.missed_since = Some(missed_since);
+    (!is_away || !paths.is_empty()).then_some(now)
 }
 
 /// Whether `file`, at `path`, has stayed the same for long enough to count (D3225).

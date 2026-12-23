@@ -237,6 +237,9 @@ where
             } else {
                 NotHere::Refuse
             };
+            if matches!(not_here, NotHere::FirstReplica) {
+                self.look_before_fetching(id).await?;
+            }
             let (windows, ended) = self.windows_channel(id, not_here)?;
             let (channels, ends) = host::window_channels();
             let (answer, answered) = oneshot::channel();
@@ -389,6 +392,23 @@ where
         self.documents().len()
     }
 
+    /// Looks at the working folder for the document `id` if it is not here, before a first replica of it is started: its file
+    /// may have been put back since the last look. Not under the lock of the documents, as the folder can be slow.
+    async fn look_before_fetching(&self, id: DocumentId) -> Result<(), Error> {
+        let runs = |documents: &HashMap<DocumentId, KnownDocument>| {
+            let host = documents.get(&id).and_then(|document| document.host.as_ref());
+            host.is_some_and(|host| host.state() == HostState::Running)
+        };
+        if self.data.has_document(id) || runs(&self.documents()) {
+            return Ok(());
+        }
+        let data = Arc::clone(&self.data);
+        match tokio::task::spawn_blocking(move || data.look_for(id)).await {
+            Ok(looked) => looked,
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
+        }
+    }
+
     /// The windows' channel of the document host of `id`, started if none is running and the document is in the working
     /// folder, or as `not_here` says when it is not, and what says when it has ended. Never two for one store: one is
     /// started only once the last has ended.
@@ -403,10 +423,12 @@ where
             return Err(Error::Stopping);
         }
         let started = documents.get(&id).and_then(|document| document.host.as_ref());
+        let mut changed = false;
         if let Some(host) = started {
             match host.state() {
                 HostState::Running => return Ok((host.windows.clone(), host.state.clone())),
-                HostState::Ended | HostState::FileChanged => {}
+                HostState::Ended => {}
+                HostState::FileChanged => changed = true,
                 // What could not be opened was another file.
                 HostState::OpenFailed(_) if self.has_another_file(id) => {}
                 refused => return Err(refused.refusal().unwrap_or(Error::DocumentHostEnded)),
@@ -414,17 +436,21 @@ where
         }
         // Checked before anything is made: opening the folder of an id with no document would make one.
         if matches!(not_here, NotHere::FirstReplica) && !self.data.has_document(id) {
-            // Fetching the document would drop what is kept of it here, which fits its file.
-            self.data.look_for(id)?;
+            // Fetching it would drop what is kept of it here, which fits its file.
+            if self.data.working().is_coming(id) {
+                return Err(Error::FileChanging);
+            }
             // Asked for by a window left open, which would bring back what the person just took away.
-            if !self.data.has_document(id) && self.data.working().is_just_gone(id) {
+            if self.data.working().is_just_gone(id) {
                 return Err(Error::NoSuchDocument);
             }
         }
         if let Some(file) = self.data.working().file_now(id) {
             // Also while the whole working folder is away: opening it would fail, and be taken for a file that cannot be
             // opened, though it comes back as it was.
-            if !file.settled || !file.path.exists() {
+            // A document host can also find that its file changed before a look does: what is there then may be half a copy.
+            let may_be_opened = file.settled && file.is_there() && (!changed || file.is_as_seen());
+            if !may_be_opened {
                 return Err(Error::FileChanging);
             }
             self.data.working().vouch(id, &file);

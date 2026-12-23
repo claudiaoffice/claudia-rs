@@ -339,6 +339,7 @@ where
     };
     let (host, recovered) = match opened {
         Ok(opened) => opened,
+        Err(Error::FileChanging) => return Err(HostEnd::FileChanged),
         Err(error) => {
             // Not the error itself, which names the document's file (§6).
             tracing::warn!("a document could not be opened");
@@ -532,6 +533,8 @@ where
                 }
                 // They connect again by themselves, to the document opened again.
                 Some(_) => self.file_left = Some(WindowGone::HostEnded),
+                // Asked before a first replica made its file, or put back since.
+                None if self.host.has_its_file() => {}
                 None => self.file_left = Some(WindowGone::FileGone),
             },
             WindowRequest::DebugFingerprint { answer } => {

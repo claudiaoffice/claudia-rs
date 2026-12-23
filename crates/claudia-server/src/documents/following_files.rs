@@ -160,3 +160,54 @@ where
         std::future::pending::<()>().await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use claudia_document_file::FileState;
+
+    use super::*;
+    use crate::host::NewDocumentNames;
+    use crate::program::DataFolder;
+
+    /// A document host told that its file is gone, though it is there: as when a look found it gone just before a first
+    /// replica made it. It goes on, instead of telling its windows for good that there is no such document.
+    #[tokio::test]
+    async fn a_document_host_whose_file_is_there_after_all_goes_on() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-not-gone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let (windows, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
+        let ask = || {
+            let (answer, answered) = oneshot::channel();
+            windows.send(WindowRequest::CheckFile { file: None, answer }).unwrap();
+            answered
+        };
+        assert!(ask().await.is_err());
+        assert!(window.shown_text().await.is_some());
+        assert_eq!(*state.borrow(), HostState::Running);
+        std::fs::remove_file(documents.data().working().file_of(window.document()).unwrap()).unwrap();
+        assert!(ask().await.is_err());
+        assert_eq!(wait_for_the_end(state).await, HostState::FileChanged);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A flush that failed closes the document until the program restarts, also when its file was moved too: what the system
+    /// still holds of the failed line is not known (D3093, D3225).
+    #[tokio::test]
+    async fn a_failed_flush_closes_the_document_for_good_whatever_else_happened_to_its_file() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-failed-moved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        documents.file_state = |_| FileState::Failed;
+        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let (windows, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
+        let (answer, _answered) = oneshot::channel();
+        let file = Some(folder.join("elsewhere"));
+        windows.send(WindowRequest::CheckFile { file, answer }).unwrap();
+        assert_eq!(wait_for_the_end(state).await, HostState::StoreFailed);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

@@ -209,9 +209,12 @@ async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
     let id = window.document();
     let away = scratch.path().join("away");
     std::fs::rename(thesis(scratch.path()), &away).unwrap();
-    // Not at the first look, which may fall in the middle of a rename.
-    ana.look_again().await.unwrap();
-    ana.look_again().await.unwrap();
+    // Not at once, however often the folder is looked at: that may fall in the middle of a rename.
+    for _ in 0..3 {
+        ana.look_again().await.unwrap();
+    }
+    assert_eq!(listed(&ana).await, [Some("Thesis".to_owned())]);
+    looked(&ana).await;
     assert_eq!(why_let_go(&mut window).await, WindowGone::FileGone);
     assert_eq!(listed(&ana).await, []);
     assert!(matches!(ana.attach_window(id).await, Err(Error::NoSuchDocument)));
@@ -240,6 +243,57 @@ async fn a_write_refused_as_the_file_was_moved_does_not_close_the_document_for_g
     looked(&ana).await;
     assert_eq!(text_of(&ana, id).await, "Hello world");
     ana.stop().await;
+}
+
+/// Must not break: E18.13. A window comes back right after a write was refused, as a browser does, before the folder is next
+/// looked at: it is asked to wait, never told that the document stays closed, nor given what may be half a copy.
+#[tokio::test]
+async fn must_not_break_a_window_that_comes_back_before_the_next_look_waits() {
+    for renamed in [true, false] {
+        let scratch = Scratch::new(&format!("follow-early-{renamed}"));
+        let ana = started(scratch.path());
+        let mut window = typed(&ana, "Hello world").await;
+        let id = window.document();
+        let (file, moved) = (thesis(scratch.path()), working(scratch.path()).join("Old.claudia"));
+        let whole = std::fs::read(&file).unwrap();
+        if renamed {
+            std::fs::rename(&file, &moved).unwrap();
+        } else {
+            // A copy over it that has only begun.
+            std::fs::write(&file, &whole[..whole.len() / 2]).unwrap();
+        }
+        let _ = window.shown_text().await;
+        assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+        assert!(matches!(ana.attach_window(id).await, Err(Error::FileChanging)));
+        if !renamed {
+            std::fs::write(&file, &whole).unwrap();
+        }
+        looked(&ana).await;
+        assert_eq!(text_of(&ana, id).await, "Hello world");
+        ana.stop().await;
+    }
+}
+
+/// Must not break: E18.13. The file is out of sight for one look while a copy of it lies beside it: the document stays with its
+/// own file, and what was not finished stays with it.
+#[tokio::test]
+async fn must_not_break_a_file_out_of_sight_for_a_moment_is_not_given_up_for_a_copy() {
+    let scratch = Scratch::new("follow-copy-beside");
+    let ana = started(scratch.path());
+    let window = typed(&ana, "Hello").await;
+    let id = window.document();
+    let (file, away) = (thesis(scratch.path()), scratch.path().join("away"));
+    std::fs::copy(&file, working(scratch.path()).join("Backup.claudia")).unwrap();
+    looked(&ana).await;
+    std::fs::rename(&file, &away).unwrap();
+    ana.look_again().await.unwrap();
+    std::fs::rename(&away, &file).unwrap();
+    looked(&ana).await;
+    type_at_the_head(&window, "Oh. ").await;
+    window.shown_text().await.unwrap();
+    ana.stop().await;
+    let kept = std::fs::read_to_string(beside(scratch.path(), id, "file.toml")).unwrap();
+    assert!(kept.contains("Thesis.claudia"), "{kept}");
 }
 
 /// The files this device keeps beside the document `id` in the data folder `data`.
@@ -313,6 +367,7 @@ async fn a_document_that_could_not_be_opened_opens_from_another_file() {
     assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
     std::fs::write(thesis(&data), &whole).unwrap();
     looked(&ana).await;
+    assert!(ana.connection(id).is_some(), "opened without anyone asking for it");
     assert_eq!(text_of(&ana, id).await, "Hello world");
     ana.stop().await;
 }

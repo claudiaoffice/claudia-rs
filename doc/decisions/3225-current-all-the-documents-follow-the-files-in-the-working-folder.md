@@ -23,11 +23,15 @@ three seconds while a person sees it. No service of the system that reports chan
   windows close with 4512 and connect again by themselves; until the file settled, they are refused with `restarted`, and other
   devices with "stopping", after which they dial again at once.
 - **A file renamed**, the same in all of the above under another name, needs not settle: its document opens again at once.
-- **A file taken out** is gone at the second look that does not find it, as a rename under way can hide it from one. Its windows
+- **A file taken out** is gone once no look has found it for a second, as a rename under way can hide it from one, and looks can
+  follow each other closely. Only then is a copy of it that lies beside it taken for the document. Its windows
   close with 4404, which is final. For five seconds a window's hello for it is refused rather than fetching it from another
   device (D3190). When the file is put back, a dialler that waits because the document was not here dials at once.
 - **A first replica that waits** (D3190) for a document whose file is put into the folder ends, and its windows are answered from the
-  file.
+  file. This holds up to the moment its creating step comes: the folder is looked at once more, before anything kept here for the
+  document is dropped.
+- **A document host that finds the change before a look does**, as its write is refused, ends too. What is there then may be half a
+  copy, so windows wait until a look has found the file settled.
 - **A document that could not be opened** is tried again once its file changed.
 
 When the folder cannot be read, every document stays as it is.
