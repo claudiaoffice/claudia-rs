@@ -167,7 +167,10 @@ async function deleteListed(values: { user: string; password: string }) {
   deleting.value = null
   notice.value = t('{id} is deleted from the server.', { id: target.id })
 }
-const chosenKey = computed(() => keyOf({ origin: origin.value, app: docApp.value, id: chosen.value || doc.value.trim() }))
+/** The document the field means, or why it means none; its id, '' when it means none. */
+const meant = computed(() => documentToOpen(doc.value, chosen.value, documents.value))
+const meantId = computed(() => ('id' in meant.value ? meant.value.id : ''))
+const chosenKey = computed(() => keyOf({ origin: origin.value, app: docApp.value, id: meantId.value }))
 const words = computed(
   () =>
     ({
@@ -369,10 +372,9 @@ function chooseMine(entry: MineEntry) {
 
 // A name typed by hand belongs to whichever app has a document of that name here (the old address then decides); in
 // a desktop window it is always a document of the window's app (D444).
-watch(doc, (typed) => {
+watch(doc, () => {
   const own = windowApp.value
-  const meant = documentToOpen(typed, chosen.value, documents.value)
-  const id = 'id' in meant ? meant.id : ''
+  const id = meantId.value
   if (id !== chosen.value) chosen.value = ''
   const named = documents.value.filter((d) => d.id === id && (!own || d.app === own))
   if (!named.some((d) => d.app === docApp.value)) docApp.value = named.length === 1 ? (named[0]?.app ?? '') : (own ?? '')
@@ -496,7 +498,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
   error.value = ''
   if (wait.waiting.value) return // the server would refuse it anyway, and a wait that is running is not to be restarted
   startingNew.value = false
-  if (how === 'create') await listed
+  await listed // what was typed is looked up in it
   if (how === 'create' && !newApp.value) {
     error.value = t('Choose Table, Text or Slides first.')
     return
@@ -510,16 +512,16 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
     return
   }
   // A new document is called what was typed; any other is the one that means (a claudia device's ids are not names).
-  const meant = how === 'create' ? { id: doc.value.trim() } : documentToOpen(doc.value, chosen.value, documents.value)
-  if ('error' in meant) {
-    error.value = meant.error
+  const target = how === 'create' ? { id: doc.value.trim() } : meant.value
+  if ('error' in target) {
+    error.value = target.error
     return
   }
   busy.value = true
   let first = true
   const factory = () => {
     const link = new Link({
-      url: socketUrl(meant.id, { protocol: location.protocol, host: server.value }, (how === 'create' ? newApp.value : docApp.value) || undefined),
+      url: socketUrl(target.id, { protocol: location.protocol, host: server.value }, (how === 'create' ? newApp.value : docApp.value) || undefined),
       user: user.value.trim(),
       password: password.value,
       create: how === 'create' && first,
@@ -540,7 +542,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
     // the dialog inside a protocol 3 document (modal), until protocol 3 is removed.
     if (how !== 'recover' && !from && !props.modal) {
       const onDevice = await openOnDevice({
-        doc: how === 'create' ? 'new' : meant.id,
+        doc: how === 'create' ? 'new' : target.id,
         name: how === 'create' ? doc.value.trim() : undefined,
         url: (id) => socketUrl(id, { protocol: location.protocol, host: server.value }),
         user: user.value.trim(),
@@ -638,7 +640,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
               :shows-all="showsAll"
               :shown-app="shownApp"
               :query="query"
-              :doc="chosen || doc"
+              :doc="meantId"
               :doc-app="docApp"
               @choose="choose"
               @choose-mine="chooseMine"

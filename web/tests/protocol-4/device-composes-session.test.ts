@@ -71,6 +71,23 @@ describe('a composes window on a claudia device', () => {
     expect(d.sockets[0]!.closedWith).toBe(1000)
   })
 
+  it.each(['bad_request', 'not_found'] as const)('says in its own words that no document has the name typed (%s)', async (code) => {
+    const d = device()
+    const answer = openOnDevice({ ...d.opening, create: false, doc: 'Thesis' })
+    d.sockets[0]!.open()
+    d.sockets[0]!.refuse(1, code, "not a document's id")
+    await expect(answer).rejects.toMatchObject({ code, message: 'There is no document “Thesis” here.' })
+  })
+
+  it('refuses a name of more than 200 characters before it asks the device', async () => {
+    const long = 'é'.repeat(201)
+    for (const names of [{ name: long }, { user: long }]) {
+      const d = device()
+      await expect(openOnDevice({ ...d.opening, ...names })).rejects.toMatchObject({ message: 'A name has at most 200 characters.' })
+      expect(d.sockets).toHaveLength(0)
+    }
+  })
+
   it('refuses a device document of another app, and closes its socket', async () => {
     const d = device()
     await expect(d.open({ ...WELCOME, app: 'computes' })).rejects.toMatchObject({ code: 'not_in_this_build' })

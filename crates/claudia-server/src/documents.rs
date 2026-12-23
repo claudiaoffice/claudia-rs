@@ -287,35 +287,50 @@ where
         answered.await.ok()
     }
 
-    /// What the list of documents says of each (D3099), the one changed last first. A document no document host runs for,
-    /// as one that could not be opened, is left out, and none is started. Names are in it: never log it (coding
-    /// standards §6).
-    pub async fn overviews(&self) -> Vec<(DocumentId, DocumentOverview)> {
-        // Every document is asked before the first answer is waited for, so that one that is busy holds up no other.
-        let asked: Vec<_> = {
+    /// What the list of documents says of each (D3099), the one changed last first; `None` for a document that did not
+    /// answer `within` that time, as one whose long file is still read, so that it holds up no other. A document that
+    /// could not be opened, whose store failed, or that has not come from another device yet, is left out. A document
+    /// host that ended, as after a panic, is started again. Names are in it: never log it (coding standards §6).
+    pub async fn overviews(&self, within: Duration) -> Vec<(DocumentId, Option<DocumentOverview>)> {
+        let deadline = tokio::time::Instant::now() + within;
+        let ids: Vec<_> = {
             let documents = self.documents();
-            let running = documents
-                .iter()
-                .filter_map(|(&id, document)| Some((id, document.host.as_ref()?)));
-            running
-                .filter_map(|(id, host)| {
-                    let (answer, answered) = oneshot::channel();
-                    // Fails only when the document host has ended.
-                    host.windows.send(WindowRequest::Overview { answer }).ok()?;
-                    Some((id, answered))
-                })
-                .collect()
+            let opened = documents.iter().filter(|(_, document)| document.host.is_some());
+            opened.map(|(&id, _)| id).collect()
         };
+        // Every document is asked before the first answer is waited for.
+        let mut asked = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(answered) = self.ask_overview(id).await {
+                asked.push((id, answered));
+            }
+        }
         let mut overviews = Vec::with_capacity(asked.len());
         for (id, answered) in asked {
-            // A document host that ends as it is asked, or has no document yet, drops the question.
-            if let Ok(overview) = answered.await {
-                overviews.push((id, overview));
+            match tokio::time::timeout_at(deadline, answered).await {
+                Ok(Ok(overview)) => overviews.push((id, Some(overview))),
+                // The question was dropped: the document could not be opened, or is not here yet.
+                Ok(Err(_)) => {}
+                Err(_) => overviews.push((id, None)),
             }
         }
         // By id where two changed in the same second, so that the list does not jump.
-        overviews.sort_by_key(|&(id, ref overview)| (std::cmp::Reverse(overview.changed), id));
+        overviews.sort_by_key(|(id, overview)| (std::cmp::Reverse(overview.as_ref().map(|known| known.changed)), *id));
         overviews
+    }
+
+    /// Asks the document host of `id` for its overview, started again if it has ended; `None` when the document is
+    /// refused.
+    async fn ask_overview(&self, id: DocumentId) -> Option<oneshot::Receiver<DocumentOverview>> {
+        loop {
+            let (windows, ended) = self.windows_channel(id, NotHere::Refuse).ok()?;
+            let (answer, answered) = oneshot::channel();
+            if windows.send(WindowRequest::Overview { answer }).is_ok() {
+                return Some(answered);
+            }
+            // It has ended, and its watcher says so in a moment: then another is started.
+            wait_for_the_end(ended).await;
+        }
     }
 
     /// The program run id of the document `id` (D3161): drawn the first time it is asked for in this run, the same

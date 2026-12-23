@@ -30,6 +30,8 @@ mod windows;
 
 /// The time the document host is told: none of these tests waits for one.
 const NOW: HostNow = HostNow { wall_seconds: 0 };
+/// Longer than any answer takes here, so that a wait this long never ends for the time.
+const LONG: std::time::Duration = std::time::Duration::from_secs(30);
 /// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
 const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
     opening: OpeningId::from_random(0x4d),

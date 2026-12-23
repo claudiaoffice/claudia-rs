@@ -46,8 +46,9 @@ impl OwnAddress {
         if !host.is_some_and(|host| self.is_host(host)) {
             return Some(Refusal::ForeignHost);
         }
-        // A browser says where a WebSocket and a script's request come from: one that names no page comes from none, or is
-        // a person's own, such as a link followed.
+        // A browser names the page a WebSocket or a script's request to another site comes from. It names none for a
+        // link followed, for the page's own reads, or for a picture or a script another page embeds, which that page
+        // cannot read, as no answer here allows it (no CORS header is sent) and none is a script but the web build's.
         let origin = headers.get(ORIGIN).map(|origin| origin.to_str().unwrap_or_default());
         let foreign_origin = origin.is_some_and(|origin| !self.is_origin(origin));
         foreign_origin.then_some(Refusal::ForeignOrigin)

@@ -14,6 +14,8 @@ mod window_client;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use claudia_server::host::{DocumentOverview, NewDocumentNames};
+use claudia_server::program::DocumentFolder;
 use common::Scratch;
 use serde_json::json;
 use window_client::{Client, LETTER, seed, serve, serve_once_free};
@@ -230,4 +232,31 @@ async fn a_binary_first_frame_is_refused_with_4400() {
     let (code, frames) = window.closed().await;
     assert_eq!(code, 4400);
     assert_eq!(frames[0]["error"]["code"], json!("bad_request"));
+}
+
+/// Must not break: E18.2. The key risk of names in memory: a `{:?}` in a log line would write a person's own words into
+/// it (coding standards §6).
+#[test]
+fn must_not_break_no_name_is_in_what_debug_prints() {
+    let scratch = Scratch::new("handshake-debug");
+    let names = NewDocumentNames {
+        document: "Thesis".to_owned(),
+        author: "Cleo".to_owned(),
+    };
+    let overview = DocumentOverview {
+        name: Some("Thesis".to_owned()),
+        changed: 7,
+        windows: 1,
+    };
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    std::fs::write(
+        scratch.path().join("author.toml"),
+        "format = 1\nauthor = \"0000000000000007\"\nname = \"Cleo\"\n",
+    )
+    .unwrap();
+    let folder = DocumentFolder::open(scratch.path()).unwrap();
+    assert_eq!(folder.author_name(), Some("Cleo"));
+    let printed = format!("{names:?} {overview:?} {folder:?}");
+    assert!(!printed.contains("Thesis") && !printed.contains("Cleo"), "{printed}");
+    assert!(printed.contains("changed: 7"), "{printed}");
 }

@@ -30,7 +30,6 @@ const REPLICA: &str = "replica.toml";
 const OPENINGS: &str = "openings.toml";
 
 /// A document's folder, `<data>/documents/<id>/`, as one opening of its replica sees it.
-#[derive(Debug)]
 pub struct DocumentFolder {
     folder: PathBuf,
     /// The document's id, which names the folder, when it was opened by its id (D3110).
@@ -43,6 +42,20 @@ pub struct DocumentFolder {
     opening: OpeningId,
     /// The openings not closed cleanly, as the file lists them.
     list: Vec<OpeningId>,
+}
+
+impl std::fmt::Debug for DocumentFolder {
+    /// Leaves the author's name out, so that it reaches no log (coding standards §6).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentFolder")
+            .field("folder", &self.folder)
+            .field("id", &self.id)
+            .field("author", &self.author)
+            .field("replica", &self.replica)
+            .field("opening", &self.opening)
+            .field("list", &self.list)
+            .finish_non_exhaustive()
+    }
 }
 
 impl DocumentFolder {

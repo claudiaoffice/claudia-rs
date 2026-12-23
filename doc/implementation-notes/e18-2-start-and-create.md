@@ -20,7 +20,8 @@ second slice, the history the third.
 - **The names** go from the front page's form through the `hello` into `Documents::create`. The document's host writes the
   author's name with the author id as it makes the folder, and the document's name with the creating step. Each window learns
   both from its host as it attaches, so the window module no longer knows the settings' name.
-- **The list** asks every running document host at once, then waits for the answers. `modified` is the greatest time of a
+- **The list** asks every document host at once, then waits a second at most for the answers, and starts a host that
+  panicked again. `modified` is the greatest time of a
   step, found by going through the history: linear in the number of steps, each time the front page opens.
 - **The front page** shows names and keeps the id of the document chosen beside the field. Typing another name lets the
   choice go. A text the list does not know is sent as an id, as a device may fetch that document from another (D3190).

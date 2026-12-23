@@ -76,7 +76,7 @@ const searchWords = computed(() => props.query.split(/\s+/).filter(Boolean))
 
 /** What names a listed document of this place in Mine and in collections. */
 function placeKey(d: Listed): string {
-  return keyOf({ origin: props.origin, app: d.app, id: labelOf(d) })
+  return keyOf({ origin: props.origin, app: d.app, id: d.id })
 }
 
 async function openMenu(row: string) {

@@ -21,3 +21,5 @@ longest is reached; ending and handing over are the host's. Times are whole seco
 word or pause" (Taiga #1012). With whole seconds a pause of one second would cut a word at each tick (Fable); finer
 times would need milliseconds for keystrokes only. The defaults are a first guess for experiment. Code: `lock.rs`,
 `session.rs`. Agreed with the owner on 2026-12-17 (Taiga #1023).
+
+Superseded in part, 2026-12-23, by D3118: the default `idle` is 2 s, not 5 s. What stands: everything else.

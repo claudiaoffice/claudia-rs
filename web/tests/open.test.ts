@@ -362,6 +362,12 @@ describe('fetchDocsListing of a claudia device', () => {
     })
   })
 
+  // The time is another device's to say, and its clock may be far off: the list must still show.
+  it.each([null, 1e18, -1e18])('leaves out a time that is not known or no date: %s', async (modified) => {
+    const listing = await fetchDocsListing('http://example.test', fakeFetch(200, { app: 'composes', documents: [{ id: 'a-1', app: 'composes', name: '', modified }] }))
+    expect(listing).toMatchObject({ documents: [{ id: 'a-1', modified: '' }] })
+  })
+
   it('finds a document by its name', () => {
     const documents = [{ id: 'a-1', app: 'composes', name: 'Thesis' }, { id: 'b-1', app: 'composes', name: 'Letter' }]
     expect(filterListed(documents, 'thes').map((d) => d.id)).toEqual(['a-1'])

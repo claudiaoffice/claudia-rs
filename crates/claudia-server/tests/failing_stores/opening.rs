@@ -5,10 +5,10 @@ use claudia_core::storage::{MemoryStore, Store};
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::host::DocumentHost;
-use claudia_server::program::{DataFolder, Settings};
+use claudia_server::program::{DataFolder, DocumentFolder, Settings};
 
 use super::failing_store::{FailingStore, kept};
-use super::{LETTER, NOW, SLOW, Scratch, data_with_documents, empty_document, shows, steps_of_a_peer};
+use super::{LETTER, LONG, MEMO, NOW, SLOW, Scratch, data_with_documents, empty_document, shows, steps_of_a_peer};
 
 #[test]
 fn the_opening_is_on_the_list_before_the_store_is_opened() {
@@ -99,12 +99,7 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
     let data = data_with_documents(&scratch);
     empty_document::make(&scratch.0.join("data"), SLOW);
     let documents: Documents<FailingStore> = Documents::with_stores(data, |folder| {
-        let document = folder
-            .file()
-            .parent()
-            .and_then(std::path::Path::file_name)
-            .map(ToOwned::to_owned);
-        if document.as_deref() == Some(std::ffi::OsStr::new(&SLOW.to_string())) {
+        if is_slow(folder) {
             SLOW_OPENING.wait();
         }
         Ok(FailingStore::default())
@@ -119,4 +114,50 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
     };
     let (slow, ()) = tokio::join!(slow, letter);
     assert!(slow.is_ok());
+}
+
+/// Whether `folder` is the document SLOW's.
+fn is_slow(folder: &DocumentFolder) -> bool {
+    let document = folder
+        .file()
+        .parent()
+        .and_then(std::path::Path::file_name)
+        .map(ToOwned::to_owned);
+    document.as_deref() == Some(std::ffi::OsStr::new(&SLOW.to_string()))
+}
+
+/// Where the store of the document SLOW waits as it opens, until the test has read the list.
+static SLOW_WHILE_LISTED: std::sync::Barrier = std::sync::Barrier::new(2);
+
+#[tokio::test]
+async fn a_document_slow_to_open_is_listed_without_what_it_says_and_holds_up_no_other() {
+    let scratch = Scratch::new("slow-list");
+    let data = data_with_documents(&scratch);
+    empty_document::make(&scratch.0.join("data"), SLOW);
+    let documents: Documents<FailingStore> = Documents::with_stores(data, |folder| {
+        if is_slow(folder) {
+            SLOW_WHILE_LISTED.wait();
+        }
+        Ok(FailingStore::default())
+    });
+    documents.open_all().unwrap();
+    // Open, so that both answer at once.
+    let _letter = documents.attach_window(LETTER).await.unwrap();
+    let _memo = documents.attach_window(MEMO).await.unwrap();
+    let listed = documents.overviews(std::time::Duration::from_millis(500)).await;
+    SLOW_WHILE_LISTED.wait();
+    let said: Vec<_> = listed
+        .iter()
+        .map(|&(id, ref overview)| (id, overview.is_some()))
+        .collect();
+    assert_eq!(said.len(), 3);
+    assert_eq!(said.last(), Some(&(SLOW, false)), "the one that did not say comes last");
+    assert!(said.iter().take(2).all(|&(_, says)| says));
+    assert!(
+        documents
+            .overviews(LONG)
+            .await
+            .iter()
+            .all(|(_, overview)| overview.is_some())
+    );
 }

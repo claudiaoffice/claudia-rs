@@ -15,5 +15,5 @@ The default idle time of a lock session is 2 seconds, no longer 5. The longest t
 
 **Notes.** Agreed with the owner on 2026-12-23: a session's result is one line of the history, and 5 seconds is long
 to wait for it. In exchange there are more and shorter steps, and others can type in the same words sooner. Times are
-whole seconds, so it takes 2 to 3 in practice. A settings file that already exists keeps its value. Supersedes D3085
-in part.
+whole seconds, so it takes 2 to 3 in practice. A settings file that already exists keeps its value. Supersedes D3085 and D3069 in
+part.

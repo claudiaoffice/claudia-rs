@@ -37,7 +37,7 @@ pub(super) fn data_folder() -> Option<PathBuf> {
 /// The folder for claudia's data on `system`, whose environment `variable` reads. A place that is not absolute is
 /// passed over, as the XDG specification asks, so that the data never depends on where claudia was started.
 fn data_folder_on(system: System, variable: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    let folder = |name| variable(name).map(PathBuf::from).filter(|folder| folder.has_root());
+    let folder = |name| variable(name).map(PathBuf::from).filter(|folder| folder.is_absolute());
     let data = match system {
         System::Windows => folder("APPDATA"),
         System::MacOs => folder("HOME").map(|home| home.join("Library").join("Application Support")),
@@ -61,43 +61,54 @@ fn web_build_in(folder: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    /// Where an absolute path starts on the system the tests run on.
+    const ROOT: &str = if cfg!(windows) { "C:/" } else { "/" };
+
+    /// The path `inside` the root, absolute on the system the tests run on.
+    fn absolute(inside: &str) -> String {
+        format!("{ROOT}{inside}")
+    }
+
     /// The data folder on `system` with the environment `variables`.
-    fn on(system: System, variables: &[(&str, &str)]) -> Option<PathBuf> {
+    fn on(system: System, variables: &[(&str, String)]) -> Option<PathBuf> {
         data_folder_on(system, |name| {
             let (_, value) = variables.iter().find(|(known, _)| *known == name)?;
-            Some(value.into())
+            Some(value.clone().into())
         })
     }
 
     #[test]
     fn each_system_has_its_own_place_for_the_data() {
-        let home = ("HOME", "/home/ana");
+        let home = || ("HOME", absolute("home/ana"));
         assert_eq!(
-            on(System::Other, &[home]),
-            Some("/home/ana/.local/share/claudia".into())
+            on(System::Other, &[home()]),
+            Some(absolute("home/ana/.local/share/claudia").into())
         );
         assert_eq!(
-            on(System::Other, &[home, ("XDG_DATA_HOME", "/data")]),
-            Some("/data/claudia".into())
+            on(System::Other, &[home(), ("XDG_DATA_HOME", absolute("data"))]),
+            Some(absolute("data/claudia").into())
         );
         assert_eq!(
-            on(System::MacOs, &[home]),
-            Some("/home/ana/Library/Application Support/claudia".into())
+            on(System::MacOs, &[home()]),
+            Some(absolute("home/ana/Library/Application Support/claudia").into())
         );
         assert_eq!(
-            on(System::Windows, &[home, ("APPDATA", "/ana/roaming")]),
-            Some("/ana/roaming/claudia".into())
+            on(System::Windows, &[home(), ("APPDATA", absolute("ana/roaming"))]),
+            Some(absolute("ana/roaming/claudia").into())
         );
     }
 
     #[test]
     fn a_place_that_is_missing_or_not_absolute_is_not_taken() {
-        assert_eq!(on(System::Windows, &[("HOME", "/home/ana")]), None);
+        assert_eq!(on(System::Windows, &[("HOME", absolute("home/ana"))]), None);
         assert_eq!(on(System::MacOs, &[]), None);
-        assert_eq!(on(System::Other, &[("HOME", "")]), None);
+        assert_eq!(on(System::Other, &[("HOME", String::new())]), None);
         assert_eq!(
-            on(System::Other, &[("HOME", "/home/ana"), ("XDG_DATA_HOME", "data")]),
-            Some("/home/ana/.local/share/claudia".into())
+            on(
+                System::Other,
+                &[("HOME", absolute("home/ana")), ("XDG_DATA_HOME", "data".to_owned())]
+            ),
+            Some(absolute("home/ana/.local/share/claudia").into())
         );
     }
 

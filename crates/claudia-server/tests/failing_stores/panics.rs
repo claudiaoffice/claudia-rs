@@ -4,7 +4,7 @@ use claudia_server::documents::Documents;
 use claudia_server::host::WindowGone;
 
 use super::failing_store::{FailingStore, Then};
-use super::{LETTER, MEMO, Scratch, data_with_documents, shows, steps_of_a_peer};
+use super::{LETTER, LONG, MEMO, Scratch, data_with_documents, shows, steps_of_a_peer};
 
 /// Documents whose stores, in memory and new at every opening, panic at their second append.
 fn panicking(scratch: &Scratch) -> Documents<FailingStore> {
@@ -36,4 +36,24 @@ async fn must_not_break_a_panic_stays_in_its_document() {
     let mut again = documents.attach_window(LETTER).await.unwrap();
     documents.connection(LETTER).unwrap().receive(steps[0].clone()).await;
     assert!(shows(again.next_event().await.as_ref(), "c"));
+}
+
+#[tokio::test]
+async fn a_document_whose_host_panicked_is_still_in_the_list() {
+    let scratch = Scratch::new("panic-list");
+    let documents = panicking(&scratch);
+    documents.open_all().unwrap();
+    let mut letter = documents.attach_window(LETTER).await.unwrap();
+    for step in &steps_of_a_peer(&["a"]) {
+        documents.connection(LETTER).unwrap().receive(step.clone()).await;
+    }
+    while letter.next_event().await.is_some() {}
+    assert_eq!(letter.why_gone().await, WindowGone::HostEnded);
+    let mut listed: Vec<_> = documents.overviews(LONG).await;
+    listed.sort_by_key(|&(id, _)| id);
+    let ids: Vec<_> = listed
+        .iter()
+        .map(|&(id, ref overview)| (id, overview.is_some()))
+        .collect();
+    assert_eq!(ids, [(LETTER, true), (MEMO, true)]);
 }

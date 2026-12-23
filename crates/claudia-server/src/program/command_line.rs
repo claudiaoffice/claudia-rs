@@ -20,7 +20,8 @@ pub struct CommandLine {
     /// The port on 127.0.0.1 to serve the web build and the windows' `WebSocket`s at; 0 takes any free one.
     #[arg(long, default_value_t = 8765)]
     pub port: u16,
-    /// The author's name, shown to the others in presence, instead of the one in the settings file. Never logged.
+    /// The author's name, shown to the others in presence, instead of the one in the settings file. A
+    /// document created here has the name typed then instead (D3098). Never logged.
     #[arg(long, value_name = "NAME")]
     pub author_name: Option<String>,
     /// The address of another device to connect to, as host:port; may be given more than once. Each document is kept

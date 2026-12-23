@@ -40,6 +40,7 @@ test('[must not break: E18.2] Creating a text at the plain address opens it unde
   await expect(front.page.getByRole('heading', { level: 1 })).toHaveText('Thesis')
   await expect(front.page).toHaveTitle(/Thesis/)
   await expect(front.page.getByText('Cleo')).toBeVisible()
+  await expect(front.page.getByTestId('device-caret')).toBeVisible()
 })
 
 test('The text is in the list and opens again after claudia was restarted', async ({ device, front, openWindow }) => {
@@ -81,4 +82,24 @@ test('Of two texts of one name, the one chosen from the list is opened', async (
   await again.page.getByRole('button', { name: 'Open', exact: true }).click()
   await waitForText(again)
   expect(await shownDocument(again)).toBe(older)
+})
+
+test('A collection keeps the text put in it, whatever it is called, and not another of the same name', async ({ device, front, openWindow }) => {
+  const kept = await create(front, 'My first letter', 'Ana')
+  const second = await openWindow(device)
+  await second.page.goto(`${device.url}/`)
+  const other = await create(second, 'My first letter', 'Ana')
+
+  const { page } = await openWindow(device)
+  await page.goto(`${device.url}/`)
+  const row = (doc: string) => page.getByTestId('server-documents').getByRole('listitem').filter({ has: page.getByTitle(doc, { exact: true }) })
+  await row(kept).getByRole('button', { name: /collection/i }).click()
+  await page.locator('.collection-menu input[type=text], .collection-menu input:not([type])').fill('Letters')
+  await page.keyboard.press('Enter')
+  const isIn = async (doc: string) => {
+    await page.getByTestId('server-documents').getByTitle(doc, { exact: true }).click()
+    return page.locator('.in-collections input').first().isChecked()
+  }
+  expect(await isIn(kept)).toBe(true)
+  expect(await isIn(other)).toBe(false)
 })

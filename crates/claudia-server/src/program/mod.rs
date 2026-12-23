@@ -55,8 +55,8 @@ impl Program {
     pub fn start(line: CommandLine) -> Result<Self, Error> {
         let folder = line.data.or_else(defaults::data_folder).ok_or(Error::NoDataFolder)?;
         let mut data = DataFolder::lock(folder)?;
-        // The name the command line gives goes to every document, whose presence carries it to other devices
-        // (D3161), as well as to the windows.
+        // The name the command line gives goes to every document that has none of its own (D3098), whose presence
+        // carries it to other devices (D3161).
         if let Some(name) = line.author_name {
             data.name_the_author(name);
         }

@@ -72,13 +72,20 @@ export async function fetchDocsListing(origin: string, fetchImpl: typeof fetch =
   const said = body as ServerListing | null
   if (!said || !Array.isArray(said.documents)) return { error: t('The server did not answer with a document list.') }
   const apps = Array.isArray(said.apps) ? said.apps.filter((a): a is string => typeof a === 'string') : said.app ? [said.app] : []
-  return { app: said.app ?? '', apps, documents: (said.documents as (Omit<Listed, 'modified'> & { modified: string | number })[]).map(withDate) }
+  return { app: said.app ?? '', apps, documents: (said.documents as DeviceListed[]).map(withDate) }
 }
 
-/** A document as the page lists it: a claudia device tells when it changed in seconds since 1970 (D3099). */
-function withDate(document: Omit<Listed, 'modified'> & { modified: string | number }): Listed {
+/** A document as a server lists it. A claudia device tells when it changed in seconds since 1970, and `null` when it
+ *  does not know yet (D3099). */
+type DeviceListed = Omit<Listed, 'modified'> & { modified: string | number | null }
+
+/** `document` as the page lists it: `modified` is empty when it is not known, or no date, as another device's clock
+ *  may be far off. */
+function withDate(document: DeviceListed): Listed {
   const { modified } = document
-  return { ...document, modified: typeof modified === 'number' ? new Date(modified * 1000).toISOString() : modified }
+  if (typeof modified === 'string') return { ...document, modified }
+  const date = new Date(modified === null ? NaN : modified * 1000)
+  return { ...document, modified: Number.isNaN(date.getTime()) ? '' : date.toISOString() }
 }
 
 /**
@@ -87,8 +94,8 @@ function withDate(document: Omit<Listed, 'modified'> & { modified: string | numb
  * The server says so itself and always has. Reading it only off the first listed document — as this page did —
  * means an empty server looks like whatever the fallback is, which is how three servers started side by side all
  * greeted their visitors as computes. The document stays as a second source for an older server that does not say.
- * `addressed`, the app the page's address names (`appOfAddress`), is the third, for a claudia device, which lists
- * nothing (Taiga #1203).
+ * `addressed`, the app the page's address names (`appOfAddress`), is the third, for a server whose list
+ * could not be read.
  */
 export function appOfServer(said: ServerListing | null | undefined, addressed = ''): string {
   return said?.app || said?.documents?.[0]?.app || addressed || 'claudia'
