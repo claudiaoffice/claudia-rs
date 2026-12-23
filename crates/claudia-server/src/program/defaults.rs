@@ -99,6 +99,12 @@ mod tests {
     }
 
     #[test]
+    fn this_system_has_a_place_of_its_own_for_claudia() {
+        let folder = data_folder().unwrap();
+        assert!(folder.is_absolute() && folder.ends_with("claudia"), "{folder:?}");
+    }
+
+    #[test]
     fn a_place_that_is_missing_or_not_absolute_is_not_taken() {
         assert_eq!(on(System::Windows, &[("HOME", absolute("home/ana"))]), None);
         assert_eq!(on(System::MacOs, &[]), None);
