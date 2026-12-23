@@ -11,11 +11,25 @@ brings the owner only the points that the story touches. Rules:
 
 - **Undo and redo.** Ctrl+Z does nothing in the window yet; the device can already undo inside the typing going on. When a
   change can't be undone because someone changed the same thing later, undo skips it, and the window should say so and name
-  what Ctrl+Z will undo next. *Matters when* undo becomes a story. (#1129, #1073)
+  what Ctrl+Z will undo next. The device also has to tell the window, and everyone who sees the preview, what an undo inside
+  the typing took back. *Matters when* undo becomes a story. (#1129, #1073, #1090)
 - **The side panel beyond the history.** Chat between people, checkpoints and branches say "not in this build yet". Each is
   probably a story of its own. *Matters when* one of them is wanted. (#1147)
 - **A full or failing disk.** The document closes until claudia is started again. It could stay on the screen, readable, and
   say why typing is refused. Needs a mock. *Matters when* people other than us keep real documents in claudia. (#1119)
+- **Enter at the start of a paragraph, beside someone typing.** While Ben types at the end of the paragraph above, Ana's
+  Enter is refused with "Ben is typing here". The owner accepted this on 2026-12-18, to be removed later. Related: words
+  someone adds to the end of the paragraph above at the same moment land in the new empty paragraph; and at the very start
+  of the first paragraph, words typed there at the same moment do too. No words are lost. *Matters when* people trip over
+  it. (#1105, #1077)
+- **The very start of a text can't be held.** While Ana types in the first paragraph, Ben's Enter or letter at the very
+  start isn't refused; both go in. It costs order, never words. Either a lock can hold the start, or this is written down
+  as a decision. *Matters when* lock sessions are next touched. (#1089)
+- **A very large paste is refused.** A step may be 4 MiB at most (D3163). composes could split such a paste, at the cost of
+  several Ctrl+Z, or say clearly that it is too large. *Matters when* people paste whole books, or pictures in text. (#1096)
+- **Screen readers and composed letters are not fully checked.** Nobody has tried the text with a screen reader while
+  others type in it, and letters composed with dead keys or an input method are tested in Chromium only, not in Firefox.
+  *Matters when* people other than us use claudia. (#1182, #1181)
 
 ## Decided, not carried out yet
 
@@ -25,6 +39,18 @@ brings the owner only the points that the story touches. Rules:
   for on 2026-12-18. *Matters when* the coding standards are next edited. (#1107)
 - **Protocol 3 leaves the web UI.** `base-session.ts` (about 1,600 lines) and what hangs on it go once no window needs them.
   *Matters when* computes and creates move to protocol 4, or are switched off in the web UI until then. (#1138)
+
+## To decide with the first feature that needs it
+
+- **An object whose text is deleted.** Where a picture or table stands when the characters or paragraph around it are deleted,
+  joined or brought back, the same on every device. The owner said on 2026-12-18 that it must not stay at a deleted
+  character. What holds it needs a word other than "anchor". *Matters when* objects come into the text. (#1111)
+- **A reference whose heading is deleted.** What it shows when the heading is deleted, joined, made a plain paragraph or
+  brought back. *Matters when* references are built. (#1112)
+- **A place that stays before what is typed at it.** Today what is typed at a place goes after it (D3123). *Matters when* a
+  comment or a highlight needs an end that doesn't grow. (#1110)
+- **A text without a paragraph break** reads as empty. In a composes text this never happens. *Matters when* table cells or
+  text boxes become texts of their own. (#1114)
 
 ## How it is built
 
@@ -40,8 +66,16 @@ brings the owner only the points that the story touches. Rules:
 - **Five coding standards are not checked automatically yet** (`doc/coding-standards.md`, status Planned): no names or text in
   the logs (§6), translations (§11), accessibility and menus (§12), documents never damaged (§13) and speed (§14). *Matters
   when* a story touches one of them; the log test before people other than us use claudia.
+- **The preview of someone's typing is sent whole with every key** (D3133). After a paste of 32,000 characters, each key sends
+  about 32 KB to every window and device until the lock ends, and the drawing may flicker. The owner agreed to it for now
+  and wants to look at it again with two people typing. *Matters when* that is tried, or long pastes are slow. (#1190,
+  #1197)
+- **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
+  about four billion characters typed in one opening. *Matters when* protocol 4 gets its next version. (#1141)
 
 ## To measure first
 
 - **Every document is open all the time**, each with a connection of its own to each other device. With a few documents that
   costs nothing. *Matters when* someone keeps hundreds; measure before changing anything. (#1120, #1095)
+- **Finding a character's paragraph walks back through the text.** The text's tree could count paragraph breaks and answer in
+  a few steps. *Matters when* styles or layout ask for it often, or long texts feel slow. (#1075)
