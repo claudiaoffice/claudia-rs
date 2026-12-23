@@ -20,6 +20,9 @@ const linkCode = takeCodeFromAddress(location, history)
 if (linkCode) rememberSetupCode(linkCode, 'link')
 
 const session = shallowRef<AnySession | null>(null)
+/** Counts the documents shown: each has a window of its own, also when one is opened from inside another of its app. */
+const shownCount = ref(0)
+watch(session, () => shownCount.value++, { flush: 'sync' })
 /** File ▸ New asks to land on a blank document name, not the one just closed (File ▸ Open / Close document do not). */
 const startFresh = ref(false)
 
@@ -51,8 +54,8 @@ watchEffect(() => {
 
 <template>
   <AdminApp v-if="isAdmin" />
-  <TextWorkspace v-else-if="session && isText(session)" :session="session as ComposesWindowSession" @leave="leave" />
-  <SlideWorkspace v-else-if="session && isSlides(session)" :session="session as SlideSession" @leave="leave" />
-  <SheetWorkspace v-else-if="session" :session="session as Session" @leave="leave" />
+  <TextWorkspace v-else-if="session && isText(session)" :key="shownCount" :session="session as ComposesWindowSession" @leave="leave" />
+  <SlideWorkspace v-else-if="session && isSlides(session)" :key="shownCount" :session="session as SlideSession" @leave="leave" />
+  <SheetWorkspace v-else-if="session" :key="shownCount" :session="session as Session" @leave="leave" />
   <OpenDialog v-else :start-fresh="startFresh" @opened="(s: AnySession) => (session = s)" />
 </template>

@@ -4,7 +4,7 @@
 // rule and a list looks the same in both (E9.22).
 import { itemGeometry, MARKER_GAP_EM } from '@claudia/layout'
 import type { Paragraph } from './paragraphs'
-import type { ListInfo, SchemeInfo } from './text-session'
+import type { ListInfo, SchemeInfo } from './numbering'
 
 /** After the style's own left padding, if it has one: where the printed page puts the marker and the text too. */
 function after(own: string | undefined, em: number): string {

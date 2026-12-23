@@ -5,7 +5,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import NotesText from '~/components/ui/NotesText.vue'
 import { useI18n } from '~/lib/i18n'
-import type { HelpTopic, HelpTopicSummary } from '~/lib/base-session'
+import type { HelpTopic, HelpTopicSummary } from '~/lib/window-state'
 import type { DocumentWindowSession } from '~/lib/window-session'
 import type { FunctionHelp, FunctionSummary } from '~/lib/session'
 

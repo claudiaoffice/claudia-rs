@@ -1,7 +1,7 @@
 // Replaying a document's history (D551): the playhead over the history and the chat, the views loaded for the step it
 // is on (always the last one asked for, never a queue of them), the places changed since (D553), and back to the
 // present. `BaseSession` owns one; the views follow a step through its `followReplay` hook.
-import type { ChatMessage, ReplayState, Step } from './base-session'
+import type { ChatMessage, ReplayState, Step } from './window-state'
 import type { Call, LinkLike, Region } from './protocol'
 import { nearest, PastLink, step as stepRow, timeline, type Filter, type Item } from './replay'
 

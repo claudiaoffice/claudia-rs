@@ -2,7 +2,7 @@
 // server a session is actually showing, in what words, and where its settings pages are. Kept free of Vue and the
 // DOM so they're tested directly; ConnectionIndicator.vue only wires these to the button and its tooltip.
 import { adminUrl, list as listBookmarks, type Bookmark } from './server-bookmarks'
-import type { BaseState } from './base-session'
+import type { BaseState } from './window-state'
 
 import { translate as t } from './i18n'
 export type ConnectionStatus = BaseState['status']

@@ -1,7 +1,7 @@
 // What a file could not keep, in words (UX-70, D405): the converters report codes (`{kind, detail, count}`), and the
 // Export dialog says each kind once, as the agreed design shows it (notes/mockups/export-dialog-tracked-changes.svg,
 // panel B): what is not in the file, with how many where that helps, and one sentence saying why or what to do.
-import type { ExportLoss } from './base-session'
+import type { ExportLoss } from './window-state'
 
 type Translate = (msgid: string, vars?: Record<string, string | number>) => string
 

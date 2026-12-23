@@ -35,10 +35,38 @@ test('[must not break: E18.2] What Ana types appears on the page at once, and is
   await textReads(device, [thesis], ['One', 'Two '])
 })
 
-test('A command that is not built yet says so, and leaves the text as it is', async ({ device, thesis }) => {
+test('Ana uses a command that is not built yet', async ({ device, thesis }) => {
   const { page } = thesis.window
   await thesis.type('Hello')
+  await page.getByTestId('style-button').click()
+  await page.getByRole('option', { name: 'Body text' }).click()
+  await expect(page.getByText(NOT_BUILT).first()).toBeVisible()
+  await page.locator('.toast').click() // it goes away
+  await expect(page.locator('.toast')).toHaveCount(0)
   await page.keyboard.press('Control+z')
   await expect(page.getByText(NOT_BUILT).first()).toBeVisible()
   await textReads(device, [thesis], ['Hello'])
+})
+
+test('Another text opens from inside the window', async ({ device, openWindow, thesis }) => {
+  await thesis.type('Hello')
+  await textReads(device, [thesis], ['Hello'])
+  const { page } = await openWindow(device)
+  await page.goto(`${device.url}/`)
+  await page.fill('input[name=document]', 'Letter')
+  await page.fill('input[name=user]', 'Ana')
+  await page.fill('input[name=password]', 'Thesis-2027')
+  await page.getByRole('button', { name: 'Create document' }).click()
+  await expect(page.locator('h1[data-document]')).toHaveText('Letter')
+  await page.getByRole('menuitem', { name: 'File' }).click()
+  await page.getByRole('menuitem', { name: 'Open', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Document…/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Open' })
+  await expect(dialog.locator('input[name=document]')).toHaveValue('Letter') // the list has come, with the names
+  await dialog.locator('input[name=document]').fill('Thesis')
+  await dialog.locator('input[name=user]').fill('Ana')
+  await dialog.locator('input[name=password]').fill('Thesis-2027')
+  await dialog.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.locator('h1[data-document]')).toHaveText('Thesis')
+  await expect(page.getByTestId('text')).toContainText('Hello')
 })

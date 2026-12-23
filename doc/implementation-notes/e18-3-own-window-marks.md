@@ -1,5 +1,8 @@
 # E18.3 · The window's marks on one device: others' carets, held words, previews, notes
 
+**Since 2026-12-23** `DeviceTextView.vue` and `text-pieces.ts` are gone: the composes editor draws the text
+(`e18-2-composes-window.md`).
+
 Taiga #1056 (story E18.3), the half for the device's own windows, branch `e18-3-own-window-marks`. The composes window
 on a `claudia` device draws, over its text, what its device tells it of the others: the held words of its other window
 (`held`, D3107, #1047), that window's caret and selection (`people`, D3107), and the preview of what it types there

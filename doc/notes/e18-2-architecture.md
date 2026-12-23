@@ -38,7 +38,7 @@ classDiagram
 - **An interface between the components and the session.** Today the components are typed on protocol 3's
   `TextSession`. They get an interface in a module of its own, and `DeviceComposesSession` implements it on protocol 4.
   Nothing of protocol 3 is reused.
-- **What isn't built says so.** Any other command shows the window's existing notice, "This is not in this build yet".
+- **What isn't built says so.** Any other command shows a notice, "This is not in this build yet."
   Nothing is greyed out.
 - **`ParagraphPlaces`** is the only place that turns the editor's places (paragraph and offset) into the text view's
   characters and back. It gives each paragraph a key that stays the same when the core names it; without that, the
