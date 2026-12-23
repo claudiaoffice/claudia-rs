@@ -66,6 +66,9 @@ exclude_re = [
     # Goes away with #1063, whose tests read them. See doc/implementation-notes/e18-9-syncing-steps.md.
     "replace ConnectionSender::keep_first_have -> Option<\\(\\)> with Some\\(\\(\\)\\)",
     "replace ConnectionSender::caught_up_received -> Option<\\(\\)> with Some\\(\\(\\)\\)",
+    # The checkout's web build (D3096) is not built where the mutants run, so finding none is right there. The search
+    # itself, `web_build_in`, is tested.
+    "replace web_build -> Option<PathBuf> with None",
     # The random part of a dialler's waits only keeps two devices that lost each other from dialling in step (D3164):
     # waits from a fixed number are still the waits, and no test can tell them apart. The waits are tested with fixed
     # numbers (`connection::dialling`'s tests).

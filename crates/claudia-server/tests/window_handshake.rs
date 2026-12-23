@@ -258,5 +258,8 @@ fn must_not_break_no_name_is_in_what_debug_prints() {
     assert_eq!(folder.author_name(), Some("Cleo"));
     let printed = format!("{names:?} {overview:?} {folder:?}");
     assert!(!printed.contains("Thesis") && !printed.contains("Cleo"), "{printed}");
-    assert!(printed.contains("changed: 7"), "{printed}");
+    // The rest is there, so that a log can still tell what it was.
+    for told in ["NewDocumentNames", "changed: 7", "DocumentFolder", "opening: "] {
+        assert!(printed.contains(told), "{told} in {printed}");
+    }
 }

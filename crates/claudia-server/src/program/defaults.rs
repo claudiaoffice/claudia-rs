@@ -119,6 +119,11 @@ mod tests {
     }
 
     #[test]
+    fn the_checkouts_web_build_is_taken_only_with_its_page() {
+        assert!(web_build().is_none_or(|folder| folder.join("index.html").is_file()));
+    }
+
+    #[test]
     fn a_folder_without_a_page_is_no_web_build() {
         let folder = std::env::temp_dir().join(format!("claudia-server-web-build-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
