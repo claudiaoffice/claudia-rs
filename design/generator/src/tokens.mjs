@@ -175,7 +175,7 @@ export function buildTokens({ cssFile, lineHeightOf }) {
   // core colours: everything that does not move with the scheme or the app
   const coreColors = {}
   for (const [name, value] of Object.entries(light)) {
-    if (NOT_COLORS.includes(name) || name.startsWith('shadow-') || SCHEME_COLORS.includes(name) || APP_COLORS.includes(name)) continue
+    if (NOT_COLORS.includes(name) || name.startsWith('shadow-') || name.startsWith('radius-') || SCHEME_COLORS.includes(name) || APP_COLORS.includes(name)) continue
     coreColors[name] = evalColor(value, light)
   }
   // creates' darker apricot is only ever written as a literal in its app override

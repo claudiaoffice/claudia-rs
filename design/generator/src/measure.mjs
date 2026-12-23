@@ -18,13 +18,14 @@ export function cssOf(f) {
   ].join(';')
 }
 
-export async function createMeasurer({ url, cacheFile }) {
+/** `args`: more arguments for Chromium, such as '--font-render-hinting=none' for widths that no pixel grid rounds. */
+export async function createMeasurer({ url, cacheFile, args = [] }) {
   const cache = cacheFile && existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {}
   let browser
   let page
   const open = async () => {
     if (page) return
-    browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] })
+    browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', ...args] })
     page = await browser.newPage()
     await page.goto(url)
     await page.waitForTimeout(800)
