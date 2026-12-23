@@ -19,3 +19,4 @@ Python predecessor and are only used by decisions imported from it (`README.md`)
 | D3140–D3159 | E18.3 M3 composes: text | 2026-12-17 | open |
 | D3160–D3179 | E18.9 M9 Cryptography, people and peers | 2026-12-17 | open |
 | D3180–D3199 | E18.9 M9 Cryptography, people and peers | 2026-12-17 | open |
+| D3200–D3219 | E18.14 Devices find each other, documents can be shared | 2026-12-23 | open |
