@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
 import type { CharId, TextParagraph } from '~/lib/protocol-4.generated'
 import { emptyPeople, People, type PeopleState } from '~/lib/protocol-4/people'
-import { emptyTextView, TextView, type TextViewState } from '~/lib/protocol-4/text-view'
+import { ParagraphPlaces } from '~/lib/protocol-4/paragraph-places'
+import { emptyTextView, TextView, type RenameListener, type TextViewState } from '~/lib/protocol-4/text-view'
 import { NOTE_MS } from '~/lib/protocol-4/text-note'
 import type { DeviceLinkState } from '~/lib/protocol-4/device-link'
 import { WindowSocket } from '~/lib/protocol-4/window-socket'
@@ -19,14 +20,14 @@ const WRITTEN = { version: 'v2', waiting: false }
 type State = TextViewState & PeopleState & DeviceLinkState
 
 /** A window open on a scripted device, its text view loaded with `text`, the caret at its end. */
-async function opened(text: TextParagraph[] = HI, time = new ManualTime()) {
+async function opened(text: TextParagraph[] = HI, time = new ManualTime(), renames?: RenameListener) {
   const socket = new ScriptedSocket()
   const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => socket })
   const welcome = window.connect()
   socket.open()
   socket.answer(1, WELCOME)
   const state: State = reactive({ ...emptyTextView(), ...emptyPeople(), status: 'open', error: '' })
-  const view = new TextView(state, { sleep: time.sleep })
+  const view = new TextView(state, { sleep: time.sleep, renames })
   const welcomed = await welcome
   new People(state).welcome(welcomed, window)
   view.welcome(welcomed, window)
@@ -65,6 +66,24 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     await flush()
     expect(drawn(state)).toEqual(['Hi he'])
     expect(sentEdits(socket)[1]?.params).toEqual({ after: ['~1', 1], text: 'e' })
+  })
+
+  it('[must not break: E18.2] keeps the paragraph Enter made the same one while the device answers and names it', async () => {
+    const places = new ParagraphPlaces()
+    const { socket, state, view } = await opened(HI, new ManualTime(), places)
+    const keys = () => places.draw(state.paragraphs).map((p) => p.key)
+    view.enter()
+    const typed = keys()
+    expect(typed).toHaveLength(2)
+    const enter = sentEdits(socket)[0]!
+    socket.push('text', { cause: enter.id, operations: [{ op: 'paragraph', after: a(4), paragraph: ['~1', 1], style: 'body' }] })
+    socket.answer(enter.id, { ...WRITTEN, cursor: ['~1', 1] })
+    await flush()
+    expect(state.paragraphs[1]?.id).toEqual(['~1', 1])
+    expect(keys()).toEqual(typed)
+    socket.push('named', { series: '~1', ids: [{ from: 1, to: a(5), count: 1 }] })
+    expect(state.paragraphs[1]?.id).toEqual(a(5))
+    expect(keys()).toEqual(typed)
   })
 
   it('renames the answer’s cursor by a named that came before the answer', async () => {

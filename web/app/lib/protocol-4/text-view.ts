@@ -40,9 +40,19 @@ type WaitingEvent = { text: TextEventBatch } | { named: NamedEvent }
 const RELOADS = 3
 /** How often `paragraphs` is asked again because text events came while it was on its way. */
 const LOADS = 3
-/** For tests: time moved by hand. */
+/** Told when characters the window draws get other ids, before they are drawn under them (D3120). */
+export interface RenameListener {
+  /** The edit `seq` was answered: the characters it typed have `ids`. */
+  answered(seq: number, ids: readonly CharId[]): void
+  /** The core named a series of provisional ids. */
+  named(named: NamedEvent): void
+}
+
 export interface TextViewOptions {
+  /** For tests: time moved by hand. */
   sleep?: Sleep
+  /** Who else keeps ids of drawn characters. */
+  renames?: RenameListener
 }
 
 /** The text view: keys in, `replace_text` and `look` out, protocol 4's `text` and `named` in, and what to draw. */
@@ -67,12 +77,14 @@ export class TextView {
   private selectionShown = false
 
   private sleep: Sleep
+  private renames: RenameListener | undefined
 
   constructor(
     private state: TextViewState & PeopleState & DeviceLinkState,
     options: TextViewOptions = {},
   ) {
     this.sleep = options.sleep ?? clockSleep
+    this.renames = options.renames
   }
 
   /** A welcome, the first or after connecting again: the edits not answered are gone with the old socket, and the text
@@ -273,6 +285,7 @@ export class TextView {
   private renameSelection(named: NamedEvent) {
     this.caret = renamedAnchor(this.caret, named)
     this.mark = renamedAnchor(this.mark, named)
+    this.renames?.named(named)
   }
 
   private becomeOutOfStep() {
@@ -381,6 +394,7 @@ export class TextView {
     this.caret = named(this.caret)
     this.mark = named(this.mark)
     this.queue = this.queue.map((edit) => editWithPlaces(edit, named))
+    this.renames?.answered(seq, ids)
   }
 
   /** `edit` taken back after a refusal, with the edits queued behind it at that place: those that name its characters
