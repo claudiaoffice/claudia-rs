@@ -74,13 +74,26 @@ mod tests {
     }
 
     /// A compaction that cannot write its temporary file, here as its folder is missing, is no error: the file is left
-    /// as it was. On every system, unlike a folder's permissions.
+    /// as it was.
     #[test]
     fn a_compaction_that_cannot_write_its_temporary_file_does_nothing() {
         let folder = folder("no-temporary");
         let file = File::create(folder.join("document.jsonl")).unwrap();
         let compacted = compact(&folder.join("missing").join("document.jsonl"), &file, &Index::default());
         assert!(matches!(compacted, Ok(false)));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Nor is it one when the folder is there, but something in the temporary file's place cannot be written to.
+    #[test]
+    fn a_compaction_whose_temporary_file_cannot_be_made_leaves_the_file_as_it_was() {
+        let folder = folder("temporary-taken");
+        let path = folder.join("document.jsonl");
+        std::fs::write(&path, b"as it was").unwrap();
+        std::fs::create_dir(durable::temporary(&path)).unwrap();
+        let file = File::open(&path).unwrap();
+        assert!(matches!(compact(&path, &file, &Index::default()), Ok(false)));
+        assert_eq!(std::fs::read(&path).unwrap(), b"as it was");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
