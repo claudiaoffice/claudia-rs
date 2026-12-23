@@ -532,4 +532,22 @@ mod tests {
         assert_ne!(second.opening(), first.opening());
         assert!(kept);
     }
+
+    /// Drawn anew it is another, kept from then on, also when somebody removed the one before (D3227).
+    #[test]
+    fn a_replica_id_drawn_anew_replaces_the_one_before() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-replica-anew-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut opened = DocumentFolder::open(folder.clone(), folder.join("Letter.claudia")).unwrap();
+        let first = opened.replica();
+        opened.draw_replica_anew().unwrap();
+        let second = opened.replica();
+        std::fs::remove_file(folder.join(REPLICA)).unwrap();
+        opened.draw_replica_anew().unwrap();
+        let third = opened.replica();
+        let next = DocumentFolder::open(folder.clone(), folder.join("Letter.claudia")).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(first != second && second != third);
+        assert_eq!(next.replica(), third);
+    }
 }

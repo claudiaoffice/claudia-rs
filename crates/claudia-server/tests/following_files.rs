@@ -296,6 +296,32 @@ async fn must_not_break_a_file_out_of_sight_for_a_moment_is_not_given_up_for_a_c
     assert!(kept.contains("Thesis.claudia"), "{kept}");
 }
 
+/// A file replaced by one of the same length and time, as a sync program does that keeps both, is noticed by a look, before
+/// anything is typed into the one that is gone.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_replaced_by_one_that_looks_the_same_is_noticed() {
+    let scratch = Scratch::new("follow-same-look");
+    let (data, id) = anas(&scratch, "Hello world").await;
+    let ana = started(&data);
+    let mut window = ana.attach_window(id).await.unwrap();
+    looked(&ana).await;
+    let (file, other) = (thesis(&data), scratch.path().join("other"));
+    std::fs::copy(&file, &other).unwrap();
+    let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&other)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    std::fs::rename(&other, &file).unwrap();
+    looked(&ana).await;
+    assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+    assert_eq!(text_of(&ana, id).await, "Hello world");
+    ana.stop().await;
+}
+
 /// The files this device keeps beside the document `id` in the data folder `data`.
 fn beside(data: &Path, id: DocumentId, file: &str) -> PathBuf {
     data.join("documents").join(id.to_string()).join(file)
