@@ -122,6 +122,27 @@ fn must_not_break_a_claim_that_comes_back_after_a_backup_was_put_back_is_release
     assert_eq!(ana.receive_lock(&claims[0]), []);
 }
 
+/// Must not break: E18.13. The list that says which openings crashed is gone, as it goes when a document's file is taken away and
+/// comes again: the claim the crashed one left in the file is released all the same as the document opens.
+#[test]
+fn must_not_break_a_claim_of_an_opening_no_list_knows_is_released_on_opening() {
+    let mut ana = Device::new("claim-unlisted", &[DOG]);
+    let window = ana.attach();
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    let claim = ana.ben.lock_entries()[0].id;
+    ana.kill();
+    ana.forget_the_openings();
+    let made = ana.start_again();
+    assert!(
+        made.iter()
+            .any(|event| matches!(event, Event::Made(MadeHere::Lock(release))
+            if release.kind == LockKind::Release { claim })),
+        "{made:?}"
+    );
+    assert_eq!(ana.ben_claims(), []);
+}
+
 /// A claim of somebody else's is theirs to release, whichever opening made it.
 #[test]
 fn a_claim_of_another_author_is_not_released() {

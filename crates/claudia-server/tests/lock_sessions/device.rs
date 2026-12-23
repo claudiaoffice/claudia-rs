@@ -320,6 +320,15 @@ impl Device {
         text.replace(PARAGRAPH_BREAK, "¶").trim_start_matches('¶').to_owned()
     }
 
+    /// The list of the openings not closed cleanly goes, while the device is stopped or killed.
+    pub(crate) fn forget_the_openings(&self) {
+        let list = document_folder(self.scratch.path())
+            .unwrap()
+            .session()
+            .with_file_name("openings.toml");
+        std::fs::remove_file(list).unwrap();
+    }
+
     /// The openings of the document not closed cleanly.
     pub(crate) fn not_closed_cleanly(&self) -> Vec<OpeningId> {
         document_folder(self.scratch.path())
