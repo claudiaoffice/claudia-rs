@@ -90,7 +90,7 @@ fn a_file_the_program_did_not_write_is_refused() {
         ("author.toml", "format = 0\nauthor = \"0000000000000012\"\n"),
         (
             "author.toml",
-            "format = 1\nauthor = \"0000000000000012\"\nname = \"Ann\"\n",
+            "format = 1\nauthor = \"0000000000000012\"\nnick = \"Ann\"\n",
         ),
         ("openings.toml", "format = 1\nnot_closed_cleanly = [\"1\"]\n"),
         ("openings.toml", "format = 1\nnot_closed_cleanly = [\n"),

@@ -1,12 +1,12 @@
 //! The check on every request (Taiga #1195, D3101). The program listens on 127.0.0.1 only, but a web page in a browser
 //! on the same computer could still reach it: through DNS rebinding, a name of its own that points at 127.0.0.1, which
 //! the `Host` header gives away; and by opening a window's `WebSocket` from its own site, which the `Origin` header
-//! gives away. So a request whose `Host` is not the program's own listener is refused, and so is a `WebSocket` whose
-//! `Origin` is not the program's own page.
+//! gives away. So a request whose `Host` is not the program's own listener is refused, and so is one whose `Origin` is
+//! not the program's own page: a `WebSocket`, or a script that asks for the list of documents (D3099).
 
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::header::{HOST, ORIGIN, UPGRADE};
+use axum::http::header::{HOST, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -30,7 +30,7 @@ struct OwnAddress {
 enum Refusal {
     /// The `Host` header is missing, or names another computer or another port.
     ForeignHost,
-    /// A `WebSocket`'s `Origin` header names another page than the program's own.
+    /// The `Origin` header names another page than the program's own.
     ForeignOrigin,
 }
 
@@ -46,9 +46,11 @@ impl OwnAddress {
         if !host.is_some_and(|host| self.is_host(host)) {
             return Some(Refusal::ForeignHost);
         }
+        // A browser names the page a WebSocket or a script's request to another site comes from. It names none for a
+        // link followed, for the page's own reads, or for a picture or a script another page embeds, which that page
+        // cannot read, as no answer here allows it (no CORS header is sent) and none is a script but the web build's.
         let origin = headers.get(ORIGIN).map(|origin| origin.to_str().unwrap_or_default());
-        // A browser always says where a WebSocket comes from: one that names none comes from no web page.
-        let foreign_origin = is_websocket(headers) && origin.is_some_and(|origin| !self.is_origin(origin));
+        let foreign_origin = origin.is_some_and(|origin| !self.is_origin(origin));
         foreign_origin.then_some(Refusal::ForeignOrigin)
     }
 
@@ -64,14 +66,6 @@ impl OwnAddress {
     fn is_origin(self, origin: &str) -> bool {
         origin.strip_prefix("http://").is_some_and(|host| self.is_host(host))
     }
-}
-
-/// Whether the request with the headers `headers` asks for a `WebSocket`.
-fn is_websocket(headers: &HeaderMap) -> bool {
-    headers
-        .get(UPGRADE)
-        .and_then(|upgrade| upgrade.to_str().ok())
-        .is_some_and(|upgrade| upgrade.eq_ignore_ascii_case("websocket"))
 }
 
 /// Passes `request` on to `next` when it comes for the program at `own`; refuses it, 403, and logs why, when not.

@@ -2,12 +2,12 @@
 // The toolbar row of a text: the style of the paragraph (you mark text by what it is for, D62) and how to look at the text.
 import { ref } from 'vue'
 import { colorOf } from '~/lib/people'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: TextSession; view: 'flow' | 'page'; authors: boolean }>()
+const props = defineProps<{ session: ComposesWindowSession; view: 'flow' | 'page'; authors: boolean }>()
 const emit = defineEmits<{ view: [view: 'flow' | 'page']; authors: [on: boolean]; styled: []; look: [at: { x: number; y: number }] }>()
 
 const state = props.session.state

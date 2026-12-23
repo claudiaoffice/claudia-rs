@@ -119,9 +119,14 @@ class Harness {
     else if (s.key === 'enter') this.view.enter()
     else if (s.key === 'backspace') this.view.backspace()
     else if (s.key === 'delete') this.view.deleteForward()
-    else if (s.key === 'move') this.view.moveCaret(s.direction, s.extend)
-    else this.view.placeCaret(s.at, false)
+    else if (s.key === 'move') this.move(s.direction, s.extend)
+    else this.view.select(s.at, s.at)
     await flush()
+  }
+
+  private move(direction: -1 | 1, extend: boolean) {
+    const at = this.state.caretAt + direction
+    this.view.select(extend ? this.state.markAt : at, at)
   }
 
   drawn(): string {

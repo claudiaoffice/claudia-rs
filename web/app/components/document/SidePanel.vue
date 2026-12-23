@@ -3,9 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ChatInput from '~/components/document/ChatInput.vue'
 import { clock, colorOf, dayAndClock, inkOn } from '~/lib/people'
 import { useI18n } from '~/lib/i18n'
-import type { BaseSession, ChatMessage, Step } from '~/lib/base-session'
+import type { ChatMessage, Step } from '~/lib/window-state'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import type { AiMode } from '~/lib/ai-mode'
-import { rowKey } from '~/lib/base-session'
+import { rowKey } from '~/lib/replay-controller'
 import { keyStep, WheelStepper, wheelDelta, type Filter } from '~/lib/replay'
 import { tintsOf } from '~/lib/replay-tint'
 import { ChatPick, POINTER_EVENTS, type PointerKind } from '~/lib/chat-pick'
@@ -27,7 +28,7 @@ import {
 import ContextMenu from '~/components/ui/ContextMenu.vue'
 import type { MenuItem } from '~/components/document/MenuBar.vue'
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 /** `redact`: the person asked to redact what is picked (E3.14); the window opens the dialog for it. */
 const emit = defineEmits<{ redact: [picked: Picked] }>()
 const state = props.session.state
@@ -393,7 +394,7 @@ const canWithdraw = computed(() => myProposal.value && (myProposal.value.by === 
 const haveAgreed = computed(() => myProposal.value?.agreed.includes(state.me.user) ?? false)
 const stillWaitingOn = computed(() => myProposal.value ? myProposal.value.group.filter((u) => !myProposal.value!.agreed.includes(u)) : [])
 
-type Peeked = Exclude<Awaited<ReturnType<BaseSession['peekBranch']>>, false>
+type Peeked = Exclude<Awaited<ReturnType<DocumentWindowSession['peekBranch']>>, false>
 const peeked = ref<Record<string, Peeked>>({})
 async function togglePeek(branch: string) {
   if (peeked.value[branch]) {

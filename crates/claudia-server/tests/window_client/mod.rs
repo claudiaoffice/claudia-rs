@@ -79,6 +79,19 @@ pub(crate) async fn serve(data: &Path) -> (String, oneshot::Sender<()>) {
     (address, stop)
 }
 
+/// As [`serve`], once a program that is stopping has let go of the data folder `data`.
+pub(crate) async fn serve_once_free(data: &Path) -> (String, oneshot::Sender<()>) {
+    let free = async {
+        while claudia_server::program::DataFolder::lock(data).is_err() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, free)
+        .await
+        .expect("the program stops in time");
+    serve(data).await
+}
+
 /// A window's `WebSocket` to a document.
 pub(crate) struct Client {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,

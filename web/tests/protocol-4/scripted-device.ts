@@ -11,6 +11,7 @@ export const WELCOME: Welcome = {
   user: 'Ana',
   role: 'owner',
   doc: '000000000000004d-1',
+  name: 'Letter',
   app: 'composes',
   branch: 'main',
   version: 'v1',

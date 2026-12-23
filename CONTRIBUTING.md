@@ -107,4 +107,5 @@ Git identity: `claudia-guy`, `hello@claudia-office.de`.
 
 ## Starting the system
 
-To be written once there is something to start.
+`README.md` says how: build the web UI once, then `cargo run`. `cargo run -- --help` lists the flags; `--data <folder>`
+keeps a trial apart from your own documents.

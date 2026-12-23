@@ -3,12 +3,12 @@
 // handing one over is a propose/accept pair: we prove it is us with our own password now, and the person we pick
 // proves it is them with theirs when they accept, in their own My Role… (there is no notification yet).
 import { onMounted, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: [] }>()
 
 const editors = ref<string[]>([])

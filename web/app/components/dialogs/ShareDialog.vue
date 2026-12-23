@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 import { roleName } from '~/lib/people'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: [] }>()
 
 const name = ref('')

@@ -21,14 +21,14 @@ import {
   type FontFileCheck,
 } from '~/lib/add-font'
 import { useAdminSession } from '~/lib/admin-session'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import type { FontRow, KeepLimits } from '~/lib/fonts-in-document'
 import { useI18n } from '~/lib/i18n'
 import { chooseLocalFile } from '~/lib/local-files'
 import { toBase64 } from '~/lib/shell-bridge'
 
 const { t } = useI18n()
-const props = defineProps<{ session: BaseSession; row: FontRow; server: string; limits: KeepLimits }>()
+const props = defineProps<{ session: DocumentWindowSession; row: FontRow; server: string; limits: KeepLimits }>()
 const emit = defineEmits<{ close: [] }>()
 
 const admin = useAdminSession()

@@ -3,7 +3,7 @@
 // the host with a window on each VM's claudia, and cuts the network between the VMs and mends it, as a cable pulled out
 // and put back. `tests/vm/README.md` says how to set the VMs up; `tests/vm/vms.sh check` runs it.
 //
-// The VMs' claudias keep their lock settings' defaults (idle time 5 s), and keep every document the test makes: each
+// The VMs' claudias keep their lock settings' defaults (idle time 2 s), and keep every document the test makes: each
 // run makes a new one.
 import { test as base, expect } from '../harness/fixtures.js'
 import { ComposesWindow, POLL, SHOW_MS } from '../harness/composes-window.js'

@@ -90,7 +90,7 @@ pub struct DocumentHost<S> {
     place: AuthorPlace,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
-    /// The name of the device's author, from the settings, which its presence gives the others (D3162).
+    /// The name of the device's author: the document's own (D3098), else the settings', which its presence gives the others (D3162).
     author_name: String,
 }
 
@@ -135,6 +135,7 @@ where
         replica.set_lock_times(settings.lock_times());
         let mut host = Self {
             sessions: sessions(&folder, settings),
+            author_name: folder.author_name().unwrap_or(settings.author_name()).to_owned(),
             folder,
             replica,
             windows: BTreeSet::new(),
@@ -148,7 +149,6 @@ where
             acknowledgements: acknowledgements::Acknowledgements::default(),
             place: AuthorPlace::default(),
             places: peer_places::PeerPlaces::default(),
-            author_name: settings.author_name().to_owned(),
         };
         let mut output = host.recover(now);
         let resumed = host.resume_place(place, now);
@@ -385,6 +385,7 @@ mod buffer_shares;
 mod connections;
 mod creating;
 mod lock_sync;
+mod overview;
 mod recovery;
 #[cfg(test)]
 mod tests;
@@ -392,5 +393,7 @@ mod welcome;
 
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
 pub use connections::AttachedConnections;
+pub use creating::NewDocumentNames;
+pub use overview::DocumentOverview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

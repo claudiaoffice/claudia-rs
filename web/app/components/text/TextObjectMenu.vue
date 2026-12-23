@@ -8,7 +8,7 @@ import { useNameAndDescribe } from '~/lib/use-name-and-describe'
 import type { ContextMenuOf } from '~/lib/menus/assemble'
 import { objectHandlers } from '~/lib/menus/object-handlers'
 import { objectStyleHost, type ObjectStyling } from '~/lib/object-style-host'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { pointer } from '~/lib/objects'
 import { wrapLabel, wrapOf, MAX_WRAP_GAP, DEFAULT_WRAP_GAP, WRAPS } from '~/lib/wrap'
 import { useI18n } from '~/lib/i18n'
@@ -16,7 +16,7 @@ import type { MenuItem } from '~/components/document/MenuBar.vue'
 
 const { t } = useI18n()
 const props = defineProps<{
-  session: TextSession
+  session: ComposesWindowSession
   menu: { id: string; x: number; y: number } | null
   clipboard: { cut: () => unknown; copy: () => unknown }
   /** The window's context menus, by the definition (D1644). */

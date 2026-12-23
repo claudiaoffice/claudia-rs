@@ -25,10 +25,11 @@ pub use connections::{
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
-    AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, EditDone, EditRefusal, HeldBy,
-    HeldWords, Holder, HostClosed, HostNow, HostOutput, MadeHere, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT,
-    PREVIEWS_WAITING, PeerPerson, PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk,
-    ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
+    AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
+    HeldBy, HeldWords, Holder, HostClosed, HostNow, HostOutput, MadeHere, NewDocumentNames, PRESENCE_KEPT,
+    PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson, PeerWindow, PlaceWindow, PresentAuthor,
+    ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock,
+    Welcome, WindowCharId, WindowPlace,
 };
 pub use first_replica::FIRST_REPLICA_WITHIN;
 pub(crate) use first_replica::serve_first_replica;
@@ -143,6 +144,11 @@ pub(crate) enum WindowRequest {
         /// The two ends of the selection, as the window named them.
         selection: Option<(WindowCharId, WindowCharId)>,
     },
+    /// Not a window's: tell what the front page's list says of the document (D3099).
+    Overview {
+        /// Where it goes.
+        answer: oneshot::Sender<DocumentOverview>,
+    },
     /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
     /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
     /// the document host not yet taken in does not show. A document host that could not open its document never gets
@@ -163,17 +169,13 @@ pub struct AttachedWindow {
     events: mpsc::Receiver<WindowEvent>,
     gone: oneshot::Receiver<WindowGone>,
     requests: mpsc::UnboundedSender<WindowRequest>,
-    /// The name of the device's author, as the window task names them: empty until it says (D3107).
+    /// The name of the device's author in this document (D3098), whose own windows' presence the window is shown under
+    /// it (D3107).
     author_name: std::sync::Arc<str>,
 }
 
 impl AttachedWindow {
-    /// Names the device's author `name`, whose own windows' presence the window is shown under it (D3107).
-    pub(crate) fn name_author(&mut self, name: std::sync::Arc<str>) {
-        self.author_name = name;
-    }
-
-    /// The name of the device's author, empty until [`AttachedWindow::name_author`] said it.
+    /// The name of the device's author in this document (D3098), empty when they gave none.
     #[must_use]
     pub(crate) fn author_name(&self) -> std::sync::Arc<str> {
         std::sync::Arc::clone(&self.author_name)
@@ -492,6 +494,10 @@ where
             WindowRequest::Select { window, selection } => {
                 let output = self.host.select(window, selection, self.clock.now());
                 self.send(output);
+            }
+            WindowRequest::Overview { answer } => {
+                // The front page stopped waiting: nothing to do.
+                let _ = answer.send(self.host.overview());
             }
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.

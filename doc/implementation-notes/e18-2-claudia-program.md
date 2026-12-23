@@ -99,7 +99,7 @@ rest of the tree is on `rand_core` 0.10 and `getrandom` 0.4, so #1042 will need 
 - `tests/web.rs`, over real sockets on 127.0.0.1: the web build at `/`, its page for a path of the client's, a 404 for a
   missing asset, a 404 without a build, the documents' route refusing an upgrade with 501.
 - `tests/claudia.rs` runs the binary: it says where it listens, and a second one on its data folder fails with the
-  lock's message; without `--data` it says what is missing; on Unix, Ctrl-C (SIGINT) ends it cleanly.
+  lock's message; without `--data` it said what is missing (since E18.2's `e18-2-start-and-create.md` it takes the system's folder, D3096); on Unix, Ctrl-C (SIGINT) ends it cleanly.
 - In `program`: it serves until its stop completes, in the process, because Windows cannot send another program a
   Ctrl-C; a stop that cannot be set up is said; the Ctrl-C handler can be put in place on every system. `run_until`
   and the reading of the program's files are not generic, so that one test covers the code every caller runs: the

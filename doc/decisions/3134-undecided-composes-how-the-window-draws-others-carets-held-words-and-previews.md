@@ -44,7 +44,7 @@ D3133; peers' locked presence until Taiga #1061) over its text, as follows.
 
 *Why.* The scenarios (`one-device.feature`, `two-devices.feature`) and the owner's answers in Taiga #1056 say what is
 shown, not how it looks; `design/` has no mock for it. The rule is to reuse composes' looks where they fit and to keep
-the rest plain and in one place: the looks are in `DeviceTextView.vue`'s styles, the words in `window-words.ts`.
+the rest plain and in one place: the looks are in `TextEditor.vue`'s styles, the words in `window-words.ts`.
 
 *Marking a pending step's words.* `waiting` names the step and what it waits for, not which characters are the step's;
 guessing them from the step's id series would mark the wrong ones, as a result step's ids are the dots `named` gave.
@@ -63,6 +63,11 @@ click.
 other window; #1047's review gave `held`, `people` and (with #1054) `previews` an explicit `own_window`, so that a
 null `user` means the same everywhere.
 
+*Changed on 2026-12-23, before agreement (E18.2):* the bare window is gone, and the composes editor (`TextEditor.vue`)
+draws all this. A selection has a dashed edge besides its tint, so that it is not told by its colour alone. The words a
+preview stands in place of stay in the page, hidden, so that places in the paragraph are counted as before. The notes stand
+in a strip above the footer (`TextNotes.vue`), which is not there while there is nothing to say.
+
 *Reversal.* Each point is one function or one style rule: `caretName`, `heldByWords`, `stepNoteWords`
-(`window-words.ts`), `NOTE_MS` (`text-note.ts`), `markSourcesOf` (`mark-sources.ts`), the `.held`, `.selected-by` and
-`.peer-caret` rules.
+(`window-words.ts`), `NOTE_MS` (`text-note.ts`), `markSourcesOf` (`mark-sources.ts`), the `.theirs-held`,
+`.theirs-selected`, `.theirs-pending` and `.peer-caret` rules.

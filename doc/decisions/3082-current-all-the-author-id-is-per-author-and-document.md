@@ -26,3 +26,6 @@ store was copied to another device, shows as two authors unless they sign: a fol
 one, so Ben never writes as Ann. Later a person chooses a user name per replica, shown in its history (Taiga #1081).
 D3074 covers the opening id. The architecture note `doc/notes/p2p-cut-architecture.md`, "Ids". Decided by the owner
 on 2026-12-17 (Taiga #1078, #1041).
+
+Superseded in part, 2026-12-23, by D3098: the author's name in a document is the one typed as it was created here; the
+settings and the command line give it only where there is none. What stands: everything else.

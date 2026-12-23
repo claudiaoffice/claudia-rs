@@ -1,6 +1,5 @@
-/* The bar across the top of a document's window and the overlay over a window that is closed or waits: shared by the
- * protocol 3 frame (DocumentFrame.vue) and the device's composes window (DeviceComposesWindow.vue), so that both look
- * the same. Imported scoped by each. */
+/* The bar across the top of a document's window and the overlay over a window that is closed or waits: imported
+ * scoped by the frame of every document window (DocumentFrame.vue). */
 .banner {
   background: var(--apricot);
   color: var(--ink);

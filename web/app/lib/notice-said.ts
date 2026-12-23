@@ -2,7 +2,7 @@
 // read (BITV 4.1.3), so the region is always on the page and only its text changes: emptied when a notice comes, and
 // filled a moment later, so that a second notice with the same text is a change as well and is read again.
 import { onScopeDispose, ref, watch, type Ref } from 'vue'
-import type { Notice } from './base-session'
+import type { Notice } from './window-state'
 
 /** How long the region stays empty before it says the notice: long enough for a screen reader to see two changes. */
 const PAUSE_MS = 100

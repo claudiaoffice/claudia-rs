@@ -5,7 +5,7 @@
 // format is Claudia's own unencrypted zip (D1270): it asks once, in words, before it is saved, because the file is not
 // protected, and the server records it in the document (D1271). Only owners may add the history and the chat to it.
 import { computed, onMounted, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { downloadBase64, downloadText, type Saved } from '~/lib/download'
 import { UNPROTECTED } from '~/lib/audit'
 import { lossLines, type LossLine } from '~/lib/export-losses'
@@ -23,7 +23,7 @@ export interface ExportFormatOption {
   local?: () => string
 }
 
-const props = defineProps<{ session: BaseSession; formats: ExportFormatOption[] }>()
+const props = defineProps<{ session: DocumentWindowSession; formats: ExportFormatOption[] }>()
 const emit = defineEmits<{ close: [] }>()
 
 /** Every app's formats, and then Claudia's own unencrypted zip, which every app offers the same way (D1270). */

@@ -3822,6 +3822,13 @@
             "null"
           ]
         },
+        "name": {
+          "description": "What the new document is called, when this hello makes it (D3097).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "locale": {
           "description": "The language of the window's interface.",
           "type": [
@@ -3885,7 +3892,11 @@
           ]
         },
         "doc": {
-          "description": "The document.",
+          "description": "The document's id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "What the document is called; empty when it has no name (D3097).",
           "type": "string"
         },
         "app": {
@@ -3977,6 +3988,7 @@
         "user",
         "role",
         "doc",
+        "name",
         "app",
         "branch",
         "version",

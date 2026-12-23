@@ -87,22 +87,13 @@ fn a_websocket_from_another_page_is_refused() {
     }
 }
 
-/// Only a `WebSocket`'s `Origin` is checked (D3101): a plain request from another page reads nothing it may not, as
-/// the browser keeps the answer from that page.
+/// A script of another page that asks for the list of documents is refused as its `WebSocket` is (D3099).
 #[test]
-fn a_plain_request_is_not_refused_for_its_origin() {
+fn a_plain_request_from_another_page_is_refused_too() {
     let request = headers(&[("host", b"127.0.0.1:8766"), ("origin", b"http://elsewhere.example")]);
-    assert_eq!(OWN.refusal(&request), None);
-}
-
-#[test]
-fn an_upgrade_to_something_else_is_no_websocket() {
-    let request = headers(&[
-        ("host", b"127.0.0.1:8766"),
-        ("upgrade", b"h2c"),
-        ("origin", b"http://elsewhere.example"),
-    ]);
-    assert_eq!(OWN.refusal(&request), None);
+    assert_eq!(OWN.refusal(&request), Some(Refusal::ForeignOrigin));
+    let own = headers(&[("host", b"127.0.0.1:8766"), ("origin", b"http://localhost:8766")]);
+    assert_eq!(OWN.refusal(&own), None);
 }
 
 /// A browser leaves HTTP's own port out of `Host` and `Origin`: a program on port 80 is reached so.

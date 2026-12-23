@@ -16,6 +16,7 @@ function device(features: WindowFeature[] = []) {
   const time = new ManualTime()
   const opening: DeviceOpening = {
     doc: 'typed',
+    name: 'Thesis',
     url: (doc) => `ws://device/api/docs/${doc}/ws`,
     user: 'Ana',
     password: '',
@@ -41,9 +42,9 @@ describe('a composes window on a claudia device', () => {
   it('[must not break: E18.2] connects, takes the welcome, and shows who is here and what they lock', async () => {
     const d = device()
     const session = await d.open({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }], created: true })
-    expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, locale: 'en' } })
-    expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
-    expect(locksOf(session.state)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
+    expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, name: 'Thesis', locale: 'en' } })
+    expect(session.device).toMatchObject({ status: 'open', doc: WELCOME.doc, name: 'Letter', me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
+    expect(locksOf(session.device)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
   })
 
   it('throws a refusal of the protocol, or a close with 4426, as any other: nothing falls back to protocol 3', async () => {
@@ -70,6 +71,23 @@ describe('a composes window on a claudia device', () => {
     expect(d.sockets[0]!.closedWith).toBe(1000)
   })
 
+  it.each(['bad_request', 'not_found'] as const)('says in its own words that no document has the name typed (%s)', async (code) => {
+    const d = device()
+    const answer = openOnDevice({ ...d.opening, create: false, doc: 'Thesis' })
+    d.sockets[0]!.open()
+    d.sockets[0]!.refuse(1, code, "not a document's id")
+    await expect(answer).rejects.toMatchObject({ code, message: 'There is no document “Thesis” here.' })
+  })
+
+  it('refuses a name of more than 200 characters before it asks the device', async () => {
+    const long = 'é'.repeat(201)
+    for (const names of [{ name: long }, { user: long }]) {
+      const d = device()
+      await expect(openOnDevice({ ...d.opening, ...names })).rejects.toMatchObject({ message: 'A name has at most 200 characters.' })
+      expect(d.sockets).toHaveLength(0)
+    }
+  })
+
   it('refuses a device document of another app, and closes its socket', async () => {
     const d = device()
     await expect(d.open({ ...WELCOME, app: 'computes' })).rejects.toMatchObject({ code: 'not_in_this_build' })
@@ -80,7 +98,7 @@ describe('a composes window on a claudia device', () => {
     const d = device()
     const session = await d.open({ ...WELCOME, people: [BEN], created: true })
     d.sockets[0]!.drop(1006)
-    expect(session.state.status).toBe('reconnecting')
+    expect(session.device.status).toBe('reconnecting')
     expect(() => session.needOpenSocket()).toThrow()
     await d.time.pass(250)
     d.sockets[1]!.open()
@@ -88,10 +106,10 @@ describe('a composes window on a claudia device', () => {
     await flush()
     expect(d.sockets[1]!.sent[0]!.params).not.toHaveProperty('create')
     expect(d.urls).toEqual(['ws://device/api/docs/typed/ws', `ws://device/api/docs/${WELCOME.doc}/ws`]) // the one created
-    expect(session.state).toMatchObject({ status: 'open', people: [], created: true })
+    expect(session.device).toMatchObject({ status: 'open', people: [], created: true })
     expect(session.needOpenSocket()).toBeDefined()
     d.sockets[0]!.push('joined', BEN) // the old socket, after the new welcome
-    expect(session.state.people).toEqual([])
+    expect(session.device.people).toEqual([])
   })
 
   it('gives each welcome and its socket to the features it was given', async () => {
@@ -105,9 +123,9 @@ describe('a composes window on a claudia device', () => {
     const d = device()
     const session = await d.open()
     d.sockets[0]!.push('other_waited', { step: 'b7-12', user: 'Ben' })
-    expect(session.state.stepNotes).toEqual([{ kind: 'other_waited', step: 'b7-12', user: 'Ben' }])
+    expect(session.device.stepNotes).toEqual([{ kind: 'other_waited', step: 'b7-12', user: 'Ben' }])
     await d.time.pass(4000)
-    expect(session.state.stepNotes).toEqual([])
+    expect(session.device.stepNotes).toEqual([])
   })
 
   it('tells the device the App Language when the welcome speaks another', async () => {
@@ -116,7 +134,7 @@ describe('a composes window on a claudia device', () => {
     expect(d.sockets[0]!.last('set_locale')).toMatchObject({ params: { locale: 'en' } })
     d.sockets[0]!.refuse(2, 'unknown_method', 'no')
     await flush()
-    expect(session.state.status).toBe('open')
+    expect(session.device.status).toBe('open')
   })
 
   it('tells the others where the window is, and is closed for good when closed', async () => {
@@ -127,6 +145,6 @@ describe('a composes window on a claudia device', () => {
     session.close()
     await expect(shown).rejects.toMatchObject({ code: 'closed' })
     await session.settled()
-    expect(session.state.status).toBe('closed')
+    expect(session.device.status).toBe('closed')
   })
 })

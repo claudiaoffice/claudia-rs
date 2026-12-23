@@ -62,6 +62,9 @@ pub struct Hello {
     /// Make the document if there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub create: Option<bool>,
+    /// What the new document is called, when this hello makes it (D3097).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The language of the window's interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
@@ -105,8 +108,10 @@ pub struct Welcome {
     pub user: User,
     /// What they may do.
     pub role: Role,
-    /// The document.
+    /// The document's id.
     pub doc: String,
+    /// What the document is called; empty when it has no name (D3097).
+    pub name: String,
     /// Its app.
     pub app: App,
     /// The line this window works on.

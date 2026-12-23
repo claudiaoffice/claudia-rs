@@ -5,6 +5,16 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Creating and listing documents (E18.2)
+
+- Protocol 4: `hello` takes `name`, what a new document is called, and the welcome gives `name` beside the id in `doc`
+  (D3097). The welcome's `user` is the name typed as the document was created on this device (D3098). A name longer than
+  200 characters is refused with `bad_request`.
+- `GET /api/docs` lists the device's documents (D3099). A request whose `Origin` names another page is refused with 403,
+  whatever it asks for.
+- Document file: the creating step may set the register `name` of the document (D3097). Older files have no name.
+- `claudia` starts without flags (D3096); `--debug` needs `--data`. The default idle time of a lock session is 2 s (D3118).
+
 ### Between devices
 
 - A first replica (D3190, D3191, #1062): a program started with `--device` answers a window's `hello` for a document

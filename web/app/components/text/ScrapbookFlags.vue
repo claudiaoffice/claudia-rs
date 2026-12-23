@@ -3,13 +3,13 @@
 // is pinned to, the number of such notes. Only she sees them: they are drawn from her own scrapbook, in her window.
 // A click on one opens the scrapbook on the notes pinned there.
 import { computed } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 import type { ScrapbookPin } from '~/lib/scrapbook'
 import { pinnedIn, scrapbookOf } from '~/lib/scrapbook-store'
 
 const props = defineProps<{
-  session: BaseSession
+  session: DocumentWindowSession
   /** The text's element: its paragraphs carry `data-paragraph`. */
   host: HTMLElement | null
   /** Changes whenever the text is laid out again, so the flags move with it. */

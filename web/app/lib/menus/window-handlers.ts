@@ -202,6 +202,15 @@ export function windowHandlers(c: WindowContext): Handlers {
   }
 }
 
+/** `handlers`, with what the window's session cannot do yet replaced by the sentence that says so: at the entry, before
+ * a dialog opens that could do nothing. The entry is neither greyed nor left out for it. */
+export function sayingNotBuilt(handlers: Handlers, session: { builtActions?: ReadonlySet<string>; notBuilt?(): void }): Handlers {
+  const built = session.builtActions
+  if (!built) return handlers
+  const notBuilt = (handler: Handler): Handler => ({ run: () => session.notBuilt?.(), ...(handler.label ? { label: handler.label } : {}) })
+  return Object.fromEntries(Object.entries(handlers).map(([id, handler]) => [id, built.has(id) ? handler : notBuilt(handler)]))
+}
+
 /** An entry this app shows and cannot do yet, greyed with the reason (View ▸ Who Wrote What outside composes). */
 export function notYet(t: Translate): Handler {
   return { run: () => {}, notNow: () => t('This is not here yet.'), checked: () => false }

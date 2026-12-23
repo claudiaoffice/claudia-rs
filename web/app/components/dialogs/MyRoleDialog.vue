@@ -4,13 +4,13 @@
 // over, somebody who was asked accepts it, and anyone leaves. The server says no where a step does not apply to you
 // (an editor nobody asked to take over, the only owner leaving), so no choice is hidden on a guess.
 import { computed } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 import type { FrameDialog } from '~/lib/menus/window-handlers'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: []; choose: [step: FrameDialog] }>()
 
 const owner = computed(() => props.session.state.me.role === 'owner')

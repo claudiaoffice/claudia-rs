@@ -1,7 +1,7 @@
 // Replaying the history (D551): which rows the wheel visits, where the playhead goes, and where a view looks. The
 // views themselves draw the past from the same read requests they always make, answered "as of" a step
 // (`BaseSession.replayAt`); this module is only the logic of the playhead, so it is tested without a window.
-import type { ChatMessage, Step } from './base-session'
+import type { ChatMessage, Step } from './window-state'
 import { EFFECTS } from './protocol.generated'
 import { ProtocolError, type Call, type CloseHandler, type DeclaredMethod, type ParamsOf, type Result, type UntypedCall, type EventHandler, type LinkLike, type Region } from './protocol'
 

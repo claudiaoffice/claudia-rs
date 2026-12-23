@@ -4,13 +4,13 @@
 // its name (worked out from it until somebody renames it, D2185), its title and its citation key. Add Entry… asks for one entry as BibTeX (its dialog is the
 // workspace's, so that its Esc does not close the panel too). Sources, citations and link states come in later slices.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import type { BibliographyEntry } from '~/lib/bibliography'
 import { useDraggable } from '~/lib/use-draggable'
 import { remember, rememberedText } from '~/lib/storage'
 import { translate as t } from '~/lib/i18n'
 
-const props = defineProps<{ session: TextSession }>()
+const props = defineProps<{ session: ComposesWindowSession }>()
 const emit = defineEmits<{ close: []; add: []; rename: [entry: BibliographyEntry] }>()
 const state = props.session.state
 

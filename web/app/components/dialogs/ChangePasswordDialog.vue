@@ -3,12 +3,12 @@
 // a document has their own name and password (D35), so the others keep theirs. The current password confirms it is
 // really this person, not somebody at their desk. No "repeat the new password": the eye shows what was typed.
 import { ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 
 const current = ref('')

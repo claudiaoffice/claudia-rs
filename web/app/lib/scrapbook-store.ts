@@ -2,7 +2,7 @@
 // that the panel and the flags in the margin show the same notes, the panel open or not. Only her own: the server
 // answers her window alone (D2122), and nothing here is sent to anybody else.
 import { reactive } from 'vue'
-import type { BaseSession } from './base-session'
+import type { DocumentWindowSession } from './window-session'
 import { EMPTY_SCRAPBOOK, type ScrapbookChange, type ScrapbookPin, type ScrapbookView } from './scrapbook'
 
 export interface ScrapbookStore {
@@ -16,10 +16,10 @@ export interface ScrapbookStore {
   change(what: ScrapbookChange, params: Record<string, unknown>): Promise<boolean>
 }
 
-const stores = new WeakMap<BaseSession, ScrapbookStore>()
+const stores = new WeakMap<DocumentWindowSession, ScrapbookStore>()
 
 /** The scrapbook of the person of `session`. */
-export function scrapbookOf(session: BaseSession): ScrapbookStore {
+export function scrapbookOf(session: DocumentWindowSession): ScrapbookStore {
   const known = stores.get(session)
   if (known) return known
   const state = reactive({ book: EMPTY_SCRAPBOOK as ScrapbookView, loaded: false, pinnedTo: null as string | null })

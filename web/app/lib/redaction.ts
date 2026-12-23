@@ -2,7 +2,7 @@
 // work goes. Plain functions over the session's own data, no Vue and no DOM, so every rule has a test; the dialog
 // (`RedactionDialog.vue`) and the panel (`SidePanel.vue`) only draw what these decide.
 
-import type { ChatMessage, Step } from './base-session'
+import type { ChatMessage, Step } from './window-state'
 import type { Region } from './protocol'
 
 type Translate = (msgid: string, vars?: Record<string, string | number>) => string

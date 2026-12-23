@@ -2,13 +2,13 @@
 // Preferences ▸ AI… (E7.11, D264): the owners decide whether Claude may be sent this document's content when somebody
 // asks @ai. Off by default. Everybody sees the state and who answers now; only an owner has the checkbox.
 import { computed, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { badge, consentDialog } from '~/lib/ai-provider'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: [] }>()
 
 const view = computed(() => props.session.state.consent)

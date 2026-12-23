@@ -19,7 +19,6 @@ use axum::response::Response;
 use claudia_core::storage::Store;
 use claudia_document_file::JsonLinesStore;
 use claudia_protocol::errors::ErrorCode;
-use claudia_protocol::handshake::Hello;
 use tokio::sync::watch;
 
 use crate::documents::Documents;
@@ -41,11 +40,10 @@ const CLOSE_WAIT: Duration = Duration::from_secs(1);
 /// The largest frame a window may send, as protocol 3 allowed (its `limits`).
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 
-/// What every window task needs: the documents, the author's name, and whether the program stops.
+/// What every window task needs: the documents, and whether the program stops.
 #[derive(Debug)]
 pub(crate) struct Windows<S = JsonLinesStore> {
     documents: Arc<Documents<S>>,
-    author_name: Arc<str>,
     stopping: watch::Receiver<bool>,
     /// How long a window may take to send its hello.
     hello_wait: Duration,
@@ -55,12 +53,10 @@ impl<S: Store + Send + 'static> Windows<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// The windows on `documents`, of the author named `author_name`, which close when `stopping` is set or its
-    /// sender is gone.
-    pub(crate) fn new(documents: Arc<Documents<S>>, author_name: &str, stopping: watch::Receiver<bool>) -> Self {
+    /// The windows on `documents`, which close when `stopping` is set or its sender is gone.
+    pub(crate) fn new(documents: Arc<Documents<S>>, stopping: watch::Receiver<bool>) -> Self {
         Self {
             documents,
-            author_name: author_name.into(),
             stopping,
             hello_wait: HELLO_WAIT,
         }
@@ -171,25 +167,23 @@ where
             }
         };
         let (request, hello) = handshake::read(frame.as_str()).map_err(NotOpened::Refused)?;
-        let Hello { create, locale, .. } = hello;
-        let created = create == Some(true);
+        let created = hello.create == Some(true);
         let attached = if created {
-            self.documents.create().await
+            let names = handshake::new_document_names(&request, &hello).map_err(NotOpened::Refused)?;
+            self.documents.create(names).await
         } else {
             match id.parse::<DocumentId>() {
                 Ok(id) => self.documents.attach_window(id).await,
                 Err(not_a_document_id) => Err(not_a_document_id),
             }
         };
-        let mut window =
-            attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;
-        window.name_author(Arc::clone(&self.author_name));
-        let welcome = welcome::welcome(&window, &self.author_name, locale, created);
+        let window = attached.map_err(|error| NotOpened::Refused(handshake::not_opened(request.clone(), &error)))?;
+        let welcome = welcome::welcome(&window, hello.locale, created);
         // A window gone before its welcome is detached as this returns.
         let _ = send(socket, frames::answer(&request, &welcome)).await;
         // Protocol 4's welcome has no place for them: what the window is shown of the others follows it (D3107).
         for event in welcome::presence_events(&window) {
-            let _ = dispatch::event(socket, &self.author_name, event).await;
+            let _ = dispatch::event(socket, &window.author_name(), event).await;
         }
         Ok(window)
     }
@@ -199,7 +193,6 @@ impl<S> Clone for Windows<S> {
     fn clone(&self) -> Self {
         Self {
             documents: Arc::clone(&self.documents),
-            author_name: Arc::clone(&self.author_name),
             stopping: self.stopping.clone(),
             hello_wait: self.hello_wait,
         }

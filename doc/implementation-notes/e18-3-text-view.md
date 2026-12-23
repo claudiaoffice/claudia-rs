@@ -1,5 +1,8 @@
 # E18.3 · The web's text view on protocol 4
 
+**Since 2026-12-23** `DeviceTextView.vue` and `text-pieces.ts` are gone: the composes editor draws the text
+(`e18-2-composes-window.md`).
+
 Taiga #1055 (story E18.3), branch `e18-3-text-view`. The composes window on a `claudia` device shows its text and
 types in it, on protocol 4: the visible text as paragraphs of text chunks with character ids, the queue of edits not
 answered yet drawn at once (D3120), one `replace_text` on its way at a time, `named` renaming provisional ids in place,

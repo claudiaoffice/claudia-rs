@@ -2,8 +2,8 @@
 // or created through the start page, keys pressed one by one, the caret moved with the arrow keys, and what the window
 // draws read back: its paragraphs, its caret, the words it marks as held and the note next to its caret.
 //
-// It reads the window by the `data-testid`s of `DeviceTextView.vue` and `DeviceComposesWindow.vue`, never by its looks.
-// The text view takes key presses only (its BITV note says why), so every letter is pressed, not inserted.
+// It reads the window by the `data-*` attributes of `TextEditor.vue` and the frame around it, never by its looks, but
+// for the class that marks held words. Its own caret is the browser's: the text is editable, and every key is pressed.
 import type { Locator, WebSocket } from '@playwright/test'
 import { expect } from '@playwright/test'
 import { webBuild, type HarnessDevice, type HarnessDevices } from './devices.js'
@@ -21,7 +21,7 @@ export const SHOW_MS = 10_000
 export const POLL = [50]
 /** How long a test waits for the idle time to pass and the device to make the session's step. */
 export const IDLE_PASSED_MS = IDLE_SECONDS * 1000 + SHOW_MS
-/** The note a window shows next to its caret when a letter is refused in words its other window holds. */
+/** The note a window shows below its text when a letter is refused in words its other window holds. */
 export const TYPING_ELSEWHERE = 'You are typing here in another window'
 /** What a window says of words the device's other window holds (D3134). */
 export const HELD_IN_ANOTHER_WINDOW = 'Held by her in another window'
@@ -116,15 +116,15 @@ export class ComposesWindow {
     readonly name: string,
   ) {}
 
-  /** Creates a composes document through the start page, as `name` asks, and returns its window. The device names the
-   *  document by the id of its creating step, not by `name` (D3074). */
+  /** Creates a composes document through the start page, as `name` asks, and returns its window. The document is
+   *  called `name` (D3097); its id is its creating step's (D3074). */
   static async create(window: HarnessWindow, name: string, label = 'her window'): Promise<ComposesWindow> {
     const requests = new AnsweredRequests(window)
     await window.page.goto(`${window.device.url}/?app=composes`)
     await signIn(window, name)
     await window.page.getByRole('button', { name: 'Create document' }).click()
     await waitForText(window)
-    return new ComposesWindow(window, requests, await window.page.locator('h1').innerText(), label)
+    return new ComposesWindow(window, requests, await shownDocument(window), label)
   }
 
   /** Opens the document `doc` through the start page and returns its window. */
@@ -191,36 +191,45 @@ export class ComposesWindow {
   }
 
   /** The paragraphs the window draws now, each as its text, without carets and their names. */
-  paragraphs(): Promise<string[]> {
+  async paragraphs(): Promise<string[]> {
+    return (await this.drawn()).map((pieces) => pieces.map((piece) => piece.text).join(''))
+  }
+
+  /** What the window draws, paragraph by paragraph: pieces of text, a preview's too but not the words it stands in
+   *  place of, with what a mark says of their holder; and other people's carets, with the name on each. */
+  private drawn(): Promise<{ text: string; held?: string; caretOf?: string }[][]> {
     return this.box().evaluate((box) =>
-      [...box.querySelectorAll('[data-testid=device-paragraph]')].map((p) =>
-        [...p.querySelectorAll('span[data-at]')].map((piece) => piece.textContent).join(''),
+      [...box.querySelectorAll('[data-paragraph]')].map((p) =>
+        [...p.querySelectorAll<HTMLElement>('[data-seg]:not([hidden]), [data-before], .peer-caret')].map((piece) => {
+          if (piece.matches('.peer-caret')) return { text: '', caretOf: piece.querySelector('b')?.textContent ?? '' }
+          const held = piece.closest<HTMLElement>('.theirs-held')?.title
+          return { text: piece.textContent, ...(held === undefined ? {} : { held }) }
+        }),
       ),
     )
   }
 
-  /** Where the window draws its own caret: its paragraph and the characters before it there. */
+  /** Where the window's own caret is, the browser's: its paragraph and the characters drawn before it there. */
   caret(): Promise<[number, number] | null> {
     return this.box().evaluate((box): [number, number] | null => {
-      for (const [index, p] of [...box.querySelectorAll('[data-testid=device-paragraph]')].entries()) {
-        let before = 0
-        for (const piece of p.querySelectorAll<HTMLElement>('span[data-at], [data-testid=device-caret]')) {
-          if (piece.dataset.testid === 'device-caret') return [index, before]
-          before += piece.textContent.length
-        }
-      }
-      return null
+      const { focusNode, focusOffset } = document.getSelection() ?? { focusNode: null, focusOffset: 0 }
+      const index = [...box.querySelectorAll('[data-paragraph]')].findIndex((p) => p.contains(focusNode))
+      const paragraph = box.querySelectorAll('[data-paragraph]')[index]
+      if (!focusNode || !paragraph) return null
+      const range = document.createRange()
+      range.selectNodeContents(paragraph)
+      range.setEnd(focusNode, focusOffset)
+      const before = [...range.cloneContents().querySelectorAll('[data-seg]:not([hidden]), [data-before]')]
+      return [index, before.reduce((sum, piece) => sum + piece.textContent.length, 0)]
     })
   }
 
   /** The words the window marks as held, each paragraph's held pieces joined, with what the marks say of the holder. */
-  held(): Promise<{ text: string; says: string[] }[]> {
-    return this.box().evaluate((box) =>
-      [...box.querySelectorAll('[data-testid=device-paragraph]')].map((p) => {
-        const held = [...p.querySelectorAll<HTMLElement>('[data-testid=device-held]')]
-        return { text: held.map((piece) => piece.textContent).join(''), says: [...new Set(held.map((piece) => piece.title))] }
-      }),
-    )
+  async held(): Promise<{ text: string; says: string[] }[]> {
+    return (await this.drawn()).map((pieces) => {
+      const held = pieces.filter((piece) => piece.held !== undefined)
+      return { text: held.map((piece) => piece.text).join(''), says: [...new Set(held.map((piece) => piece.held ?? ''))] }
+    })
   }
 
   /** Whether the window marks words around `words` as held, by Ana in another window unless `holder` says by whom
@@ -231,16 +240,11 @@ export class ComposesWindow {
 
   /** The carets of other people the window draws, each with the name on it and its place: its paragraph and the
    *  characters before it there. */
-  peerCarets(): Promise<{ name: string; place: [number, number] }[]> {
-    return this.box().evaluate((box) =>
-      [...box.querySelectorAll('[data-testid=device-paragraph]')].flatMap((p, index) => {
-        const carets: { name: string; place: [number, number] }[] = []
-        let before = 0
-        for (const piece of p.querySelectorAll<HTMLElement>('span[data-at], [data-testid=device-peer-caret]')) {
-          if (piece.dataset.testid === 'device-peer-caret') carets.push({ name: piece.querySelector('b')?.textContent ?? '', place: [index, before] })
-          else before += piece.textContent.length
-        }
-        return carets
+  async peerCarets(): Promise<{ name: string; place: [number, number] }[]> {
+    return (await this.drawn()).flatMap((pieces, index) =>
+      pieces.flatMap((piece, k): { name: string; place: [number, number] }[] => {
+        if (piece.caretOf === undefined) return []
+        return [{ name: piece.caretOf, place: [index, pieces.slice(0, k).reduce((sum, { text }) => sum + text.length, 0)] }]
       }),
     )
   }
@@ -254,13 +258,13 @@ export class ComposesWindow {
   /** The bar across the window, as while the device is apart or the window lost its device; empty when there is none. */
   async bar(): Promise<string> {
     // Read in one step: a bar counted and then read may be gone in between, and the read would wait for it.
-    const [text] = await this.window.page.getByTestId('device-bar').allInnerTexts()
+    const [text] = await this.window.page.getByTestId('window-bar').allInnerTexts()
     return (text ?? '').trim()
   }
 
   /** What the connection indicator says. */
   async indicator(): Promise<string> {
-    return (await this.window.page.getByTestId('device-link-indicator').innerText()).trim()
+    return (await this.window.page.getByTestId('link-words').innerText()).trim()
   }
 
   /** The notes that someone else also wrote while the devices were apart. */
@@ -273,9 +277,9 @@ export class ComposesWindow {
     return (await this.held()).some(({ text }) => text !== '')
   }
 
-  /** The note the window shows next to its caret, empty when there is none. */
+  /** The note the window shows below the text, empty when there is none. */
   async note(): Promise<string> {
-    return (await this.window.page.getByTestId('device-text-note').innerText()).trim()
+    return (await this.window.page.getByTestId('text-note').innerText()).trim()
   }
 
   /** Moves the caret right after `words`, which stand once in the text, with the arrow keys. */
@@ -325,7 +329,7 @@ export class ComposesWindow {
   }
 
   private box(): Locator {
-    return this.window.page.getByTestId('device-text')
+    return this.window.page.getByTestId('text')
   }
 }
 
@@ -336,7 +340,14 @@ async function signIn(window: HarnessWindow, doc: string): Promise<void> {
   await window.page.fill('input[name=password]', PASSWORD)
 }
 
+/** The id of the document `window` shows, which its title does not say (D3097). */
+export async function shownDocument(window: HarnessWindow): Promise<string> {
+  const id = await window.page.locator('h1[data-document]').getAttribute('data-document')
+  if (!id) throw new Error('the window shows no document')
+  return id
+}
+
 /** Waits until the window has opened its document and loaded its text. */
-async function waitForText(window: HarnessWindow): Promise<void> {
-  await window.page.waitForSelector('[data-testid=device-text][aria-busy=false]', { timeout: SHOW_MS })
+export async function waitForText(window: HarnessWindow): Promise<void> {
+  await window.page.waitForSelector('[data-testid=text][aria-busy=false]', { timeout: SHOW_MS })
 }

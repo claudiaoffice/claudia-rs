@@ -4,12 +4,12 @@
 // its mark, or from the count in the bottom bar. Nothing is written until a person accepts; the accepter is the
 // author of the new text, and the proposal's author is remembered with it.
 import { computed } from 'vue'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: TextSession; id: string; x: number; y: number }>()
+const props = defineProps<{ session: ComposesWindowSession; id: string; x: number; y: number }>()
 const emit = defineEmits<{ close: []; next: [] }>()
 
 const state = props.session.state

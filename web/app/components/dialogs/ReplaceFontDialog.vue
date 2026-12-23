@@ -3,13 +3,13 @@
 // this one ask for instead. It lists this server's fonts and those the document keeps, each in its own face with how
 // close it is; a name that is not here may be typed (the font is then missing). One step in the history.
 import { computed, onMounted, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { replaceChoices, serverFamilies as listedOn, type FontRow } from '~/lib/fonts-in-document'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 /** `origin`: the document's server, whose fonts are offered (`server` is its name in words). */
-const props = defineProps<{ session: BaseSession; replacing: FontRow; rows: FontRow[]; server: string; origin: string }>()
+const props = defineProps<{ session: DocumentWindowSession; replacing: FontRow; rows: FontRow[]; server: string; origin: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const serverFamilies = ref<string[]>([])

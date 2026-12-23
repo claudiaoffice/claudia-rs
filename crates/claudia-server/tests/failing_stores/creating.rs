@@ -18,7 +18,9 @@ async fn a_document_host_that_panics_as_it_creates_is_not_started_again() {
         drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
         Ok(FailingStore::after(0, Then::Panic))
     });
-    let created = documents.create().await;
+    let created = documents
+        .create(claudia_server::host::NewDocumentNames::default())
+        .await;
     assert!(matches!(created, Err(Error::DocumentHostEnded)), "{created:?}");
     documents.stop().await;
 }
@@ -33,7 +35,12 @@ async fn a_document_left_by_a_panic_as_it_was_created_is_refused() {
         drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
         Ok(FailingStore::after(0, Then::Panic))
     });
-    assert!(documents.create().await.is_err());
+    assert!(
+        documents
+            .create(claudia_server::host::NewDocumentNames::default())
+            .await
+            .is_err()
+    );
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
     let refused = documents.attach_window(id).await.unwrap_err();
     assert!(refused.to_string().contains("was not finished"), "{refused}");
@@ -49,7 +56,10 @@ async fn a_document_whose_creating_step_is_not_stored_leaves_no_folder() {
         drop(claudia_document_file::JsonLinesStore::open(folder.file(), folder.session()).unwrap());
         Ok(FailingStore::after(0, Then::Fail))
     });
-    let refused = documents.create().await.unwrap_err();
+    let refused = documents
+        .create(claudia_server::host::NewDocumentNames::default())
+        .await
+        .unwrap_err();
     assert!(matches!(refused, Error::Document(_)), "{refused}");
     let left: Vec<_> = std::fs::read_dir(scratch.0.join("data").join("documents"))
         .unwrap()
@@ -72,7 +82,12 @@ async fn a_document_whose_failed_create_could_not_be_removed_is_refused_at_the_n
         std::fs::set_permissions(made, std::fs::Permissions::from_mode(0o555)).unwrap();
         Ok(FailingStore::after(0, Then::Fail))
     });
-    assert!(documents.create().await.is_err());
+    assert!(
+        documents
+            .create(claudia_server::host::NewDocumentNames::default())
+            .await
+            .is_err()
+    );
     documents.stop().await;
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
     drop(documents);

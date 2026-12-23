@@ -97,10 +97,10 @@ pub(crate) fn attached_window(
         window: attached.window,
         document,
         version_vector: attached.version_vector,
+        author_name: attached.welcome.author_name.as_str().into(),
         welcome: attached.welcome,
         events,
         gone,
         requests,
-        author_name: std::sync::Arc::from(""),
     }
 }

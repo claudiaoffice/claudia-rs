@@ -41,7 +41,7 @@ virtual machines, each running claudia, talk to each other after the cut. It run
 
 ## Assumptions
 
-- The VMs keep their lock settings' defaults (idle time 5 s): the check sees held words while the idle time has not
+- The VMs keep their lock settings' defaults (idle time 5 s then, 2 s since D3118): the check sees held words while the idle time has not
   passed, and does not depend on the scenarios' 2 s.
 - The check measures the 5 s from the moment it starts cutting or mending, which includes the SSH round trip to the
   VMs, so it is stricter than measuring from the moment the network breaks.

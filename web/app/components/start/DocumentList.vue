@@ -4,6 +4,7 @@
 // search, the tag and the app. Choosing a row only says so: the page around it opens documents.
 import { computed, nextTick, ref, type Reactive } from 'vue'
 import { vMenuKeys } from '~/lib/menu-keys'
+import { labelOf } from '~/lib/document-choice'
 import type { Collections } from '~/lib/collections'
 import { useI18n } from '~/lib/i18n'
 import { entriesOf, keyOf, type MineEntry } from '~/lib/mine'
@@ -58,10 +59,10 @@ function toggleTag(tag: string) {
 }
 
 /** What the list of this place says of a document of Mine: only a document of the place shown can be looked up. */
-function detailsOf(entry: MineEntry): { description?: string; tags?: string[] } {
+function detailsOf(entry: MineEntry): { name?: string; description?: string; tags?: string[] } {
   if (entry.origin !== props.origin) return {}
   const listed = props.documents.find((d) => d.id === entry.id && d.app === entry.app)
-  return listed ? { description: listed.description, tags: listed.tags } : {}
+  return listed ? { name: listed.name, description: listed.description, tags: listed.tags } : {}
 }
 const mineHere = computed(() => {
   const collection = list.collections.find((c) => c.name === list.shown) ?? { name: '', entries: [] }
@@ -96,7 +97,7 @@ async function openMenu(row: string) {
       <li v-for="e in mineHere" :key="keyOf(e)" draggable="true" @dragstart="list.dragStart($event, keyOf(e))">
         <button type="button" class="doc" :title="e.id" :class="{ chosen: e.origin === origin && e.id === doc && e.app === docApp }" @click="emit('chooseMine', e)">
           <AppIcon :size="22" :app="e.app" />
-          <span class="name">{{ e.id }}</span>
+          <span class="name">{{ labelOf(e) }}</span>
           <span class="meta">{{ e.origin === origin ? placeLabel : hostOf(e.origin) }}<template v-if="e.opened"> · {{ ago(e.opened) }}</template></span>
         </button>
         <div class="row-actions">
@@ -104,8 +105,8 @@ async function openMenu(row: string) {
             v-if="e.origin === origin"
             type="button"
             class="server-action"
-            :title="t('Details of {id}…', { id: e.id })"
-            :aria-label="t('Details of {id}…', { id: e.id })"
+            :title="t('Details of {id}…', { id: labelOf(e) })"
+            :aria-label="t('Details of {id}…', { id: labelOf(e) })"
             @click="emit('details', e.id, e.app)"
           >i</button>
           <button
@@ -113,8 +114,8 @@ async function openMenu(row: string) {
             class="server-action"
             aria-haspopup="menu"
             :aria-expanded="list.menuFor === 'mine ' + keyOf(e)"
-            :title="t('Collections of {id}…', { id: e.id })"
-            :aria-label="t('Collections of {id}…', { id: e.id })"
+            :title="t('Collections of {id}…', { id: labelOf(e) })"
+            :aria-label="t('Collections of {id}…', { id: labelOf(e) })"
             @click.stop="openMenu('mine ' + keyOf(e))"
           >
             <svg width="12" height="15" viewBox="0 0 12 15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 1h10v13l-5-4-5 4z" /></svg>
@@ -123,16 +124,16 @@ async function openMenu(row: string) {
             v-if="list.shown === null"
             type="button"
             class="server-action"
-            :title="t('Take {id} off Mine', { id: e.id })"
-            :aria-label="t('Take {id} off Mine', { id: e.id })"
+            :title="t('Take {id} off Mine', { id: labelOf(e) })"
+            :aria-label="t('Take {id} off Mine', { id: labelOf(e) })"
             @click="list.forget(keyOf(e))"
           >×</button>
           <button
             v-else
             type="button"
             class="server-action"
-            :title="t('Take {id} out of {name}', { id: e.id, name: list.shown })"
-            :aria-label="t('Take {id} out of {name}', { id: e.id, name: list.shown })"
+            :title="t('Take {id} out of {name}', { id: labelOf(e), name: list.shown })"
+            :aria-label="t('Take {id} out of {name}', { id: labelOf(e), name: list.shown })"
             @click="list.toggle(list.shown, keyOf(e))"
           >×</button>
         </div>
@@ -168,15 +169,15 @@ async function openMenu(row: string) {
       <li v-for="d in placeDocs" :key="d.app + ' ' + d.id" draggable="true" @dragstart="list.dragStart($event, placeKey(d))">
         <button type="button" class="doc" :title="d.id" :class="{ chosen: d.id === doc && (!docApp || d.app === docApp), plain: !showsAll }" @click="emit('choose', d.id, d.app)">
           <AppIcon v-if="showsAll" :size="22" :app="d.app" />
-          <span class="name">{{ d.id }}</span>
+          <span class="name">{{ labelOf(d) }}</span>
           <span class="meta"><template v-if="showsAll">{{ APP_WORDS[d.app]?.() ?? d.app }} · </template>{{ ago(d.modified) }}<template v-if="d.online">&nbsp;{{ t('· {online} here now', { online: d.online }) }}</template></span>
         </button>
         <div class="row-actions">
           <button
             type="button"
             class="server-action"
-            :title="t('Details of {id}…', { id: d.id })"
-            :aria-label="t('Details of {id}…', { id: d.id })"
+            :title="t('Details of {id}…', { id: labelOf(d) })"
+            :aria-label="t('Details of {id}…', { id: labelOf(d) })"
             @click="emit('details', d.id, d.app)"
           >i</button>
           <button
@@ -184,8 +185,8 @@ async function openMenu(row: string) {
             class="server-action"
             aria-haspopup="menu"
             :aria-expanded="list.menuFor === 'place ' + placeKey(d)"
-            :title="t('Collections of {id}…', { id: d.id })"
-            :aria-label="t('Collections of {id}…', { id: d.id })"
+            :title="t('Collections of {id}…', { id: labelOf(d) })"
+            :aria-label="t('Collections of {id}…', { id: labelOf(d) })"
             @click.stop="openMenu('place ' + placeKey(d))"
           >
             <svg width="12" height="15" viewBox="0 0 12 15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 1h10v13l-5-4-5 4z" /></svg>
@@ -193,8 +194,8 @@ async function openMenu(row: string) {
           <button
             type="button"
             class="server-action"
-            :title="t('Delete {id} from the server…', { id: d.id })"
-            :aria-label="t('Delete {id} from the server…', { id: d.id })"
+            :title="t('Delete {id} from the server…', { id: labelOf(d) })"
+            :aria-label="t('Delete {id} from the server…', { id: labelOf(d) })"
             @click="emit('delete', d)"
           >
             <svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 3h10M4.5 3V1.5h3V3M2.5 3l.7 9.5h5.6L9.5 3" /></svg>

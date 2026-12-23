@@ -29,7 +29,7 @@ fn a_missing_file_is_written_with_the_defaults() {
     let written = std::fs::read_to_string(scratch.path().join("settings.toml")).unwrap();
     assert_eq!(
         written,
-        "format = 1\nauthor_name = \"\"\n\n[locks]\nidle = 5\nlongest = 120\npause = 2\nradius = 5\n\n\
+        "format = 1\nauthor_name = \"\"\n\n[locks]\nidle = 2\nlongest = 120\npause = 2\nradius = 5\n\n\
          [listener_for_devices]\nopen = 64\nin_hello = 8\n"
     );
     assert_eq!(Settings::load(scratch.path()).unwrap(), settings);
@@ -151,7 +151,7 @@ fn the_authors_name_is_left_out_of_what_is_logged() {
     let settings = Settings::load(scratch.path()).unwrap();
     let logged = format!("{settings:?}");
     assert!(!logged.contains("Ann"), "{logged}");
-    assert!(logged.contains("idle: 5"), "{logged}");
+    assert!(logged.contains("idle: 2"), "{logged}");
 }
 
 #[test]

@@ -24,3 +24,5 @@ Amended and agreed by the owner on 2026-12-19 (decisions review): #1046 proposed
 its tests and the end-to-end seed used, and rejected `body`, which the tests of `claudia-core` and `claudia-composes`
 use. The owner chose `body` ("Use 'body' instead"), while no real document exists yet, as renaming a key later changes
 stored steps. The code still keys the text `text` until Taiga #1185.
+
+Extended, 2026-12-23, by D3097: the creating step also sets the document's name.

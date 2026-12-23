@@ -11,6 +11,10 @@ use crate::host::TypingPreview;
 /// device is connected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Welcome {
+    /// What the document is called; `None` when it has no name (D3097).
+    pub document_name: Option<String>,
+    /// The name of the device's author in this document (D3098), empty when they gave none.
+    pub author_name: String,
     /// The text the window is shown from now on (the design skeleton's Q4): main's text as the device's author reads
     /// it, their own steps behind someone's claim shown where the release will put them (D3075), in paragraphs of text
     /// chunks (D3124). A window just attached types in no lock session, so it holds no provisional id.
@@ -86,6 +90,8 @@ where
             .collect();
         let shown = self.presence_to_new(window);
         Welcome {
+            document_name: self.document_name().map(str::to_owned),
+            author_name: self.author_name.clone(),
             text,
             present,
             locks,

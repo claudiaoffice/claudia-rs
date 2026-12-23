@@ -7,9 +7,13 @@ import { isApp } from './shell-bridge'
 import { Session } from './session'
 import { SlideSession } from './slide-session'
 import { TextSession } from './text-session'
+import { DeviceComposesSession } from './protocol-4/device-composes-session'
 
 import { languageNow, translate as t } from './i18n'
-export type AnySession = Session | TextSession | SlideSession
+/** What a window shows a document with; a claudia device's texts are on protocol 4. */
+export type AnySession = ServerSession | DeviceComposesSession
+/** The sessions on protocol 3. */
+export type ServerSession = Session | TextSession | SlideSession
 
 /** What `/api/docs` answers: the app this server serves (`null` on a server of several, D430), the apps it hosts,
  *  and the documents of all of them. */
@@ -23,6 +27,8 @@ export interface ServerListing {
 export interface Listed {
   id: string
   app: string
+  /** What the document is called, on a claudia device, whose ids nobody types (D3097); empty when it has no name. */
+  name?: string
   modified: string
   online: number
   /** What the owner said the document is about (Markdown), plain in the file: anybody who can list can read it. An
@@ -70,7 +76,20 @@ export async function fetchDocsListing(origin: string, fetchImpl: typeof fetch =
   const said = body as ServerListing | null
   if (!said || !Array.isArray(said.documents)) return { error: t('The server did not answer with a document list.') }
   const apps = Array.isArray(said.apps) ? said.apps.filter((a): a is string => typeof a === 'string') : said.app ? [said.app] : []
-  return { app: said.app ?? '', apps, documents: said.documents as Listed[] }
+  return { app: said.app ?? '', apps, documents: (said.documents as DeviceListed[]).map(withDate) }
+}
+
+/** A document as a server lists it. A claudia device tells when it changed in seconds since 1970, and `null` when it
+ *  does not know yet (D3099). */
+type DeviceListed = Omit<Listed, 'modified'> & { modified: string | number | null }
+
+/** `document` as the page lists it: `modified` is empty when it is not known, or no date, as another device's clock
+ *  may be far off. */
+function withDate(document: DeviceListed): Listed {
+  const { modified } = document
+  if (typeof modified === 'string') return { ...document, modified }
+  const date = new Date(modified === null ? NaN : modified * 1000)
+  return { ...document, modified: Number.isNaN(date.getTime()) ? '' : date.toISOString() }
 }
 
 /**
@@ -79,8 +98,8 @@ export async function fetchDocsListing(origin: string, fetchImpl: typeof fetch =
  * The server says so itself and always has. Reading it only off the first listed document — as this page did —
  * means an empty server looks like whatever the fallback is, which is how three servers started side by side all
  * greeted their visitors as computes. The document stays as a second source for an older server that does not say.
- * `addressed`, the app the page's address names (`appOfAddress`), is the third, for a claudia device, which lists
- * nothing (Taiga #1203).
+ * `addressed`, the app the page's address names (`appOfAddress`), is the third, for a server whose list
+ * could not be read.
  */
 export function appOfServer(said: ServerListing | null | undefined, addressed = ''): string {
   return said?.app || said?.documents?.[0]?.app || addressed || 'claudia'
@@ -95,12 +114,12 @@ export function appOfAddress(search: string): string {
 
 /** Connect, and give back the session of the document's app, loaded and open. A refused handshake is thrown.
  * `onAnswered` is called once the server has answered, before the document is loaded. */
-export async function openSession(makeLink: () => LinkLike, options: SessionOptions = {}, onAnswered?: () => void): Promise<AnySession> {
+export async function openSession(makeLink: () => LinkLike, options: SessionOptions = {}, onAnswered?: () => void): Promise<ServerSession> {
   const probe = makeLink()
   const welcome = await probe.connect()
   probe.close()
   onAnswered?.() // the server has made or found the document (an imported file has been read): now it is loaded
-  const session: AnySession =
+  const session: ServerSession =
     welcome.app === 'composes'
       ? new TextSession(makeLink, options)
       : welcome.app === 'creates'
@@ -117,12 +136,13 @@ export async function openSession(makeLink: () => LinkLike, options: SessionOpti
   return session
 }
 
-export const isText = (session: AnySession): session is TextSession => session instanceof TextSession
+/** Whether the composes window shows it. */
+export const isText = (session: AnySession): session is TextSession | DeviceComposesSession => session instanceof TextSession || session instanceof DeviceComposesSession
 export const isSlides = (session: AnySession): session is SlideSession => session instanceof SlideSession
 
-/** The documents whose id, tags or description hold every word of `query` (case and accents ignored), of `app` if one
+/** The documents whose id, name, tags or description hold every word of `query` (case and accents ignored), of `app` if one
  *  is given. The contents are sealed, so what the manifest says in the open is all there is to search (D431, D103). */
-export function filterListed<T extends { id: string; app: string; description?: string; tags?: string[] }>(
+export function filterListed<T extends { id: string; app: string; name?: string; description?: string; tags?: string[] }>(
   documents: T[],
   query: string,
   app = '',
@@ -130,7 +150,7 @@ export function filterListed<T extends { id: string; app: string; description?: 
   const words = fold(query).split(/\s+/).filter(Boolean)
   return documents.filter((d) => {
     if (app && d.app !== app) return false
-    const text = fold([d.id, d.description ?? '', ...(d.tags ?? [])].join('\n'))
+    const text = fold([d.id, d.name ?? '', d.description ?? '', ...(d.tags ?? [])].join('\n'))
     return words.every((w) => text.includes(w))
   })
 }

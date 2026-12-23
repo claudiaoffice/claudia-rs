@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFINITIONS } from '~/lib/menus.generated'
 import { handlerGaps } from '~/lib/menus/assemble'
-import { documentWindowHandlers, windowHandlers, type DocumentWindow, type FrameApi, type WindowContext } from '~/lib/menus/window-handlers'
+import { documentWindowHandlers, sayingNotBuilt, windowHandlers, type DocumentWindow, type FrameApi, type WindowContext } from '~/lib/menus/window-handlers'
 
 const t = (msgid: string, vars: Record<string, string | number> = {}) =>
   msgid.replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? `{${name}}`))
@@ -171,5 +171,30 @@ describe('the window entries of a document frame [must not break: E11.9]', () =>
     expect(handlers['view.panel']!.checked!()).toBe(true)
     expect(handlers['view.scrapbook']!.checked!()).toBe(false)
     expect(() => handlers['file.download']!.run()).not.toThrow()
+  })
+})
+
+describe('the entries of a window whose session cannot do everything yet (E18.2)', () => {
+  const handlers = () => ({
+    'file.close': { run: vi.fn() },
+    'edit.undo': { run: vi.fn(), label: () => 'Undo', notNow: () => 'There is nothing to undo.', checked: () => true },
+  })
+
+  it('[must not break: E18.2] says that an entry is not built instead of doing it, and does not grey it', () => {
+    const own = handlers()
+    const notBuilt = vi.fn()
+    const shown = sayingNotBuilt(own, { builtActions: new Set(['file.close']), notBuilt })
+    shown['edit.undo']!.run()
+    expect(notBuilt).toHaveBeenCalledOnce()
+    expect(own['edit.undo'].run).not.toHaveBeenCalled()
+    expect(shown['edit.undo']!.notNow).toBeUndefined()
+    expect(shown['edit.undo']!.checked).toBeUndefined()
+    expect(shown['edit.undo']!.label!()).toBe('Undo')
+    expect(shown['file.close']).toBe(own['file.close'])
+  })
+
+  it('leaves the entries of a session that can do everything as they are', () => {
+    const own = handlers()
+    expect(sayingNotBuilt(own, {})).toBe(own)
   })
 })

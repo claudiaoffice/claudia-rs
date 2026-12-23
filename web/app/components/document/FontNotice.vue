@@ -5,13 +5,13 @@
 // this document (kept in this browser, like the AI mode); another person still sees it. It looks again whenever what
 // Fonts… says may have changed, and goes once nothing may break differently.
 import { computed, onMounted, ref, watch } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { dismissNotice, noticeDismissed, noticeSentence, type FontRow } from '~/lib/fonts-in-document'
 import { useI18n } from '~/lib/i18n'
 import { safeStorage } from '~/lib/storage'
 
 const { t } = useI18n()
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ fonts: [] }>()
 
 const state = props.session.state
