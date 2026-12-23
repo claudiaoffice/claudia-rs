@@ -27,3 +27,5 @@ slow connection, a peer's host restarting); 3 s quiet (D3164) plus 1 s leaves un
 Rejected: apart whenever nothing is caught up, lone devices included; only after this opening was connected; only when
 device addresses were given (the last two can merge two devices' typing on main, the case #1099 rejected). #1064 measures
 the grace. Taiga #1063.
+
+Amended by D3226 (Taiga #1210, 2026-12-23): a document whose file came from elsewhere has met another device too.

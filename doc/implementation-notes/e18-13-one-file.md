@@ -28,9 +28,5 @@ architecture is `doc/notes/e18-13-architecture.md`, the decisions D3220–D3224.
 
 ## Until the next tasks
 
-- A file put into the working folder is a document from the next start on (#1210).
-- On Linux and macOS, renaming or deleting the file of an open document makes the next write fail, and the document stays
-  closed until claudia is started again (#1213).
-- A document whose file is gone and that is fetched again (D3220): words that an earlier, crashed opening of this device held
-  stay held when that claim comes back from another device. The release for a file that goes back in time covers it (#1210).
+- A window open on a document whose file is taken away says that there is no such document (#1213).
 - Of two files of one document only one is shown; the log says that there are two (#1212).
