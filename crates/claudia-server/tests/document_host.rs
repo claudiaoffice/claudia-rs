@@ -40,7 +40,7 @@ fn documents(scratch: &Scratch) -> Documents {
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }])

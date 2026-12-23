@@ -42,7 +42,7 @@ pub(crate) fn seed_text(data: &Path, text: &str, radius: u32) -> Dot {
     let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
     let insert = |after, text: &str| {
         Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after,
             text: text.to_owned(),
         }])

@@ -38,7 +38,7 @@ fn documents(scratch: &Scratch) -> Documents {
 fn created_by_a_peer(text: &str) -> (SealedStep, MainFingerprint) {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: format!("{PARAGRAPH_BREAK}{text}"),
     }]);

@@ -6,7 +6,7 @@ const ANA: AuthorId = AuthorId(1);
 
 fn insert(after: Option<Dot>, text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after,
         text: text.to_owned(),
     }])
@@ -29,7 +29,7 @@ fn the_offline_heads_leave_out_this_authors_steps_on_other_branches() {
     replica
         .make_on(ANA, 0, &elsewhere, insert(Some(hi), "!"), &AllowAll)
         .expect("nothing holds it");
-    let sessions = Sessions::new(ANA, Key::of_document("text"), 3);
+    let sessions = Sessions::new(ANA, Key::of_document("body"), 3);
     let main_heads = replica.main().heads().clone();
     assert_eq!(sessions.offline_heads(&mut replica), main_heads);
 }

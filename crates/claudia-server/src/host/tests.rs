@@ -11,7 +11,7 @@ use crate::program::{DocumentFolder, Settings};
 
 fn insert(after: Option<Dot>, text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after,
         text: text.to_owned(),
     }])
@@ -356,7 +356,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
         .make(AuthorId(3), 0, insert(Some(created), "Hi"), &AllowAll)
         .expect("nothing holds it");
     replica
-        .begin_session(AuthorId(3), 0, &Branch::Main, Key::of_document("text"), 0..2, 2)
+        .begin_session(AuthorId(3), 0, &Branch::Main, Key::of_document("body"), 0..2, 2)
         .expect("the session begins");
     let store = LocksFail(replica.store().clone());
     let (windows, windows_requests) = mpsc::unbounded_channel();

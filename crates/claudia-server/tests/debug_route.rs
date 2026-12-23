@@ -34,7 +34,7 @@ async fn seed(data: &Path, id: DocumentId, text: &str) {
     let window = documents.attach_window(id).await.unwrap();
     let mut peer = Replica::new(OpeningId::from_random(77));
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }]);

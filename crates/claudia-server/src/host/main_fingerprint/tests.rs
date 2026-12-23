@@ -23,14 +23,14 @@ fn anas_document() -> (Replica<MemoryStore>, Vec<Step<Primitives>>) {
     let author = AuthorId(1);
     let mut steps = Vec::new();
     let created = ana
-        .create(author, 0, Primitives(vec![insert("text", None, "hello")]), &AllowAll)
+        .create(author, 0, Primitives(vec![insert("body", None, "hello")]), &AllowAll)
         .unwrap()
         .clone();
     let h = created.id;
     steps.push(created);
     let edits = Primitives(vec![
         Primitive::Delete {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             ranges: vec![DotRange::of(h)],
         },
         Primitive::InsertIds {
@@ -60,7 +60,7 @@ fn main_shows_the_visible_text_ids_and_registers_and_its_heads() {
     assert_eq!(
         fingerprint.texts,
         [KeyedText {
-            key: Key::of_document("text"),
+            key: Key::of_document("body"),
             text: "ello".into()
         }]
     );
@@ -106,7 +106,7 @@ fn must_not_break_two_replicas_with_the_same_steps_in_another_order_have_one_fin
         counter: steps[0].id.counter + 4,
     });
     let own = ben
-        .make(AuthorId(2), 2, Primitives(vec![insert("text", after, "!")]), &AllowAll)
+        .make(AuthorId(2), 2, Primitives(vec![insert("body", after, "!")]), &AllowAll)
         .unwrap()
         .clone();
     ben.receive(steps[1].clone(), &AllowAll).unwrap();
@@ -124,7 +124,7 @@ fn a_text_emptied_and_a_register_cleared_show_nothing() {
     let mut ana = replica(1);
     let author = AuthorId(1);
     let created = ana
-        .create(author, 0, Primitives(vec![insert("text", None, "x")]), &AllowAll)
+        .create(author, 0, Primitives(vec![insert("body", None, "x")]), &AllowAll)
         .unwrap()
         .id;
     let set = ana
@@ -142,7 +142,7 @@ fn a_text_emptied_and_a_register_cleared_show_nothing() {
         .id;
     let emptied = Primitives(vec![
         Primitive::Delete {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             ranges: vec![DotRange::of(created)],
         },
         Primitive::Set {
@@ -162,7 +162,7 @@ fn a_fingerprint_is_json_with_its_version_first() {
     let json = serde_json::to_string(&MainFingerprint::of(&ana)).unwrap();
     assert!(json.starts_with(r#"{"version":1,"heads":[{"opening":"#), "{json}");
     assert!(
-        json.contains(r#"{"key":{"property":"text","thing":null},"text":"ello"}"#),
+        json.contains(r#"{"key":{"property":"body","thing":null},"text":"ello"}"#),
         "{json}"
     );
     assert!(json.contains(r#""value":{"Text":"Greeting"}"#), "{json}");
@@ -175,7 +175,7 @@ fn a_step_held_back_by_a_claim_shows_as_pending_and_not_in_the_text() {
         .create(
             AuthorId(1),
             0,
-            Primitives(vec![insert("text", None, "hello")]),
+            Primitives(vec![insert("body", None, "hello")]),
             &AllowAll,
         )
         .unwrap()
@@ -185,7 +185,7 @@ fn a_step_held_back_by_a_claim_shows_as_pending_and_not_in_the_text() {
     ana.claim(AuthorId(1), 1, &Branch::Main, vec![DotRange::of(created.id)])
         .unwrap();
     let deleting = Primitives(vec![Primitive::Delete {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         ranges: vec![DotRange::of(created.id)],
     }]);
     let bens = ben.make(AuthorId(2), 1, deleting, &AllowAll).unwrap().clone();

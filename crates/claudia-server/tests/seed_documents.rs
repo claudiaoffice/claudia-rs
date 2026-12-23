@@ -28,7 +28,7 @@ fn write_greeting(folder: &Path) {
     let mut ana = Replica::open(OpeningId::from_random(0x0a7a), store, &AllowAll).unwrap();
     let author = AuthorId(0x0a7a);
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: "Hello, world".into(),
     }]);
@@ -36,7 +36,7 @@ fn write_greeting(folder: &Path) {
     comma.counter += 5;
     let edits = Primitives(vec![
         Primitive::Delete {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             ranges: vec![DotRange::of(comma)],
         },
         Primitive::Set {

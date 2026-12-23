@@ -86,7 +86,7 @@ fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
     let author = AuthorId(7);
     let typing = || {
         Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after: None,
             text: "a".into(),
         }])

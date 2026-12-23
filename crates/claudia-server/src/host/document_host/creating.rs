@@ -9,7 +9,7 @@ use crate::Error;
 use crate::program::{DocumentFolder, DocumentId};
 
 /// The name of the text the device's windows read and type in, in a compose (D3111).
-const TEXT: &str = "text";
+const TEXT: &str = "body";
 
 /// The register of the document that holds its name (D3097).
 const NAME: &str = "name";

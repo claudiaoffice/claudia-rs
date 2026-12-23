@@ -455,7 +455,7 @@ fn document(paragraphs: &[&str]) -> Replica {
     let mut made = Replica::new(MAIN.opening);
     let insert = |after: Option<Dot>, text: String| {
         Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after,
             text,
         }])

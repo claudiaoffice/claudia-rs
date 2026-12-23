@@ -34,7 +34,7 @@ const HIM: AuthorId = AuthorId(2);
 
 /// The text the windows type in, as the document host names it.
 pub(crate) fn text_key() -> Key {
-    Key::of_document("text")
+    Key::of_document("body")
 }
 
 /// Ana's device and Ben's replica of the document.

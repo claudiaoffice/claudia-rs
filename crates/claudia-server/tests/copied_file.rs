@@ -22,7 +22,7 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }])
@@ -36,7 +36,7 @@ fn open(folder: &DocumentFolder) -> Replica<JsonLinesStore> {
 fn words(replica: &Replica<JsonLinesStore>) -> String {
     replica
         .content()
-        .text(&Key::of_document("text"))
+        .text(&Key::of_document("body"))
         .map_or_else(String::new, Sequence::text)
 }
 

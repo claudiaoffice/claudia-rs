@@ -45,7 +45,7 @@ const AGREE_WITHIN: Duration = Duration::from_secs(20);
 pub(crate) fn creating_step() -> SealedStep {
     let mut replica = Replica::new(OpeningId::from_random(1));
     let first_break = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: PARAGRAPH_BREAK.to_string(),
     }]);
@@ -86,7 +86,7 @@ impl Author {
         (0..count)
             .map(|_| {
                 let typing = Primitives(vec![Primitive::Insert {
-                    sequence: Key::of_document("text"),
+                    sequence: Key::of_document("body"),
                     after: None,
                     text: text.to_owned(),
                 }]);
@@ -106,7 +106,7 @@ impl Author {
     /// who had seen none.
     pub(crate) fn types_after(&mut self, after: Dot, text: &str) -> SealedStep {
         let typing = Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after: Some(after),
             text: text.to_owned(),
         }]);

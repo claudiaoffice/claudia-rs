@@ -64,7 +64,7 @@ fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> Opening
     assert_eq!(creating.id, id.creating_step());
     assert_eq!(creating.time, CREATED);
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: Some(id.creating_step()),
         text: text.to_owned(),
     }]);

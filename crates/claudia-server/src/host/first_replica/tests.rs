@@ -17,7 +17,7 @@ use crate::program::{DocumentFolder, Settings};
 /// A creating step another device made, of the first paragraph break.
 fn creating_step() -> SealedStep {
     let first_break = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: PARAGRAPH_BREAK.to_string(),
     }]);

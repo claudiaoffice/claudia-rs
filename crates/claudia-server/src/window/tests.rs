@@ -206,7 +206,7 @@ fn steps_of_a_peer(more: usize, size: usize) -> Vec<SealedStep> {
     let mut peer = Replica::new(OpeningId::from_random(77));
     let typing = |text: String| {
         Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after: None,
             text,
         }])

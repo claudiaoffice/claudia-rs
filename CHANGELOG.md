@@ -5,6 +5,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### A document is a single file (E18.13)
+
+- Document file: a compose's text is stored under the name `body`, not `text` (D3111, #1185). Files made before are not
+  converted.
+
 ### Creating and listing documents (E18.2)
 
 - Protocol 4: `hello` takes `name`, what a new document is called, and the welcome gives `name` beside the id in `doc`
