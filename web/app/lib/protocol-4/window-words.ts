@@ -30,6 +30,11 @@ export function personName(user: string): string {
   return user || t('Someone without a name')
 }
 
+/** The author of a line of the history: `user` null is someone whose name is not known here (D3130). */
+export function authorName(user: string | null): string {
+  return user === null ? t('Someone on another device') : personName(user)
+}
+
 /** This window's own person, as the list shows it. */
 export function myName(user: string): string {
   return user ? t('{user} (you)', { user }) : t('You')

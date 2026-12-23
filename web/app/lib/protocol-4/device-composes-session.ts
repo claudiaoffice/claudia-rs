@@ -15,12 +15,13 @@ import { ParagraphPlaces } from './paragraph-places'
 import { emptyOtherDevices, OtherDevices, type OtherDevicesState } from './other-devices'
 import { emptyPeople, People, type PeopleState } from './people'
 import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './device-link'
+import { emptyHistoryLog, HistoryLog, type HistoryLogState } from './history-log'
 import { emptyTextView, TextView, type TextViewState } from './text-view'
 import { emptyPendingSteps, PendingSteps, type PendingStepsState } from './pending-steps'
 import { WindowClosed, type WindowSocket } from './window-socket'
 
 /** A part of the window that keeps what it needs from each welcome and listens on each new socket: people, other
- *  devices and the text view are, and the session may be given more. */
+ *  devices, the text view and the history are, and the session may be given more. */
 export interface WindowFeature {
   welcome(welcome: Welcome, socket: WindowSocket): void
 }
@@ -35,7 +36,7 @@ export interface Me {
 
 /** Everything a device session keeps: the parts of each module, and who it is. The window draws from the state worked
  *  out of it (`composes-window-state.ts`). */
-export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState, PendingStepsState {
+export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState, PendingStepsState, HistoryLogState {
   app: 'composes'
   /** The document's id. */
   doc: string
@@ -63,6 +64,7 @@ function initialState(): ComposesWindowState {
     ...emptyOtherDevices(),
     ...emptyTextView(),
     ...emptyPendingSteps(),
+    ...emptyHistoryLog(),
   }
 }
 
@@ -91,7 +93,7 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
     this.people = new People(this.device)
     this.text = new TextView(this.device, { sleep: options.sleep, renames: this.places })
     const steps = new PendingSteps(this.device, { sleep: options.sleep })
-    this.features = [this.people, new OtherDevices(this.device), this.text, steps, ...(options.features ?? [])]
+    this.features = [this.people, new OtherDevices(this.device), this.text, steps, new HistoryLog(this.device), ...(options.features ?? [])]
     this.link = new DeviceLink(this.device, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
 
@@ -257,6 +259,9 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
     s.branch = welcome.branch
     s.version = welcome.version
     s.created ||= welcome.created // only the first welcome can say so; connecting again makes nothing
+    socket.on('command', ({ version }) => {
+      s.version = version
+    })
     for (const feature of this.features) feature.welcome(welcome, socket)
     if (welcome.locale !== languageNow()) void this.tellLanguage(languageNow(), socket)
   }
