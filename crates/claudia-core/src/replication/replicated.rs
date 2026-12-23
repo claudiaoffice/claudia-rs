@@ -110,6 +110,12 @@ impl Replicated {
         self.branches.view(&branch, &self.history, &self.locks)
     }
 
+    /// The history, and the view of `branch` as [`Replicated::branch`] gives it.
+    pub(crate) fn history_and_branch(&mut self, branch: &Branch) -> (&History<Primitives>, &BranchView) {
+        let branch = self.resolve(branch);
+        (&self.history, self.branches.view(&branch, &self.history, &self.locks))
+    }
+
     /// `branch` as `author` sees it, their hidden steps shown (Taiga #1117).
     pub(crate) fn author_view(&mut self, branch: &Branch, author: AuthorId) -> AuthorBranchView<'_> {
         let branch = self.resolve(branch);

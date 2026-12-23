@@ -198,6 +198,13 @@ impl<P: Payload> History<P> {
         }
     }
 
+    /// Whether the step `id` is delivered and is an undo: what reverses it is a redo.
+    #[must_use]
+    pub fn is_undo(&self, id: Dot) -> bool {
+        self.number_of(id)
+            .is_some_and(|number| self.delivered[number].undoes.is_some())
+    }
+
     /// The steps delivered, in the order they were, refused ones included.
     #[must_use]
     pub fn steps(&self) -> &[Step<P>] {

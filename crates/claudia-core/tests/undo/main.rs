@@ -113,6 +113,13 @@ fn an_undo_is_a_new_step_naming_the_one_it_reverses() {
     let typed = type_at_end(&mut ana, HER, "hello");
     let undone = undo(&mut ana, HER).expect("nothing undone");
     assert_eq!(undone.undoes, Some(typed.id));
+    assert!(ana.history().is_undo(undone.id), "what reverses it is a redo");
+    assert!(!ana.history().is_undo(typed.id));
+    let nowhere = Dot {
+        counter: 99,
+        ..typed.id
+    };
+    assert!(!ana.history().is_undo(nowhere), "not delivered");
     assert_eq!(
         ana.history().steps().len(),
         3,
