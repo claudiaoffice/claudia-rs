@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CharId, TextParagraph } from '~/lib/protocol-4.generated'
 import { drawnCharacters, type DrawnCharacter, type UnansweredEdit, type WindowAnchor } from '~/lib/protocol-4/drawn-text'
-import { backspace, caretStep, deleteForward, enter, mergedInto, touchesLock, typing } from '~/lib/protocol-4/text-edits'
+import { backspace, deleteForward, enter, mergedInto, touchesLock, typing } from '~/lib/protocol-4/text-edits'
 import { charactersOf, paragraphsOf } from '~/lib/protocol-4/window-text'
 
 const A = 'a000000000000001'
@@ -55,15 +55,6 @@ describe('what a key does, as an edit not answered yet (D3120, D3121)', () => {
   })
 })
 
-describe('moving the caret', () => {
-  it('steps by grapheme, over a paragraph break, and never before the first break', () => {
-    expect(caretStep(drawn, 3, -1)).toBe(2)
-    expect(caretStep(drawn, 7, -1)).toBe(6)
-    expect(caretStep(drawn, 6, 1)).toBe(7)
-    expect(caretStep(drawn, 1, -1)).toBe(1)
-    expect(caretStep(drawn, 12, 1)).toBe(12)
-  })
-})
 
 describe('joining an edit to the one before it that has not gone yet', () => {
   const last: UnansweredEdit = { seq: 1, after: a(6), remove: null, text: 'ab' }

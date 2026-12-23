@@ -6,7 +6,7 @@
 // words selected, going to a place, sharing) is the app's `host`; without one those buttons say they are not here yet.
 import { vMenuKeys } from '~/lib/menu-keys'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { downloadBase64 } from '~/lib/download'
 import { panels } from '~/lib/floating-panels'
 import { useI18n } from '~/lib/i18n'
@@ -27,7 +27,7 @@ import { scrapbookOf } from '~/lib/scrapbook-store'
 import { useDraggable } from '~/lib/use-draggable'
 import Popover from '~/components/ui/Popover.vue'
 
-const props = defineProps<{ session: BaseSession; host: ScrapbookHost | null }>()
+const props = defineProps<{ session: DocumentWindowSession; host: ScrapbookHost | null }>()
 const emit = defineEmits<{ close: [] }>()
 
 // `t` stays this bare: `scripts/extract_i18n.py` only recognises an unqualified `t('…')` call.

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { reactive } from 'vue'
 import type { CharId, TextParagraph } from '~/lib/protocol-4.generated'
 import { emptyPeople, People, type PeopleState } from '~/lib/protocol-4/people'
-import { emptyTextView, TextView, type TextViewState } from '~/lib/protocol-4/text-view'
+import { ParagraphPlaces } from '~/lib/protocol-4/paragraph-places'
+import { emptyTextView, LOOK_PAUSE_MS, TextView, type RenameListener, type TextViewState } from '~/lib/protocol-4/text-view'
 import { NOTE_MS } from '~/lib/protocol-4/text-note'
 import type { DeviceLinkState } from '~/lib/protocol-4/device-link'
 import { WindowSocket } from '~/lib/protocol-4/window-socket'
@@ -19,14 +20,14 @@ const WRITTEN = { version: 'v2', waiting: false }
 type State = TextViewState & PeopleState & DeviceLinkState
 
 /** A window open on a scripted device, its text view loaded with `text`, the caret at its end. */
-async function opened(text: TextParagraph[] = HI, time = new ManualTime()) {
+async function opened(text: TextParagraph[] = HI, time = new ManualTime(), renames?: RenameListener) {
   const socket = new ScriptedSocket()
   const window = new WindowSocket({ url: 'ws://device/api/docs/d/ws', hello: HELLO, socket: () => socket })
   const welcome = window.connect()
   socket.open()
   socket.answer(1, WELCOME)
   const state: State = reactive({ ...emptyTextView(), ...emptyPeople(), status: 'open', error: '' })
-  const view = new TextView(state, { sleep: time.sleep })
+  const view = new TextView(state, { sleep: time.sleep, renames })
   const welcomed = await welcome
   new People(state).welcome(welcomed, window)
   view.welcome(welcomed, window)
@@ -65,6 +66,24 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     await flush()
     expect(drawn(state)).toEqual(['Hi he'])
     expect(sentEdits(socket)[1]?.params).toEqual({ after: ['~1', 1], text: 'e' })
+  })
+
+  it('[must not break: E18.2] keeps the paragraph Enter made the same one while the device answers and names it', async () => {
+    const places = new ParagraphPlaces()
+    const { socket, state, view } = await opened(HI, new ManualTime(), places)
+    const keys = () => places.draw(state.paragraphs).map((p) => p.key)
+    view.enter()
+    const typed = keys()
+    expect(typed).toHaveLength(2)
+    const enter = sentEdits(socket)[0]!
+    socket.push('text', { cause: enter.id, operations: [{ op: 'paragraph', after: a(4), paragraph: ['~1', 1], style: 'body' }] })
+    socket.answer(enter.id, { ...WRITTEN, cursor: ['~1', 1] })
+    await flush()
+    expect(state.paragraphs[1]?.id).toEqual(['~1', 1])
+    expect(keys()).toEqual(typed)
+    socket.push('named', { series: '~1', ids: [{ from: 1, to: a(5), count: 1 }] })
+    expect(state.paragraphs[1]?.id).toEqual(a(5))
+    expect(keys()).toEqual(typed)
   })
 
   it('renames the answer’s cursor by a named that came before the answer', async () => {
@@ -108,7 +127,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
 
   it('splits a paragraph at once on Enter, and puts the caret at the start of the new one', async () => {
     const { socket, state, view } = await opened()
-    view.placeCaret(2, false)
+    view.select(2, 2)
     view.enter()
     expect(drawn(state)).toEqual(['H', 'i '])
     expect(state.caretAt).toBe(3)
@@ -117,7 +136,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
 
   it('tells where the caret is after Enter at a paragraph’s start, which keeps it there (Q8)', async () => {
     const { socket, state, view } = await opened()
-    view.placeCaret(1, false)
+    view.select(1, 1)
     await flush()
     const looks = socket.sent.filter((f) => f.method === 'look').length
     view.enter()
@@ -219,10 +238,10 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(drawn(state)).toEqual(['Hi '])
   })
 
-  it('selects with the arrow keys and types over the selection in one edit', async () => {
+  it('selects and types over the selection in one edit', async () => {
     const { socket, state, view } = await opened()
-    view.moveCaret(-1, true)
-    view.moveCaret(-1, true)
+    view.select(state.markAt, state.caretAt - 1)
+    view.select(state.markAt, state.caretAt - 1)
     expect(state.markAt).toBe(4)
     expect(state.caretAt).toBe(2)
     view.type('o')
@@ -230,19 +249,47 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(sentEdits(socket)[0]?.params).toEqual({ after: a(2), remove: { from: a(3), to: a(4) }, text: 'o' })
   })
 
-  it('tells the device where the caret and the selection are once nothing is on its way', async () => {
-    const { socket, view } = await opened()
-    view.moveCaret(-1, true)
-    await flush()
-    expect(socket.last('look')?.params).toEqual({ at: a(3) })
+  it('tells the device where the caret and the selection are after a pause, and only where they came to rest', async () => {
+    const time = new ManualTime()
+    const { socket, view } = await opened(HI, time)
+    view.select(4, 2)
+    view.select(4, 3) // on the way of a drag: the others are not told each step
+    expect(socket.last('look')).toBeUndefined()
+    await time.pass(LOOK_PAUSE_MS)
+    expect(socket.sent.filter((f) => f.method === 'look').map((f) => f.params)).toEqual([{ at: a(3) }])
     socket.answer(socket.last('look')!.id, {})
     await flush()
     expect(socket.last('presence')?.params).toEqual({ regions: [{ text: { from: a(4), to: a(4) } }] })
-    view.moveCaret(1, false)
-    await flush()
+    view.select(4, 4)
+    await time.pass(LOOK_PAUSE_MS)
     socket.answer(socket.last('look')!.id, {})
     await flush()
     expect(socket.last('presence')?.params).toEqual({ regions: [] })
+  })
+
+  it('keeps its note when the browser reports the selection it already has', async () => {
+    const { socket, state, view } = await opened()
+    socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [{ text: { from: a(2), to: a(4) } }], locked: true } })
+    view.type('x')
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
+    view.select(4, 4)
+    expect(state.note).toEqual({ kind: 'held', user: 'Ben', own: false })
+    view.select(1, 1)
+    expect(state.note).toBeNull()
+  })
+
+  it('deletes a word back and on, with the spaces between it and the caret', async () => {
+    const { state, view } = await opened()
+    view.type('there, you')
+    view.backspace(true)
+    expect(drawn(state)).toEqual(['Hi there, '])
+    view.backspace(true)
+    expect(drawn(state)).toEqual(['Hi there'])
+    view.select(1, 1)
+    view.deleteForward(true)
+    expect(drawn(state)).toEqual([' there'])
+    view.deleteForward(true)
+    expect(drawn(state)).toEqual([''])
   })
 
   it('renames its own characters by a named that comes while nothing is on its way', async () => {
@@ -261,9 +308,9 @@ describe('the text view of a composes window (Taiga #1055)', () => {
   it('shrinks an edit not sent yet to what stays of what it removes, after someone else deletes', async () => {
     const { socket, state, view } = await opened()
     view.type('x')
-    view.placeCaret(1, false)
-    view.moveCaret(1, true)
-    view.moveCaret(1, true)
+    view.select(1, 1)
+    view.select(state.markAt, state.caretAt + 1)
+    view.select(state.markAt, state.caretAt + 1)
     view.deleteForward()
     socket.push('text', { operations: [{ op: 'delete', char_ranges: [{ from: a(2), to: a(2) }] }] })
     const first = sentEdits(socket)[0]!
@@ -321,7 +368,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(sentEdits(socket)[0]?.params).toMatchObject({ after: a(4) })
     expect((sentEdits(socket)[0]?.params as { text: string }).text).toHaveLength(32767)
     socket.push('ephemeral', { sender: 'Ben', kind: 'presence', data: { regions: [{ text: { from: a(2), to: a(3) } }], locked: true } })
-    view.placeCaret(2, false)
+    view.select(2, 2)
     view.type('a\nb')
     expect(drawn(state)[1]).toBeUndefined()
   })
@@ -342,12 +389,12 @@ describe('the text view of a composes window (Taiga #1055)', () => {
   it('keeps typing queued elsewhere when `locked` refuses an edit whose removal someone else partly deleted', async () => {
     const hello: TextParagraph[] = [{ id: a(1), style: 'body', chunks: [{ series: A, start: 2, text: 'Hello world', author: 'Ana', via: null }] }]
     const { socket, state, view } = await opened(hello)
-    view.placeCaret(7, false)
-    view.placeCaret(12, true)
+    view.select(7, 7)
+    view.select(state.markAt, 12)
     view.type('X')
     const x = sentEdits(socket)[0]!
     expect(x.params).toEqual({ after: a(7), remove: { from: a(8), to: a(12) }, text: 'X' })
-    view.placeCaret(3, false)
+    view.select(3, 3)
     view.type('Z')
     socket.push('text', { operations: [{ op: 'delete', char_ranges: [{ from: a(8), to: a(8) }] }] })
     socket.refuse(x.id, 'locked', 'held')
@@ -376,7 +423,7 @@ describe('the text view of a composes window (Taiga #1055)', () => {
   it('keeps typing not sent yet across a lost socket, and says what was dropped', async () => {
     const { socket, state, view } = await opened()
     view.type('x')
-    view.placeCaret(2, false)
+    view.select(2, 2)
     view.type('y')
     state.status = 'reconnecting'
     socket.drop(1006)

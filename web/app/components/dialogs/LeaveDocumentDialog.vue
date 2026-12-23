@@ -4,13 +4,13 @@
 // still at your desk. An owner or editor is told that her private notes go with her, and may export them first
 // (D1112, D2123); the box is the same whether or not she has any. A viewer has none (D1118), so hers says nothing.
 import { computed, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { downloadBase64 } from '~/lib/download'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: []; left: [] }>()
 
 const password = ref('')

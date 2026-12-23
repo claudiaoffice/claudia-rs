@@ -4,7 +4,7 @@
 // a file from the computer (`useFileImport`). It owns the conversation with the shell on the start page.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { Link, socketUrl } from '~/lib/protocol'
-import { appOfAddress, appOfServer, fetchDocsListing, filterListed, openSession, saveDetails, deleteFromServer, startPageAction, tagCounts, type AnySession, type Listed } from '~/lib/open'
+import { appOfAddress, appOfServer, fetchDocsListing, filterListed, openSession, saveDetails, deleteFromServer, startPageAction, tagCounts, type AnySession, type Listed, type ServerSession } from '~/lib/open'
 import { useCollections } from '~/lib/collections'
 import { useFileImport } from '~/lib/file-import'
 import { useServerList } from '~/lib/server-list'
@@ -22,7 +22,6 @@ import type { AdminStatus } from '~/lib/admin-api'
 import { remember, rememberedText } from '~/lib/storage'
 import Modal from '~/components/ui/Modal.vue'
 import { openOnDevice } from '~/lib/protocol-4/opening'
-import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-session'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
 const { dark, toggle: toggleDark } = useTheme()
@@ -36,9 +35,11 @@ const props = defineProps<{
   pickFile?: boolean
   /** In the dialog: the document's own conversation with the shell. The dialog borrows it (the shell's server list,
    * the window's app); a second bridge would take the shell's messages away from the document for good. */
+  /** Inside a document of a claudia device: what is opened here is on the device too. */
+  onDevice?: boolean
   shellBridge?: (ShellBridge & { detach: () => void }) | null
 }>()
-const emit = defineEmits<{ opened: [session: AnySession]; onDevice: [session: DeviceComposesSession]; close: [] }>()
+const emit = defineEmits<{ opened: [session: AnySession]; close: [] }>()
 
 // `server` is a bare host (`host` or `host:port`, as `location.host` gives it); it starts from `?server=` (a dev-only
 // escape hatch for pointing this page at a different backend) and otherwise this page's own host. Switching to another
@@ -69,7 +70,7 @@ const error = ref('')
 const wait = useLoginWait() // failed logins make the next one wait (D1266)
 const busy = ref(false)
 /** The recovery key of a document that was just made, shown before the person goes in (the session waits here). */
-const fresh = shallowRef<{ session: AnySession; key: string; announce: boolean } | null>(null)
+const fresh = shallowRef<{ session: ServerSession; key: string; announce: boolean } | null>(null)
 /** "I forgot my password": the form that comes in with the recovery key. */
 const recovering = ref(false)
 const recoveryKey = ref('')
@@ -335,7 +336,7 @@ onMounted(async () => {
 
 /** Show the session at last. (What a new document starts with — a table's first sheet, a text's language — the server
  * made when it created it, as nobody's undo step: UX-33.) */
-async function enter(session: AnySession, announce = true) {
+async function enter(session: ServerSession, announce = true) {
   remember('claudia.user', user.value.trim())
   remember('claudia.doc', doc.value.trim())
   collections.remember({ origin: origin.value, app: session.state.app, id: session.state.doc || doc.value.trim() })
@@ -535,12 +536,12 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
     first = false
     return link
   }
-  let session: AnySession | null = null
+  let session: ServerSession | null = null
   try {
     // A document is opened or created on the window's claudia device, on protocol 4 (Taiga #1048); a refusal is
     // final and shown below. Protocol 3 stays only for what the device does not do (a recovery key, an upload) and
-    // the dialog inside a protocol 3 document (modal), until protocol 3 is removed.
-    if (how !== 'recover' && !from && !props.modal) {
+    // the dialog inside a protocol 3 document (modal, not `onDevice`), until protocol 3 is removed.
+    if (how !== 'recover' && !from && (!props.modal || props.onDevice)) {
       const onDevice = await openOnDevice({
         doc: how === 'create' ? 'new' : target.id,
         name: how === 'create' ? doc.value.trim() : undefined,
@@ -552,7 +553,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
       })
       remember('claudia.user', user.value.trim())
       remember('claudia.doc', onDevice.state.doc)
-      emit('onDevice', onDevice)
+      emit('opened', onDevice)
       return
     }
     session = await openSession(factory, { host: server.value }, onAnswered)

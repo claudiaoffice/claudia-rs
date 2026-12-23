@@ -1,7 +1,7 @@
 // What a reference took the view to (E5.20, D551): the thing is brought into the middle and marked for a moment. The mark is
 // an outline, not only a colour (BITV), and it needs no motion: with reduced motion the view jumps instead of gliding.
 import { nextTick, onBeforeUnmount, watch, type Ref } from 'vue'
-import { POINT_MS, type BaseState } from './base-session'
+import { POINT_MS, type BaseState } from './window-state'
 
 export const POINTED_CLASS = 'pointed'
 

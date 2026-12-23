@@ -7,9 +7,13 @@ import { isApp } from './shell-bridge'
 import { Session } from './session'
 import { SlideSession } from './slide-session'
 import { TextSession } from './text-session'
+import { DeviceComposesSession } from './protocol-4/device-composes-session'
 
 import { languageNow, translate as t } from './i18n'
-export type AnySession = Session | TextSession | SlideSession
+/** What a window shows a document with; a claudia device's texts are on protocol 4. */
+export type AnySession = ServerSession | DeviceComposesSession
+/** The sessions on protocol 3. */
+export type ServerSession = Session | TextSession | SlideSession
 
 /** What `/api/docs` answers: the app this server serves (`null` on a server of several, D430), the apps it hosts,
  *  and the documents of all of them. */
@@ -110,12 +114,12 @@ export function appOfAddress(search: string): string {
 
 /** Connect, and give back the session of the document's app, loaded and open. A refused handshake is thrown.
  * `onAnswered` is called once the server has answered, before the document is loaded. */
-export async function openSession(makeLink: () => LinkLike, options: SessionOptions = {}, onAnswered?: () => void): Promise<AnySession> {
+export async function openSession(makeLink: () => LinkLike, options: SessionOptions = {}, onAnswered?: () => void): Promise<ServerSession> {
   const probe = makeLink()
   const welcome = await probe.connect()
   probe.close()
   onAnswered?.() // the server has made or found the document (an imported file has been read): now it is loaded
-  const session: AnySession =
+  const session: ServerSession =
     welcome.app === 'composes'
       ? new TextSession(makeLink, options)
       : welcome.app === 'creates'
@@ -132,7 +136,8 @@ export async function openSession(makeLink: () => LinkLike, options: SessionOpti
   return session
 }
 
-export const isText = (session: AnySession): session is TextSession => session instanceof TextSession
+/** Whether the composes window shows it. */
+export const isText = (session: AnySession): session is TextSession | DeviceComposesSession => session instanceof TextSession || session instanceof DeviceComposesSession
 export const isSlides = (session: AnySession): session is SlideSession => session instanceof SlideSession
 
 /** The documents whose id, name, tags or description hold every word of `query` (case and accents ignored), of `app` if one

@@ -39,15 +39,15 @@ test('[must not break: E18.2] Creating a text at the plain address opens it unde
   await create(front, 'Thesis', 'Cleo')
   await expect(front.page.getByRole('heading', { level: 1 })).toHaveText('Thesis')
   await expect(front.page).toHaveTitle(/Thesis/)
-  await expect(front.page.getByText('Cleo')).toBeVisible()
-  await expect(front.page.getByTestId('device-caret')).toBeVisible()
+  await expect(front.page.getByTitle('Cleo (you)')).toBeVisible()
+  await expect(front.page.getByTestId('text')).toBeFocused()
 })
 
 test('The text is in the list and opens again after claudia was restarted', async ({ device, front, openWindow }) => {
   const doc = await create(front, 'Thesis', 'Cleo')
-  await front.page.getByTestId('device-text').click()
+  await front.page.getByTestId('text').click()
   await front.page.keyboard.type('Hello world')
-  await expect(front.page.getByTestId('device-text')).toContainText('Hello world')
+  await expect(front.page.getByTestId('text')).toContainText('Hello world')
   await expect.poll(() => keptParagraphs(device, doc), { timeout: IDLE_PASSED_MS }).toEqual(['Hello world'])
   await front.page.close()
   expect(await device.stop()).toBe(0)
@@ -62,8 +62,8 @@ test('The text is in the list and opens again after claudia was restarted', asyn
   await waitForText(again)
   expect(await shownDocument(again)).toBe(doc)
   await expect(again.page.getByRole('heading', { level: 1 })).toHaveText('Thesis')
-  await expect(again.page.getByText('Cleo')).toBeVisible()
-  await expect(again.page.getByTestId('device-text')).toContainText('Hello world', { timeout: SHOW_MS })
+  await expect(again.page.getByTitle('Cleo (you)')).toBeVisible()
+  await expect(again.page.getByTestId('text')).toContainText('Hello world', { timeout: SHOW_MS })
 })
 
 test('Of two texts of one name, the one chosen from the list is opened', async ({ device, front, openWindow }) => {

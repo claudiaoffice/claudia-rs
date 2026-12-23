@@ -6,7 +6,7 @@
 // dialogs and popovers). The menus are the app's, assembled from the one definition (`lib/menus/`, D1644): the frame
 // draws them, reports their states to a native shell, runs what the shell asks, and listens for their keys.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import type { Thing } from '~/lib/chat-references'
 import type { FrameDialog } from '~/lib/menus/window-handlers'
 import type { Picked } from '~/lib/redaction'
@@ -27,7 +27,7 @@ const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
-    session: BaseSession
+    session: DocumentWindowSession
     app: 'computes' | 'composes' | 'creates'
     menus: AssembledMenus
     exportFormats: ExportFormatOption[]
@@ -263,6 +263,8 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(timer))
 const noticeSaid = useNoticeSaid(() => state.notice)
+/** The bar across the window: the session's own sentence where it has one, else the one for a lost connection. */
+const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('The connection was lost. Trying to get back… what you do now is not saved.') : ''))
 </script>
 
 <template>
@@ -273,7 +275,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
       <div role="status">
         <div v-if="state.preview" class="banner preview" data-testid="redaction-preview">{{ t('Preview of the redaction: the marked places as they would be. Nothing has changed yet.') }}</div>
       </div>
-      <div v-if="state.status === 'reconnecting'" class="banner" role="alert">{{ t('The connection was lost. Trying to get back… what you do now is not saved.') }}</div>
+      <div v-if="bar" class="banner" role="alert" data-testid="window-bar">{{ bar }}</div>
       <MenuBar data-region="menus" :class="{ hidden: shell.nativeMenu }" :menus="menus.bar" />
       <FontNotice :session="session" @fonts="dialog = 'fonts'" />
       <slot name="toolbar" />
@@ -320,6 +322,7 @@ const noticeSaid = useNoticeSaid(() => state.notice)
     <OpenDialog
       v-if="dialog === 'open' || dialog === 'open-file'"
       modal
+      :on-device="!!session.builtActions"
       :pick-file="dialog === 'open-file'"
       :shell-bridge="shell"
       @close="dialog = null"

@@ -29,7 +29,7 @@ import { copyOf, markOf, movedSince, type Mark } from './frozen'
 import { printedContainers, printedImages, textDocument, type PrintedText } from './document'
 import { DEFAULT_PAGE, DEFAULT_PRINT, describe, LAYOUTS, MARGINS, mm, NO_MARGIN, SLIDE_PAPERS, TEXT_PAPERS, withLayout, withSlidePaper, type MarginChoice } from './setup'
 import type { TableInfo } from '../tables'
-import type { TextSession } from '../text-session'
+import type { ComposesWindowSession } from '../window-session'
 import type { SlideObject, SlideSession } from '../slide-session'
 import type { Session } from '../session'
 import { plotlyPictures } from './chart-picture'
@@ -135,7 +135,7 @@ const ONE_WAY = { layouts: [] as const, layout: () => null, setLayout: () => {} 
 // ------------------------------------------------------------------------------ composes
 /** A text (composes): its paragraphs flow over the pages, with the objects the session holds (D1701); the tables, with
  * their totals, are fetched once for the preview. */
-export function textSource(session: TextSession): PrintSource {
+export function textSource(session: ComposesWindowSession): PrintSource {
   const state = session.state
   let tables: TableInfo[] = []
   const live = (): PrintedText => ({

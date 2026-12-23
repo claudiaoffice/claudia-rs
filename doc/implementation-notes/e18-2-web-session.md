@@ -8,6 +8,9 @@ gone. The parts are feature modules that stand alone: protocol 3 and `base-sessi
 2026-12-19) and are removed in a task of their own; nothing here reuses them. It proposes D3115–D3117, undecided until
 the owner agrees their text.
 
+**Since 2026-12-23** the window is the real composes window (`e18-2-composes-window.md`): `DeviceComposesWindow.vue` is
+gone, and the session's `state` is now its `device`.
+
 | Item | Where (`web/app/lib/protocol-4/`) | What it is |
 | --- | --- | --- |
 | `Framing`, `Refused`, `SocketLike` | `framing.ts` | Frames, requests by id and their answers; protocol 4's error as `Refused` |

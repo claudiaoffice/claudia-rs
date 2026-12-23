@@ -9,7 +9,7 @@ import { translate as t } from '../i18n'
 import { FIELD_CHAR, partsOf, readAs, type RefField } from '../references'
 import type { StyleView } from '../style-css'
 import type { TableInfo } from '../tables'
-import type { TextState } from '../text-session'
+import type { TextState } from '../window-state'
 import { DEFAULT_PAGE } from './setup'
 
 /** What printing a text reads of its session's state. */

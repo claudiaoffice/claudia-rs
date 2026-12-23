@@ -3,11 +3,11 @@
 // the text as it is (D2183). What the server refuses (not one entry, a citation key the bibliography has, D2184) is
 // said here, under the field, so that it can be put right; the dialog stays open until the entry is added.
 import { onMounted, ref } from 'vue'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
-const props = defineProps<{ session: TextSession }>()
+const props = defineProps<{ session: ComposesWindowSession }>()
 const emit = defineEmits<{ close: [] }>()
 
 const bibtex = ref('')

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { colorOf, initial, inkOn } from '~/lib/people'
+import { labelOf } from '~/lib/document-choice'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 
 const state = props.session.state
 const everybody = computed(() => [
@@ -21,7 +22,7 @@ const everybody = computed(() => [
       <Wordmark />
       <span class="app"><AppIcon :size="22" :app="state.app" /> {{ state.app || 'claudia' }}</span>
     </div>
-    <h1 class="doc" :title="t('document {doc}', { doc: state.doc })">{{ state.doc }}</h1>
+    <h1 class="doc" :title="t('document {doc}', { doc: state.doc })" :data-document="state.doc">{{ labelOf({ id: state.doc, name: state.name }) }}</h1>
     <div class="right">
       <ul class="people" :aria-label="t('people in this document')">
         <li

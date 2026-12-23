@@ -6,13 +6,13 @@
 // Word, Excel, PowerPoint and OpenDocument files, and (from E2.9) the unencrypted file, are File ▸ Export…
 // (`ExportFormatDialog.vue`).
 import { computed, ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { downloadBase64 } from '~/lib/download'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: [] }>()
 
 const password = ref('')

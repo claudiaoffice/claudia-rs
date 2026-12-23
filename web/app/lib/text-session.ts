@@ -6,7 +6,7 @@
 // or before anything else the person does. So a word is one step in the history, and typing does not wait for the network.
 import { parseFence } from './containers'
 import { dismissalOf, type Dismissal, type GlossFrame, type GlossView } from './glasses'
-import { BaseSession, type BaseState, type SessionOptions } from './base-session'
+import { BaseSession, type SessionOptions } from './base-session'
 import {
   applyEvent,
   eventInUnits,
@@ -38,80 +38,12 @@ import { isBoxId, oneLine, type TableEntry, type TableEvent, type TableInfo, wit
 import { translate as t } from './i18n'
 import type { BibliographyEntry } from './bibliography'
 import { levelStyle, sectionOf, sectionsOf, type Section } from './sections'
+import type { ProposalInfo, Selection, TextState, TextShape } from './window-state'
+export type { ProposalInfo, Selection, Unwritten, TextState, TextShape } from './window-state'
 
 
-export interface ProposalInfo {
-  id: string
-  author: string | null
-  paragraph: string
-  start: number
-  end: number
-  original: string
-  /** `null` for a remark, which proposes no change. */
-  replacement: string | null
-  reason: string
-  state: string
-  outdated: boolean
-}
+
 export type { ListInfo, SchemeInfo } from './numbering'
-export interface Selection {
-  anchor: Pos
-  focus: Pos
-}
-/** Characters that are written but not (yet) in the document, and where they go. */
-export interface Unwritten {
-  at: Pos
-  text: string
-}
-export interface TextState extends BaseState {
-  /** The document's styles, by id, in the order the server lists them (D1432). */
-  styles: Record<string, StyleView>
-  /** What a style property means and where a style can go: the server's `style_model` (D303, D304). */
-  styleModel: StyleModel | null
-  paragraphs: Paragraph[]
-  lists: ListInfo[]
-  schemes: SchemeInfo[]
-  proposals: ProposalInfo[]
-  selection: Selection | null
-  /** Typed and kept back until the word ends. */
-  pending: Unwritten | null
-  /** On its way to the server. */
-  sending: Unwritten | null
-  /** The page the text is printed on (D904); `null` until loaded or for a server that does not know pages. */
-  page: PageSetupData | null
-  /** The bibliography of the text, in the order its entries were added (E9.15, D2183); empty for an older server. */
-  bibliography: BibliographyEntry[]
-  /** The floating objects, by id (a container is one): each hangs from a character of a paragraph (D179). */
-  objects: Record<string, VisualObject<ParagraphAnchor>>
-  /** The outlines the shapes among the objects are drawn with, by id (the server's `shapes`). */
-  shapes: Record<string, TextShape>
-  /** The outlines the server offers for insertion (Edit ▸ the shapes), as creates has them. */
-  library: TextShape[]
-  /** The object a person has selected here; this is not shared with colleagues. */
-  selectedObject: string | null
-  /** The container whose text is being written in its own editor, or `null`; not shared. The object menu's
-   * Edit text and Enter set it, and `TextObjectLayer.vue` shows the editor. */
-  editingObject: string | null
-  /** The tables of the text by id (E9.32): what the objects of kind `table` point at with `ref`. */
-  tables: Record<string, TableInfo>
-  /** The box of a table the caret is in, or `null`; not shared with colleagues. Edit ▸ Row, Column, Sort and the
-   *  other table entries are only there while it is set. */
-  box: { table: string; row: string; col: string } | null
-  /** The glosses her glasses left, per paragraph, with the text they were read from (E17.6): hers alone, never part
-   * of the document. `glasses.ts` draws only those whose paragraph still says that text. */
-  glosses: Record<string, GlossFrame>
-}
-
-/** An outline as the server sends it (`shapes`): `path` is an SVG path in a box of 100 by 100, `aspect` is width / height
- * when it must be kept. The same as creates' `ShapeDef`. */
-export interface TextShape {
-  format: number
-  id: string
-  name: string
-  path: string
-  aspect: number | null
-  text_area: { x: number; y: number; w: number; h: number }
-}
 
 /** What `shapes` answers: the outlines the server offers and the ones this document has taken in, as in creates. */
 interface ShapeAnswer {

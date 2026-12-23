@@ -3,7 +3,7 @@
 // `text-view.ts` queues, sends and draws what they make.
 import type { CharRange } from '../protocol-4.generated'
 import { anchorIndex, isUnanswered, sameDrawnId, type DrawnCharacter, type DrawnId, type UnansweredEdit, type WindowAnchor } from './drawn-text'
-import { graphemeAfter, graphemeBefore, scalarCount, scalarsOf } from './text-units'
+import { graphemeAfter, graphemeBefore, scalarCount, scalarsOf, wordAfter, wordBefore } from './text-units'
 import { PARAGRAPH_BREAK } from './window-text'
 
 /** The caret and the other end of the selection; the selection is empty when both are the same place. */
@@ -36,35 +36,27 @@ export function enter(drawn: readonly DrawnCharacter[], selection: Selection, se
   return { edit, caret: selection.caret, look: true }
 }
 
-/** Backspace: the selection, or the grapheme before the caret, or at a paragraph's start its break, which joins it to
+/** How much one key deletes. */
+export type Unit = 'grapheme' | 'word'
+
+/** Backspace: the selection, or the grapheme or word before the caret, or at a paragraph's start its break, which joins it to
  *  the paragraph above. Nothing at the start of the first paragraph (D3073). */
-export function backspace(drawn: readonly DrawnCharacter[], selection: Selection, seq: number): Made | null {
+export function backspace(drawn: readonly DrawnCharacter[], selection: Selection, seq: number, unit: Unit = 'grapheme'): Made | null {
   if (!isEmpty(selection)) return typing(drawn, selection, seq, '')
   const at = anchorIndex(drawn, selection.caret)
   if (at <= 1) return null
-  const from = drawn[at - 1]?.ch === PARAGRAPH_BREAK ? at - 1 : graphemeStep(drawn, at, -1)
+  const from = drawn[at - 1]?.ch === PARAGRAPH_BREAK ? at - 1 : stepBy(unit, drawn, at, -1)
   return removal(drawn, seq, from, at)
 }
 
-/** Delete: the selection, or the grapheme after the caret, or at a paragraph's end the next one's break. Nothing at the
+/** Delete: the selection, or the grapheme or word after the caret, or at a paragraph's end the next one's break. Nothing at the
  *  end of the text. */
-export function deleteForward(drawn: readonly DrawnCharacter[], selection: Selection, seq: number): Made | null {
+export function deleteForward(drawn: readonly DrawnCharacter[], selection: Selection, seq: number, unit: Unit = 'grapheme'): Made | null {
   if (!isEmpty(selection)) return typing(drawn, selection, seq, '')
   const at = anchorIndex(drawn, selection.caret)
   if (at >= drawn.length) return null
-  const to = drawn[at]?.ch === PARAGRAPH_BREAK ? at + 1 : graphemeStep(drawn, at, 1)
+  const to = drawn[at]?.ch === PARAGRAPH_BREAK ? at + 1 : stepBy(unit, drawn, at, 1)
   return removal(drawn, seq, at, to)
-}
-
-/** Where a caret at index `at` of the drawn text goes one step back or on: by grapheme in a paragraph, over a break
- *  between two, and never before the first break, where nothing can be typed. */
-export function caretStep(drawn: readonly DrawnCharacter[], at: number, direction: -1 | 1): number {
-  if (direction < 0) {
-    if (at <= 1) return Math.min(at, drawn.length)
-    return drawn[at - 1]?.ch === PARAGRAPH_BREAK ? at - 1 : graphemeStep(drawn, at, -1)
-  }
-  if (at >= drawn.length) return at
-  return drawn[at]?.ch === PARAGRAPH_BREAK ? at + 1 : graphemeStep(drawn, at, 1)
 }
 
 /** `next` joined into `last`, the edit before it that has not gone yet: typing at its end added, Backspace at its end
@@ -123,12 +115,12 @@ function isEmpty(selection: Selection): boolean {
 
 /** The places of an edit that replaces the selection: after the character before it, removing what it covers. */
 function replacing(drawn: readonly DrawnCharacter[], selection: Selection): Pick<UnansweredEdit, 'after' | 'remove'> {
+  if (isEmpty(selection)) return { after: selection.caret, remove: null }
   const caret = anchorIndex(drawn, selection.caret)
   const mark = anchorIndex(drawn, selection.mark)
   const from = Math.min(caret, mark)
   const to = Math.max(caret, mark)
   const after = drawn[from - 1]?.id ?? null
-  if (from === to) return { after: selection.caret, remove: null }
   return { after, remove: { from: idAt(drawn, from), to: idAt(drawn, to - 1) } }
 }
 
@@ -143,8 +135,8 @@ function lastTyped(edit: UnansweredEdit): WindowAnchor {
   return length > 0 ? { edit: edit.seq, k: length - 1 } : edit.after
 }
 
-/** The index one grapheme back or on from `at`, inside the paragraph that holds it. */
-function graphemeStep(drawn: readonly DrawnCharacter[], at: number, direction: -1 | 1): number {
+/** The index one grapheme or word back or on from `at`, inside the paragraph that holds it. */
+function stepBy(unit: Unit, drawn: readonly DrawnCharacter[], at: number, direction: -1 | 1): number {
   let start = at
   while (start > 0 && drawn[start - 1]?.ch !== PARAGRAPH_BREAK) start--
   let end = at
@@ -153,8 +145,8 @@ function graphemeStep(drawn: readonly DrawnCharacter[], at: number, direction: -
     .slice(start, end)
     .map((c) => c.ch)
     .join('')
-  const offset = at - start
-  return start + (direction < 0 ? graphemeBefore(text, offset) : graphemeAfter(text, offset))
+  const [back, on] = unit === 'word' ? [wordBefore, wordAfter] : [graphemeBefore, graphemeAfter]
+  return start + (direction < 0 ? back : on)(text, at - start)
 }
 
 function idAt(drawn: readonly DrawnCharacter[], index: number): DrawnId {

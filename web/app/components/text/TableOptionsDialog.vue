@@ -4,11 +4,11 @@
 // a colleague's change. Remove takes the table away with its object (undo brings it back).
 import { computed, ref, watch } from 'vue'
 import { columnName, LOOKS, type TableInfo } from '~/lib/tables'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
-const props = defineProps<{ session: TextSession; table: string; startColumn?: string }>()
+const props = defineProps<{ session: ComposesWindowSession; table: string; startColumn?: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const info = computed<TableInfo | null>(() => props.session.state.tables[props.table] ?? null)

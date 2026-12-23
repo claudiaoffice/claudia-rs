@@ -9,7 +9,9 @@ import { colorOf } from '~/lib/people'
 import type { Paragraph, Pos } from '~/lib/paragraphs'
 import { headingNumberLayout, itemLayout } from '~/lib/list-layout'
 import { headingAttrs, paragraphCss, semanticTag } from '~/lib/style-css'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
+import type { MarkedPreview, MarkedWords } from '~/lib/window-state'
+import { clickedInPreview } from '~/lib/protocol-4/editor-marks'
 import { FIELD_CHAR, fieldIndex, fieldTarget, partsOf, type Shown } from '~/lib/references'
 import type { TextMark } from '~/lib/text-search-host'
 import { isParagraphGloss, type GlossView } from '~/lib/glasses'
@@ -27,7 +29,7 @@ import { backPastContents, beforeLast, endOfText, pastContents, pastTable, table
 const { t } = useI18n()
 
 const props = defineProps<{
-  session: TextSession
+  session: ComposesWindowSession
   view: 'flow' | 'page'
   authors: boolean
   active: string | null
@@ -88,6 +90,16 @@ interface TextSeg {
   /** The gloss on these words, and the glasses that left it (E17.6): each pair has its own kind of mark (D1851). */
   gloss: string | null
   glasses: string | null
+  /** What others do with these words (D3134), the strongest first: held, waiting, selected. */
+  others: MarkedWords[]
+  /** The words of a preview are drawn in place of these, which stay in the page for its places to be counted. */
+  replaced: boolean
+}
+/** What someone types in the words they hold: drawn in the text and no part of it. */
+interface PreviewSeg {
+  kind: 'preview'
+  key: string
+  preview: MarkedPreview
 }
 interface OtherSeg {
   kind: 'overlay' | 'caret' | 'reply'
@@ -107,7 +119,10 @@ interface FieldSeg {
   state: Shown['state']
   target: string
 }
-type Seg = TextSeg | OtherSeg | FieldSeg
+type Seg = TextSeg | OtherSeg | FieldSeg | PreviewSeg
+
+const STRONGEST: MarkedWords['kind'][] = ['held', 'pending', 'selected']
+const previewsIn = (paragraph: string) => (state.others?.previews ?? []).filter((p) => p.paragraph === paragraph)
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max))
 
@@ -149,6 +164,11 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
       }
     }
   }
+  const marked = (state.others?.words ?? []).filter((m) => m.paragraph === paragraph.id)
+  const previews = previewsIn(paragraph.id)
+  for (const m of [...marked, ...previews]) cuts.add(clamp(m.start, len)).add(clamp(m.end, len))
+  const theirCarets = (state.others?.carets ?? []).filter((c) => c.paragraph === paragraph.id)
+  for (const c of theirCarets) cuts.add(clamp(c.offset, len))
   const unwritten = [state.sending, state.pending].filter((u) => u && u.at.paragraph === paragraph.id)
   for (const u of unwritten) cuts.add(clamp(u!.at.offset, len))
   for (const part of partsOf(paragraph.text)) {
@@ -164,6 +184,8 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
       if (s.replacement !== null && clamp(s.end, len) === at) out.push({ kind: 'reply', key: `r${s.id}`, text: s.replacement || '(delete)', id: s.id })
     }
     for (const c of carets) if (c.at === at) out.push({ kind: 'caret', key: `c${c.user}`, text: c.user, color: colorOf(state, c.user) })
+    for (const c of theirCarets) if (clamp(c.offset, len) === at) out.push({ kind: 'caret', key: `w${c.key}`, text: c.name, color: c.color })
+    for (const preview of previews) if (clamp(preview.start, len) === at) out.push({ kind: 'preview', key: `p${preview.key}`, preview })
     unwritten.forEach((u, i) => {
       if (clamp(u!.at.offset, len) === at) out.push({ kind: 'overlay', key: `o${i}`, text: u!.text, at })
     })
@@ -200,16 +222,19 @@ function segmentsOf(paragraph: Paragraph): Seg[] {
       found: hit ? (hit.current ? 'current' : 'match') : null,
       gloss: gloss?.id ?? null,
       glasses: gloss?.glasses ?? null,
+      others: STRONGEST.flatMap((kind) => marked.filter((m) => m.kind === kind && m.start <= from && m.end >= to)),
+      replaced: previews.some((p) => p.start <= from && p.end >= to),
     })
   })
   return out
 }
 
-const hasOverlay = (paragraph: Paragraph) => [state.sending, state.pending].some((u) => u && u.at.paragraph === paragraph.id)
+const hasOverlay = (paragraph: Paragraph) => previewsIn(paragraph.id).length > 0 || [state.sending, state.pending].some((u) => u && u.at.paragraph === paragraph.id)
 
 function title(seg: TextSeg): string | undefined {
   if (seg.via) return t('{author}, from a proposal by {via}', { author: seg.author ?? t('someone'), via: seg.via })
   if (props.authors && seg.author) return t('written by {author}', { author: seg.author })
+  if (seg.others[0]) return seg.others[0].says
   return seg.zoneOwner ? t('{author} is writing here', { author: seg.zoneOwner }) : undefined
 }
 
@@ -271,6 +296,13 @@ function domPoint(pos: Pos, afterOverlay: boolean): [Node, number] | null {
     return [el, br ? [...el.childNodes].indexOf(br) : 0]
   }
   const found = segs.find((s) => pos.offset < Number(s.dataset.off) + (s.textContent?.length ?? 0)) ?? segs.at(-1)!
+  // Nothing can be put into words that a preview stands in place of: the caret goes before the preview, or after it.
+  if (found.hidden && found.parentNode) {
+    const around = [...found.parentNode.childNodes]
+    if (pos.offset >= Number(found.dataset.off) + (found.textContent?.length ?? 0)) return [found.parentNode, around.indexOf(found) + 1]
+    const preview = [...el.querySelectorAll<HTMLElement>('[data-preview]')].findLast((p) => Number(p.dataset.start) <= pos.offset)
+    return [found.parentNode, around.indexOf(preview ?? found)]
+  }
   return [found.firstChild!, Math.max(0, Math.min(pos.offset - Number(found.dataset.off), (found.textContent ?? '').length))]
 }
 
@@ -448,6 +480,8 @@ function placeSelection() {
   const there = sel.anchorNode === a[0] && sel.anchorOffset === a[1] && sel.focusNode === f[0] && sel.focusOffset === f[1]
   placed = key(mine.anchor, mine.focus)
   if (!there) sel.setBaseAndExtent(a[0], a[1], f[0], f[1])
+  const shown = domSelection()
+  standIn = shown && key(...shown) !== placed ? key(...shown) : null
   keepInView(f)
 }
 
@@ -458,7 +492,9 @@ function keepInView(point: [Node, number]) {
   const range = document.createRange()
   range.setStart(point[0], point[1])
   range.collapse(true)
-  const rect = range.getClientRects()[0] ?? (point[0] as HTMLElement).getBoundingClientRect?.()
+  // Between two elements (beside a preview) a caret may have no box of its own: the element behind it has.
+  const beside = point[0].childNodes[point[1]]
+  const rect = range.getClientRects()[0] ?? (beside instanceof Element ? beside : (point[0] as HTMLElement)).getBoundingClientRect?.()
   if (!rect) return
   const view = box.getBoundingClientRect()
   if (rect.bottom > view.bottom - 24) box.scrollTop += rect.bottom - view.bottom + 48
@@ -467,6 +503,11 @@ function keepInView(point: [Node, number]) {
 
 /** What we last put on the page: a page that still shows it has not been touched by the person since. */
 let placed: string | null = null
+/** What the page reads where we put the caret, when that is another place than hers: hers is in words that someone's
+ *  preview covers, so the page can only show it beside the preview. Reading it back is no move of hers, until she
+ *  presses a key that moves the caret, or the mouse. */
+let standIn: string | null = null
+const MOVES = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'])
 const key = (a: Pos, f: Pos): string => `${a.paragraph}:${a.offset}-${f.paragraph}:${f.offset}`
 
 /** Take the selection of the page as the person's. `always`: a click or key was seen; otherwise only if the page
@@ -509,7 +550,7 @@ function selectOnceSent() {
 function adoptSelection(always = false) {
   selectOnceSent()
   const now = domSelection()
-  if (!now || (!always && key(...now) === placed)) return
+  if (!now || key(...now) === standIn || (!always && key(...now) === placed)) return
   placed = key(...now)
   props.session.setSelection(...now)
 }
@@ -539,7 +580,7 @@ watch(
   () => nextTick(placeSelection),
 )
 onUpdated(() => {
-  if (before && key(...before) !== placed) props.session.setSelection(...before)
+  if (before && key(...before) !== placed && key(...before) !== standIn) props.session.setSelection(...before)
   before = null
   placeSelection()
 })
@@ -645,6 +686,7 @@ function keepsCaretInText(event: KeyboardEvent): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (MOVES.has(event.key)) standIn = null
   if (fromTable(event) || composing || leadsPastObjects(event) || keepsCaretInText(event)) return
   if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return
   adoptSelection()
@@ -653,15 +695,18 @@ function onKeydown(event: KeyboardEvent) {
 
 function onCompositionStart(event: CompositionEvent) {
   if (fromTable(event)) return
+  adoptSelection() // the page may have moved the caret before it told us
   void props.session.flush()
   composing = true
 }
 
 async function onCompositionEnd(event: CompositionEvent) {
   if (fromTable(event)) return
-  composing = false
+  const typing = document.activeElement === root.value
   renderKey.value++ // throw away what the browser put on the page by itself
   await nextTick()
+  composing = false // only now: until then the page's caret is behind what the browser put there
+  if (typing) root.value?.focus() // the text is drawn in a new element, which does not have the keyboard
   if (event.data) props.session.type(event.data)
   placeSelection()
 }
@@ -696,6 +741,20 @@ function onCopy(event: ClipboardEvent) {
   if (!text) return
   event.preventDefault()
   event.clipboardData?.setData('text/plain', text)
+}
+
+/** A press on a preview: its words are not in the text, so the caret goes to the nearer end of those it replaces. */
+function onMousedown(event: MouseEvent) {
+  standIn = null
+  const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-preview]') : null
+  const preview = pressed && state.others?.previews.find((p) => p.key === pressed.dataset.preview)
+  if (!preview || event.button !== 0) return
+  event.preventDefault()
+  const point = document.caretPositionFromPoint?.(event.clientX, event.clientY)
+  const part = point?.offsetNode.parentElement?.closest<HTMLElement>('[data-before]')
+  const units = part && point ? Number(part.dataset.before) + point.offset : 0
+  props.session.setSelection({ paragraph: preview.paragraph, offset: clickedInPreview(preview, units) })
+  focus()
 }
 
 function onClick(event: MouseEvent) {
@@ -1115,6 +1174,7 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
         aria-multiline="true"
         :aria-label="t('the text')"
         :aria-readonly="session.readOnly"
+        :aria-busy="state.textReady === undefined ? undefined : !state.textReady"
         spellcheck="false"
         data-testid="text"
         @mouseover="onGlossHover"
@@ -1126,6 +1186,7 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
         @paste="onPaste"
         @cut="onCut"
         @copy="onCopy"
+        @mousedown="onMousedown"
         @click="onClick"
         @drop.prevent
         @dragstart.prevent
@@ -1193,9 +1254,11 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
               :data-found="seg.found ?? undefined"
               :data-gloss="seg.gloss ?? undefined"
               class="seg"
-              :class="[{ by: authors && seg.author, via: authors && seg.via, proposal: seg.proposal, remark: seg.remark, hot: seg.proposal && seg.proposal === active, zone: seg.zone, found: seg.found, now: seg.found === 'current', gloss: seg.gloss }, seg.glasses ? `gloss-${seg.glasses}` : '']"
-              :style="{ '--a': seg.author ? colorOf(state, seg.author) : undefined, '--c': seg.zone ?? undefined }"
+              :class="[{ by: authors && seg.author, via: authors && seg.via, proposal: seg.proposal, remark: seg.remark, hot: seg.proposal && seg.proposal === active, zone: seg.zone, found: seg.found, now: seg.found === 'current', gloss: seg.gloss }, seg.glasses ? `gloss-${seg.glasses}` : '', ...seg.others.map((m) => `theirs-${m.kind}`)]"
+              :style="{ '--a': seg.author ? colorOf(state, seg.author) : undefined, '--c': seg.zone ?? seg.others[0]?.color }"
               :title="title(seg)"
+              :aria-description="seg.others[0]?.says"
+              :hidden="seg.replaced || undefined"
               >{{ seg.text }}</span
             >
             <span
@@ -1214,8 +1277,22 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
               ><template v-if="seg.state === 'broken'">⚠ {{ t('missing reference') }}</template><template v-else-if="seg.state === 'page'">{{ pages?.get(seg.target) ?? '#' }}</template><template v-else>{{ seg.text || '#' }}</template></span
             >
             <span v-else-if="seg.kind === 'overlay'" data-skip data-overlay :data-at="seg.at" class="overlay" :style="{ '--a': colorOf(state, state.me.user) }">{{ seg.text }}</span>
+            <span
+              v-else-if="seg.kind === 'preview'"
+              data-skip
+              :data-preview="seg.preview.key"
+              :data-start="seg.preview.start"
+              contenteditable="false"
+              class="theirs-held"
+              :style="{ '--c': seg.preview.color }"
+              :title="seg.preview.says"
+              :aria-description="seg.preview.says"
+              ><span data-before="0">{{ seg.preview.text.slice(0, seg.preview.caret) }}</span
+              ><span class="peer-caret" :style="{ '--c': seg.preview.color }"><i aria-hidden="true" /><b aria-hidden="true">{{ seg.preview.name }}</b></span
+              ><span :data-before="seg.preview.caret">{{ seg.preview.text.slice(seg.preview.caret) }}</span></span
+            >
             <span v-else-if="seg.kind === 'reply'" data-skip contenteditable="false" class="reply" :data-proposal="seg.id" :class="{ hot: seg.id === active }" @click.stop="emit('proposal', seg.id!)">{{ seg.text }}</span>
-            <span v-else data-skip contenteditable="false" class="peer-caret" :style="{ '--c': seg.color }"><i /><b>{{ seg.text }}</b></span>
+            <span v-else data-skip contenteditable="false" class="peer-caret" :style="{ '--c': seg.color }"><i aria-hidden="true" /><b aria-hidden="true">{{ seg.text }}</b></span>
           </template>
           <!-- an empty paragraph's line cannot sit beside an object the words go above and below: it goes below it (D1783),
                also where the room hangs in a paragraph above this one (D1705) -->
@@ -1449,6 +1526,25 @@ defineExpose({ focus, scrollToProposal, scrollToParagraph, caretPoint, goTo, sho
   background: color-mix(in srgb, var(--c) 14%, transparent);
   border-bottom: 2px solid var(--c);
   border-radius: 2px;
+}
+/* what others do on their devices (D3134): held words as a zone; a selection's edge is dashed and waiting words' dotted,
+   so that none is told by its colour alone (WCAG 1.4.1) */
+.theirs-held {
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  border-bottom: 2px solid var(--c);
+  border-radius: 2px;
+}
+.theirs-selected:not(.theirs-held) {
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  border-bottom: 1px dashed var(--c);
+}
+.theirs-pending {
+  text-decoration: underline dotted var(--muted);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.seg[hidden] {
+  display: none;
 }
 .peer-caret {
   position: relative;

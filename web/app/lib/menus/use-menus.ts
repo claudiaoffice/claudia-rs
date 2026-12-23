@@ -5,7 +5,7 @@ import type { Facts, Thing } from '../fits/facts'
 import { DEFAULT_POLICY, policyFromAddress } from '../fits/policy'
 import { useI18n } from '../i18n'
 import { roleNow } from '../replay'
-import type { BaseState } from '../base-session'
+import type { BaseState } from '../window-state'
 import { DEFINITIONS, type AppName } from '../menus.generated'
 import { assembleMenus, handlerGaps, type AssembledMenus, type Handlers } from './assemble'
 

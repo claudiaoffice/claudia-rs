@@ -2,7 +2,7 @@
 // for the page numbers of a table of contents and of page references. The same layout as the print preview, so Page view, print and PDF agree; it runs
 // only in Page view, only while the text has a table that shows pages, and once the typing has paused.
 import { onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
-import type { TextSession } from '../text-session'
+import type { ComposesWindowSession } from '../window-session'
 import { printAssets } from './assets'
 import { textSource } from './source'
 
@@ -10,7 +10,7 @@ import { textSource } from './source'
 export const PAGES_AFTER_MS = 1200
 
 /** The page (from 1) each paragraph starts on, by id, while `on()`; `null` before the first layout or when off. */
-export function usePageNumbers(session: TextSession, on: () => boolean, after = PAGES_AFTER_MS): ShallowRef<ReadonlyMap<string, number> | null> {
+export function usePageNumbers(session: ComposesWindowSession, on: () => boolean, after = PAGES_AFTER_MS): ShallowRef<ReadonlyMap<string, number> | null> {
   const pages = shallowRef<ReadonlyMap<string, number> | null>(null)
   const state = session.state
   // a table that shows pages, or a reference to a page (step I)

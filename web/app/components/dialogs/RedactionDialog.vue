@@ -6,7 +6,7 @@
 // blanked whole or in parts the person picks in the document (D723, D728). Nothing here decides who may do what:
 // `lib/redaction.ts` does, and the server checks it again.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { clock, colorOf } from '~/lib/people'
 import { useI18n } from '~/lib/i18n'
 import {
@@ -25,7 +25,7 @@ import {
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession; picked: Picked }>()
+const props = defineProps<{ session: DocumentWindowSession; picked: Picked }>()
 const emit = defineEmits<{ close: []; done: [] }>()
 const state = props.session.state
 

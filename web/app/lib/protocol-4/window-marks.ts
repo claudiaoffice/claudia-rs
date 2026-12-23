@@ -3,7 +3,7 @@
 // in the drawn text, counted as the text view counts its caret (drawn characters from the start, paragraph breaks
 // included), so that the pieces the window draws need no ids. What the device sends, and how, is read elsewhere.
 import type { CharId, CharRange, User } from '../protocol-4.generated'
-import { isUnanswered, type DrawnCharacter, type DrawnParagraph } from './drawn-text'
+import { isUnanswered, type DrawnId, type DrawnParagraph } from './drawn-text'
 import { scalarsOf } from './text-units'
 
 /** Who a mark is of (a mark user): a user (`user` null when their name is not known here), or this device's own other window
@@ -82,12 +82,8 @@ export interface WindowMarks {
 
 /** The marks of `sources` over the drawn paragraphs. */
 export function windowMarks(paragraphs: readonly DrawnParagraph[], sources: MarkSources): WindowMarks {
-  const drawn: DrawnCharacter[] = paragraphs.flatMap((p) => [{ id: p.id, ch: '' }, ...p.characters])
-  const places = new Map<string, number>()
-  drawn.forEach((c, k) => {
-    if (!isUnanswered(c.id)) places.set(JSON.stringify(c.id), k)
-  })
-  const indexOf = (id: CharId) => places.get(JSON.stringify(id)) ?? -1
+  const places = placesOf(paragraphs, idsIn(sources))
+  const indexOf = (id: CharId) => places.get(id[0])?.get(id[1]) ?? -1
   const spans = (from: readonly HeldSource[]) =>
     from.flatMap(({ by, char_range }) => {
       const span = spanOf(indexOf, char_range)
@@ -104,6 +100,33 @@ export function windowMarks(paragraphs: readonly DrawnParagraph[], sources: Mark
     return at > 0 && !typing ? [{ key, at, by }] : []
   })
   return { held: spans(sources.held), previews, carets, selections: spans(sources.selections), pending: spans(sources.pending) }
+}
+
+/** Every character id the sources name. */
+function idsIn({ held, previews, carets, selections, pending }: MarkSources): CharId[] {
+  const ranges = [...held, ...previews, ...selections, ...pending].flatMap(({ char_range }) => (char_range ? [char_range.from, char_range.to] : []))
+  return [...ranges, ...[...previews, ...carets].flatMap(({ after }) => (after ? [after] : []))]
+}
+
+/** Where each of `ids` is drawn, by series and number; -1 for one that is not. Only these are looked for, as the marks
+ *  are few and the text may be long. */
+function placesOf(paragraphs: readonly DrawnParagraph[], ids: readonly CharId[]): Map<string, Map<number, number>> {
+  const places = new Map<string, Map<number, number>>()
+  for (const [series, n] of ids) places.set(series, (places.get(series) ?? new Map<number, number>()).set(n, -1))
+  if (!ids.length) return places
+  let at = 0
+  const look = (id: DrawnId) => {
+    if (!isUnanswered(id)) {
+      const ofSeries = places.get(id[0])
+      if (ofSeries?.has(id[1])) ofSeries.set(id[1], at)
+    }
+    at++
+  }
+  for (const { id, characters } of paragraphs) {
+    look(id)
+    for (const c of characters) look(c.id)
+  }
+  return places
 }
 
 /** Whether two marks are of the same user, or both of the own other window. */

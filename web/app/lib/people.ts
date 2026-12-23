@@ -1,5 +1,5 @@
 // Who is who on screen: a colour for every participant, and text that is readable on it.
-import type { BaseState } from './base-session'
+import type { BaseState } from './window-state'
 import { currentLocale } from './locale'
 
 import { translate as t } from './i18n'

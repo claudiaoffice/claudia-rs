@@ -11,7 +11,7 @@
 // step). Another person's change shows at once:
 // the list is asked for again whenever the styles or the pins change. What it says is `lib/fonts-in-document.ts`'s.
 import { computed, onMounted, ref, watch } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { friendlyLabel, manageUrl, resolveOrigin } from '~/lib/connection'
 import {
   alwaysKept,
@@ -39,7 +39,7 @@ import { useI18n } from '~/lib/i18n'
 import { sizeWords } from '~/lib/sizes'
 
 const { t } = useI18n()
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: []; editStyle: [style: string] }>()
 
 const state = props.session.state

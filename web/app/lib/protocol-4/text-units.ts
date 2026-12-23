@@ -52,6 +52,25 @@ export function graphemeAfter(text: string, at: number): number {
   return all.find((boundary) => boundary > at) ?? all.at(-1) ?? 0
 }
 
+/** Spaces and then a word, or a run of signs: what Ctrl+Delete takes. */
+const WORD = /^\s*(?:[\p{L}\p{N}\p{M}_]+|[^\p{L}\p{N}\p{M}_\s]+)?/u
+/** A word, or a run of signs, and the spaces after it at the end: what Ctrl+Backspace takes. */
+const LAST_WORD = /(?:[\p{L}\p{N}\p{M}_]+|[^\p{L}\p{N}\p{M}_\s]+)?\s*$/u
+
+/** Where a caret at scalar offset `at` goes one word back, never into a grapheme. */
+export function wordBefore(text: string, at: number): number {
+  const before = scalarsOf(text).slice(0, at).join('')
+  const start = at - scalarCount(LAST_WORD.exec(before)?.[0] ?? '')
+  return boundaries(text).findLast((boundary) => boundary <= start) ?? 0
+}
+
+/** Where a caret at scalar offset `at` goes one word on, never into a grapheme. */
+export function wordAfter(text: string, at: number): number {
+  const after = scalarsOf(text).slice(at).join('')
+  const end = at + scalarCount(WORD.exec(after)?.[0] ?? '')
+  return boundaries(text).find((boundary) => boundary >= end) ?? end
+}
+
 /** `text` cut into pieces of at most `max` characters, counted in scalar values. */
 export function cutInto(text: string, max: number): string[] {
   const scalars = scalarsOf(text)

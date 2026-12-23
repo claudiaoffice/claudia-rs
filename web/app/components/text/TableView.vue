@@ -17,12 +17,12 @@ import { paragraphCss } from '~/lib/style-css'
 import { columnName, gridOf, leaveSide, stepBox, type Box, type Step, type TableInfo } from '~/lib/tables'
 import { nearestGap } from '~/lib/text-object-host'
 import type { ParagraphAnchor, VisualObject } from '~/lib/objects'
-import type { TextSession } from '~/lib/text-session'
+import type { ComposesWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 import { colorOf } from '~/lib/people'
 
 const { t } = useI18n()
-const props = defineProps<{ session: TextSession; object: VisualObject<ParagraphAnchor>; table: TableInfo }>()
+const props = defineProps<{ session: ComposesWindowSession; object: VisualObject<ParagraphAnchor>; table: TableInfo }>()
 const emit = defineEmits<{ options: [table: string]; menu: [at: { id: string; x: number; y: number }]; leave: []; exit: [side: 'before' | 'after'] }>()
 const state = props.session.state
 

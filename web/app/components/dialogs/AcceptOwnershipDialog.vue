@@ -3,12 +3,12 @@
 // over a document comes here and confirms it is them with their own password; there is no notification yet (the
 // decision log says so) — the two people tell each other, the same way they would hand over a key.
 import { ref } from 'vue'
-import type { BaseSession } from '~/lib/base-session'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 const emit = defineEmits<{ close: [] }>()
 
 const password = ref('')

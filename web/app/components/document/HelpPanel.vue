@@ -5,14 +5,15 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import NotesText from '~/components/ui/NotesText.vue'
 import { useI18n } from '~/lib/i18n'
-import type { BaseSession, HelpTopic, HelpTopicSummary } from '~/lib/base-session'
+import type { HelpTopic, HelpTopicSummary } from '~/lib/window-state'
+import type { DocumentWindowSession } from '~/lib/window-session'
 import type { FunctionHelp, FunctionSummary } from '~/lib/session'
 
 // `t` stays this bare for the same reason SidePanel.vue's does: `scripts/extract_i18n.py` only recognises an
 // unqualified `t(...)` call.
 const { t } = useI18n()
 
-const props = defineProps<{ session: BaseSession }>()
+const props = defineProps<{ session: DocumentWindowSession }>()
 
 /** Not every app's session has a function catalog (today only computes does, E13.6) — checked at runtime rather
  * than typed, so this component stays the one Help tab every app's SidePanel mounts, composes and creates
@@ -25,6 +26,8 @@ const functions = ref<FunctionSummary[]>([])
 const topics = ref<HelpTopicSummary[]>([])
 const open = ref<{ kind: 'function'; data: FunctionHelp } | { kind: 'topic'; data: HelpTopic } | null>(null)
 const loading = ref(false)
+/** This session has no guides yet: said in their place, instead of that none matches. */
+const notBuilt = ref(false)
 
 let generation = 0
 async function runSearch() {
@@ -37,6 +40,7 @@ async function runSearch() {
   if (mine !== generation) return // a newer search started before this one answered; drop the stale result
   functions.value = found === false ? [] : found
   topics.value = topicsFound === false ? [] : topicsFound
+  notBuilt.value = topicsFound === false && !!props.session.builtActions
   loading.value = false
 }
 watch(query, runSearch)
@@ -124,10 +128,11 @@ defineExpose({ focus, showTopic })
             </button>
           </li>
         </ul>
+        <p v-else-if="notBuilt" class="empty">{{ t('This is not in this build yet.') }}</p>
         <p v-else-if="!loading" class="empty">{{ t('No guide matches "{query}".', { query }) }}</p>
       </section>
 
-      <TransText tag="p" class="askHint" :text="t('Not finding it? Say {mention} in the chat.')"><template #mention><b>@ai</b></template></TransText>
+      <TransText v-if="!notBuilt" tag="p" class="askHint" :text="t('Not finding it? Say {mention} in the chat.')"><template #mention><b>@ai</b></template></TransText>
     </div>
   </div>
 </template>
