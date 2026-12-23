@@ -204,7 +204,7 @@ async fn must_not_break_a_file_renamed_while_typing_stays_the_document_with_ever
 #[tokio::test]
 async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
     let scratch = Scratch::new("follow-gone");
-    let ana = started(scratch.path()).with_first_replicas(Duration::from_millis(100));
+    let ana = started(scratch.path()).with_first_replicas(Duration::from_secs(60));
     let mut window = typed(&ana, "Hello world").await;
     let id = window.document();
     let away = scratch.path().join("away");
@@ -217,7 +217,9 @@ async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
     looked(&ana).await;
     assert_eq!(why_let_go(&mut window).await, WindowGone::FileGone);
     assert_eq!(listed(&ana).await, []);
-    assert!(matches!(ana.attach_window(id).await, Err(Error::NoSuchDocument)));
+    // At once: it does not wait for another device to send the document again.
+    let asked = tokio::time::timeout(Duration::from_secs(5), ana.attach_window(id)).await;
+    assert!(matches!(asked.unwrap(), Err(Error::NoSuchDocument)));
     std::fs::rename(&away, thesis(scratch.path())).unwrap();
     looked(&ana).await;
     assert_eq!(
@@ -482,4 +484,24 @@ async fn a_damaged_last_step_keeps_the_document_closed_and_is_left_as_it_is() {
     assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
     ana.stop().await;
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), damaged);
+}
+
+/// Where the last step cannot be kept beside the file, as it is only there to notice a backup, the document closes and opens as
+/// ever.
+#[tokio::test]
+async fn a_last_step_that_cannot_be_kept_harms_no_document() {
+    let scratch = Scratch::new("follow-no-last-step");
+    let (data, id) = anas(&scratch, "Hello").await;
+    let ana = started(&data);
+    let window = ana.attach_window(id).await.unwrap();
+    type_at_the_head(&window, "Oh. ").await;
+    let kept = beside(&data, id, "file.toml");
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::create_dir(&kept).unwrap();
+    ana.stop().await;
+    drop((window, ana));
+    std::fs::remove_dir(&kept).unwrap();
+    let ana = started(&data);
+    assert_eq!(text_of(&ana, id).await, "Oh. Hello");
+    ana.stop().await;
 }
