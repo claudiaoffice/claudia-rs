@@ -23,6 +23,8 @@ export interface ServerListing {
 export interface Listed {
   id: string
   app: string
+  /** What the document is called, on a claudia device, whose ids nobody types (D3097); empty when it has no name. */
+  name?: string
   modified: string
   online: number
   /** What the owner said the document is about (Markdown), plain in the file: anybody who can list can read it. An
@@ -70,7 +72,13 @@ export async function fetchDocsListing(origin: string, fetchImpl: typeof fetch =
   const said = body as ServerListing | null
   if (!said || !Array.isArray(said.documents)) return { error: t('The server did not answer with a document list.') }
   const apps = Array.isArray(said.apps) ? said.apps.filter((a): a is string => typeof a === 'string') : said.app ? [said.app] : []
-  return { app: said.app ?? '', apps, documents: said.documents as Listed[] }
+  return { app: said.app ?? '', apps, documents: (said.documents as (Omit<Listed, 'modified'> & { modified: string | number })[]).map(withDate) }
+}
+
+/** A document as the page lists it: a claudia device tells when it changed in seconds since 1970 (D3099). */
+function withDate(document: Omit<Listed, 'modified'> & { modified: string | number }): Listed {
+  const { modified } = document
+  return { ...document, modified: typeof modified === 'number' ? new Date(modified * 1000).toISOString() : modified }
 }
 
 /**
@@ -120,9 +128,9 @@ export async function openSession(makeLink: () => LinkLike, options: SessionOpti
 export const isText = (session: AnySession): session is TextSession => session instanceof TextSession
 export const isSlides = (session: AnySession): session is SlideSession => session instanceof SlideSession
 
-/** The documents whose id, tags or description hold every word of `query` (case and accents ignored), of `app` if one
+/** The documents whose id, name, tags or description hold every word of `query` (case and accents ignored), of `app` if one
  *  is given. The contents are sealed, so what the manifest says in the open is all there is to search (D431, D103). */
-export function filterListed<T extends { id: string; app: string; description?: string; tags?: string[] }>(
+export function filterListed<T extends { id: string; app: string; name?: string; description?: string; tags?: string[] }>(
   documents: T[],
   query: string,
   app = '',
@@ -130,7 +138,7 @@ export function filterListed<T extends { id: string; app: string; description?: 
   const words = fold(query).split(/\s+/).filter(Boolean)
   return documents.filter((d) => {
     if (app && d.app !== app) return false
-    const text = fold([d.id, d.description ?? '', ...(d.tags ?? [])].join('\n'))
+    const text = fold([d.id, d.name ?? '', d.description ?? '', ...(d.tags ?? [])].join('\n'))
     return words.every((w) => text.includes(w))
   })
 }

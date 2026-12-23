@@ -20,3 +20,5 @@ programs would each keep a list of openings and draw authors. Not the settings f
 a new file into place would swap the file under the lock. The architecture note `doc/notes/p2p-cut-architecture.md`,
 "Inside the program"; the lock file's name is Taiga #1041's, second opinion Fable. Agreed with the owner on
 2026-12-17 (Taiga #1078).
+
+Extended, 2026-12-23, by D3096: without `--data`, the data folder is the system's place for a program's data.

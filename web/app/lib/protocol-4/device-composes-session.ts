@@ -28,7 +28,10 @@ export interface Me {
 /** Everything a composes window on a device shows of its session: the parts of each module, and who it is. */
 export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState, PendingStepsState {
   app: 'composes'
+  /** The document's id. */
   doc: string
+  /** What the document is called; empty when it has no name (D3097). */
+  name: string
   me: Me | null
   branch: string
   version: string
@@ -42,6 +45,7 @@ function initialState(): ComposesWindowState {
     status: 'connecting',
     error: '',
     doc: '',
+    name: '',
     me: null,
     branch: '',
     version: '',
@@ -105,6 +109,7 @@ export class DeviceComposesSession {
   private welcome(welcome: Welcome, socket: WindowSocket) {
     const s = this.state
     s.doc = welcome.doc
+    s.name = welcome.name
     s.me = { id: welcome.id, user: welcome.user, role: welcome.role, color: welcome.color }
     s.branch = welcome.branch
     s.version = welcome.version

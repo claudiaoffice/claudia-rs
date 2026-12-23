@@ -9,8 +9,10 @@ import { WindowSocket } from './window-socket'
 
 /** What the person typed to open or create a document. */
 export interface DeviceOpening {
-  /** The document's id as typed; a hello that creates ignores it, and the welcome's `doc` names the new one. */
+  /** The document's id; a hello that creates ignores it, and the welcome's `doc` names the new one. */
   doc: string
+  /** What a new document is called (D3097). */
+  name?: string
   /** The window socket's address for a document id. */
   url: (doc: string) => string
   user: string
@@ -49,7 +51,10 @@ export async function openOnDevice(
 
 function socketOf(opening: DeviceOpening, doc: string, create: boolean): WindowSocket {
   const hello: Hello = { protocol: 4, user: opening.user, password: opening.password }
-  if (create) hello.create = true
+  if (create) {
+    hello.create = true
+    if (opening.name !== undefined) hello.name = opening.name
+  }
   if (opening.locale !== undefined) hello.locale = opening.locale
   return new WindowSocket({ url: opening.url(doc), hello, socket: opening.socket })
 }

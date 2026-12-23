@@ -3,6 +3,7 @@ import { ref, shallowRef, watch, watchEffect } from 'vue'
 import { openedFromDocument } from '~/lib/switch-session'
 import { isSlides, isText, type AnySession } from '~/lib/open'
 import { setPageLanguage } from '~/lib/i18n'
+import { labelOf } from '~/lib/document-choice'
 import { tabTitle } from '~/lib/shell-bridge'
 import { rememberSetupCode, takeCodeFromAddress } from '~/lib/setup-code'
 import type { SlideSession } from '~/lib/slide-session'
@@ -47,7 +48,8 @@ watch(openedFromDocument, (next) => {
 watchEffect(() => {
   const shown = session.value ?? onDevice.value
   if (shown) document.documentElement.dataset.app = shown.state.app
-  document.title = tabTitle(shown?.state.app, shown?.state.doc)
+  const device = onDevice.value?.state
+  document.title = tabTitle(shown?.state.app, device ? labelOf({ id: device.doc, name: device.name }) : shown?.state.doc)
   // The open dialog and the admin pages are English only; a workspace declares its own language once its catalog loads.
   if (!shown) setPageLanguage('en')
 })

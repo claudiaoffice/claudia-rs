@@ -347,3 +347,23 @@ describe('appOfAddress', () => {
     for (const search of ['', '?', '?app=', '?app=writes', '?app=Composes', '?apps=composes']) expect(appOfAddress(search)).toBe('')
   })
 })
+
+// A claudia device (D3099) names its documents and tells the time in seconds; the page works with ISO dates throughout.
+describe('fetchDocsListing of a claudia device', () => {
+  it('keeps the names and turns the seconds into a date', async () => {
+    const listing = await fetchDocsListing(
+      'http://example.test',
+      fakeFetch(200, { app: 'composes', apps: ['composes'], documents: [{ id: 'a-1', app: 'composes', name: 'Thesis', modified: 1_798_000_000, online: 0 }] }),
+    )
+    expect(listing).toEqual({
+      app: 'composes',
+      apps: ['composes'],
+      documents: [{ id: 'a-1', app: 'composes', name: 'Thesis', modified: '2026-12-23T04:26:40.000Z', online: 0 }],
+    })
+  })
+
+  it('finds a document by its name', () => {
+    const documents = [{ id: 'a-1', app: 'composes', name: 'Thesis' }, { id: 'b-1', app: 'composes', name: 'Letter' }]
+    expect(filterListed(documents, 'thes').map((d) => d.id)).toEqual(['a-1'])
+  })
+})

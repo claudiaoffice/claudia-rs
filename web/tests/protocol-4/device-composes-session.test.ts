@@ -16,6 +16,7 @@ function device(features: WindowFeature[] = []) {
   const time = new ManualTime()
   const opening: DeviceOpening = {
     doc: 'typed',
+    name: 'Thesis',
     url: (doc) => `ws://device/api/docs/${doc}/ws`,
     user: 'Ana',
     password: '',
@@ -41,8 +42,8 @@ describe('a composes window on a claudia device', () => {
   it('[must not break: E18.2] connects, takes the welcome, and shows who is here and what they lock', async () => {
     const d = device()
     const session = await d.open({ ...WELCOME, people: [BEN], presence: [{ user: 'Ben', regions: [QUICK], locked: true }], created: true })
-    expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, locale: 'en' } })
-    expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
+    expect(d.sockets[0]!.sent[0]).toEqual({ id: 1, method: 'hello', params: { protocol: 4, user: 'Ana', password: '', create: true, name: 'Thesis', locale: 'en' } })
+    expect(session.state).toMatchObject({ status: 'open', doc: WELCOME.doc, name: 'Letter', me: { id: 1, user: 'Ana', role: 'owner', color: '#e6194b' }, created: true })
     expect(locksOf(session.state)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
   })
 

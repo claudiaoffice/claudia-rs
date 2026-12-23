@@ -8,6 +8,7 @@ import type { DeviceComposesSession } from '~/lib/protocol-4/device-composes-ses
 import { showsNotConnected } from '~/lib/protocol-4/other-devices'
 import { locksOf } from '~/lib/protocol-4/people'
 import { alsoWroteNote, indicatorWords, lockWords, lostDeviceBar, myName, notConnectedBar, personName } from '~/lib/protocol-4/window-words'
+import { labelOf } from '~/lib/document-choice'
 import { useI18n } from '~/lib/i18n'
 import DeviceTextView from './DeviceTextView.vue'
 
@@ -36,9 +37,9 @@ const indicatorTone = computed(() => (state.status === 'open' && !state.apart ? 
 </script>
 
 <template>
-  <main class="device-window" data-testid="device-composes-window">
+  <main class="device-window" data-testid="device-composes-window" :data-document="state.doc">
     <header>
-      <h1>{{ state.doc }}</h1>
+      <h1>{{ labelOf({ id: state.doc, name: state.name }) }}</h1>
       <p class="indicator" role="status" data-testid="device-link-indicator">
         <span class="dot" :class="indicatorTone" aria-hidden="true" />
         {{ indicator }}

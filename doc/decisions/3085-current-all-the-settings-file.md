@@ -37,3 +37,6 @@ Taiga #1051). Its default, 5, is a first guess, as the times are. An empty name 
 then is the web client's, in its translated words. The architecture note `doc/notes/p2p-cut-architecture.md`,
 "The data folder". Agreed with the owner on 2026-12-17 (Taiga #1078); the file's form is Taiga #1041's, second opinion
 Fable.
+
+Superseded in part, 2026-12-23, by D3118: the default idle time is 2 seconds, not 5. What stands: everything else. The
+author's name is now the fallback for a document that has none of its own (D3098).
