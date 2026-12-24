@@ -255,7 +255,8 @@ impl WorkingFolder {
         let mut here = BTreeMap::new();
         let mut gone = Vec::new();
         for (&id, file) in &known {
-            match follow(id, file, &seen, found.get(&id).map_or(&[], Vec::as_slice)) {
+            let paths = found.get(&id).map_or(&[][..], Vec::as_slice);
+            match follow(id, file, &before, &seen, paths) {
                 Some(followed) => {
                     if followed.missed_since.is_some() {
                         coming.insert(id);
@@ -447,9 +448,15 @@ impl WorkingFolder {
     }
 }
 
-/// The file `known` of the document `id` at a look that found the files `seen`, those of the document at `paths`; `None`
-/// when it is gone.
-fn follow(id: DocumentId, known: &Here, seen: &BTreeMap<PathBuf, Seen>, paths: &[PathBuf]) -> Option<Here> {
+/// The file `known` of the document `id` at a look that found the files `seen`, those of the document at `paths`, after one
+/// that found `before`; `None` when it is gone.
+fn follow(
+    id: DocumentId,
+    known: &Here,
+    before: &BTreeMap<PathBuf, Seen>,
+    seen: &BTreeMap<PathBuf, Seen>,
+    paths: &[PathBuf],
+) -> Option<Here> {
     let mut now = known.clone();
     now.missed_since = None;
     // One with no step yet is being made here, or written over; one that cannot be read is not gone.
@@ -468,7 +475,12 @@ fn follow(id: DocumentId, known: &Here, seen: &BTreeMap<PathBuf, Seen>, paths: &
     let missed_since = known.missed_since.unwrap_or_else(Instant::now);
     let is_away = missed_since.elapsed() >= GONE_AFTER;
     // The same file under another name was only renamed. The same document in another file is a copy, which settles first.
-    let renamed = paths.iter().find(|path| Some(seen[*path].stamp) == known.stamp);
+    // Where the system does not say which file it is, as on Windows, a copy that keeps its time has the same stamp: one
+    // that lay there at the look before is no rename.
+    let renamed = paths.iter().find(|path| {
+        let stamp = seen[*path].stamp;
+        Some(stamp) == known.stamp && (stamp.identity.is_some() || !before.contains_key(*path))
+    });
     let copy = || paths.iter().find(|path| is_away && is_settled(path, &seen[*path]));
     if let Some(path) = renamed.or_else(copy) {
         return Some(Here {
@@ -514,6 +526,45 @@ mod tests {
     use claudia_core::replication::{Dot, OpeningId};
 
     use super::*;
+
+    /// Must not break: E18.13. On Windows a backup keeps the time of the file it was copied from, and the system does not say
+    /// which file is which: one that lies beside a file out of sight for a moment is not taken for it, renamed. One that
+    /// was not there before is.
+    #[test]
+    fn must_not_break_a_copy_that_looks_the_same_is_not_taken_for_a_renamed_file() {
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        let (file, copy) = (PathBuf::from("Thesis.claudia"), PathBuf::from("Backup.claudia"));
+        let looks = |identity| Seen {
+            stamp: Stamp {
+                length: 5,
+                modified: None,
+                identity,
+            },
+            since: Instant::now(),
+            document: Some(id),
+            unreadable: false,
+        };
+        let followed = |identity, before: &[&PathBuf]| {
+            let known = Here {
+                path: file.clone(),
+                stamp: Some(looks(identity).stamp),
+                vouched: true,
+                settled: true,
+                missed_since: None,
+            };
+            let before = before.iter().map(|&path| (path.clone(), looks(identity))).collect();
+            let seen = BTreeMap::from([(copy.clone(), looks(identity))]);
+            follow(id, &known, &before, &seen, std::slice::from_ref(&copy)).unwrap()
+        };
+        let missed = followed(None, &[&file, &copy]);
+        assert_eq!((&missed.path, missed.missed_since.is_some()), (&file, true));
+        assert_eq!(followed(None, &[&file]).path, copy, "renamed");
+        // Renamed over a copy, where the system says that it is the same file.
+        assert_eq!(followed(Some((1, 2)), &[&file, &copy]).path, copy);
+    }
 
     /// A name that is taken only once the folder was listed, or that the file system holds for another's, is passed over
     /// too; any other failure is said.
