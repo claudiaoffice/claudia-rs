@@ -9,6 +9,7 @@ import { useCollections } from '~/lib/collections'
 import { useFileImport } from '~/lib/file-import'
 import { useServerList } from '~/lib/server-list'
 import { documentToOpen, labelOf } from '~/lib/document-choice'
+import { keepRefreshing } from '~/lib/listing-refresh'
 import { keyOf, type MineEntry } from '~/lib/mine'
 import { holdPresence } from '~/lib/presence'
 import { currentLocale } from '~/lib/locale'
@@ -230,6 +231,17 @@ async function loadServer() {
   servers.offerLabel(defaultLabel(origin.value, status))
 }
 
+/** The list alone, asked for again while the page is shown; one that cannot be read leaves the list as it is. */
+async function refreshList() {
+  const [from, before] = [origin.value, documents.value]
+  const listing = await fetchDocsListing(from)
+  // Nor one that was changed here meanwhile, as by deleting a document or choosing another server: it is older than that.
+  if ('error' in listing || origin.value !== from || documents.value !== before) return
+  listError.value = ''
+  // Only a list that changed, so that nothing the person is about to press is drawn anew.
+  if (JSON.stringify(listing.documents) !== JSON.stringify(documents.value)) documents.value = listing.documents
+}
+
 /** Say hello to the shell, if there is one (not before this page knows which app its server runs, when it can). */
 const shellRemovers: Array<() => void> = []
 
@@ -323,6 +335,13 @@ onMounted(() => {
 })
 onBeforeUnmount(() => releasePresence?.())
 
+let stopRefreshing: (() => void) | null = null
+let left = false
+onBeforeUnmount(() => {
+  left = true
+  stopRefreshing?.()
+})
+
 onMounted(async () => {
   if (props.pickFile) chooseFile()
   user.value = rememberedText('claudia.user')
@@ -330,6 +349,7 @@ onMounted(async () => {
   if (props.startFresh) docField.value?.focus()
   listed = loadServer()
   await listed
+  if (!left) stopRefreshing = keepRefreshing(refreshList)
   attachShell()
   servers.settle()
 })

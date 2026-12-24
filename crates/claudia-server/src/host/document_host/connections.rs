@@ -355,10 +355,13 @@ where
         if self.delivered_a_release(&locks_delivered) && self.acknowledgements.release_taken_in(now) {
             connections.extend(self.send_own_acknowledgement(now));
         }
-        let output = HostOutput {
+        let mut output = HostOutput {
             connections,
             ..HostOutput::default()
         };
+        if !locks_delivered.is_empty() {
+            self.release_dead_claims(&mut output, now);
+        }
         let output = self.finish(output, now, ShownTextChange::Any { cause: None });
         Ok(output)
     }

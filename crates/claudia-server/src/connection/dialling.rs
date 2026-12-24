@@ -223,7 +223,11 @@ where
 {
     let mut wait = at_once(draw());
     loop {
-        sleep(wait).await;
+        tokio::select! {
+            () = sleep(wait) => {}
+            // Its file was put back into the working folder (D3225).
+            () = documents.opened_again(DocumentId::of_creating_step(document)) => {}
+        }
         let attempt = timeout(ATTEMPT_WITHIN, TcpStream::connect(address.as_str())).await;
         let Ok(Ok(stream)) = attempt else {
             wait = again(draw());

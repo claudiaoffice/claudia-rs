@@ -71,6 +71,39 @@ describe('a composes window on a claudia device', () => {
     expect(d.sockets[0]!.closedWith).toBe(1000)
   })
 
+  it('[must not break: E18.13] asks again for a document whose file is settling, and opens it', async () => {
+    const d = device()
+    const opened = openOnDevice({ ...d.opening, create: false }, { sleep: d.time.sleep })
+    d.sockets[0]!.open()
+    d.sockets[0]!.refuse(1, 'restarted', 'it opens again in a moment')
+    await flush()
+    expect(d.sockets[0]!.closedWith).toBe(1000)
+    await d.time.pass(250)
+    d.sockets[1]!.open()
+    d.sockets[1]!.answer(1, WELCOME)
+    expect((await opened).device.status).toBe('open')
+    expect(d.sockets).toHaveLength(2)
+  })
+
+  it('gives up on a document that does not settle, and never asks twice to create one', async () => {
+    const d = device()
+    const opening = openOnDevice({ ...d.opening, create: false }, { sleep: () => Promise.resolve() })
+    const refused = expect(opening).rejects.toMatchObject({ code: 'restarted' })
+    for (let i = 0; i < 17; i++) {
+      d.sockets[i]!.open()
+      d.sockets[i]!.refuse(1, 'restarted', 'it opens again in a moment')
+      await flush()
+    }
+    await refused
+    expect(d.sockets).toHaveLength(17)
+    const creating = device()
+    const answer = openOnDevice(creating.opening, { sleep: () => Promise.resolve() })
+    creating.sockets[0]!.open()
+    creating.sockets[0]!.refuse(1, 'restarted', 'try again')
+    await expect(answer).rejects.toMatchObject({ code: 'restarted' })
+    expect(creating.sockets).toHaveLength(1)
+  })
+
   it.each(['bad_request', 'not_found'] as const)('says in its own words that no document has the name typed (%s)', async (code) => {
     const d = device()
     const answer = openOnDevice({ ...d.opening, create: false, doc: 'Thesis' })

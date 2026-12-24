@@ -86,7 +86,7 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
     let (code, close) = match failed {
         Error::NotADocumentId => (ErrorCode::BadRequest, Close::BadHello),
         Error::NoSuchDocument => (ErrorCode::NotFound, Close::NotFound),
-        Error::DocumentHostEnded => (ErrorCode::Restarted, Close::Restarted),
+        Error::DocumentHostEnded | Error::FileChanging => (ErrorCode::Restarted, Close::Restarted),
         Error::Stopping => (ErrorCode::Unavailable, Close::GoingAway),
         // A failed store or a document that cannot be opened: closed until the program restarts (D3093). Whatever
         // else could fail as a document is created or opened is the same to the window.
@@ -97,6 +97,7 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
         Error::NotADocumentId
         | Error::NoSuchDocument
         | Error::DocumentHostEnded
+        | Error::FileChanging
         | Error::Stopping
         | Error::StoreFailed => failed.to_string(),
         _ => close.reason().to_owned(),
@@ -152,6 +153,7 @@ mod tests {
             (Error::NotADocumentId, ErrorCode::BadRequest, Close::BadHello),
             (Error::NoSuchDocument, ErrorCode::NotFound, Close::NotFound),
             (Error::DocumentHostEnded, ErrorCode::Restarted, Close::Restarted),
+            (Error::FileChanging, ErrorCode::Restarted, Close::Restarted),
             (Error::Stopping, ErrorCode::Unavailable, Close::GoingAway),
             (Error::StoreFailed, ErrorCode::Held, Close::Held),
             (Error::OtherDocument, ErrorCode::Held, Close::Held),

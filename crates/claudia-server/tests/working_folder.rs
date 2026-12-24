@@ -209,13 +209,19 @@ async fn of_two_files_of_one_document_the_one_last_worked_on_is_taken() {
     let data = DataFolder::lock(scratch.path()).unwrap();
     assert_eq!(data.document_ids().unwrap(), [id]);
     assert_eq!(data.open_document(id).unwrap().file(), working.join("Thesis.claudia"));
-    // Neither used: the first by name.
+    // Renamed as claudia runs, it is still the one used (D3225).
     std::fs::rename(working.join("Thesis.claudia"), working.join("B copy.claudia")).unwrap();
     data.document_ids().unwrap();
+    assert_eq!(data.open_document(id).unwrap().file(), working.join("B copy.claudia"));
+    // Renamed as claudia does not run, neither is known as the one used: the first by name.
+    drop(data);
+    std::fs::rename(working.join("B copy.claudia"), working.join("C copy.claudia")).unwrap();
+    let data = DataFolder::lock(scratch.path()).unwrap();
     assert_eq!(data.open_document(id).unwrap().file(), working.join("A copy.claudia"));
     // Used now, so taken from now on.
-    std::fs::rename(working.join("B copy.claudia"), working.join("0 copy.claudia")).unwrap();
-    data.document_ids().unwrap();
+    drop(data);
+    std::fs::rename(working.join("C copy.claudia"), working.join("0 copy.claudia")).unwrap();
+    let data = DataFolder::lock(scratch.path()).unwrap();
     assert_eq!(data.open_document(id).unwrap().file(), working.join("A copy.claudia"));
 }
 

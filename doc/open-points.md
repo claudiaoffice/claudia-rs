@@ -73,6 +73,11 @@ brings the owner only the points that the story touches. Rules:
 - **A file replaced on Windows can go unnoticed.** Before each write the store checks a claudia file's length and its end
   everywhere, but only on Linux and macOS that it is still the same file. *Matters when* #1213 tells a person that the file of
   an open document was replaced. (#1209)
+- **A file replaced by another device's copy can hide a missing step.** claudia keeps the last step it had, and notices a file that
+  lacks it, but not one that has it and lacks another. *Matters when* locks are pruned between devices, which trusts what each
+  device said it has. (#1210)
+- **A copy that stalls for more than ten seconds within a line is opened as it is**, and typing in it then cuts off its last,
+  unfinished line. *Matters when* people copy long documents over slow networks. (#1210)
 - **Five coding standards are not checked automatically yet** (`doc/coding-standards.md`, status Planned): no names or text in
   the logs (§6), translations (§11), accessibility and menus (§12), documents never damaged (§13) and speed (§14). *Matters
   when* a story touches one of them; the log test before people other than us use claudia.

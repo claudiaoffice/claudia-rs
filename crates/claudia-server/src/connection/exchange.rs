@@ -164,7 +164,8 @@ where
         .connect(DocumentId::of_creating_step(document))
         .map_err(|error| {
             Ended::Closed(match error {
-                Error::Stopping => ClosingReason::Stopping,
+                // Dialled again at once, as when the document host ends.
+                Error::Stopping | Error::FileChanging => ClosingReason::Stopping,
                 _ => ClosingReason::NotHere,
             })
         })?;

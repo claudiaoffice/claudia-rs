@@ -30,6 +30,7 @@ pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 pub use settings::Settings;
+pub(crate) use working_folder::FileNow;
 
 use crate::Error;
 use crate::connection::Connections;
@@ -173,7 +174,13 @@ impl Program {
         });
         let (served, connections) = match started {
             Ok(connections) => {
-                let served = axum::serve(listener, router).with_graceful_shutdown(shutdown).await;
+                let serving = axum::serve(listener, router).with_graceful_shutdown(shutdown);
+                let mut serving = std::pin::pin!(serving.into_future());
+                let served = tokio::select! {
+                    served = &mut serving => served,
+                    // Ends only with the documents, which are stopped below.
+                    () = self.documents.follow_files() => serving.await,
+                };
                 (served.map_err(Error::Serve), connections)
             }
             Err(error) => (Err(error), None),

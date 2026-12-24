@@ -25,6 +25,10 @@ export interface DeviceOpening {
 /** The longest name of a document or an author, in characters, as the device takes it (D3097). */
 const LONGEST_NAME = 200
 
+/** The waits before the hello is said again to a document whose file is settling, about 15 s in all: a file just put into
+ *  the working folder, or changed there, opens a moment later (D3225). */
+const SETTLING_WAITS = [250, 500, ...Array<number>(14).fill(1000)]
+
 /** Open the document: the session, welcomed and open. The opening's socket stays the session's, so that the device sees
  *  one window come, not one that comes, goes and comes again. A refused hello, or a socket closed before the welcome,
  *  is thrown. */
@@ -36,12 +40,11 @@ export async function openOnDevice(
   if (names.some((name) => [...name].length > LONGEST_NAME)) {
     throw new Refused('bad_request', t('A name has at most {n} characters.', { n: LONGEST_NAME }))
   }
-  const first = socketOf(opening, opening.doc, opening.create === true)
+  let first
   let welcome
   try {
-    welcome = await first.connect()
+    ;({ first, welcome } = await firstWelcome(opening, options.sleep))
   } catch (error) {
-    first.abandon() // a hello refused by an answer leaves the socket open
     // A name the list does not know was sent as an id, which it is not (`documentToOpen`), or names nothing here.
     const unknown = !opening.create && error instanceof Refused && (error.code === 'bad_request' || error.code === 'not_found')
     if (unknown) throw new Refused(error.code, t('There is no document “{name}” here.', { name: opening.doc }))
@@ -57,6 +60,23 @@ export async function openOnDevice(
   const session = new DeviceComposesSession(() => socketOf(opening, welcome.doc, false), options)
   await session.open({ socket: first, welcome })
   return session
+}
+
+/** The first socket the device welcomes. A hello refused as the document is being opened again is said again, but never one
+ *  that creates: it may have made its document. */
+async function firstWelcome(opening: DeviceOpening, sleep = (ms: number) => new Promise<void>((end) => setTimeout(end, ms))) {
+  for (let attempt = 0; ; attempt++) {
+    const first = socketOf(opening, opening.doc, opening.create === true)
+    try {
+      return { first, welcome: await first.connect() }
+    } catch (error) {
+      first.abandon() // a hello refused by an answer leaves the socket open
+      const wait = SETTLING_WAITS[attempt]
+      const settles = !opening.create && error instanceof Refused && error.code === 'restarted'
+      if (!settles || wait === undefined) throw error
+      await sleep(wait)
+    }
+  }
 }
 
 function socketOf(opening: DeviceOpening, doc: string, create: boolean): WindowSocket {
