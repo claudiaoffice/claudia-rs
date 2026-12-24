@@ -18,8 +18,9 @@ three seconds while a person sees it. No service of the system that reports chan
   counts after ten seconds: it may be a copy that stalled, or a whole copy made as somebody typed. At claudia's start every
   file counts at once. "The same" is by length, time changed and, on Linux and macOS, the file itself.
 - **A file that comes** is opened as at the start, and the diallers are told of its document.
-- **A file that changed.** Its document host is asked whether the file is where it was, as it left it. If so, the change was its
-  own. Otherwise it ends, its unfinished typing saved as after a crash, and the document is opened again from what is there. Its
+- **A file that changed.** At each look every document host is asked whether its file is where it was, as it left it: also when the
+  file looks as it did, as a backup that keeps its time can look like the file before the last typing. One that a look misses
+  is not asked about. If the file is not as it was, the document host ends, its unfinished typing saved as after a crash, and the document is opened again from what is there. Its
   windows close with 4512 and connect again by themselves; until the file settled, they are refused with `restarted`, and other
   devices with "stopping", after which they dial again at once.
 - **A file renamed**, the same in all of the above under another name, needs not settle: its document opens again at once.
