@@ -185,7 +185,10 @@ async fn must_not_break_of_ten_files_none_is_worked_on_until_ben_has_chosen() {
         .collect();
     assert_eq!(listed, [(id, Some("Thesis"))], "listed once");
 
-    let files = told(&ben, id).await;
+    // Nothing is still being copied, so nothing is waited for.
+    let files = tokio::time::timeout(Duration::from_secs(5), told(&ben, id))
+        .await
+        .unwrap();
     assert_eq!(files.len(), 10);
     assert_eq!(
         files[0],
@@ -307,10 +310,12 @@ async fn must_not_break_a_chosen_file_that_does_not_open_changes_nothing() {
     fails_late.stop().await;
     drop(fails_late);
 
+    let ana = started(data);
+    assert!(ana.files_of(id).await.unwrap()[1].changed.is_some());
     let mut damaged = std::fs::read(file(data, both[0])).unwrap();
     damaged.extend_from_slice(b"damaged\nmore\n");
     std::fs::write(file(data, both[0]), damaged).unwrap();
-    let ana = started(data);
+    looked(&ana).await;
     let files = ana.files_of(id).await.unwrap();
     assert_eq!((files[1].name.as_str(), files[1].changed), (both[0], None));
     let refused = ana.go_on_with(id, both[0], owned(&[both[1]])).await;
@@ -386,5 +391,38 @@ async fn must_not_break_a_damaged_file_in_use_does_not_hide_its_good_copy() {
         .await
         .unwrap();
     assert_eq!(text_of(&ana, id).await, "old");
+    ana.stop().await;
+}
+
+/// A file somebody has just changed is asked about again, though it is the one in use: what is there may be half a copy.
+#[tokio::test]
+async fn a_file_that_still_changes_is_not_gone_on_with() {
+    let scratch = Scratch::new("several-still-changes");
+    let data = scratch.path();
+    let id = thesis_and_an_older_copy(data).await;
+    let ana = started(data);
+    drop(ana.attach_window(id).await.unwrap());
+    std::fs::copy(file(data, "Thesis copy.claudia"), file(data, "Thesis.claudia")).unwrap();
+    let refused = ana
+        .go_on_with(id, "Thesis.claudia", owned(&["Thesis copy.claudia"]))
+        .await;
+    assert_eq!(refused, Err(ChoiceRefusal::Changed));
+    assert!(file(data, "Thesis copy.claudia").exists());
+    ana.stop().await;
+}
+
+/// Files are called as their documents are, which reaches no log (coding standards §6).
+#[tokio::test]
+async fn no_files_name_is_in_what_debug_prints() {
+    let scratch = Scratch::new("several-debug");
+    let id = thesis_and_an_older_copy(scratch.path()).await;
+    let ana = started(scratch.path());
+    let files = ana.files_of(id).await.unwrap();
+    let printed = format!("{files:?} {ana:?}");
+    assert!(
+        printed.contains("in_use: true") && printed.contains("FilesRead"),
+        "{printed}"
+    );
+    assert!(!printed.contains("Thesis"), "{printed}");
     ana.stop().await;
 }
