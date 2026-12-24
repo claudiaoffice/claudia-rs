@@ -67,7 +67,13 @@ impl HostOpening {
         S::Error: Send + Sync + 'static,
     {
         match self {
-            Self::Existing => DocumentHost::open(data.open_document(id)?, data.settings(), now, open_store),
+            Self::Existing => {
+                DocumentHost::open(data.open_document(id)?, data.settings(), now, open_store).map_err(|error| {
+                    // Moved since it was found: that is no document that cannot be opened.
+                    let is_there = data.working().file_now(id).is_none_or(|file| file.is_there());
+                    if is_there { error } else { Error::FileChanging }
+                })
+            }
             Self::Create { time, names } => {
                 let new = data.create_document(id, &names.document, &names.author)?;
                 let now = HostNow { wall_seconds: time };
@@ -163,7 +169,7 @@ where
             let opening = OpeningId::from_random((self.creating.draw)()?);
             let id = DocumentId::of_creating_step(Dot { opening, counter: 1 });
             let started = documents.get(&id).and_then(|document| document.host.as_ref());
-            if started.is_none_or(|host| host.state() == HostState::Ended) {
+            if started.is_none_or(|host| matches!(host.state(), HostState::Ended | HostState::FileChanged)) {
                 break id;
             }
         };

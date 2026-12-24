@@ -135,6 +135,16 @@ impl Session {
         self.author
     }
 
+    /// The claim of the saved session `sealed`, if it has one: a program asks, before it recovers the session, whether
+    /// the session belongs to the document's file as it is now (D3227).
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be unsealed, as one of another format.
+    pub fn claim_of_saved(sealed: &[u8]) -> Result<Option<Dot>, crate::storage::UnsealError> {
+        crate::storage::unseal_in::<Self>(crate::storage::SESSION_FORMAT, sealed).map(|session| session.claim)
+    }
+
     /// Its claim, if it has one.
     #[must_use]
     pub fn claim(&self) -> Option<Dot> {

@@ -29,6 +29,7 @@ fn a_new_folder_is_on_main_not_apart_and_has_met_no_one() {
             branch: PlaceBranch::Main,
             apart: None,
             has_met: false,
+            came_as_a_file: false,
             others: Vec::new(),
         }
     );
@@ -47,6 +48,7 @@ fn must_not_break_a_place_kept_is_read_again_after_a_restart() {
             started: Some(dot(5, 1)),
         }),
         has_met: true,
+        came_as_a_file: false,
         others: Vec::new(),
     };
     folder.keep_place(&apart).unwrap();
@@ -64,6 +66,7 @@ fn every_place_reads_back_as_it_was_kept() {
             branch: PlaceBranch::Kept { branch: dot(5, 1) },
             apart: Some(ApartBranch::OnKept),
             has_met: true,
+            came_as_a_file: true,
             others: vec![
                 OtherBranch {
                     branch: dot(6, 2),

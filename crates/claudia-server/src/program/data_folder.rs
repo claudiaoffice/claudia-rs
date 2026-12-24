@@ -113,7 +113,8 @@ impl DataFolder {
     }
 
     /// Opens the folder of the document `id`, `<data>/documents/<id>/`, for a new opening of the replica in its claudia
-    /// file, whose name it keeps as the one last worked on.
+    /// file, whose name it keeps as the one last worked on. A document this device has nothing of its own for came from
+    /// elsewhere, and counts as having met another device (D3226).
     ///
     /// # Errors
     ///
@@ -121,6 +122,10 @@ impl DataFolder {
     pub fn open_document(&self, id: DocumentId) -> Result<DocumentFolder, Error> {
         let file = self.working.file_of(id).ok_or(Error::NoSuchDocument)?;
         let folder = self.folder_of(id);
+        if document_folder::file_name(&folder)?.is_none() {
+            // Before the name is kept, so that a crash in between is made good at the next opening.
+            document_folder::keep_that_it_came_from_elsewhere(&folder)?;
+        }
         if let Some(name) = file.file_name() {
             document_folder::keep_file_name(&folder, &name.to_string_lossy())?;
         }
@@ -154,8 +159,14 @@ impl DataFolder {
     ///
     /// # Errors
     ///
-    /// When the folder or the file cannot be made, or the system gives no random numbers. Then no file is left.
+    /// [`Error::FileChanging`] when a file of the document came into the working folder meanwhile, which is taken instead: what
+    /// is kept of the document here fits that file, and stays. Otherwise when the folder or the file cannot be made, or the
+    /// system gives no random numbers. Then no file is left.
     pub(crate) fn take_in_document(&self, id: DocumentId, name: &str) -> Result<NewDocument, Error> {
+        // Also one that cannot be read, or not yet: whoever asks for the document next is told so.
+        if self.look_for(id).is_err() || self.has_document(id) {
+            return Err(Error::FileChanging);
+        }
         let folder = self.folder_of(id);
         let undo = Undo {
             id,
@@ -265,7 +276,7 @@ impl DataFolder {
     /// # Errors
     ///
     /// When the working folder cannot be read.
-    fn look(&self) -> Result<(), Error> {
+    pub(crate) fn look(&self) -> Result<(), Error> {
         self.working
             .look(|id| document_folder::file_name(&self.folder_of(id)).ok().flatten())
     }
@@ -274,14 +285,23 @@ impl DataFolder {
     ///
     /// # Errors
     ///
-    /// When the working folder cannot be read; and when the file this device last worked on is there but cannot be read,
+    /// When the working folder cannot be read; [`Error::FileChanging`] when a file of the document is there and does not
+    /// count yet; and when the file this device last worked on is there but cannot be read,
     /// as one of a newer claudia: the document is not gone then.
     pub(crate) fn look_for(&self, id: DocumentId) -> Result<(), Error> {
         self.look()?;
         if self.has_document(id) {
             return Ok(());
         }
+        if self.working.is_coming(id) {
+            return Err(Error::FileChanging);
+        }
         document_folder::file_name(&self.folder_of(id))?.map_or(Ok(()), |name| self.working.can_be_read(&name))
+    }
+
+    /// The working folder itself, for who follows its files.
+    pub(crate) fn working(&self) -> &WorkingFolder {
+        &self.working
     }
 
     /// Whether the working folder has a file of the document `id`, as last looked at.

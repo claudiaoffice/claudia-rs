@@ -223,6 +223,15 @@ jobs:
       - name: The scenarios (Playwright Test)
         working-directory: tests/e2e/devices
         run: npx playwright test
+      # A failure that comes now and then is explained only by what the devices and windows said then.
+      - name: Keep what a failed scenario left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: devices-${{ matrix.os }}-failed
+          path: tests/e2e/devices/test-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   # The layout library (D902): its types (ES2022 only, no DOM, no Node), its tests, which fetch the starter fonts
   # pinned by SHA-256 and read every PDF back with pdf.js, and its API documentation.

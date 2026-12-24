@@ -23,3 +23,5 @@ rejected that result (#1099, Q17). Kept apart, Ana's main stays as she made it, 
 branch. The whole offline merge waiting for a lock (Q18) no longer arises in the cut, since nothing is merged by itself
 when both wrote. Supersedes D3027 in part: gone is "until the offer exists in the window, the slice merges by itself, as
 a stand-in"; what stands is the rest. Taiga #1063.
+
+Amended by D3228 (Taiga #1211, 2026-12-24): at its first meeting, a document that was never apart is told of the other's work too.

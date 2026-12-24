@@ -36,3 +36,6 @@ that went apart without it would forget its branch at a kill.
 which is about openings not closed cleanly. `merging` and `[[others]]` follow from D3182's waiting merge and the owner's
 answer of 2026-12-20 (D3184); a place file without them reads as before. Amends D3086's list of the folder's files.
 Taiga #1063.
+
+Amended by D3228 (Taiga #1211, 2026-12-24): `came_as_a_file` says that the file came from elsewhere and the document met no device since;
+an offline branch not started yet starts from main as it is when the document opens.
