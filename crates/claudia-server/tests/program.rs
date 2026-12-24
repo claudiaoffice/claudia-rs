@@ -5,7 +5,6 @@ mod empty_document;
 
 use clap::Parser;
 use claudia_core::replication::{Dot, OpeningId};
-use claudia_document_file::JsonLinesStore;
 use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
 use common::Scratch;
 
@@ -46,27 +45,19 @@ fn the_other_devices_are_kept_for_the_connections() {
 }
 
 #[tokio::test]
-async fn the_program_opens_its_documents_in_its_data_folder() {
+async fn the_program_opens_its_documents_in_its_working_folder() {
     let scratch = Scratch::new("program-documents");
     empty_document::make(scratch.path(), LETTER);
     let program = start(&scratch, &[]);
     let window = program.documents().attach_window(LETTER).await;
     assert!(window.is_ok());
-    assert!(
-        scratch
-            .path()
-            .join("documents")
-            .join(LETTER.to_string())
-            .join("document.jsonl")
-            .exists()
-    );
 }
 
 #[tokio::test]
 async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_at_its_stop() {
     let scratch = Scratch::new("program-start-stop");
     let letter = scratch.path().join("documents").join(LETTER.to_string());
-    drop(JsonLinesStore::open(letter.join("document.jsonl"), letter.join("session")).unwrap());
+    empty_document::make(scratch.path(), LETTER);
     let program = start(&scratch, &[]);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     program.serve(listener, std::future::ready(())).await.unwrap();

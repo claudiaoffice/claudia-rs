@@ -153,13 +153,13 @@ enum Waited {
 }
 
 /// Runs the document host of a first replica of the document whose creating step is `document` (D3190): until that
-/// step comes from another device, it holds nothing and makes nothing on the disk; then it opens its core with `open`,
-/// which makes the document's folder, takes over every connection, and is served as [`super::serve`] serves. Its
+/// step comes from another device, it holds nothing and makes nothing on the disk; then it opens its core with
+/// `take_in`, which is given the name that step gives the document and makes its file, takes over every connection, and is served as [`super::serve`] serves. Its
 /// windows are welcomed once a connection has caught up, each refused as for a document not here after `within`.
 pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
     document: Dot,
     within: Duration,
-    open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
+    take_in: impl FnOnce(&str) -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
     mut requests: HostRequests,
     clock: WallClock,
 ) -> HostEnd
@@ -171,7 +171,12 @@ where
         // Nothing was opened: nothing to close. The windows waiting are let go with their answers.
         Waited::Stopping => return HostEnd::Closed,
     };
-    let mut task = match open_core(open, clock).await {
+    let name = frame
+        .steps
+        .first()
+        .and_then(super::document_host::name_given_in)
+        .unwrap_or_default();
+    let mut task = match open_core(move || take_in(&name), clock).await {
         Ok(task) => task,
         Err(end) => return end,
     };

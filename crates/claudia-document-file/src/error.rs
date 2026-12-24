@@ -42,6 +42,12 @@ pub enum Error {
         /// The file.
         path: PathBuf,
     },
+    /// Somebody else changed, replaced, renamed or deleted the file since the store wrote it: the store writes nothing
+    /// into it, and cuts nothing off (D3223).
+    Changed {
+        /// The file.
+        path: PathBuf,
+    },
     /// Another store in this program has the file open: two would each cut off the other's lines.
     AlreadyOpen {
         /// The file.
@@ -78,6 +84,11 @@ impl std::fmt::Display for Error {
                 "{}: a flush failed, so the store writes nothing more until the program restarts",
                 path.display()
             ),
+            Self::Changed { path } => write!(
+                formatter,
+                "{}: the file is not as claudia left it: it was moved, or holds what claudia did not write",
+                path.display()
+            ),
             Self::AlreadyOpen { path } => write!(formatter, "{}: the file is open already", path.display()),
             Self::Refused { path, reason } => write!(formatter, "{}: {reason}; the file is as it was", path.display()),
             Self::Corrupt { path, reason } => write!(formatter, "{}: {reason}", path.display()),
@@ -92,6 +103,7 @@ impl std::error::Error for Error {
             Self::NewerFormat { .. }
             | Self::Damaged { .. }
             | Self::Failed { .. }
+            | Self::Changed { .. }
             | Self::AlreadyOpen { .. }
             | Self::Refused { .. }
             | Self::Corrupt { .. } => None,

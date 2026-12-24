@@ -26,3 +26,5 @@ How a device gets a document it does not have from another device (the design sk
 **Notes.** Agreed by the owner on 2026-12-18 ("Agreed, option (a)", the design skeleton's Q6, Taiga #1062). Why: the
 link is what Ana gives Ben. *Rejected:* (b) a command-line flag `--fetch <id>`, then windows as usual. How the cut
 reads the details is D3191.
+
+Extended, 2026-12-23, by D3220: the file made is a claudia file in the working folder, called as the document is.

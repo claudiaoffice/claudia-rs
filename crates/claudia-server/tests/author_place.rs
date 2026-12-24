@@ -21,7 +21,7 @@ fn dot(opening: u64, counter: u64) -> Dot {
 #[test]
 fn a_new_folder_is_on_main_not_apart_and_has_met_no_one() {
     let scratch = Scratch::new("place-new");
-    let folder = DocumentFolder::open(scratch.path()).unwrap();
+    let folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     assert_eq!(folder.place().unwrap(), AuthorPlace::default());
     assert_eq!(
         AuthorPlace::default(),
@@ -39,7 +39,7 @@ fn a_new_folder_is_on_main_not_apart_and_has_met_no_one() {
 #[test]
 fn must_not_break_a_place_kept_is_read_again_after_a_restart() {
     let scratch = Scratch::new("place-kept");
-    let mut folder = DocumentFolder::open(scratch.path()).unwrap();
+    let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     let apart = AuthorPlace {
         branch: PlaceBranch::Main,
         apart: Some(ApartBranch::FromMain {
@@ -51,14 +51,14 @@ fn must_not_break_a_place_kept_is_read_again_after_a_restart() {
     };
     folder.keep_place(&apart).unwrap();
     drop(folder);
-    let again = DocumentFolder::open(scratch.path()).unwrap();
+    let again = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     assert_eq!(again.place().unwrap(), apart);
 }
 
 #[test]
 fn every_place_reads_back_as_it_was_kept() {
     let scratch = Scratch::new("place-every");
-    let mut folder = DocumentFolder::open(scratch.path()).unwrap();
+    let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     let places = [
         AuthorPlace {
             branch: PlaceBranch::Kept { branch: dot(5, 1) },
@@ -109,7 +109,7 @@ fn every_place_reads_back_as_it_was_kept() {
 #[test]
 fn the_place_file_names_its_format_and_writes_dots_as_ids_do() {
     let scratch = Scratch::new("place-file");
-    let mut folder = DocumentFolder::open(scratch.path()).unwrap();
+    let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     folder
         .keep_place(&AuthorPlace {
             branch: PlaceBranch::Kept {
@@ -124,7 +124,7 @@ fn the_place_file_names_its_format_and_writes_dots_as_ids_do() {
     assert!(text.starts_with("format = 1\n"), "{text}");
     assert!(text.contains("00000000000000ab-1f"), "{text}");
     assert!(
-        !scratch.path().join("document.jsonl").exists(),
+        !scratch.path().join("Letter.claudia").exists(),
         "never in the document's file"
     );
 }
@@ -132,7 +132,7 @@ fn the_place_file_names_its_format_and_writes_dots_as_ids_do() {
 #[test]
 fn a_place_file_the_program_did_not_write_is_refused() {
     let scratch = Scratch::new("place-corrupt");
-    let folder = DocumentFolder::open(scratch.path()).unwrap();
+    let folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     for body in [
         "format = 1\nbranch = \"main\"\nhas_met = true\nextra = 1\n",
         "format = 1\nbranch = \"MAIN\"\nhas_met = true\n",
@@ -153,7 +153,7 @@ fn a_place_file_the_program_did_not_write_is_refused() {
 #[test]
 fn a_place_file_of_a_newer_format_is_refused() {
     let scratch = Scratch::new("place-newer");
-    let folder = DocumentFolder::open(scratch.path()).unwrap();
+    let folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     std::fs::write(scratch.path().join("place.toml"), "format = 2\n").unwrap();
     assert!(matches!(folder.place(), Err(Error::NewerFormat { found: 2, .. })));
 }

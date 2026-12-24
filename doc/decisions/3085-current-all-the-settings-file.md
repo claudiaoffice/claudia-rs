@@ -40,3 +40,5 @@ Fable.
 
 Superseded in part, 2026-12-23, by D3118: the default idle time is 2 seconds, not 5. What stands: everything else. The
 author's name is now the fallback for a document that has none of its own (D3098).
+
+Extended, 2026-12-23, by D3222: `working_folder`, empty unless the person names a folder, says where the documents are.

@@ -23,7 +23,7 @@ impl Scratch {
     }
 
     fn host(&self) -> DocumentHost<MemoryStore> {
-        let folder = DocumentFolder::open(&self.0).unwrap();
+        let folder = DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap();
         let now = HostNow { wall_seconds: 0 };
         DocumentHost::open(folder, &Settings::default(), now, |_| Ok(MemoryStore::default()))
             .unwrap()
@@ -39,7 +39,7 @@ impl Drop for Scratch {
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }])

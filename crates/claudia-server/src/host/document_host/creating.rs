@@ -2,14 +2,14 @@
 //! of its text (D3055, D3045); and the check, as a document opens, that its file holds the document its folder names.
 
 use claudia_core::replication::{AllowAll, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Value};
-use claudia_core::storage::Store;
+use claudia_core::storage::{SealedStep, Store};
 
 use super::DocumentHost;
 use crate::Error;
 use crate::program::{DocumentFolder, DocumentId};
 
 /// The name of the text the device's windows read and type in, in a compose (D3111).
-const TEXT: &str = "text";
+const TEXT: &str = "body";
 
 /// The register of the document that holds its name (D3097).
 const NAME: &str = "name";
@@ -33,6 +33,25 @@ impl std::fmt::Debug for NewDocumentNames {
 /// The key of the text the device's windows read and type in (D3111).
 pub(crate) fn text() -> Key {
     Key::of_document(TEXT)
+}
+
+/// The name the creating step `step` gives its document (D3097), as it came from another device; `None` when it gives
+/// none, or cannot be read. Never log it (coding standards §6).
+pub(in crate::host) fn name_given_in(step: &SealedStep) -> Option<String> {
+    let register = Key::of_document(NAME);
+    step.unseal()
+        .ok()?
+        .payload
+        .0
+        .into_iter()
+        .find_map(|primitive| match primitive {
+            Primitive::Set {
+                register: set,
+                value: Some(Value::Text(name)),
+                ..
+            } if set == register => Some(name),
+            _ => None,
+        })
 }
 
 impl<S: Store> DocumentHost<S>
@@ -99,4 +118,31 @@ pub(super) fn named_by_its_folder<S: Store>(folder: &DocumentFolder, replica: Re
 fn create_not_finished(folder: &DocumentFolder, id: DocumentId) -> bool {
     let creating = id.creating_step().opening;
     creating != folder.opening() && folder.not_closed_cleanly().contains(&creating)
+}
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{AuthorId, OpeningId};
+
+    use super::*;
+
+    #[test]
+    fn the_name_given_is_the_documents_name_and_no_other_word_kept_in_the_step() {
+        let set = |register: &str, value: &str| Primitive::Set {
+            register: Key::of_document(register),
+            value: Some(Value::Text(value.to_owned())),
+            replaces: Vec::new(),
+        };
+        let given = |primitives| {
+            let mut peer = Replica::new(OpeningId::from_random(7));
+            let step = peer.create(AuthorId(7), 0, Primitives(primitives), &AllowAll);
+            name_given_in(&SealedStep::seal(step.unwrap()))
+        };
+        assert_eq!(
+            given(vec![set("author", "Ana"), set(NAME, "Thesis")]).as_deref(),
+            Some("Thesis")
+        );
+        assert_eq!(given(vec![set("author", "Ana")]), None);
+        assert_eq!(given(Vec::new()), None);
+    }
 }

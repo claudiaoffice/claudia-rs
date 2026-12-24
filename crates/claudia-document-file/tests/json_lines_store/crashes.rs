@@ -220,22 +220,6 @@ fn temporary_files_a_crash_left_are_no_part_of_the_store() {
     assert!(temporaries.iter().all(|temporary| !temporary.exists()));
 }
 
-/// A write that failed part way, as a full disk leaves it, is cut off by the next write.
-#[test]
-fn what_a_failed_write_left_is_cut_off_before_the_next_write() {
-    let folder = Folder::new("failed-write");
-    two_steps(&folder);
-    let mut store = folder.open();
-    let mut file = std::fs::OpenOptions::new().append(true).open(folder.file()).unwrap();
-    std::io::Write::write_all(
-        &mut file,
-        b"{\"t\":\"step\",\"id\":{\"o\":\"000000000000a11a\",\"n\":3},\"b\":",
-    )
-    .unwrap();
-    store.append(sealed(ANA, 3)).unwrap();
-    assert_eq!(std::fs::read(folder.file()).unwrap(), three_steps("failed-write"));
-}
-
 #[test]
 fn a_blob_kept_twice_is_refused() {
     let folder = Folder::new("blob-twice");
@@ -262,7 +246,7 @@ fn a_file_shorter_than_the_store_wrote_it_is_not_written_to() {
     let whole = two_steps(&folder);
     let mut store = folder.open();
     std::fs::write(folder.file(), &whole[..whole.len() - 10]).unwrap();
-    assert!(matches!(store.append(sealed(ANA, 3)), Err(Error::Corrupt { .. })));
+    assert!(matches!(store.append(sealed(ANA, 3)), Err(Error::Changed { .. })));
     assert!(
         matches!(store.step(dot(ANA, 2)), Err(Error::Io { .. })),
         "its line is cut short"

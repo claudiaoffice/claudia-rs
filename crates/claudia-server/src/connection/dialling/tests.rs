@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
-use claudia_core::replication::{Dot, OpeningId};
-use claudia_document_file::JsonLinesStore;
+use claudia_core::replication::{AllowAll, AuthorId, Dot, OpeningId, Primitives, Replica};
 
 use super::*;
 use crate::program::{DataFolder, DocumentId};
@@ -30,8 +29,9 @@ impl Scratch {
             .join("claudia-server-tests")
             .join(format!("{}-dialling-{test}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
-        let folder = path.join("documents").join(LETTER.to_string());
-        drop(JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap());
+        let store = crate::claudia_file::open(&path, &LETTER.to_string()).unwrap();
+        let mut maker = Replica::open(letter().opening, store, &AllowAll).unwrap();
+        maker.create(AuthorId(7), 0, Primitives::default(), &AllowAll).unwrap();
         Self(path)
     }
 

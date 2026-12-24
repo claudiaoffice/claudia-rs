@@ -22,7 +22,7 @@ impl Scratch {
 
     /// A document host that took in `steps` from no connection, with `connections` attached and subscribed.
     fn host(&self, steps: &[SealedStep], connections: usize) -> (DocumentHost<MemoryStore>, Vec<ConnectionKey>) {
-        let folder = DocumentFolder::open(&self.0).unwrap();
+        let folder = DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap();
         let mut host = DocumentHost::open(folder, &Settings::default(), NOW, |_| Ok(MemoryStore::default()))
             .unwrap()
             .0;

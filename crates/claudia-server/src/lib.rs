@@ -2,6 +2,9 @@
 //! build and its windows' `WebSocket`s, and connects to other devices. The only crate with async code, the network
 //! and the clock; the kernel (`claudia-core`) does none of these.
 
+#[cfg(test)]
+#[path = "../tests/claudia_file/mod.rs"]
+mod claudia_file;
 pub mod connection;
 pub mod documents;
 mod error;

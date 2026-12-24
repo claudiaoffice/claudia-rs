@@ -35,6 +35,11 @@ pub enum Error {
         /// The data folder.
         path: PathBuf,
     },
+    /// Another program holds the working folder (D3222).
+    WorkingFolderLocked {
+        /// The working folder.
+        path: PathBuf,
+    },
     /// A string that is not a document's id in its one form (D3110), which names no other folder: said only where an
     /// id comes in as text.
     NotADocumentId,
@@ -42,7 +47,7 @@ pub enum Error {
     OtherDocument,
     /// The document's create did not finish: its file holds no creating step (D3112).
     UnfinishedDocument,
-    /// No document by that id is in the data folder: creating one is not opening one (Taiga #1046), and a document
+    /// No document by that id is in the working folder: creating one is not opening one (Taiga #1046), and a document
     /// another device has comes as a first replica (Taiga #1062).
     NoSuchDocument,
     /// The port could not be taken.
@@ -80,6 +85,12 @@ impl std::fmt::Display for Error {
                 "{}: another claudia program uses this data folder; stop it, or give this one another folder",
                 path.display()
             ),
+            Self::WorkingFolderLocked { path } => write!(
+                f,
+                "{}: another claudia program uses this working folder; stop it, or set another working_folder in \
+                 settings.toml",
+                path.display()
+            ),
             Self::NotADocumentId => write!(f, "not a document's id"),
             Self::NoSuchDocument => write!(f, "no document by that id is here"),
             Self::OtherDocument => write!(
@@ -110,6 +121,7 @@ impl std::error::Error for Error {
             | Self::Corrupt { .. }
             | Self::NoDataFolder
             | Self::Locked { .. }
+            | Self::WorkingFolderLocked { .. }
             | Self::NotADocumentId
             | Self::NoSuchDocument
             | Self::OtherDocument
@@ -164,6 +176,12 @@ mod tests {
             (
                 Error::Locked { path: "data".into() },
                 "data: another claudia program uses this data folder; stop it, or give this one another folder",
+                false,
+            ),
+            (
+                Error::WorkingFolderLocked { path: "texts".into() },
+                "texts: another claudia program uses this working folder; stop it, or set another working_folder in \
+                 settings.toml",
                 false,
             ),
             (

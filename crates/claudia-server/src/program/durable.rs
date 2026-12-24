@@ -2,7 +2,7 @@
 //! §13): a temporary file beside it, flushed, renamed into place, and the folder flushed. As
 //! `claudia-document-file` writes its own files.
 
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -36,6 +36,22 @@ pub(crate) fn make_folder(folder: &Path) -> Result<(), Error> {
     // Not `create_dir`: another program's thread may make it at the same time.
     std::fs::create_dir_all(&folder).map_err(io_error(&folder))?;
     sync_folder(parent).map_err(io_error(parent))
+}
+
+/// Locks the file at `path` for this program, made if it is missing, until the file returned is dropped or the program
+/// ends; `None` when another program holds the lock.
+pub(crate) fn lock(path: &Path) -> Result<Option<File>, Error> {
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(io_error(path))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(source)) => Err(io_error(path)(source)),
+    }
 }
 
 /// The temporary file beside `path`: its whole name and `.tmp`, so that `settings.toml` and a `settings` file

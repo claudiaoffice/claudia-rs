@@ -12,7 +12,7 @@ README is its setup note.
 
 Each page is reachable from inside its VM only, or from the host through an SSH tunnel to the same port, as `check`
 opens: claudia answers only a request for its own address (D3101), so the two pages are on ports of their own. Each
-claudia keeps its documents in `/home/vagrant/claudia-data`, and names its author Ana or Ben (`--author-name`), as the
+claudia keeps its documents in `/home/vagrant/claudia-data/Claudia`, and names its author Ana or Ben (`--author-name`), as the
 other's window shows on her or his caret and held words.
 
 ## What to install
@@ -87,7 +87,7 @@ in every Vagrant box. The VMs are reachable only from this machine.
 
 ## Trying sync
 
-claudia connects devices per document: it dials the other device for each document in its data folder, and the
+claudia connects devices per document: it dials the other device for each document in its working folder, and the
 other side answers for the documents it has (D3161). With no document, nothing connects. No test document is put in
 (the owner, 2026-12-19, A14).
 

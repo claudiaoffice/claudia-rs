@@ -73,7 +73,7 @@ export class Mesh {
 }
 
 /** `count` devices that share a new document holding `START`, dialling each other as `dials` says, all started and
- *  each connected to another; `prepare` is told of each device before its first start. Ana creates the document and
+ *  every link caught up both ways; `prepare` is told of each device before its first start. Ana creates the document and
  *  writes it, then stops; the others get its file, as a person copies a claudia file, since a device dials others only
  *  for the documents it has (D3161). */
 export async function startMesh(devices: HarnessDevices, count: number, dials: Dials, prepare: (device: HarnessDevice) => void = () => undefined): Promise<Mesh> {
@@ -101,6 +101,12 @@ export async function startMesh(devices: HarnessDevices, count: number, dials: D
     await device.start()
   }
   await Promise.all(all.map((device) => mesh.connected(device)))
+  // Each link, not one of each device's: what is typed before a link is up reaches its end another way, and never takes it.
+  for (const [name, link] of links) {
+    await expect
+      .poll(() => link.toDialled.sentCaughtUp && link.toDialling.sentCaughtUp, { message: `the link ${name} caught up`, timeout: CONVERGE_MS })
+      .toBe(true)
+  }
   return mesh
 }
 

@@ -18,7 +18,7 @@ fn nth(first_break: Dot, n: u64) -> Dot {
 
 fn insert(after: Option<Dot>, text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after,
         text: text.to_owned(),
     }])

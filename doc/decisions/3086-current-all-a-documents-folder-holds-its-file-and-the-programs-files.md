@@ -53,3 +53,7 @@ Amended, 2026-12-20, by D3183 (the owner's answer to the design skeleton's Q5, 2
 `place.toml`, where the author works.
 
 Extended, 2026-12-23, by D3098: `author.toml` also holds the author's `name` in the document, if they gave one.
+
+Superseded in part, 2026-12-23, by D3220: gone is `document.jsonl`, as a document's file is a claudia file in the working
+folder; `file.toml` is new. Gone too is that the author id is written before the store is first made: the file is made first.
+What stands: everything else.

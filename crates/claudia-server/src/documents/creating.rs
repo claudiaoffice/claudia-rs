@@ -1,5 +1,5 @@
 //! Creating a document (Taiga #1046): `documents` draws its id, the creating step's dot (D3110), and starts a document
-//! host that makes its folder and its creating step; the window that asked is then attached as to any document.
+//! host that makes its claudia file and its creating step; the window that asked is then attached as to any document.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,7 +9,7 @@ use claudia_core::storage::Store;
 use super::{Documents, HostState, OpenStore};
 use crate::Error;
 use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput, NewDocumentNames};
-use crate::program::{DataFolder, DocumentId, random};
+use crate::program::{DataFolder, DocumentId, NewDocument, random};
 
 /// Where new documents' ids come from, and when they are created: the system's, unless a test sets its own.
 #[derive(Debug, Clone, Copy)]
@@ -29,23 +29,28 @@ impl Default for Sources {
     }
 }
 
+/// How a document host started gets its document.
+#[derive(Debug)]
+pub(super) enum HostStart {
+    /// It opens it at once.
+    Opening(HostOpening),
+    /// The document is another device's: it waits until its creating step has come from there (Taiga #1062), then
+    /// [takes it in](take_in).
+    FirstReplica,
+}
+
 /// How a document host opens its document.
 #[derive(Debug)]
 pub(super) enum HostOpening {
-    /// The document is in the data folder: its file is replayed.
+    /// The document is in the working folder: its file is replayed.
     Existing,
-    /// The document is new: its folder is made, then its creating step, made at `time`, in whole seconds since 1970.
+    /// The document is new: its file is made, then its creating step, made at `time`, in whole seconds since 1970.
     Create {
-        /// The document's id, drawn by `documents`.
-        id: DocumentId,
         /// When it is created.
         time: u64,
         /// The names the person gave.
         names: NewDocumentNames,
     },
-    /// The document is another device's, and its creating step has come from there (Taiga #1062): its folder is made,
-    /// and its replica opened empty, to take the step in.
-    FirstReplica,
 }
 
 impl HostOpening {
@@ -63,24 +68,36 @@ impl HostOpening {
     {
         match self {
             Self::Existing => DocumentHost::open(data.open_document(id)?, data.settings(), now, open_store),
-            Self::Create { id, time, names } => {
+            Self::Create { time, names } => {
+                let new = data.create_document(id, &names.document, &names.author)?;
                 let now = HostNow { wall_seconds: time };
-                in_a_new_folder(data, id, &names.author, open_store, now, |host| {
-                    host.create(time, &names.document)
-                })
+                open_new(data, new, open_store, now, |host| host.create(time, &names.document))
             }
-            Self::FirstReplica => in_a_new_folder(data, id, "", open_store, now, |_| Ok(())),
         }
     }
 }
 
-/// Makes the folder of the new document `id` in `data`, its author named `author_name` there (D3098), opens it as any document opens (D3090) at `now`, and makes
-/// in it what `make` makes. When that fails, the folder just made goes again, so that no folder is left with no
-/// document in it; one the call did not make is never touched.
-fn in_a_new_folder<S: Store>(
+/// Opens the document `id`, called `name`, which comes from another device, in a claudia file made for it in the working
+/// folder of `data` (D3190, D3220): its replica is empty, to take the creating step in, under an opening of this device's
+/// own.
+pub(super) fn take_in<S: Store>(
     data: &DataFolder,
     id: DocumentId,
-    author_name: &str,
+    name: &str,
+    open_store: OpenStore<S>,
+    now: HostNow,
+) -> Result<(DocumentHost<S>, HostOutput), Error>
+where
+    S::Error: Send + Sync + 'static,
+{
+    open_new(data, data.take_in_document(id, name)?, open_store, now, |_| Ok(()))
+}
+
+/// Opens the document just made in `data` as any document opens (D3090) at `now`, and makes in it what `make` makes. When
+/// that fails, what was made for it goes again, so that no file is left with no document in it (D3112).
+fn open_new<S: Store>(
+    data: &DataFolder,
+    NewDocument { folder, undo }: NewDocument,
     open_store: OpenStore<S>,
     now: HostNow,
     make: impl FnOnce(&mut DocumentHost<S>) -> Result<(), Error>,
@@ -88,17 +105,12 @@ fn in_a_new_folder<S: Store>(
 where
     S::Error: Send + Sync + 'static,
 {
-    let folder = data.create_document(id, author_name)?;
-    let path = folder.path().to_owned();
-    let opened = DocumentHost::open(folder, data.settings(), now, open_store).and_then(|(mut host, output)| {
-        make(&mut host)?;
-        Ok((host, output))
-    });
-    if opened.is_err() && std::fs::remove_dir_all(&path).is_err() {
-        // Not the folder, which names the document (coding standards §6).
-        tracing::warn!("the folder of a document that could not be made could not be removed");
-    }
-    opened
+    DocumentHost::open(folder, data.settings(), now, open_store)
+        .and_then(|(mut host, output)| {
+            make(&mut host)?;
+            Ok((host, output))
+        })
+        .inspect_err(|_| data.undo(undo))
 }
 
 impl<S: Store + Send + 'static> Documents<S>
@@ -112,9 +124,9 @@ where
     /// # Errors
     ///
     /// When the system gives no random numbers; [`Error::Stopping`] once the program stops, also when it stops as the
-    /// document is created, which then opens at the next start; when the document's folder, its store or its creating
+    /// document is created, which then opens at the next start; when the document's file, its store or its creating
     /// step cannot be made, which leaves nothing of it on the disk; [`Error::DocumentHostEnded`] when the document host
-    /// ended before it answered, as when it panics as it creates: it is not started again, as the folder may hold no
+    /// ended before it answered, as when it panics as it creates: it is not started again, as the file may hold no
     /// creating step (D3112).
     pub async fn create(&self, names: NewDocumentNames) -> Result<AttachedWindow, Error> {
         let id = self.start_creating(names)?;
@@ -156,7 +168,8 @@ where
             }
         };
         let time = self.clock.tells((self.creating.clock)());
-        self.start(&mut documents, id, HostOpening::Create { id, time, names });
+        let create = HostOpening::Create { time, names };
+        self.start(&mut documents, id, HostStart::Opening(create));
         Ok(id)
     }
 }

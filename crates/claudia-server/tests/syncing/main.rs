@@ -2,6 +2,8 @@
 //! (`tests/devices`); their steps (Taiga #1059), their locks (Taiga #1060),
 //! and a document one device has reaching the others as first replicas (Taiga #1062).
 
+#[path = "../claudia_file/mod.rs"]
+mod claudia_file;
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../devices/mod.rs"]

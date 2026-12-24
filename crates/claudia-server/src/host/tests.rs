@@ -11,7 +11,7 @@ use crate::program::{DocumentFolder, Settings};
 
 fn insert(after: Option<Dot>, text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after,
         text: text.to_owned(),
     }])
@@ -35,7 +35,7 @@ fn on_hi(test: &str) -> (std::path::PathBuf, HostTask<MemoryStore>, Dot) {
         .id;
     let store = replica.store().clone();
     let (host, _) = DocumentHost::open(
-        DocumentFolder::open(&path).expect("the folder opens"),
+        DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens"),
         &Settings::default(),
         HostNow { wall_seconds: 0 },
         |_| Ok(store),
@@ -174,7 +174,7 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
     peer.receive(created.clone(), &AllowAll).expect("the creating step");
     let store = replica.store().clone();
     let (host, _) = DocumentHost::open(
-        DocumentFolder::open(&path).expect("the folder opens"),
+        DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens"),
         &Settings::default(),
         HostNow { wall_seconds: 0 },
         |_| Ok(store),
@@ -246,7 +246,7 @@ fn lock_entries_from_a_connection_not_attached_are_not_taken_in() {
         .append(SealedStep::seal(&created))
         .expect("a store in memory takes it");
     let (host, _) = DocumentHost::open(
-        DocumentFolder::open(&path).expect("the folder opens"),
+        DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens"),
         &Settings::default(),
         HostNow { wall_seconds: 0 },
         |_| Ok(store),
@@ -345,7 +345,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
         .join(format!("{}-recovery-fails", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     // An opening that crashed in a lock session on "Hi": its session is saved, its claim stored.
-    let mut crashed = DocumentFolder::open(&path).expect("the folder opens");
+    let mut crashed = DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens");
     crashed.add_this_opening().expect("the list is written");
     let mut replica = Replica::new(crashed.opening());
     let created = replica
@@ -356,7 +356,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
         .make(AuthorId(3), 0, insert(Some(created), "Hi"), &AllowAll)
         .expect("nothing holds it");
     replica
-        .begin_session(AuthorId(3), 0, &Branch::Main, Key::of_document("text"), 0..2, 2)
+        .begin_session(AuthorId(3), 0, &Branch::Main, Key::of_document("body"), 0..2, 2)
         .expect("the session begins");
     let store = LocksFail(replica.store().clone());
     let (windows, windows_requests) = mpsc::unbounded_channel();
@@ -370,7 +370,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     let folder = path.clone();
     let open = move || {
         DocumentHost::open(
-            DocumentFolder::open(folder)?,
+            DocumentFolder::open(&folder, folder.join("Letter.claudia"))?,
             &Settings::default(),
             HostNow { wall_seconds: 0 },
             |_| Ok(store),
@@ -388,7 +388,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
         serve(open, requests, WallClock::SYSTEM),
     )
     .await;
-    let listed = DocumentFolder::open(&path)
+    let listed = DocumentFolder::open(&path, path.join("Letter.claudia"))
         .expect("the folder opens")
         .not_closed_cleanly()
         .len();

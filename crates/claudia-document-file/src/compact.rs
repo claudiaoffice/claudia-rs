@@ -17,20 +17,27 @@ pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
 }
 
 /// Writes the first line and the live lines of `file`, at `path`, to a temporary file, and renames it over the file.
+/// The file is a person's (D3223): a link at `path` stays, and the file it leads to is replaced; who may read it stays too.
 /// Whether it renamed it, and flushed the folder: then the file must be opened anew, as `file` is the one replaced. A
-/// failure before the rename leaves the file as it was; a temporary file it leaves is deleted at the next opening.
+/// failure before the rename leaves the file as it was; a temporary file it could not delete goes at the next opening.
 ///
 /// # Errors
 ///
 /// When the folder cannot be flushed after the rename: a power cut could then bring the old file back, without the
 /// lines a store on the new one wrote, so no store may be handed out on it.
 pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> Result<bool, Error> {
+    let Ok(path) = &std::fs::canonicalize(path) else {
+        return Ok(false);
+    };
     let temporary = durable::temporary(path);
     if copy(file, index, &temporary).is_err() {
         let _ = std::fs::remove_file(&temporary);
         return Ok(false);
     }
-    if std::fs::rename(&temporary, path).is_err() {
+    // The person may have put another file there meanwhile (D3223).
+    let replaced = durable::leads_to(path, file).unwrap_or(false) && std::fs::rename(&temporary, path).is_ok();
+    if !replaced {
+        let _ = std::fs::remove_file(&temporary);
         return Ok(false);
     }
     durable::sync_parent(path)?;
@@ -40,7 +47,10 @@ pub(crate) fn compact(path: &Path, file: &File, index: &Index) -> Result<bool, E
 /// Copies the first line, which opening found to be this format's, and the live lines of `file` to `temporary`,
 /// flushed.
 fn copy(file: &File, index: &Index, temporary: &Path) -> std::io::Result<()> {
-    let mut writer = BufWriter::new(File::create(temporary)?);
+    let made = File::create(temporary)?;
+    // Before anything is in it that others may not read.
+    made.set_permissions(file.metadata()?.permissions())?;
+    let mut writer = BufWriter::new(made);
     writer.write_all(record::header(record::DOCUMENT).as_bytes())?;
     for place in index.live() {
         writer.write_all(&durable::read_at(file, place.offset, place.length)?)?;
@@ -64,7 +74,7 @@ mod tests {
     }
 
     /// A compaction that cannot write its temporary file, here as its folder is missing, is no error: the file is left
-    /// as it was. On every system, unlike a folder's permissions.
+    /// as it was.
     #[test]
     fn a_compaction_that_cannot_write_its_temporary_file_does_nothing() {
         let folder = folder("no-temporary");
@@ -74,8 +84,20 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// A compaction whose rename fails, here as a folder is in the file's place, is no error either: the temporary file
-    /// is left for the next opening to delete.
+    /// Nor is it one when the folder is there, but something in the temporary file's place cannot be written to.
+    #[test]
+    fn a_compaction_whose_temporary_file_cannot_be_made_leaves_the_file_as_it_was() {
+        let folder = folder("temporary-taken");
+        let path = folder.join("document.jsonl");
+        std::fs::write(&path, b"as it was").unwrap();
+        std::fs::create_dir(durable::temporary(&path)).unwrap();
+        let file = File::open(&path).unwrap();
+        assert!(matches!(compact(&path, &file, &Index::default()), Ok(false)));
+        assert_eq!(std::fs::read(&path).unwrap(), b"as it was");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A compaction whose rename fails, here as a folder is in the file's place, is no error either, and leaves no temporary file.
     #[test]
     fn a_compaction_whose_rename_fails_does_nothing() {
         let folder = folder("no-rename");

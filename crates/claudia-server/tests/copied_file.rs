@@ -7,6 +7,7 @@
 )]
 
 mod common;
+mod empty_document;
 
 use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
 use claudia_core::storage::Store;
@@ -22,7 +23,7 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }])
@@ -36,7 +37,7 @@ fn open(folder: &DocumentFolder) -> Replica<JsonLinesStore> {
 fn words(replica: &Replica<JsonLinesStore>) -> String {
     replica
         .content()
-        .text(&Key::of_document("text"))
+        .text(&Key::of_document("body"))
         .map_or_else(String::new, Sequence::text)
 }
 
@@ -46,12 +47,10 @@ fn words(replica: &Replica<JsonLinesStore>) -> String {
 #[test]
 fn must_not_break_a_copied_file_opens_under_a_new_opening_and_author_without_the_saved_session() {
     let scratch = Scratch::new("copied");
+    empty_document::make(&scratch.path().join("ana"), LETTER);
     let ana_data = DataFolder::lock(scratch.path().join("ana")).unwrap();
     let ana = ana_data.open_document(LETTER).unwrap();
     let mut replica = open(&ana);
-    replica
-        .create(ana.author(), 0, Primitives::default(), &AllowAll)
-        .unwrap();
     replica.make(ana.author(), 0, typing("hello"), &AllowAll).unwrap();
     drop(replica);
     JsonLinesStore::open(ana.file(), ana.session())
@@ -59,15 +58,15 @@ fn must_not_break_a_copied_file_opens_under_a_new_opening_and_author_without_the
         .save_session(b"unfinished typing")
         .unwrap();
 
+    let working = scratch.path().join("ben").join("Claudia");
+    std::fs::create_dir_all(&working).unwrap();
+    std::fs::copy(ana.file(), working.join("From Ana.claudia")).unwrap();
     let ben_data = DataFolder::lock(scratch.path().join("ben")).unwrap();
-    let ben_path = ben_data.open_document(LETTER).unwrap().file();
-    std::fs::create_dir_all(ben_path.parent().unwrap()).unwrap();
-    std::fs::copy(ana.file(), &ben_path).unwrap();
     let ben = ben_data.open_document(LETTER).unwrap();
     assert_ne!(ben.author(), ana.author());
     assert_ne!(ben.opening(), ana.opening());
     let mut replica = open(&ben);
-    assert_eq!(words(&replica), "hello");
+    assert!(words(&replica).starts_with("hello"));
     let step = replica.make(ben.author(), 0, typing("dear "), &AllowAll).unwrap();
     assert_eq!(
         (step.id.opening, step.id.counter, step.author),

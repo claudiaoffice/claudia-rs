@@ -59,6 +59,161 @@ async fn must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_se
     assert_eq!(c.main_of(created).await, main);
 }
 
+/// Must not break: E18.13. The key risk of a document fetched from another device: were it opened under the opening that
+/// created it, both devices would give one id to different steps, and their documents would part for good (D3074).
+#[tokio::test]
+async fn must_not_break_a_first_replica_has_an_opening_of_its_own_from_the_start() {
+    let a = Device::start("a", &[], &[]).await;
+    let (created, _) = a.create().await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let window = b.window_on(created).await;
+    let [ben] = window.welcome().present.as_slice() else {
+        panic!("one author is present: {:?}", window.welcome().present);
+    };
+    assert_ne!(ben.opening, created.creating_step().opening);
+}
+
+/// The names of the claudia files in the working folder of the device on the data folder `data`, in order.
+fn claudia_files(data: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(data.join("Claudia"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+/// A document from another device is one file in the working folder too, called as the document is (D3220, D3221).
+#[tokio::test]
+async fn a_document_from_another_device_is_a_file_called_as_the_document() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let (second, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    drop(b.window_on(second).await);
+    let own = format!("{}.claudia", crate::devices::DOCUMENT);
+    assert_eq!(
+        claudia_files(b.data()),
+        [own.as_str(), "Thesis 2.claudia", "Thesis.claudia"]
+    );
+}
+
+/// A file put back while claudia runs is the document, also when a link asks for it before the folder is next looked at:
+/// nothing is fetched beside it, and what Ben had not finished typing stays.
+#[tokio::test]
+async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    let data = b.stopped().await;
+    let (file, away) = (
+        data.path().join("Claudia").join("Thesis.claudia"),
+        data.path().join("away"),
+    );
+    let place = data
+        .path()
+        .join("documents")
+        .join(thesis.to_string())
+        .join("replica.toml");
+    let replica = std::fs::read(&place).unwrap();
+    std::fs::rename(&file, &away).unwrap();
+    let b = Device::start_again(data, &[a.address()]).await;
+    std::fs::rename(&away, &file).unwrap();
+    drop(b.window_on(thesis).await);
+    assert_eq!(
+        claudia_files(b.data())
+            .iter()
+            .filter(|name| name.starts_with("Thesis"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        std::fs::read(&place).unwrap(),
+        replica,
+        "what this device kept of it stays"
+    );
+}
+
+/// A file that is there but cannot be read, as one of a newer claudia, is not gone: the document is refused, nothing is
+/// fetched beside it, and what this device kept of it stays.
+#[tokio::test]
+async fn must_not_break_a_document_whose_file_cannot_be_read_is_not_fetched_anew() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    let data = b.stopped().await;
+    let folder = data.path().join("documents").join(thesis.to_string());
+    std::fs::write(folder.join("session"), "typed and not finished").unwrap();
+    let file = data.path().join("Claudia").join("Thesis.claudia");
+    std::fs::write(&file, "{\"claudia\":9,\"kind\":\"document-store\"}\n").unwrap();
+    let b = Device::start_again(data, &[a.address()]).await;
+    let refused = b.documents().attach_window(thesis).await;
+    assert!(
+        matches!(refused, Err(claudia_server::Error::Document(_))),
+        "{refused:?}"
+    );
+    assert!(folder.join("session").exists());
+    assert_eq!(
+        claudia_files(b.data())
+            .iter()
+            .filter(|name| name.starts_with("Thesis"))
+            .count(),
+        1
+    );
+}
+
+/// A document this device created in an opening that crashed, whose file is gone since, comes again from another device.
+#[tokio::test]
+async fn a_document_created_here_in_an_opening_that_crashed_comes_again_from_another_device() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    drop(a.stopped().await);
+    let data = b.stopped().await;
+    // As if Ben had created it, and crashed before he ever closed it.
+    let folder = data.path().join("documents").join(thesis.to_string());
+    let creating = thesis.to_string();
+    let (creating, _) = creating.split_once('-').unwrap();
+    let list = format!("format = 1\nnot_closed_cleanly = [\"{creating}\"]\n");
+    let file = data.path().join("Claudia").join("Thesis.claudia");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let c = Device::start_holding("c", &[], &[(thesis, file.clone())], listener, &[]);
+    std::fs::write(folder.join("openings.toml"), list).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let b = Device::start_again(data, &[c.address()]).await;
+    assert_eq!(
+        b.window_on(thesis).await.welcome().document_name.as_deref(),
+        Some("Thesis")
+    );
+}
+
+/// A document whose file Ben deleted comes again from the other device, as if new: what fitted only the deleted file is
+/// gone, and he is the same author in it as before (D3220).
+#[tokio::test]
+async fn a_document_deleted_here_comes_again_from_another_device() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    let data = b.stopped().await;
+    let folder = data.path().join("documents").join(thesis.to_string());
+    let author = std::fs::read(folder.join("author.toml")).unwrap();
+    let replica = std::fs::read(folder.join("replica.toml")).unwrap();
+    std::fs::write(folder.join("session"), "fits only the file deleted").unwrap();
+    std::fs::remove_file(data.path().join("Claudia").join("Thesis.claudia")).unwrap();
+    let b = Device::start_again(data, &[a.address()]).await;
+    let window = b.window_on(thesis).await;
+    assert_eq!(window.welcome().document_name.as_deref(), Some("Thesis"));
+    assert!(claudia_files(b.data()).contains(&"Thesis.claudia".to_owned()));
+    assert_eq!(std::fs::read(folder.join("author.toml")).unwrap(), author);
+    assert_ne!(std::fs::read(folder.join("replica.toml")).unwrap(), replica);
+}
+
 /// The design skeleton's Q6: a link with a typo costs a few dial attempts and leaves nothing on the disk; the window is
 /// refused as for a document not here.
 #[tokio::test(start_paused = true)]

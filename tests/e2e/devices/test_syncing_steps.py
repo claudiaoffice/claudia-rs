@@ -10,11 +10,11 @@ from claudia_devices import ROOT, HarnessDevices, agree
 
 #: The seed documents (``tests/fixtures/documents``), made by ``claudia-server``'s ``seed_documents`` test.
 SEEDS = ROOT / "tests" / "fixtures" / "documents"
-#: The seed ``greeting`` under its document id, the dot of its creating step (D3161), as connections need: with its
-#: steps, and as a device has it that has none of them yet.
+#: The seed ``greeting`` under its document id, the dot of its creating step (D3161), as connections need: with all its
+#: steps, and as a device has it that has only the first of them.
 GREETING_ID = "0000000000000a7a-1"
 GREETING = {GREETING_ID: SEEDS / "greeting"}
-NO_STEPS_YET = {GREETING_ID: SEEDS / "empty"}
+ITS_BEGINNING = {GREETING_ID: SEEDS / "beginning"}
 
 
 def text_of(devices: HarnessDevices) -> str:
@@ -29,21 +29,21 @@ def test_devices_that_lack_a_documents_steps_get_them_from_the_one_that_has_them
     devices: HarnessDevices, count: int
 ) -> None:
     devices.start(1, seeds=GREETING)
-    devices.start(count - 1, seeds=NO_STEPS_YET)
+    devices.start(count - 1, seeds=ITS_BEGINNING)
     assert text_of(devices) == "Hello world"
 
 
 def test_a_device_that_lacks_the_steps_gets_them_from_one_that_got_them_itself(devices: HarnessDevices) -> None:
     (ana,) = devices.start(1, seeds=GREETING)
-    (ben,) = devices.start(1, seeds=NO_STEPS_YET)
+    (ben,) = devices.start(1, seeds=ITS_BEGINNING)
     assert text_of(devices) == "Hello world"
     assert ana.stop() == 0
-    (cleo,) = devices.start(1, seeds=NO_STEPS_YET)
+    (cleo,) = devices.start(1, seeds=ITS_BEGINNING)
     agree([ben, cleo], GREETING_ID)
 
 
 def test_a_device_stopped_and_started_again_is_connected_again(devices: HarnessDevices) -> None:
-    ana, ben = devices.start(2, seeds=NO_STEPS_YET)
+    ana, ben = devices.start(2, seeds=ITS_BEGINNING)
     agree([ana, ben], GREETING_ID)
     assert ana.stop() == 0
     ana.seed(GREETING_ID, SEEDS / "greeting")
@@ -52,8 +52,8 @@ def test_a_device_stopped_and_started_again_is_connected_again(devices: HarnessD
 
 
 def test_a_device_killed_and_started_again_dials_again(devices: HarnessDevices) -> None:
-    (ana,) = devices.start(1, seeds=NO_STEPS_YET)
-    (ben,) = devices.start(1, seeds=NO_STEPS_YET)
+    (ana,) = devices.start(1, seeds=ITS_BEGINNING)
+    (ben,) = devices.start(1, seeds=ITS_BEGINNING)
     agree([ana, ben], GREETING_ID)
     ben.kill()
     ana.stop()

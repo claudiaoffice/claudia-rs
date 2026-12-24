@@ -7,7 +7,6 @@ use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, VersionVector,
 };
 use claudia_core::storage::Store;
-use claudia_document_file::JsonLinesStore;
 use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split};
 
 use super::*;
@@ -62,11 +61,16 @@ impl Scratch {
         Self(path)
     }
 
-    /// The documents of the folder, after the document [`LETTER`] was given `steps`.
+    /// The documents of the folder, after the document [`LETTER`] was given its creating step and those of `steps` after
+    /// it.
     fn documents(&self, steps: &[SealedStep]) -> Documents {
-        let folder = self.0.join("documents").join(LETTER.to_string());
-        let mut store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
-        for step in steps {
+        let mut store = crate::claudia_file::open(&self.0, &LETTER.to_string()).unwrap();
+        let creating = steps_of_a_peer(0).remove(0);
+        // It is there already for the second connection of a test.
+        if store.step(creating.id).unwrap().is_none() {
+            store.append(creating).unwrap();
+        }
+        for step in steps.iter().skip(1) {
             store.append(step.clone()).unwrap();
         }
         drop(store);
@@ -86,7 +90,7 @@ fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
     let author = AuthorId(7);
     let typing = || {
         Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after: None,
             text: "a".into(),
         }])

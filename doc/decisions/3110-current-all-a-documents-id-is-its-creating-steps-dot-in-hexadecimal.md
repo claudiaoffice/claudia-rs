@@ -35,3 +35,5 @@ The id names the creator's opening id, which a peer learns from the hello anyway
 each document and opening (D3074), it ties the creator to nothing else. A one-digit typo is another valid id: the
 window then asks peers for a document none has (Q6 of the design skeleton), which costs a few dial attempts. No check
 digit was added; adding one later changes every id, folders included.
+
+Extended, 2026-12-23, by D3220: a document's id is read from the first step of its claudia file, not from a folder's name.

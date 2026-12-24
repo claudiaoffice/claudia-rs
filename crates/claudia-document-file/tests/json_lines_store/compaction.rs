@@ -62,6 +62,29 @@ fn dead_lines_past_a_mebibyte_and_a_quarter_of_the_file_are_compacted_at_opening
     assert_eq!(folder.open().step(dot(ANA, 2)).unwrap(), Some(sealed(ANA, 2)));
 }
 
+/// The file is a person's: compacting it keeps who may read it, and a link in its place leads to the same file as before
+/// (D3223).
+#[cfg(unix)]
+#[test]
+fn must_not_break_compaction_keeps_the_files_permissions_and_a_link_to_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("compacted-link");
+    let before = with_dead_lines(&folder);
+    let elsewhere = folder.0.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let real = elsewhere.join("real.claudia");
+    std::fs::rename(folder.file(), &real).unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&real, folder.file()).unwrap();
+    std::fs::write(elsewhere.join("real.claudia.tmp"), "what a crash left").unwrap();
+    holds_the_live_lines(&folder);
+    assert!(std::fs::symlink_metadata(folder.file()).unwrap().is_symlink());
+    let compacted = std::fs::metadata(&real).unwrap();
+    assert!(compacted.len() < before);
+    assert_eq!(compacted.permissions().mode() & 0o777, 0o600);
+    assert!(!elsewhere.join("real.claudia.tmp").exists());
+}
+
 /// The file's bytes before and after opening it.
 fn opened(folder: &Folder) -> (Vec<u8>, Vec<u8>) {
     let before = std::fs::read(folder.file()).unwrap();

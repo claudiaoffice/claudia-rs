@@ -11,8 +11,8 @@ use common::Scratch;
 #[test]
 fn must_not_break_a_restart_keeps_the_author_and_draws_a_new_opening() {
     let scratch = Scratch::new("restart");
-    let first = DocumentFolder::open(scratch.path()).unwrap();
-    let second = DocumentFolder::open(scratch.path()).unwrap();
+    let first = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
+    let second = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     assert_eq!(first.author(), second.author());
     assert_ne!(first.opening(), second.opening());
 }
@@ -22,11 +22,11 @@ fn must_not_break_a_restart_keeps_the_author_and_draws_a_new_opening() {
 #[test]
 fn must_not_break_an_opening_not_closed_cleanly_is_listed_after_a_restart() {
     let scratch = Scratch::new("listed");
-    let mut crashed = DocumentFolder::open(scratch.path()).unwrap();
+    let mut crashed = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     crashed.add_this_opening().unwrap();
     drop(crashed);
-    let next = DocumentFolder::open(scratch.path()).unwrap();
-    let again = DocumentFolder::open(scratch.path()).unwrap();
+    let next = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
+    let again = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     assert_eq!(next.not_closed_cleanly().len(), 1);
     assert_eq!(next.not_closed_cleanly(), again.not_closed_cleanly());
     assert!(!next.not_closed_cleanly().contains(&next.opening()));
@@ -35,25 +35,25 @@ fn must_not_break_an_opening_not_closed_cleanly_is_listed_after_a_restart() {
 #[test]
 fn an_opening_is_listed_only_once() {
     let scratch = Scratch::new("once");
-    let mut folder = DocumentFolder::open(scratch.path()).unwrap();
+    let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     folder.add_this_opening().unwrap();
     folder.add_this_opening().unwrap();
-    let next = DocumentFolder::open(scratch.path()).unwrap();
+    let next = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     assert_eq!(next.not_closed_cleanly(), [folder.opening()]);
 }
 
 #[test]
 fn openings_removed_once_recovered_stay_removed() {
     let scratch = Scratch::new("removed");
-    let mut first = DocumentFolder::open(scratch.path()).unwrap();
+    let mut first = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     first.add_this_opening().unwrap();
-    let mut second = DocumentFolder::open(scratch.path()).unwrap();
+    let mut second = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     second.add_this_opening().unwrap();
-    let mut third = DocumentFolder::open(scratch.path()).unwrap();
+    let mut third = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     third.add_this_opening().unwrap();
     third.remove_openings(&[first.opening(), second.opening()]).unwrap();
     assert_eq!(third.not_closed_cleanly(), [third.opening()]);
-    let fourth = DocumentFolder::open(scratch.path()).unwrap();
+    let fourth = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     assert_eq!(fourth.not_closed_cleanly(), [third.opening()]);
 }
 
@@ -61,19 +61,19 @@ fn openings_removed_once_recovered_stay_removed() {
 #[test]
 fn the_store_is_one_file_with_the_saved_session_beside_it() {
     let scratch = Scratch::new("store");
-    let folder = DocumentFolder::open(scratch.path()).unwrap();
-    assert_eq!(folder.file(), scratch.path().join("document.jsonl"));
+    let folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
+    assert_eq!(folder.file(), scratch.path().join("Letter.claudia"));
     assert_eq!(folder.session(), scratch.path().join("session"));
 }
 
 #[test]
 fn a_file_of_a_newer_format_is_refused_and_left_as_it_is() {
     let scratch = Scratch::new("newer");
-    DocumentFolder::open(scratch.path()).unwrap();
+    DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     let file = scratch.path().join("author.toml");
     let newer = "format = 2\nauthors = []\n";
     std::fs::write(&file, newer).unwrap();
-    let error = DocumentFolder::open(scratch.path()).unwrap_err();
+    let error = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap_err();
     assert!(
         matches!(error, claudia_server::Error::NewerFormat { found: 2, .. }),
         "{error}"
@@ -98,7 +98,7 @@ fn a_file_the_program_did_not_write_is_refused() {
         let scratch = Scratch::new("corrupt");
         std::fs::create_dir_all(scratch.path()).unwrap();
         std::fs::write(scratch.path().join(name), text).unwrap();
-        let error = DocumentFolder::open(scratch.path()).unwrap_err();
+        let error = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap_err();
         assert!(
             matches!(error, claudia_server::Error::Corrupt { .. }),
             "{name}: {text}: {error}"
@@ -109,7 +109,7 @@ fn a_file_the_program_did_not_write_is_refused() {
 #[test]
 fn the_files_are_readable_text() {
     let scratch = Scratch::new("text");
-    let mut folder = DocumentFolder::open(scratch.path()).unwrap();
+    let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     folder.add_this_opening().unwrap();
     let author = std::fs::read_to_string(scratch.path().join("author.toml")).unwrap();
     let openings = std::fs::read_to_string(scratch.path().join("openings.toml")).unwrap();
@@ -127,6 +127,6 @@ fn an_id_with_a_sign_is_refused() {
         "format = 1\nauthor = \"+00000000000001f\"\n",
     )
     .unwrap();
-    let error = DocumentFolder::open(scratch.path()).unwrap_err();
+    let error = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap_err();
     assert!(matches!(error, claudia_server::Error::Corrupt { .. }), "{error}");
 }

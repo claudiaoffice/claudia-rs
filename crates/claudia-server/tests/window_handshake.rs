@@ -8,6 +8,7 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+mod claudia_file;
 mod common;
 #[expect(dead_code, reason = "the handshake tests send no ping after a hello")]
 mod window_client;
@@ -254,7 +255,7 @@ fn must_not_break_no_name_is_in_what_debug_prints() {
         "format = 1\nauthor = \"0000000000000007\"\nname = \"Cleo\"\n",
     )
     .unwrap();
-    let folder = DocumentFolder::open(scratch.path()).unwrap();
+    let folder = DocumentFolder::open(scratch.path(), scratch.path().join("Thesis.claudia")).unwrap();
     assert_eq!(folder.author_name(), Some("Cleo"));
     let printed = format!("{names:?} {overview:?} {folder:?}");
     assert!(!printed.contains("Thesis") && !printed.contains("Cleo"), "{printed}");

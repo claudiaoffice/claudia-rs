@@ -6,12 +6,12 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+mod claudia_file;
 mod common;
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
-use claudia_document_file::JsonLinesStore;
 use claudia_server::documents::Documents;
 use claudia_server::host::{EditRefusal, ProvisionalId, RequestToken, TextEdit, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
@@ -25,12 +25,11 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
 
 /// The documents of a data folder holding "letter", which reads "Hi", and the id of its "i"; sessions idle for an hour.
 fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
-    let folder = scratch.path().join("documents").join(LETTER.to_string());
-    let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+    let store = claudia_file::open(scratch.path(), &LETTER.to_string()).unwrap();
     let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
     let insert = |after, text: &str| {
         Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after,
             text: text.to_owned(),
         }])

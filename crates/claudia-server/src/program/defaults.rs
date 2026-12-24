@@ -1,5 +1,5 @@
-//! What `claudia` uses when the command line does not say (D3096): the system's place for a program's data, and the
-//! web build of the checkout the program was built from.
+//! What `claudia` uses when the command line does not say (D3096): the system's place for a program's data, the working
+//! folder in the person's documents (D3222), and the web build of the checkout the program was built from.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -44,6 +44,15 @@ fn data_folder_on(system: System, variable: impl Fn(&str) -> Option<OsString>) -
         System::Other => folder("XDG_DATA_HOME").or_else(|| folder("HOME").map(|home| home.join(".local/share"))),
     };
     data.map(|data| data.join("claudia"))
+}
+
+/// The usual working folder: `Claudia` in the folder the system calls the person's documents, such as `Dokumente` on a
+/// German Linux, or in `Documents` in their home folder where the system names none; `None` when it has no home folder
+/// for them either.
+pub(super) fn working_folder() -> Option<PathBuf> {
+    dirs::document_dir()
+        .or_else(|| dirs::home_dir().map(|home| home.join("Documents")))
+        .map(|documents| documents.join(super::data_folder::WORKING))
 }
 
 /// The web build of the checkout this program was built from; `None` when it is not built, or the checkout is gone.
@@ -102,6 +111,13 @@ mod tests {
     fn this_system_has_a_place_of_its_own_for_claudia() {
         let folder = data_folder().unwrap();
         assert!(folder.is_absolute() && folder.ends_with("claudia"), "{folder:?}");
+    }
+
+    #[test]
+    fn the_usual_working_folder_is_claudia_in_the_persons_documents() {
+        let folder = working_folder().unwrap();
+        assert!(folder.is_absolute() && folder.ends_with("Claudia"), "{folder:?}");
+        assert!(folder.parent().unwrap().file_name().is_some(), "{folder:?}");
     }
 
     #[test]

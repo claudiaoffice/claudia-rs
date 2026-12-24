@@ -1,7 +1,7 @@
-//! What the program keeps beside a document's file (D3074, D3082, D3086): the author id, drawn once per author and
-//! document, the replica id, drawn once per device and document (D3162), and the list of the openings not closed
-//! cleanly, which crash recovery (Taiga #1045) releases; where the author works (Taiga #1063); and where the document's
-//! file and its saved session are.
+//! What the program keeps of a document for this device alone, in the data folder, away from the document's file, which
+//! is in the working folder (D3074, D3082, D3086, D3220): the author id, drawn once per author and document, the replica
+//! id, drawn once per device and document (D3162), and the list of the openings not closed cleanly, which crash recovery
+//! (Taiga #1045) releases; where the author works (Taiga #1063); the name of the document's file; and the saved session.
 
 use std::path::{Path, PathBuf};
 
@@ -9,21 +9,21 @@ use claudia_core::replication::{AuthorId, OpeningId};
 use serde::{Deserialize, Serialize};
 
 use super::place::{AuthorPlace, PLACE};
-use super::{DocumentId, durable, random, versioned};
+use super::{DocumentId, random, versioned};
 use crate::Error;
 use crate::error::io_error;
 
 /// The file of the author id, in a document's folder.
 const AUTHOR: &str = "author.toml";
 
-/// The document's file, in a document's folder: its store, one file of JSON Lines, the one that travels (D3086, D3087).
-pub(crate) const FILE: &str = "document.jsonl";
+/// The file that names the document's file, the one this device last worked on, in a document's folder (D3220).
+const FILE: &str = "file.toml";
 
-/// The file of the saved session, beside the document's file and never in it (D3088).
+/// The file of the saved session, in a document's folder, never in the document's file (D3088).
 const SESSION: &str = "session";
 
-/// The file of the replica id, in a document's folder, beside the document's file and never in it, so that it stays
-/// behind when the file travels (D3162).
+/// The file of the replica id, in a document's folder and never in the document's file, so that it stays behind when the
+/// file travels (D3162).
 const REPLICA: &str = "replica.toml";
 
 /// The file of the list of openings not closed cleanly, in a document's folder.
@@ -32,6 +32,9 @@ const OPENINGS: &str = "openings.toml";
 /// A document's folder, `<data>/documents/<id>/`, as one opening of its replica sees it.
 pub struct DocumentFolder {
     folder: PathBuf,
+    /// The document's file, in the working folder: its store, one file of JSON Lines, the one that travels (D3087,
+    /// D3220).
+    file: PathBuf,
     /// The document's id, which names the folder, when it was opened by its id (D3110).
     id: Option<DocumentId>,
     author: AuthorId,
@@ -45,7 +48,8 @@ pub struct DocumentFolder {
 }
 
 impl std::fmt::Debug for DocumentFolder {
-    /// Leaves the author's name out, so that it reaches no log (coding standards §6).
+    /// Leaves the author's name out, and the document's file, which has the document's name, so that neither reaches a log
+    /// (coding standards §6).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DocumentFolder")
             .field("folder", &self.folder)
@@ -59,19 +63,23 @@ impl std::fmt::Debug for DocumentFolder {
 }
 
 impl DocumentFolder {
-    /// Opens the folder for a new opening of its replica: reads its author id, or draws one and keeps it when there
+    /// Opens the folder for a new opening of the replica in the document's file `file`: reads its author id, or draws one and keeps it when there
     /// is none, and draws a new opening id, never used before.
     ///
     /// # Errors
     ///
     /// When a file cannot be read or written, is of a newer format, or is not what this program writes, or the
     /// system gives no random numbers.
-    pub fn open(folder: impl Into<PathBuf>) -> Result<Self, Error> {
-        Self::open_drawing(folder.into(), &mut random::draw)
+    pub fn open(folder: impl Into<PathBuf>, file: impl Into<PathBuf>) -> Result<Self, Error> {
+        Self::open_drawing(folder.into(), file.into(), &mut random::draw)
     }
 
     /// Opens the folder as [`open`](Self::open) does, with the random numbers `draw` gives.
-    fn open_drawing(folder: PathBuf, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<Self, Error> {
+    fn open_drawing(
+        folder: PathBuf,
+        file: PathBuf,
+        draw: &mut impl FnMut() -> Result<u64, Error>,
+    ) -> Result<Self, Error> {
         let (author, author_name) = author(&folder.join(AUTHOR), "", draw)?;
         let list = list(&folder.join(OPENINGS))?;
         // An id on the list was used; 64 random bits meet one almost never, but never is the rule (D3074).
@@ -84,6 +92,7 @@ impl DocumentFolder {
         let replica = replica(&folder.join(REPLICA), draw)?;
         Ok(Self {
             folder,
+            file,
             id: None,
             author,
             author_name,
@@ -93,49 +102,22 @@ impl DocumentFolder {
         })
     }
 
-    /// Makes the folder of the new document `id` at `folder`, which must not exist, for the opening that creates the
-    /// document: the one of its creating step, whose dot is the id (D3055, D3110). Draws the author id and keeps it,
-    /// with the name `author_name` if it is not empty (D3098), before the store is first made (D3086); the list of openings not closed cleanly is empty.
+    /// Opens the folder just made for the new document `id`, whose file is `file`, for the opening that creates the
+    /// document: the one of its creating step, whose dot is the id (D3055, D3110). Draws the author id and keeps it, with
+    /// the name `author_name` if it is not empty (D3098); the list of openings not closed cleanly is empty.
     ///
     /// # Errors
     ///
-    /// When the folder exists already, so that no document is ever created in another's folder; when it or the
-    /// author file cannot be made, or the system gives no random numbers.
-    pub(crate) fn create(folder: PathBuf, id: DocumentId, author_name: &str) -> Result<Self, Error> {
-        Self::create_drawing(folder, id, author_name, &mut random::draw)
-    }
-
-    /// Makes the folder as [`create`](Self::create) does, with the random numbers `draw` gives.
-    fn create_drawing(
-        folder: PathBuf,
-        id: DocumentId,
-        author_name: &str,
-        draw: &mut impl FnMut() -> Result<u64, Error>,
-    ) -> Result<Self, Error> {
-        let documents = folder.parent().unwrap_or(&folder);
-        durable::make_folder(documents)?;
-        // Not `make_folder`: making a folder that exists fails, which no other way of making it does.
-        std::fs::create_dir(&folder).map_err(io_error(&folder))?;
-        let made = durable::sync_folder(documents)
-            .map_err(io_error(documents))
-            .and_then(|()| author(&folder.join(AUTHOR), author_name, draw))
-            .and_then(|(author, _)| Ok((author, replica(&folder.join(REPLICA), draw)?)));
-        let (author, replica) = match made {
-            Ok(made) => made,
-            Err(error) => {
-                // Made by this call, so removed by it: no folder is left without a document (D3112).
-                if std::fs::remove_dir_all(&folder).is_err() {
-                    // Not the folder, which names the document (coding standards §6).
-                    tracing::warn!("the folder of a document that could not be created could not be removed");
-                }
-                return Err(error);
-            }
-        };
+    /// When the folder's files cannot be written, or the system gives no random numbers.
+    pub(super) fn open_new(folder: PathBuf, file: PathBuf, id: DocumentId, author_name: &str) -> Result<Self, Error> {
+        let (author, author_name) = author(&folder.join(AUTHOR), author_name, &mut random::draw)?;
+        let replica = replica(&folder.join(REPLICA), &mut random::draw)?;
         Ok(Self {
             folder,
+            file,
             id: Some(id),
             author,
-            author_name: author_name.to_owned(),
+            author_name,
             replica,
             opening: id.creating_step().opening,
             list: Vec::new(),
@@ -151,11 +133,6 @@ impl DocumentFolder {
     /// The id of the document whose folder this is, when it was opened by its id.
     pub(crate) fn id(&self) -> Option<DocumentId> {
         self.id
-    }
-
-    /// The folder itself.
-    pub(crate) fn path(&self) -> &Path {
-        &self.folder
     }
 
     /// The author id of this device's author in this document, the same at every opening.
@@ -226,10 +203,10 @@ impl DocumentFolder {
     /// opens it, as the document host alone touches its replica and store.
     #[must_use]
     pub fn file(&self) -> PathBuf {
-        self.folder.join(FILE)
+        self.file.clone()
     }
 
-    /// The file of the saved session, beside the document's file, which the store opened on that file keeps (D3088).
+    /// The file of the saved session, never in the document's file, whose store keeps it (D3088).
     #[must_use]
     pub fn session(&self) -> PathBuf {
         self.folder.join(SESSION)
@@ -257,13 +234,102 @@ impl DocumentFolder {
 
     /// Writes `list` as the list, and keeps it once it is on the disk.
     fn keep(&mut self, list: Vec<OpeningId>) -> Result<(), Error> {
-        let file = OpeningsFile {
-            not_closed_cleanly: list.iter().map(|opening| hex_of(opening.to_bytes())).collect(),
-        };
-        versioned::write(&self.folder.join(OPENINGS), &file)?;
+        write_list(&self.folder.join(OPENINGS), &list)?;
         self.list = list;
         Ok(())
     }
+}
+
+/// The name of the document's file this device last worked on, as the document's folder `folder` keeps it (D3220);
+/// `None` when it keeps none, as before the document is first opened here.
+///
+/// # Errors
+///
+/// When it cannot be read, or is not what this program writes.
+pub(super) fn file_name(folder: &Path) -> Result<Option<String>, Error> {
+    Ok(versioned::read::<FileFile>(&folder.join(FILE))?.map(|file| file.name))
+}
+
+/// Whether the document's folder `folder` holds unfinished typing, or it cannot be told.
+pub(super) fn has_session(folder: &Path) -> bool {
+    !matches!(folder.join(SESSION).try_exists(), Ok(false))
+}
+
+/// Keeps `name` as the name of the document's file in the document's folder `folder`, on the disk before it returns.
+///
+/// # Errors
+///
+/// When it cannot be written, or the one kept cannot be read or is of a newer format, which is left as it is.
+pub(super) fn keep_file_name(folder: &Path, name: &str) -> Result<(), Error> {
+    if file_name(folder)?.as_deref() == Some(name) {
+        return Ok(());
+    }
+    versioned::write(&folder.join(FILE), &FileFile { name: name.to_owned() })
+}
+
+/// Forgets, in the document's folder `folder`, what fits only the document's file that was here before: where the
+/// author works, the saved session and the replica id; and, on the list of openings not closed cleanly, the one that made
+/// the creating step of the document `id`, which would say that its create did not finish (D3112). The document is
+/// fetched from another device anew (D3220). The author stays, and so do the other openings.
+///
+/// # Errors
+///
+/// When a file cannot be removed, or the list cannot be read or written.
+pub(super) fn forget_the_file_before(folder: &Path, id: DocumentId) -> Result<(), Error> {
+    for path in [PLACE, SESSION, REPLICA].map(|name| folder.join(name)) {
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io_error(&path)(error)),
+            _ => {}
+        }
+    }
+    let openings = folder.join(OPENINGS);
+    let mut listed = list(&openings)?;
+    if listed.contains(&id.creating_step().opening) {
+        listed.retain(|opening| *opening != id.creating_step().opening);
+        write_list(&openings, &listed)?;
+    }
+    Ok(())
+}
+
+/// How far the create of the document `id` came, in its folder `folder` (D3224).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Opened {
+    /// It was never opened: only a create that did not finish leaves such a folder.
+    Never,
+    /// By the opening that was to make its creating step, which did not close cleanly.
+    ToCreate,
+    /// By any other opening, or cleanly closed: the document was here.
+    Before,
+}
+
+/// How far the create of the document `id` came, as its folder `folder` says.
+///
+/// # Errors
+///
+/// When the list of openings cannot be read.
+pub(super) fn opened(folder: &Path, id: DocumentId) -> Result<Opened, Error> {
+    let openings = folder.join(OPENINGS);
+    if !openings.try_exists().map_err(io_error(&openings))? {
+        return Ok(Opened::Never);
+    }
+    Ok(if list(&openings)?.contains(&id.creating_step().opening) {
+        Opened::ToCreate
+    } else {
+        Opened::Before
+    })
+}
+
+/// Writes `openings` to `path` as the list of openings not closed cleanly.
+fn write_list(path: &Path, openings: &[OpeningId]) -> Result<(), Error> {
+    let not_closed_cleanly = openings.iter().map(|opening| hex_of(opening.to_bytes())).collect();
+    versioned::write(path, &OpeningsFile { not_closed_cleanly })
+}
+
+/// The file that names the document's file.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileFile {
+    name: String,
 }
 
 /// The author file: the author id as 16 hexadecimal digits, as TOML's integers stop at 2⁶³, and the author's name in
@@ -366,9 +432,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         let mut draws = [7, 5, 5, 9].into_iter();
         let mut draw = || Ok(draws.next().unwrap());
-        let mut crashed = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
+        let mut crashed =
+            DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
         crashed.add_this_opening().unwrap();
-        let next = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
+        let next = DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(crashed.opening(), OpeningId::from_random(5));
         assert_eq!(next.opening(), OpeningId::from_random(9));
@@ -382,29 +449,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         let mut draws = [7, 5, 11, 9].into_iter();
         let mut draw = || Ok(draws.next().unwrap());
-        let first = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
-        let second = DocumentFolder::open_drawing(folder.clone(), &mut draw).unwrap();
+        let first = DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
+        let second = DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
         let kept = folder.join(REPLICA).exists();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(first.replica(), 11_u64.to_be_bytes());
         assert_eq!(second.replica(), first.replica());
         assert_ne!(second.opening(), first.opening());
         assert!(kept);
-    }
-
-    #[test]
-    fn a_folder_whose_author_cannot_be_drawn_is_not_left_made() {
-        let folder = std::env::temp_dir().join(format!("claudia-server-create-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        let id = DocumentId::of_creating_step(claudia_core::replication::Dot {
-            opening: OpeningId::from_random(7),
-            counter: 1,
-        });
-        let mut draw = || Err(Error::NoRandomness(getrandom::Error::UNSUPPORTED));
-        let refused = DocumentFolder::create_drawing(folder.join("document"), id, "", &mut draw);
-        let left = folder.join("document").exists();
-        let _ = std::fs::remove_dir_all(&folder);
-        assert!(matches!(refused, Err(Error::NoRandomness(_))));
-        assert!(!left);
     }
 }

@@ -9,6 +9,8 @@
 mod compaction;
 #[path = "json_lines_store/crashes.rs"]
 mod crashes;
+#[path = "json_lines_store/one_file.rs"]
+mod one_file;
 #[path = "json_lines_store/session.rs"]
 mod session;
 
@@ -44,8 +46,18 @@ impl Folder {
         self.0.join("session")
     }
 
+    /// The store in the file, which is made if it is missing.
     fn open(&self) -> JsonLinesStore {
+        made_if_missing(&self.file());
         JsonLinesStore::open(self.file(), self.session()).unwrap()
+    }
+}
+
+/// Makes the document's file `file`, and its folder, where they are missing.
+fn made_if_missing(file: &std::path::Path) {
+    if !file.exists() {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        JsonLinesStore::make(file).unwrap();
     }
 }
 
@@ -214,6 +226,7 @@ struct InFiles(Folder, usize);
 
 impl InFiles {
     fn open(&self, name: &str) -> JsonLinesStore {
+        made_if_missing(&self.file(name));
         JsonLinesStore::open(self.file(name), self.session(name)).unwrap()
     }
 

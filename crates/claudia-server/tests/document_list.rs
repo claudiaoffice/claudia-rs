@@ -7,6 +7,7 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+mod claudia_file;
 mod common;
 #[expect(dead_code, reason = "the tests of the list type nothing")]
 mod window_client;
@@ -70,9 +71,15 @@ async fn the_list_names_each_document_the_newest_change_first() {
 async fn a_document_that_cannot_be_opened_is_left_out_and_the_others_are_listed() {
     let scratch = Scratch::new("list-broken");
     seed(scratch.path());
-    let broken = scratch.path().join("documents").join("00000000000000aa-1");
-    std::fs::create_dir_all(&broken).unwrap();
-    std::fs::write(broken.join("document.jsonl"), "not a store\n").unwrap();
+    let working = scratch.path().join("Claudia");
+    std::fs::write(working.join("No store.claudia"), "not a store\n").unwrap();
+    // Its first step names it, and a line after it is damaged.
+    let mut damaged = std::fs::read(working.join(format!("{LETTER}.claudia"))).unwrap();
+    damaged.extend_from_slice(b"damaged\nmore\n");
+    let other = String::from_utf8(damaged)
+        .unwrap()
+        .replace("0000000000000009", "00000000000000aa");
+    std::fs::write(working.join("Damaged.claudia"), other).unwrap();
     let (address, _stop) = serve(scratch.path()).await;
     let listed = list(&address).await;
     let ids: Vec<_> = listed["documents"]

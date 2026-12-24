@@ -47,8 +47,8 @@ Ben's dials.
 2. Open <http://127.0.0.1:8765/?app=composes>, give any name for the document, `Ana` as the user and any password
    (the cut checks none), and create the document. Its id is the heading of the window, such as `6be3e01544e66a0e-1`.
    Write a line or two, wait two seconds, close the window and stop the device with Ctrl-C.
-3. Give Ben's device the document, as a person copies a claudia file: copy
-   `/tmp/claudia/ana/documents/<id>/document.jsonl` to `/tmp/claudia/ben/documents/<id>/document.jsonl`. A device
+3. Give Ben's device the document, as a person copies a claudia file: copy the `.claudia` file in
+   `/tmp/claudia/ana/Claudia`, called as you called the document, to `/tmp/claudia/ben/Claudia`. A device
    connects to other devices only for the documents it has when it starts, so do this before Ben's device starts.
 4. Start Ana's device again (the line of step 1), then Ben's, which dials Ana's:
 

@@ -20,7 +20,7 @@ use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::host::{NewDocumentNames, PresentAuthor, ShownText, TextLock, WallClock};
-use claudia_server::program::{DataFolder, DocumentFolder, DocumentId};
+use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
 
 /// When the tests' documents are created, in whole seconds since 1970.
@@ -47,24 +47,27 @@ async fn a_document_created_is_named_by_its_creating_step_and_holds_its_first_pa
     let id = window.document();
     assert_eq!(id.creating_step().counter, 1);
     assert_eq!(window.welcome().text, new_document(&window));
-    let folder = scratch.path().join("documents").join(id.to_string());
-    assert!(folder.join("document.jsonl").is_file());
     assert_eq!(documents.data().document_ids().unwrap(), [id]);
     documents.stop().await;
+}
+
+/// The store of the document `id`, which a program that has stopped created.
+fn store_of(scratch: &Scratch, id: DocumentId) -> JsonLinesStore {
+    let folder = DataFolder::lock(scratch.path()).unwrap().open_document(id).unwrap();
+    JsonLinesStore::open(folder.file(), folder.session()).unwrap()
 }
 
 /// Types `text` after the first paragraph break of the document `id`, as another opening, while no program has it
 /// open: what a peer's step would leave in the file. Returns that opening.
 fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> OpeningId {
-    let folder = scratch.path().join("documents").join(id.to_string());
-    let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+    let store = store_of(scratch, id);
     let opening = OpeningId::from_random(0x5eed);
     let mut replica = Replica::open(opening, store, &AllowAll).unwrap();
     let creating = &replica.history().steps()[0];
     assert_eq!(creating.id, id.creating_step());
     assert_eq!(creating.time, CREATED);
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: Some(id.creating_step()),
         text: text.to_owned(),
     }]);
@@ -78,8 +81,8 @@ async fn a_document_created_on_a_clock_set_off_is_created_that_much_later() {
     let documents = documents(&scratch).with_wall_clock(WallClock::set_off(-90));
     let id = documents.create(NewDocumentNames::default()).await.unwrap().document();
     documents.stop().await;
-    let folder = scratch.path().join("documents").join(id.to_string());
-    let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+    drop(documents);
+    let store = store_of(&scratch, id);
     let replica = Replica::open(OpeningId::from_random(0x5eed), store, &AllowAll).unwrap();
     assert_eq!(replica.history().steps()[0].time, CREATED - 90);
 }
@@ -129,7 +132,7 @@ async fn a_window_on_a_document_already_open_is_told_its_text_and_every_window_o
     let second = documents.attach_window(id).await.unwrap();
     assert_eq!(second.document(), id);
     assert_eq!(second.welcome().text, new_document(&second));
-    let folder = DocumentFolder::open(scratch.path().join("documents").join(id.to_string())).unwrap();
+    let folder = documents.data().open_document(id).unwrap();
     let present = PresentAuthor {
         author: folder.author(),
         // The document host that created the document serves it: the creating opening.
@@ -151,8 +154,7 @@ async fn a_window_on_a_document_already_open_is_told_its_text_and_every_window_o
 async fn a_window_is_told_the_locks_on_the_text() {
     let scratch = Scratch::new("create-locks");
     let id = created_and_stopped(&scratch).await;
-    let folder = scratch.path().join("documents").join(id.to_string());
-    let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
+    let store = store_of(&scratch, id);
     let mut replica = Replica::open(OpeningId::from_random(0xc1a1), store, &AllowAll).unwrap();
     let held = vec![DotRange::of(id.creating_step())];
     let claim = replica
@@ -171,24 +173,24 @@ async fn a_window_is_told_the_locks_on_the_text() {
     documents.stop().await;
 }
 
-/// A folder named anew must not serve its document under another id, which peers ask for it by (D3161).
+/// A file replaced by another document's, after claudia looked at the folder, must not be served under the first one's
+/// id, which peers ask for it by (D3161).
 #[tokio::test]
-async fn a_document_whose_folder_names_another_document_is_refused() {
-    let scratch = Scratch::new("create-renamed");
+async fn a_document_whose_file_holds_another_document_is_refused() {
+    let scratch = Scratch::new("create-replaced");
     let id = created_and_stopped(&scratch).await;
-    let documents_folder = scratch.path().join("documents");
-    let other: DocumentId = "0123456789abcdef-1".parse().unwrap();
-    std::fs::rename(
-        documents_folder.join(id.to_string()),
-        documents_folder.join(other.to_string()),
-    )
-    .unwrap();
+    let working = scratch.path().join("Claudia");
+    std::fs::rename(working.join("Untitled.claudia"), scratch.path().join("first")).unwrap();
+    created_and_stopped(&scratch).await;
+    let other = scratch.path().join("other");
+    std::fs::rename(working.join("Untitled.claudia"), &other).unwrap();
+    std::fs::rename(scratch.path().join("first"), working.join("Untitled.claudia")).unwrap();
     let documents = documents(&scratch);
-    let refused = documents.attach_window(other).await.unwrap_err();
+    std::fs::rename(&other, working.join("Untitled.claudia")).unwrap();
+    let refused = documents.attach_window(id).await.unwrap_err();
     assert!(refused.to_string().contains("holds another document"), "{refused}");
     // Refused before anything was written in its name: its opening is off the list again.
-    let folder = DocumentFolder::open(documents_folder.join(other.to_string())).unwrap();
-    assert_eq!(folder.not_closed_cleanly(), []);
+    assert_eq!(documents.data().open_document(id).unwrap().not_closed_cleanly(), []);
     documents.stop().await;
 }
 
@@ -200,6 +202,7 @@ async fn a_document_that_cannot_be_created_leaves_no_folder() {
     assert!(documents.create(NewDocumentNames::default()).await.is_err());
     let made: Vec<_> = std::fs::read_dir(scratch.path().join("documents")).unwrap().collect();
     assert!(made.is_empty(), "{made:?}");
+    assert!(!scratch.path().join("Claudia").join("Untitled.claudia").exists());
     documents.stop().await;
 }
 
@@ -213,56 +216,6 @@ async fn no_document_is_created_once_the_program_stops() {
         Err(Error::Stopping)
     ));
     assert!(!scratch.path().join("documents").exists());
-}
-
-/// A document whose create stopped between the store's first line and the creating step, as a crash leaves it: its
-/// folder named by the creating opening's first dot, that opening on the folder's list of openings not closed
-/// cleanly, and a file with no step in it (D3112).
-fn half_made(scratch: &Scratch) -> DocumentId {
-    let making = scratch.path().join("making");
-    let mut folder = DocumentFolder::open(&making).unwrap();
-    folder.add_this_opening().unwrap();
-    drop(JsonLinesStore::open(folder.file(), folder.session()).unwrap());
-    let id = DocumentId::of_creating_step(Dot {
-        opening: folder.opening(),
-        counter: 1,
-    });
-    let documents_folder = scratch.path().join("documents");
-    std::fs::create_dir_all(&documents_folder).unwrap();
-    std::fs::rename(making, documents_folder.join(id.to_string())).unwrap();
-    id
-}
-
-/// Must not break: E18.2. The key risk of creating in place: a document whose create did not finish must never be
-/// served as a document, which would have no first paragraph break and no creating step to name it (D3112).
-#[tokio::test]
-async fn must_not_break_a_document_whose_create_did_not_finish_is_refused_at_the_next_start() {
-    let scratch = Scratch::new("create-half-made");
-    let id = half_made(&scratch);
-    let documents = documents(&scratch);
-    documents.open_all().unwrap();
-    let refused = documents.attach_window(id).await.unwrap_err();
-    assert!(refused.to_string().contains("was not finished"), "{refused}");
-    documents.stop().await;
-}
-
-/// An empty document's file whose folder lists another opening is no unfinished create: a first replica that
-/// crashed (Taiga #1062) leaves one, and the tests of the document host open such files.
-#[tokio::test]
-async fn an_empty_document_that_no_create_left_opens() {
-    let scratch = Scratch::new("create-empty-not-half-made");
-    let id = half_made(&scratch);
-    let other: DocumentId = "00000000000000e0-1".parse().unwrap();
-    let documents_folder = scratch.path().join("documents");
-    std::fs::rename(
-        documents_folder.join(id.to_string()),
-        documents_folder.join(other.to_string()),
-    )
-    .unwrap();
-    let documents = documents(&scratch);
-    let window = documents.attach_window(other).await.unwrap();
-    assert_eq!(window.welcome().text, ShownText::default());
-    documents.stop().await;
 }
 
 /// A new document never takes the id of one that is open: a drawing that meets one is drawn again (D3074, D3112).

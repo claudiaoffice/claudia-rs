@@ -6,16 +6,14 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+mod claudia_file;
 mod common;
-mod empty_document;
 
 use std::path::Path;
 
 use clap::Parser;
 use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
-use claudia_core::storage::SealedStep;
-use claudia_server::documents::Documents;
-use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
+use claudia_server::program::{CommandLine, DocumentId, Program};
 use common::Scratch;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -27,26 +25,16 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
     counter: 1,
 });
 
-/// Puts the document `id` into the data folder `data`, holding a step of another device's that types `text`.
-async fn seed(data: &Path, id: DocumentId, text: &str) {
-    empty_document::make(data, id);
-    let documents = Documents::new(DataFolder::lock(data).unwrap());
-    let window = documents.attach_window(id).await.unwrap();
-    let mut peer = Replica::new(OpeningId::from_random(77));
+/// Puts the document `id` into the data folder `data`, made by another device, its creating step typing `text`.
+fn seed(data: &Path, id: DocumentId, text: &str) {
+    let store = claudia_file::open(data, &id.to_string()).unwrap();
+    let mut peer = Replica::open(id.creating_step().opening, store, &AllowAll).unwrap();
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }]);
-    let step = SealedStep::seal(peer.create(AuthorId(7), 0, typing, &AllowAll).unwrap());
-    assert!(documents.connection(id).unwrap().receive(step).await);
-    // A text with no paragraph break shows nothing to a window (D3073), so no event says the step is in: the
-    // fingerprint does, once the document host has taken it in.
-    while documents.debug_fingerprint(id).await.unwrap().heads.is_empty() {
-        tokio::task::yield_now().await;
-    }
-    drop(window);
-    documents.stop().await;
+    peer.create(AuthorId(7), 0, typing, &AllowAll).unwrap();
 }
 
 /// A program on a free port with the data folder `data` and the options `options`, serving until the sender is
@@ -85,7 +73,7 @@ async fn request(address: &str, method: &str, path: &str) -> (String, String, St
 #[tokio::test]
 async fn with_debug_an_open_documents_fingerprint_is_answered_in_json() {
     let scratch = Scratch::new("debug-fingerprint");
-    seed(scratch.path(), LETTER, "hello").await;
+    seed(scratch.path(), LETTER, "hello");
     let (address, _stop) = serve(scratch.path(), &["--debug"]).await;
     let (status, headers, body) = get(&address, &format!("/debug/documents/{LETTER}/fingerprint")).await;
     assert_eq!(status, "HTTP/1.1 200 OK");
@@ -120,7 +108,7 @@ async fn with_debug_a_document_that_is_not_open_has_no_fingerprint() {
 #[tokio::test]
 async fn must_not_break_without_debug_nothing_is_served_under_debug() {
     let scratch = Scratch::new("debug-off");
-    seed(&scratch.path().join("data"), LETTER, "hello").await;
+    seed(&scratch.path().join("data"), LETTER, "hello");
     let web = scratch.path().join("web");
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), "<p>claudia</p>").unwrap();

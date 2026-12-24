@@ -34,7 +34,7 @@ const HIM: AuthorId = AuthorId(2);
 
 /// The text the windows type in, as the document host names it.
 pub(crate) fn text_key() -> Key {
-    Key::of_document("text")
+    Key::of_document("body")
 }
 
 /// Ana's device and Ben's replica of the document.
@@ -52,7 +52,7 @@ impl Device {
     pub(crate) fn new(test: &str, paragraphs: &[&str]) -> Self {
         let scratch = Scratch::new(&format!("lock-sessions-{test}"));
         let ben = document(paragraphs);
-        let folder = DocumentFolder::open(scratch.path().join("document")).unwrap();
+        let folder = document_folder(scratch.path()).unwrap();
         let mut file = Replica::open(
             OpeningId::from_random(1),
             open(folder.file(), folder.session()),
@@ -77,7 +77,7 @@ impl Device {
     /// what recovering made goes to Ben, as events.
     pub(crate) fn start_again(&mut self) -> Vec<Event> {
         assert!(self.host.is_none(), "the device was stopped or killed");
-        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        let folder = document_folder(self.scratch.path()).unwrap();
         let settings = settings(&self.scratch);
         let (host, output) = DocumentHost::open(folder, &settings, self.time(), |folder| {
             Ok(open(folder.file(), folder.session()))
@@ -90,7 +90,7 @@ impl Device {
     /// The saved session in the document's folder, as the store reads it, while the device is stopped or killed.
     pub(crate) fn saved_session(&self) -> Option<Vec<u8>> {
         assert!(self.host.is_none(), "the device was stopped or killed");
-        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        let folder = document_folder(self.scratch.path()).unwrap();
         open(folder.file(), folder.session()).session().unwrap()
     }
 
@@ -98,7 +98,7 @@ impl Device {
     /// stopped or killed.
     pub(crate) fn save_session(&self, sealed: &[u8]) {
         assert!(self.host.is_none(), "the device was stopped or killed");
-        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        let folder = document_folder(self.scratch.path()).unwrap();
         open(folder.file(), folder.session()).save_session(sealed).unwrap();
     }
 
@@ -304,7 +304,7 @@ impl Device {
     /// What the next opening of the document reads, once it recovered the openings not closed cleanly (D3074): main's
     /// text, as [`Device::ben_text`] gives it.
     pub(crate) fn recovered_text(&self) -> String {
-        let folder = DocumentFolder::open(self.scratch.path().join("document")).unwrap();
+        let folder = document_folder(self.scratch.path()).unwrap();
         let crashed = folder.not_closed_cleanly().to_vec();
         let mut replica = Replica::open(folder.opening(), open(folder.file(), folder.session()), &AllowAll).unwrap();
         replica.recover(&crashed, self.now, &AllowAll).unwrap();
@@ -317,7 +317,7 @@ impl Device {
 
     /// The openings of the document not closed cleanly.
     pub(crate) fn not_closed_cleanly(&self) -> Vec<OpeningId> {
-        DocumentFolder::open(self.scratch.path().join("document"))
+        document_folder(self.scratch.path())
             .unwrap()
             .not_closed_cleanly()
             .to_vec()
@@ -385,7 +385,15 @@ fn document(paragraphs: &[&str]) -> Replica {
     ben
 }
 
+/// The document's folder in `scratch`, and its file beside it, opened for a new opening.
+pub(super) fn document_folder(scratch: &std::path::Path) -> Result<DocumentFolder, Error> {
+    DocumentFolder::open(scratch.join("document"), scratch.join("Letter.claudia"))
+}
+
 fn open(file: PathBuf, session: PathBuf) -> JsonLinesStore {
+    if !file.exists() {
+        JsonLinesStore::make(&file).unwrap();
+    }
     JsonLinesStore::open(file, session)
         .map_err(|error| Error::Document(Box::new(error)))
         .unwrap()

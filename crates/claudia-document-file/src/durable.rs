@@ -38,6 +38,19 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     sync_parent(path)
 }
 
+/// Makes the file `path` with `bytes`, durably. Not atomically: a crash can leave it with a part of them, as a rename
+/// into place would take the name from a file already there.
+///
+/// # Errors
+///
+/// When something has the name already, which is left as it is; and when the file cannot be written.
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let mut file = File::create_new(path).map_err(io_error(path))?;
+    file.write_all(bytes).map_err(io_error(path))?;
+    file.sync_all().map_err(io_error(path))?;
+    sync_parent(path)
+}
+
 /// Flushes the folder that holds `path`, so that a rename or a deletion in it is on the disk.
 pub(crate) fn sync_parent(path: &Path) -> Result<(), Error> {
     let folder = parent(path);
@@ -50,16 +63,6 @@ fn parent(path: &Path) -> PathBuf {
         Some(folder) if !folder.as_os_str().is_empty() => folder.to_path_buf(),
         _ => PathBuf::from("."),
     }
-}
-
-/// Makes the folder that holds `path` where it is missing, and flushes the folder that holds that one.
-pub(crate) fn make_parent(path: &Path) -> Result<(), Error> {
-    let folder = parent(path);
-    if !folder.is_dir() {
-        std::fs::create_dir_all(&folder).map_err(io_error(&folder))?;
-        sync_parent(&folder)?;
-    }
-    Ok(())
 }
 
 /// The `length` bytes of `file` at `offset`, read without moving where the file's writes go.
@@ -77,14 +80,27 @@ pub(crate) fn write_at(file: &File, bytes: &[u8], offset: u64) -> std::io::Resul
 /// Flushing a folder, so that a rename in it is on the disk: Unix allows opening a folder to flush it.
 pub(crate) use platform::sync_folder;
 
+/// Whether `path` still leads to `file`, open since before: not when it was deleted, renamed or replaced.
+pub(crate) use platform::leads_to;
+
 #[cfg(unix)]
 mod platform {
     use std::fs::File;
-    use std::os::unix::fs::FileExt;
+    use std::os::unix::fs::{FileExt, MetadataExt};
     use std::path::Path;
 
     pub(crate) fn sync_folder(folder: &Path) -> std::io::Result<()> {
         File::open(folder)?.sync_all()
+    }
+
+    pub(crate) fn leads_to(path: &Path, file: &File) -> std::io::Result<bool> {
+        let there = match std::fs::metadata(path) {
+            Ok(there) => there,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let open = file.metadata()?;
+        Ok((there.dev(), there.ino()) == (open.dev(), open.ino()))
     }
 
     pub(crate) fn read_exact_at(file: &File, bytes: &mut [u8], offset: u64) -> std::io::Result<()> {
@@ -108,6 +124,12 @@ mod platform {
     )]
     pub(crate) fn sync_folder(_folder: &Path) -> std::io::Result<()> {
         Ok(())
+    }
+
+    /// Windows tells one file from another only by calls the standard library does not have yet: whether anything has
+    /// the name is all that is asked.
+    pub(crate) fn leads_to(path: &Path, _file: &std::fs::File) -> std::io::Result<bool> {
+        path.try_exists()
     }
 
     pub(crate) use {windows_read_exact_at as read_exact_at, windows_write_all_at as write_all_at};
@@ -160,5 +182,21 @@ mod tests {
             temporary(Path::new("a/document.jsonl")),
             PathBuf::from("a/document.jsonl.tmp")
         );
+    }
+
+    /// Where it cannot be told whether the name leads to the file, that is said, not taken for a changed file.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_followed_is_an_error_and_a_missing_one_is_none() {
+        let folder = std::env::temp_dir().join(format!("claudia-document-file-leads-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("file");
+        let file = File::create(&path).unwrap();
+        let there = leads_to(&path, &file).unwrap();
+        let missing = leads_to(&folder.join("missing"), &file).unwrap();
+        let through_a_file = leads_to(&path.join("inside"), &file);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(there && !missing);
+        assert!(through_a_file.is_err());
     }
 }

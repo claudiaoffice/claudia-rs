@@ -65,6 +65,8 @@ interface Piece {
 export class Way {
   /** Frames dropped so far, by kind name, so that a test sees its rule took effect. */
   readonly dropped = new Map<KindName, number>()
+  /** Whether a "caught up" was sent this way: whoever sent it sends every later step this way too (D3164). */
+  sentCaughtUp = false
   private readonly dropping = new Map<number, number>()
   private readonly holding = new Set<number>()
   private delayMs = 0
@@ -98,6 +100,7 @@ export class Way {
 
   /** What this way does to `piece`, whose bytes `send` passes on to the other end. */
   pass({ bytes, kind }: Piece, send: (bytes: Buffer) => void): void {
+    if (kind === Kind.caughtUp) this.sentCaughtUp = true
     const dropping = kind === null ? 0 : (this.dropping.get(kind) ?? 0)
     if (kind !== null && dropping > 0) {
       this.dropping.set(kind, dropping - 1)

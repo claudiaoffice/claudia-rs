@@ -7,13 +7,14 @@ killed device, which takes the next letter in the words its crashed opening held
 
 from __future__ import annotations
 
+import shutil
 import time
 from collections.abc import Callable
 from typing import Any
 
 from claudia_devices import AGREE_SECONDS, DeviceFingerprint, HarnessDevice, HarnessDevices
 from claudia_windows import HarnessWindow
-from test_devices import GREETING, GREETING_ID, SEEDS
+from test_devices import GREETING, GREETING_ID
 from test_window_socket import PARAGRAPH_BREAK, answer, hello, on_the_device
 
 #: Ana's settings: a lock session ends only when its window closes or the device stops, within the test.
@@ -82,8 +83,14 @@ def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_
     frames, _ = window.talk("new", [hello(create=True)])
     document = answer(frames, 1)["result"]["doc"]
     assert "result" in type_after(window, document, None, "Hello world")
-    # Ben gets the document from Ana: a document's file with no step in it, under its id.
-    (ben,) = devices.start(1, seeds={document: SEEDS / "empty"})
+    # Ben gets a copy of Ana's file, and what she types after that over the connection.
+    (ben,) = devices.make(1)
+    (file,) = (path for path in ana.working_folder.glob("*.claudia") if path.stem != GREETING_ID)
+    ben.working_folder.mkdir(parents=True)
+    shutil.copy(file, ben.working_folder)
+    assert ana.peer_address is not None
+    ben.peers = [ana.peer_address]
+    ben.start()
     assert shown([ana, ben], document) == "Hello world"
     typed = type_after(window, document, "Hello", " red", keep_open=True)
     assert "result" in typed, typed

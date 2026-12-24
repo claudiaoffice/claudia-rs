@@ -12,7 +12,9 @@ To try it, build the web UI once, then start claudia and open <http://127.0.0.1:
 cargo run
 ```
 
-Your documents are kept in the system's folder for programs' data, on Linux `~/.local/share/claudia`.
+Your documents are files in `Documents/Claudia`, one for each: `Thesis.claudia`. To keep them in another folder, name it as
+`working_folder` in `settings.toml`, which is in the system's folder for programs' data (on Linux `~/.local/share/claudia`),
+and start claudia again.
 
 - What claudia is for: [doc/product-vision.md](doc/product-vision.md)
 - How we work: [CONTRIBUTING.md](CONTRIBUTING.md)

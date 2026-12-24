@@ -61,7 +61,7 @@ impl Scratch {
     }
 
     fn folder(&self) -> DocumentFolder {
-        DocumentFolder::open(&self.0).unwrap()
+        DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap()
     }
 
     /// The openings not closed cleanly, as the folder's file lists them now.
@@ -78,7 +78,7 @@ impl Drop for Scratch {
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }])

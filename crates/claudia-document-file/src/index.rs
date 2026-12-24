@@ -2,7 +2,7 @@
 //! (D3087): only ids, offsets and lengths stay in memory; steps and blobs are read from the disk when asked for.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::BufRead;
+use std::io::{BufRead, Read};
 use std::path::Path;
 
 use claudia_core::replication::Dot;
@@ -92,7 +92,47 @@ pub(crate) struct Scanned {
     pub(crate) index: Index,
     /// How long it is up to the end of its last good line: what comes after is a torn tail.
     pub(crate) length: u64,
+    /// How long it is, a torn tail included.
+    pub(crate) end: u64,
 }
+
+/// The id of the first step in the file at `path`, read from `reader` no further than that step's line: `None` when it
+/// has none yet, as when a crash cut its first line or its first step's short.
+pub(crate) fn first_step(mut reader: impl BufRead, path: &Path) -> Result<Option<Dot>, Error> {
+    let header = record::header(record::DOCUMENT);
+    let mut line = Vec::new();
+    // Not to the first line feed: a file of another kind may have none for as long as it is.
+    let read = (&mut reader)
+        .take(LONGEST_HEADER)
+        .read_until(b'\n', &mut line)
+        .map_err(io_error(path))?;
+    if read < header.len() && header.as_bytes().starts_with(&line) {
+        return Ok(None);
+    }
+    record::check_header(&line, record::DOCUMENT, path)?;
+    let mut number = 1;
+    loop {
+        line.clear();
+        number += 1;
+        if reader.read_until(b'\n', &mut line).map_err(io_error(path))? == 0 {
+            return Ok(None);
+        }
+        match record::parse(&line) {
+            Some(Record::Step(step)) => return Ok(Some(step.id)),
+            Some(Record::Lock(_) | Record::Prune { .. } | Record::Blob { .. }) => {}
+            None if reader.fill_buf().map_err(io_error(path))?.is_empty() => return Ok(None),
+            None => {
+                return Err(Error::Damaged {
+                    path: path.to_owned(),
+                    line: number,
+                });
+            }
+        }
+    }
+}
+
+/// How much of a file is read to find its first line: a newer format's may be longer than this one's.
+const LONGEST_HEADER: u64 = 4096;
 
 /// Reads the file at `path` from `reader` once, from its first line, which must be `header`.
 pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Error> {
@@ -106,6 +146,7 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
     let mut scanned = Scanned {
         index: Index::default(),
         length: line.len() as u64,
+        end: line.len() as u64,
     };
     let mut offset = scanned.length;
     let mut number = 1;
@@ -138,5 +179,6 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
             None => first_bad = Some(number),
         }
         offset += length;
+        scanned.end = offset;
     }
 }

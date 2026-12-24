@@ -23,7 +23,7 @@ impl Scratch {
 
     /// Ana's document host, its author named Ana, opened at second 0.
     fn host(&self) -> DocumentHost<MemoryStore> {
-        let folder = DocumentFolder::open(&self.0).unwrap();
+        let folder = DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap();
         let settings: Settings = toml::from_str("author_name = \"Ana\"").unwrap();
         DocumentHost::open(folder, &settings, at(0), |_| Ok(MemoryStore::default()))
             .unwrap()
@@ -427,7 +427,7 @@ fn bens_replica_with_claim(
     use claudia_core::storage::SealedStep;
     let mut ben = Replica::new(BEN);
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: "\u{2029}fox".to_owned(),
     }]);
@@ -1037,7 +1037,7 @@ fn deleted_characters_a_claim_holds_take_no_place_in_its_words_but_where_they_st
     let mut host = scratch.host();
     let mut ben = Replica::new(BEN);
     let typing = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         after: None,
         text: "\u{2029}fox".to_owned(),
     }]);
@@ -1049,7 +1049,7 @@ fn deleted_characters_a_claim_holds_take_no_place_in_its_words_but_where_they_st
         last,
     };
     let deleting = Primitives(vec![Primitive::Delete {
-        sequence: Key::of_document("text"),
+        sequence: Key::of_document("body"),
         ranges: vec![range(2, 2), range(4, 4)],
     }]);
     let deleted = SealedStep::seal(ben.make(AuthorId(20), 0, deleting, &AllowAll).unwrap());

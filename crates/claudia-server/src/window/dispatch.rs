@@ -209,6 +209,16 @@ mod tests {
             frame(WindowEvent::People(Vec::new())),
             json!({"event": "people", "data": {"items": []}})
         );
+        let ben = crate::host::PeerPerson {
+            id: 7,
+            name: "Ben".to_owned(),
+            colour: "#1f77b4".to_owned(),
+        };
+        let joined = frame(WindowEvent::Joined(ben.clone()));
+        assert_eq!(joined["event"], json!("joined"));
+        assert_eq!(joined["data"], json!({"id": 7, "user": "Ben", "color": "#1f77b4"}));
+        let left = frame(WindowEvent::Left(ben));
+        assert_eq!(left, json!({"event": "left", "data": {"id": 7, "user": "Ben"}}));
         let waited = frame(WindowEvent::OtherWaited {
             step,
             author_name: Some("Ben".to_owned()),

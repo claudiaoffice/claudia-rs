@@ -106,7 +106,7 @@ mod tests {
         let mut replica = Replica::open(OpeningId::from_random(0x4d), MemoryStore::default(), &AllowAll).unwrap();
         assert_eq!(version(replica.history().version_vector()), Version(String::new()));
         let typing = Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("text"),
+            sequence: Key::of_document("body"),
             after: None,
             text: "ab".to_owned(),
         }]);

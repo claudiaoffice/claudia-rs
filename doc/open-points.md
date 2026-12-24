@@ -69,7 +69,10 @@ brings the owner only the points that the story touches. Rules:
 - **Reading the text ends the typing going on.** After reloading a window, the next key starts a new line in the history and
   a new step to undo. *Matters when* undo becomes a story. (#1091)
 - **Files are written safely by two copies of the same code**, in `claudia-document-file` and `claudia-server`. *Matters when*
-  a document becomes one file, which touches both. (#1097)
+  how files are written safely changes next: #1209 touched both, and left them as two. (#1097)
+- **A file replaced on Windows can go unnoticed.** Before each write the store checks a claudia file's length and its end
+  everywhere, but only on Linux and macOS that it is still the same file. *Matters when* #1213 tells a person that the file of
+  an open document was replaced. (#1209)
 - **Five coding standards are not checked automatically yet** (`doc/coding-standards.md`, status Planned): no names or text in
   the logs (§6), translations (§11), accessibility and menus (§12), documents never damaged (§13) and speed (§14). *Matters
   when* a story touches one of them; the log test before people other than us use claudia.
