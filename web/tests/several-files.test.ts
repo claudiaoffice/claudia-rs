@@ -116,6 +116,8 @@ describe('the dialog', () => {
     expect(fileWords(file('A.claudia', 120), NOW)).toBe('A.claudia · changed 2 h ago')
     expect(fileWords(file('A.claudia', null), NOW)).toBe('A.claudia')
     expect(fileWords(file('A.claudia', null, true), NOW)).toBe('A.claudia · in use')
+    // A step's time is whatever the device that made it said.
+    expect(fileWords({ name: 'A.claudia', modified: 1e15, in_use: false }, NOW)).toBe('A.claudia')
   })
 
   it('has the file in use chosen, so that Open works at once', async () => {

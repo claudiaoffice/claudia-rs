@@ -150,3 +150,46 @@ fn move_into(folder: &Path, file: &FileOfDocument) -> Result<(), Error> {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{Dot, OpeningId};
+    use claudia_core::storage::{SealedStep, Store};
+    use claudia_document_file::JsonLinesStore;
+
+    use super::*;
+
+    /// Must not break: E18.13. While one look reads the disk, a document has the files the last one found: a person who opens it
+    /// at that moment is asked all the same.
+    #[test]
+    fn must_not_break_a_document_keeps_its_files_while_the_folder_is_looked_at() {
+        let path = std::env::temp_dir().join(format!("claudia-server-while-looked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let folder = WorkingFolder::lock(path.join("Claudia")).unwrap();
+        let step = Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        };
+        let one = folder.path().join("One.claudia");
+        JsonLinesStore::make(&one).unwrap();
+        let mut store = JsonLinesStore::open(&one, path.join("session")).unwrap();
+        store
+            .append(SealedStep {
+                id: step,
+                bytes: vec![1],
+            })
+            .unwrap();
+        drop(store);
+        std::fs::copy(&one, folder.path().join("Two.claudia")).unwrap();
+        folder.look(|_| None).unwrap();
+        let meanwhile = std::cell::Cell::new(None);
+        folder
+            .look(|id| {
+                meanwhile.set(Some(folder.files_of(id).len()));
+                None
+            })
+            .unwrap();
+        std::fs::remove_dir_all(&path).unwrap();
+        assert_eq!(meanwhile.get(), Some(2));
+    }
+}

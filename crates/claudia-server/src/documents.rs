@@ -314,7 +314,7 @@ where
 
     /// What the list of documents says of each (D3099), the one changed last first; `None` for a document that did not
     /// answer `within` that time, as one whose long file is still read, so that it holds up no other. A document that
-    /// with several files, none in use, says what its files do (D3229). One that
+    /// with several files, none in use or the one in use not opening, says what its files do (D3229). Any other that
     /// could not be opened, whose store failed, or that has not come from another device yet, is left out. A document
     /// host that ended, as after a panic, is started again. Names are in it: never log it (coding standards §6).
     pub async fn overviews(&self, within: Duration) -> Vec<(DocumentId, Option<DocumentOverview>)> {
@@ -322,16 +322,20 @@ where
         let ids: Vec<_> = {
             let documents = self.documents();
             let opened = documents.iter().filter(|(_, document)| document.host.is_some());
-            opened.map(|(&id, _)| id).collect()
+            let decided = opened.filter(|(id, _)| !self.data.working().is_undecided(**id));
+            decided.map(|(&id, _)| id).collect()
         };
         // Every document is asked before the first answer is waited for.
         let mut asked = Vec::with_capacity(ids.len());
         let mut changing = Vec::new();
+        let mut by_their_files = self.data.working().undecided();
         for id in ids {
             match self.ask_overview(id).await {
                 Ok(answered) => asked.push((id, answered)),
                 // Its file is here: it stays listed, its name to come (D3225).
                 Err(Error::FileChanging) => changing.push((id, None)),
+                // The person can still go on with another of its files, if it has several (D3229).
+                Err(_) if self.data.working().files_of(id).len() > 1 => by_their_files.push(id),
                 Err(_) => {}
             }
         }
@@ -344,7 +348,7 @@ where
                 Err(_) => overviews.push((id, None)),
             }
         }
-        overviews.extend(self.undecided_overviews(deadline).await);
+        overviews.extend(self.overviews_of_files(by_their_files, deadline).await);
         // By id where two changed in the same second, so that the list does not jump.
         overviews.sort_by_key(|(id, overview)| (std::cmp::Reverse(overview.as_ref().map(|known| known.changed)), *id));
         overviews

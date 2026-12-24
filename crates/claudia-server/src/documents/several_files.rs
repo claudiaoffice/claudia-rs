@@ -166,7 +166,12 @@ where
         if let Some((windows, _)) = &running {
             let (answer, answered) = oneshot::channel();
             let _ = windows.send(WindowRequest::Overview { answer });
-            if answered.await.is_ok_and(|overview| overview.windows > 0) {
+            let answered = tokio::time::timeout(OPENED_WITHIN, answered).await;
+            // The question is dropped when the document host ends, or waits for a first replica: it has no window then.
+            if answered
+                .map_err(|_| ChoiceRefusal::Changed)?
+                .is_ok_and(|known| known.windows > 0)
+            {
                 return Err(ChoiceRefusal::OpenInAWindow);
             }
         }
@@ -218,14 +223,15 @@ where
         }
     }
 
-    /// What the list of documents says of each with several files, none in use: what the file changed last says, `None` when
+    /// What the list of documents says of the documents `ids`, each with several files: what the file changed last says, `None` when
     /// it was not read by `deadline`.
-    pub(super) async fn undecided_overviews(
+    pub(super) async fn overviews_of_files(
         &self,
+        ids: Vec<DocumentId>,
         deadline: tokio::time::Instant,
     ) -> Vec<(DocumentId, Option<DocumentOverview>)> {
         let mut overviews = Vec::new();
-        for id in self.data.working().undecided() {
+        for id in ids {
             let read = tokio::time::timeout_at(deadline, self.read_files(id)).await;
             let files = read.unwrap_or_default().into_iter();
             let newest = files

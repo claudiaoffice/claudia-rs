@@ -115,7 +115,8 @@ export function useSeveralFiles({ origin, open, fetchImpl }: { origin: Ref<strin
 /** A file in the list: its name, whether claudia uses it, and when somebody last wrote in it. */
 export function fileWords(file: DocumentFile, now = Date.now()): string {
   const { name } = file
-  const when = file.modified === null ? '' : ago(new Date(file.modified * 1000).toISOString(), now)
+  const date = new Date(file.modified === null ? NaN : file.modified * 1000)
+  const when = Number.isNaN(date.getTime()) ? '' : ago(date.toISOString(), now) // a time no calendar has is left out
   if (!when) return file.in_use ? t('{name} · in use', { name }) : name
   return file.in_use ? t('{name} · in use, changed {when}', { name, when }) : t('{name} · changed {when}', { name, when })
 }

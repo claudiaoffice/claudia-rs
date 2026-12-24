@@ -245,17 +245,12 @@ impl WorkingFolder {
     /// When the folder cannot be read; what is known of it then stays.
     pub(crate) fn look(&self, last_worked_on: impl Fn(DocumentId) -> Option<String>) -> Result<(), Error> {
         let _changing = self.changing();
+        // Copied, so that what is known can be asked for while the disk is read.
         let (before, first) = {
-            let mut files = self.files();
-            (std::mem::take(&mut files.seen), !files.looked)
+            let files = self.files();
+            (files.seen.clone(), !files.looked)
         };
-        let seen = match self.see(&before, first) {
-            Ok(seen) => seen,
-            Err(error) => {
-                self.files().seen = before;
-                return Err(error);
-            }
-        };
+        let seen = self.see(&before, first)?;
         let mut found: BTreeMap<DocumentId, Vec<PathBuf>> = BTreeMap::new();
         for (path, file) in &seen {
             if let Some(id) = file.document {

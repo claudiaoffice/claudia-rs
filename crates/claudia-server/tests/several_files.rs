@@ -364,3 +364,27 @@ async fn a_first_replica_that_waits_ends_when_several_files_come() {
     assert_eq!(text_of(&ben, id).await, "new old");
     ben.stop().await;
 }
+
+/// Must not break: E18.13. When the file in use is damaged, its good copy can still be reached: the document stays listed.
+#[tokio::test]
+async fn must_not_break_a_damaged_file_in_use_does_not_hide_its_good_copy() {
+    let scratch = Scratch::new("several-used-damaged");
+    let data = scratch.path();
+    let id = thesis_and_an_older_copy(data).await;
+    let mut damaged = std::fs::read(file(data, "Thesis.claudia")).unwrap();
+    damaged.extend_from_slice(b"damaged\nmore\n");
+    std::fs::write(file(data, "Thesis.claudia"), damaged).unwrap();
+    let ana = started(data);
+    assert!(ana.attach_window(id).await.is_err());
+    let listed = ana.overviews(Duration::from_secs(5)).await;
+    let listed: Vec<_> = listed
+        .iter()
+        .map(|(id, known)| (*id, known.as_ref().unwrap().name.as_deref()))
+        .collect();
+    assert_eq!(listed, [(id, Some("Thesis"))]);
+    ana.go_on_with(id, "Thesis copy.claudia", owned(&["Thesis.claudia"]))
+        .await
+        .unwrap();
+    assert_eq!(text_of(&ana, id).await, "old");
+    ana.stop().await;
+}
