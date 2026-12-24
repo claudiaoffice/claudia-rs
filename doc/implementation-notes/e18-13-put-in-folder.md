@@ -32,8 +32,6 @@ Task #1210 of E18.13. The architecture is `doc/notes/e18-13-architecture.md`, th
 
 ## Until the next tasks
 
-- A copy made while somebody types holds their claim: the author of the copy writes on their own branch, where it does not
-  count, until the first meeting (#1211).
 - Of two files of one document only one is shown; the log says that there are two (#1212).
 - On Windows, a file replaced by another between two looks can go unnoticed while its document is open, as the system's way to tell
   two files apart is not in the standard library (`doc/open-points.md`, #1213).
