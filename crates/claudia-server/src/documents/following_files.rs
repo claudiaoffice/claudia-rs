@@ -87,8 +87,8 @@ where
         Ok(())
     }
 
-    /// Starts a document host for each document whose file came, or may be opened again, and asks each that runs and whose
-    /// file is not known to be as it left it.
+    /// Starts a document host for each document whose file came, or may be opened again, and asks each that runs whether its
+    /// file is as it left it.
     fn follow(&self) -> Vec<Asked> {
         let working = self.data.working();
         let mut asked = Vec::new();
@@ -101,7 +101,11 @@ where
                     continue;
                 };
                 match host_of(id).map(|host| (host, host.state())) {
-                    Some((host, HostState::Running)) if !file.vouched => {
+                    // In the middle of a rename, maybe: the next look asks, or finds it gone.
+                    Some((_, HostState::Running)) if file.missed => {}
+                    // Also when the file looks as it did: a copy that keeps its time can look like the file before this
+                    // document host wrote to it.
+                    Some((host, HostState::Running)) => {
                         let (answer, answered) = oneshot::channel();
                         let path = Some(file.path.clone());
                         // One that ended meanwhile drops the answer.
@@ -114,7 +118,7 @@ where
                         });
                     }
                     // One that ended by itself, as after a panic, waits for a window (D3081).
-                    Some((_, HostState::Running | HostState::Ended | HostState::StoreFailed)) => {}
+                    Some((_, HostState::Ended | HostState::StoreFailed)) => {}
                     Some((_, HostState::OpenFailed(_))) if file.vouched => {}
                     None | Some((_, HostState::FileChanged | HostState::OpenFailed(_))) => to_open.push(id),
                 }
@@ -189,6 +193,31 @@ mod tests {
         std::fs::remove_file(documents.data().working().file_of(window.document()).unwrap()).unwrap();
         assert!(ask().await.is_err());
         assert_eq!(wait_for_the_end(state).await, HostState::FileChanged);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A document host is not asked about its file while a look misses it, as in the middle of a rename, though it wrote to it
+    /// since it last vouched for it: its windows stay.
+    #[tokio::test]
+    async fn a_document_host_is_not_asked_about_a_file_out_of_sight_for_a_moment() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-out-of-sight-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let (_, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
+        // It is found written to, and nobody asked the document host yet.
+        documents.data().look().unwrap();
+        let (file, away) = (
+            documents.data().working().file_of(window.document()).unwrap(),
+            folder.join("away"),
+        );
+        std::fs::rename(&file, &away).unwrap();
+        documents.look_again().await.unwrap();
+        std::fs::rename(&away, &file).unwrap();
+        documents.look_again().await.unwrap();
+        assert!(window.shown_text().await.is_some());
+        assert_eq!(*state.borrow(), HostState::Running);
         documents.stop().await;
         std::fs::remove_dir_all(&folder).unwrap();
     }

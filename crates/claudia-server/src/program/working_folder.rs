@@ -142,6 +142,8 @@ pub(crate) struct FileNow {
     pub(crate) vouched: bool,
     /// Whether it may be opened.
     pub(crate) settled: bool,
+    /// Whether the last look did not find it.
+    pub(crate) missed: bool,
     stamp: Option<Stamp>,
 }
 
@@ -191,6 +193,7 @@ impl WorkingFolder {
             path: here.path.clone(),
             vouched: here.vouched,
             settled: here.settled && here.missed_since.is_none(),
+            missed: here.missed_since.is_some(),
             stamp: here.stamp,
         })
     }

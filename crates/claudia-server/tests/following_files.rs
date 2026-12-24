@@ -377,6 +377,30 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
     }
 }
 
+/// A backup that keeps its time, as Windows and sync programs copy, put back between two looks, looks as the file did at the
+/// look before: the document knows its own file better, and follows it.
+#[tokio::test]
+async fn a_backup_with_its_old_time_put_back_right_after_typing_is_noticed() {
+    let scratch = Scratch::new("follow-old-time");
+    let (data, id) = anas(&scratch, "Hello").await;
+    let backup = scratch.path().join("backup");
+    std::fs::copy(thesis(&data), &backup).unwrap();
+    let modified = std::fs::metadata(thesis(&data)).unwrap().modified().unwrap();
+    let ana = started(&data);
+    let mut window = ana.attach_window(id).await.unwrap();
+    looked(&ana).await;
+    type_at_the_head(&window, "Well. ").await;
+    window.shown_text().await.unwrap();
+    std::fs::copy(&backup, thesis(&data)).unwrap();
+    let file = std::fs::File::options().write(true).open(thesis(&data)).unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    looked(&ana).await;
+    assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+    assert_eq!(text_of(&ana, id).await, "Hello");
+    ana.stop().await;
+}
+
 /// A document whose file could not be opened is opened once another file is there, without a restart.
 #[tokio::test]
 async fn a_document_that_could_not_be_opened_opens_from_another_file() {
