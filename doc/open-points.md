@@ -34,6 +34,13 @@ brings the owner only the points that the story touches. Rules:
   others type in it, and letters composed with dead keys or an input method are tested in Chromium only, not in Firefox.
   Home, End, up and down have no test in the composes window on a device.
   *Matters when* people other than us use claudia. (#1182, #1181)
+- **Offline work is never offered for merging.** When two people both wrote while apart, each stays on their own branch and is
+  told so (D3180), but neither can merge. The owner's goal (2026-12-17): the window says that there is work Ben did while he
+  was offline; Ana looks at it and merges all of it or a part; what Carol holds at that moment waits, the rest goes in at once
+  (the kernel's side is #1101). A restored checkpoint is a branch too and needs the same offer. Needs a mock. With three or
+  more devices, two of them can judge differently whether both wrote, since each pair compares only its own two states
+  (D3182); that needs one rule, tested with three and four devices meeting in every order. *Matters when* merging becomes a
+  story. (#1066, #1118)
 
 ## Decided, not carried out yet
 
@@ -43,6 +50,8 @@ brings the owner only the points that the story touches. Rules:
   for on 2026-12-18. *Matters when* the coding standards are next edited. (#1107)
 - **Protocol 3 leaves the web UI.** `base-session.ts` (about 1,600 lines) and what hangs on it go once no window needs them.
   *Matters when* computes and creates move to protocol 4, or are switched off in the web UI until then. (#1138)
+- **The example settings file** in D3085 lacks the section `[listener_for_devices]` (D3186). *Matters when* D3085 or the
+  settings are next touched. (#1131)
 
 ## To decide with the first feature that needs it
 
@@ -58,6 +67,35 @@ brings the owner only the points that the story touches. Rules:
 - **A text without a paragraph break** reads as empty. In a composes text this never happens. Either such a text gets a
   read of its own, or every text gets a break. *Matters when* table cells (E18.4) or text boxes (E18.5) become texts of
   their own. (#1114)
+- **Who may make a document's first step.** Every step is checked for its author's rights as it arrives (D3038), the creating
+  step too. If that one were refused, the document would be dead on that replica. So the creating step must give its author the
+  owner's role; the test `a_refused_creating_step_leaves_main_with_nothing_to_go_on_from` then changes. *Matters when* roles
+  are checked, #1215. (#1072)
+- **Names of people who are away.** A step carries only its author's id, and names travel only while someone is there, so the
+  history can't name an author who is offline. The owner decided on 2026-12-17 that the document keeps the name each user
+  chose, for all its readers. A name written into the history can't be taken out again (D3098). *Matters when* a document
+  gets its list of users, #1214. (#1081)
+- **Keys and the privacy model.** The post-quantum paper gives a person one lasting key for all documents (its decision 9). The
+  owner decided on 2026-12-24: by default, each user gets new keys in each document, opened by their name and password there.
+  Signing and encrypting with one's own personal key, such as a PGP key, is a feature of its own; the owner will describe it
+  on the wiki. *Matters when* E18.9's refinement ends; the paper then changes. The personal key waits for the wiki. (#1080)
+- **How strong passwords and one-time codes must be.** For now the rules stay as they were: a password has at least 8
+  characters, with a capital letter, a small letter and a digit, and a one-time code is short. Whoever has the file can try
+  passwords and codes on their own computer as often as they like. The owner has ideas and will write them on the wiki
+  (2026-12-24); security should not annoy people. *Matters when* the wiki says more, and before claudia is released.
+- **The protocol between devices, once encrypted.** It needs TLS 1.3 beneath the frames, a proof that the other device belongs
+  to the document, presence and previews sealed with the document's keys, signed acknowledgements, and limits per known device.
+  Today "not here" tells anyone whether a device has a document; that must stop. It is a new major version of the protocol
+  (D3160). *Matters when* E18.9 is built. (#1093)
+- **Devices behind different routers.** Plain TCP (D3160) works on one network. Between home networks it needs a relay, or QUIC,
+  which helps to get through routers; only the module that reads and writes frames would change. *Matters when* devices find
+  each other by their id, or through a relay. (#1092)
+- **How a first replica waits** (D3191, not agreed yet): a window waits 10 s for a document that isn't here, and the device
+  goes on asking for it until claudia stops. *Matters when* #1216 is built, where Ana sends the document and Ben accepts it;
+  much of D3191 may then go. (#1062)
+- **The encoding between devices.** Messages are `postcard` (D3165): small, but a new field needs a new version, and other
+  languages need a `postcard` of their own. The owner wants to look at CBOR again, which is larger but describes itself.
+  *Matters when* the protocol between devices gets its next major version, which E18.9 brings. (#1196)
 
 ## How it is built
 
@@ -83,6 +121,18 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
+- **No fuzzer for what other devices send.** D3160 and the coding standards (§7) ask for one; so far only property tests feed
+  random bytes to the reader of frames. Wanted: a `cargo-fuzz` target for `FrameReader`, run in CI for a fixed time, its corpus
+  committed. *Matters when* the protocol between devices next changes, and at the latest before claudia listens on the network
+  by default. (#1130)
+- **Strangers can keep honest devices out.** Eight connections that never say hello fill the listener (D3186), and every refusal
+  is logged, so a flood fills the log. *Matters when* claudia listens on the network by default, #1216. (#1131)
+- **The rarer two-device scenarios have no browser tests**: the rules tagged `@extended` in
+  `doc/specs/p2p-cut/two-devices.feature`. *Matters when* locks or offline work are next touched. (#1065)
+- **Trying two devices by hand is still work.** Two claudias on one machine take two terminals and five flags each; one script
+  could start both and open both windows. And only Linux VMs are set up (`tests/vm`); a Windows 11 VM should join them, set
+  up by a PowerShell script, with `cut` and `mend` working on it too. *Matters when* we next test by hand, or Windows and
+  Linux devices together. (#1135, #1134)
 - **Nothing tests claudia on macOS by itself.** CI almost never got a macOS runner, so it leaves macOS out; the gate and
   the device tests can be run there by hand. *Matters when* we give claudia to someone with a Mac.
 
