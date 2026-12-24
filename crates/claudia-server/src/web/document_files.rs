@@ -28,7 +28,7 @@ where
 
 /// The files of a document.
 #[derive(Serialize)]
-struct Files {
+struct Answer {
     /// The working folder as a person knows it: its name after that of the folder it is in.
     folder: String,
     /// The folder in it that the files not chosen are moved to.
@@ -79,7 +79,7 @@ where
         modified: file.changed,
         in_use: file.in_use,
     });
-    let answer = Files {
+    let answer = Answer {
         folder: as_known(documents.data().working_folder()),
         set_aside: SET_ASIDE,
         files: files.collect(),

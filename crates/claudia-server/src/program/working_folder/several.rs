@@ -105,8 +105,8 @@ impl WorkingFolder {
     pub(crate) fn set_aside(&self, id: DocumentId, names: &[String]) -> Result<(), Error> {
         let _changing = self.changing();
         let folder = self.path.join(SET_ASIDE);
-        let named = |file: &FileOfDocument| !file.in_use && names.contains(&file.name) && file.path.exists();
-        let to_move: Vec<_> = self.files_of(id).into_iter().filter(named).collect();
+        let to_go = |file: &FileOfDocument| !file.in_use && names.contains(&file.name) && file.path.exists();
+        let to_move: Vec<_> = self.files_of(id).into_iter().filter(to_go).collect();
         if to_move.is_empty() {
             return Ok(());
         }
