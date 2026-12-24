@@ -552,6 +552,35 @@ mod tests {
     }
 
     /// Drawn anew it is another, kept from then on, also when somebody removed the one before (D3227).
+    /// The last entries are written when one of them changed, and only then: a document opened to be read costs no write.
+    #[test]
+    fn the_last_entries_are_written_only_when_they_changed() {
+        let path = std::env::temp_dir().join(format!("claudia-server-last-entries-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let folder = DocumentFolder::open(path.clone(), path.join("Letter.claudia")).unwrap();
+        keep_file_name(&path, "Letter.claudia").unwrap();
+        let dot = |counter| Dot {
+            opening: OpeningId::from_random(7),
+            counter,
+        };
+        let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        let is_written = |step, lock| {
+            let file = std::fs::File::options().write(true).open(path.join(FILE)).unwrap();
+            file.set_modified(long_ago).unwrap();
+            drop(file);
+            let last = LastEntries {
+                step: dot(step),
+                lock: Some(dot(lock)),
+            };
+            folder.keep_last_entries(last).unwrap();
+            assert_eq!(folder.last_entries().unwrap(), Some(last));
+            std::fs::metadata(path.join(FILE)).unwrap().modified().unwrap() != long_ago
+        };
+        let written = [is_written(1, 2), is_written(1, 2), is_written(3, 2), is_written(3, 4)];
+        std::fs::remove_dir_all(&path).unwrap();
+        assert_eq!(written, [true, false, true, true]);
+    }
+
     #[test]
     fn a_replica_id_drawn_anew_replaces_the_one_before() {
         let folder = std::env::temp_dir().join(format!("claudia-server-replica-anew-{}", std::process::id()));
