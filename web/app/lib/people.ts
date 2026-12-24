@@ -58,6 +58,6 @@ export function ago(iso: string, now = Date.now(), locale: string = currentLocal
   if (seconds < 45) return t('just now')
   if (seconds < 3600) return t('{n} min ago', { n: Math.round(seconds / 60) })
   if (seconds < 86400) return t('{n} h ago', { n: Math.round(seconds / 3600) })
-  if (seconds < 172800) return 'yesterday'
+  if (seconds < 172800) return t('yesterday')
   return new Date(iso).toLocaleDateString(locale)
 }

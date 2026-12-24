@@ -23,6 +23,7 @@ import type { AdminStatus } from '~/lib/admin-api'
 import { remember, rememberedText } from '~/lib/storage'
 import Modal from '~/components/ui/Modal.vue'
 import { openOnDevice } from '~/lib/protocol-4/opening'
+import { useSeveralFiles } from '~/lib/several-files'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
 const { dark, toggle: toggleDark } = useTheme()
@@ -58,6 +59,7 @@ const navigate = (url: string) => {
 const servers = reactive(useServerList({ origin, shell, inShell, protocol: location.protocol, navigate }))
 const collections = reactive(useCollections({ windowApp }))
 const imports = reactive(useFileImport({ origin, windowApp }))
+const several = reactive(useSeveralFiles({ origin, open: () => go('open') }))
 
 const documents = ref<Listed[]>([])
 const listError = ref('')
@@ -562,6 +564,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
     // final and shown below. Protocol 3 stays only for what the device does not do (a recovery key, an upload) and
     // the dialog inside a protocol 3 document (modal, not `onDevice`), until protocol 3 is removed.
     if (how !== 'recover' && !from && (!props.modal || props.onDevice)) {
+      if (how === 'open' && (await several.asks(target.id, doc.value.trim()))) return
       const onDevice = await openOnDevice({
         doc: how === 'create' ? 'new' : target.id,
         name: how === 'create' ? doc.value.trim() : undefined,
@@ -741,6 +744,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
       @create="createFromTemplate"
       @close="templateChoice = null"
     />
+    <SeveralFilesDialog v-if="several.question" v-bind="several.question" :busy="several.busy" :error="several.error" @close="several.cancel" @open="several.goOn" />
     <RecoveryKeyDialog v-if="fresh" :recovery-key="fresh.key" :doc="doc.trim()" @done="proceed" />
     <DeleteFromListDialog v-if="deleting" :id="deleting.id" :user="user" :busy="deleteBusy" :error="deleteError" @close="deleting = null" @delete="deleteListed" />
     <DetailsDialog
