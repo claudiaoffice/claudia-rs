@@ -38,6 +38,8 @@ test('[must not break: E18.13] Ben edits the words Ana was typing in when he cop
   await expect.poll(() => has(ben, first.doc), { timeout: FOLLOWED_MS }).toBe(true)
   const bens = await ComposesWindow.open(await openWindow(ben), first.doc, "Ben's window")
   expect(await bens.paragraphs(), 'the words Ana had not finished are not in his copy').toEqual([FOX])
+  // In its first second his device still waits for another, and Ana's words are held (doc/implementation-notes/e18-13-copy-while-typing.md).
+  await expect.poll(() => bens.bar(), { message: 'Ben is told that he is not connected', timeout: SHOW_MS }).toContain('Not connected')
   await bens.caretAfter('brown')
   await bens.type(' red')
   await bens.settle()
