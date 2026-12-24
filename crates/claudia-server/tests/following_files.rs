@@ -210,6 +210,10 @@ async fn must_not_break_a_file_renamed_while_typing_stays_the_document_with_ever
 #[tokio::test]
 async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
     let scratch = Scratch::new("follow-gone");
+    // Nobody types for longer than the test takes, on a slow machine too: typing that ends would be written to the file, find
+    // it gone before a look does, and say so in another way.
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    std::fs::write(scratch.path().join("settings.toml"), "format = 1\n[locks]\nidle = 60\n").unwrap();
     let ana = started(scratch.path()).with_first_replicas(Duration::from_secs(60));
     let mut window = typed(&ana, "Hello world").await;
     let id = window.document();
