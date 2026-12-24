@@ -25,3 +25,11 @@ of `design/connection-indicator.penpot`.
 
 No deviation known: the dialog is worked by the keyboard alone, its choices and its messages have names a screen reader says, and
 what is chosen is shown by the radio button, not by colour alone. It was not tried with a screen reader.
+
+## Mutants that survive
+
+`cargo mutants` on the changed files leaves these, each for a reason:
+
+- `move_into`, the name taken between listing the folder and making the empty file: no test can come in between.
+- `WorkingFolder::look`, `paths.len() > 1` for a document no longer followed: one with a single file is always followed.
+- `WorkingFolder::see`: whether the log says that a file cannot be read.

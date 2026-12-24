@@ -426,3 +426,38 @@ async fn no_files_name_is_in_what_debug_prints() {
     assert!(!printed.contains("Thesis"), "{printed}");
     ana.stop().await;
 }
+
+/// A document whose only file is damaged offers nothing to choose: it is left out of the list, as before (D3099).
+#[tokio::test]
+async fn a_document_whose_only_file_is_damaged_is_not_listed() {
+    let scratch = Scratch::new("several-only-damaged");
+    let data = scratch.path();
+    let id = thesis_and_an_older_copy(data).await;
+    std::fs::remove_file(file(data, "Thesis copy.claudia")).unwrap();
+    let mut damaged = std::fs::read(file(data, "Thesis.claudia")).unwrap();
+    damaged.extend_from_slice(b"damaged\nmore\n");
+    std::fs::write(file(data, "Thesis.claudia"), damaged).unwrap();
+    let ana = started(data);
+    assert!(ana.attach_window(id).await.is_err());
+    assert_eq!(ana.overviews(Duration::from_secs(5)).await, []);
+    ana.stop().await;
+}
+
+/// A name with no room for a number, taken in "Set aside" already: the file cannot be moved, which is said, and stays.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_whose_name_is_too_long_to_be_numbered_stays() {
+    let scratch = Scratch::new("several-long-name");
+    let data = scratch.path();
+    let id = thesis_and_an_older_copy(data).await;
+    let long = format!("{}.claudia", "a".repeat(247));
+    std::fs::rename(file(data, "Thesis copy.claudia"), file(data, &long)).unwrap();
+    std::fs::create_dir(file(data, "Set aside")).unwrap();
+    std::fs::write(file(data, "Set aside").join(&long), "from last week").unwrap();
+    let ana = started(data);
+    let refused = ana.go_on_with(id, "Thesis.claudia", owned(&[&long])).await;
+    assert_eq!(refused, Err(ChoiceRefusal::CannotBeSetAside));
+    assert!(file(data, &long).exists());
+    assert_eq!(names(&file(data, "Set aside")), [long]);
+    ana.stop().await;
+}
