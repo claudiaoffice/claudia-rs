@@ -22,6 +22,9 @@ for good once the claim is older than the longest session time (D3065).
 - and when somebody put another copy in its place: `file.toml` keeps `last_lock`, the last lock entry, beside `last_step`, and one
   of the two is not the file's last any more. After a crash both may be older than the file, and say nothing.
 
+In the last two cases `has_met` is set too when somebody else than this device's author wrote in the file: they may go on writing in
+the one it was copied from (D3226). The author's own backup, put back, leaves a document that met nobody as it was.
+
 When a connection next says caught up, before the meeting decides (D3180), the device releases every claim
 
 - that has no release here,

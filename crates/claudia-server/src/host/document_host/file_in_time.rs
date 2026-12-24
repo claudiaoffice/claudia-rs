@@ -39,14 +39,16 @@ where
         // (D3228). A crash leaves what was kept older than the file, which then says nothing.
         let replaced = !crashed && kept.is_some() && kept != self.last_entries();
         fitting.came_as_a_file |= went_back || replaced;
+        // Not the author's own backup: somebody may go on writing in the file it was copied from (D3226).
+        fitting.has_met |= (went_back || replaced) && self.others_wrote();
         if fitting != *place {
             self.folder.keep_place(&fitting)?;
         }
         Ok(fitting)
     }
 
-    /// Keeps the last step and lock entry in the document's file beside it. When it cannot be written, a file that goes back in time is
-    /// not noticed by it: said, and passed over.
+    /// Keeps the last step and lock entry in the document's file beside it. When it cannot be written, a file that goes back
+    /// in time is not noticed by it: said, and passed over.
     pub(super) fn keep_last_entries(&self) {
         if self
             .last_entries()
@@ -119,6 +121,14 @@ where
             .filter(|claim| !released.contains(&claim.id))
             .map(|claim| (claim.author, claim.id))
             .collect()
+    }
+
+    /// Whether somebody else than this device's author made a step or a lock entry in the document's file.
+    fn others_wrote(&self) -> bool {
+        let author = self.folder.author();
+        let steps = self.replica.history().steps().iter().map(|step| step.author);
+        let locks = self.replica.lock_entries().into_iter().map(|entry| entry.author);
+        steps.chain(locks).any(|by| by != author)
     }
 
     /// Whether the saved session holds a claim that is not in the file. One that cannot be read is left as it is.

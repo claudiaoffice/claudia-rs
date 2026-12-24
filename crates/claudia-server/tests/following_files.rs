@@ -366,6 +366,40 @@ async fn a_newer_copy_put_in_place_of_a_file_came_as_a_file_too() {
     ana.stop().await;
 }
 
+/// Ana, whose document met no device, puts the file Ben wrote on in place of hers: he may go on writing in his, so she writes on
+/// a branch of her own from now on, as in any file from elsewhere (D3226). Putting her own backup back changes nothing of that.
+#[tokio::test]
+async fn a_file_somebody_else_wrote_in_put_in_place_of_ones_own_counts_as_having_met() {
+    let scratch = Scratch::new("follow-came-back");
+    let (data, id) = anas(&scratch, "Hello").await;
+    let place = beside(&data, id, "place.toml");
+    let backup = scratch.path().join("backup");
+    std::fs::copy(thesis(&data), &backup).unwrap();
+    let ana = started(&data);
+    type_at_the_head(&ana.attach_window(id).await.unwrap(), "Well. ").await;
+    ana.stop().await;
+    drop(ana);
+    std::fs::copy(&backup, thesis(&data)).unwrap();
+    let ana = started(&data);
+    assert_eq!(text_of(&ana, id).await, "Hello");
+    ana.stop().await;
+    drop(ana);
+    let kept = std::fs::read_to_string(&place).unwrap();
+    assert!(kept.contains("has_met = false"), "her own backup: {kept}");
+
+    let bens = scratch.path().join("ben");
+    let ben = started(&bens);
+    std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
+    looked(&ben).await;
+    let window = ben.attach_window(id).await.unwrap();
+    type_at_the_head(&window, "Ben. ").await;
+    ben.stop().await;
+    std::fs::copy(thesis(&bens), thesis(&data)).unwrap();
+    let ana = started(&data);
+    apart(&mut ana.attach_window(id).await.unwrap()).await;
+    ana.stop().await;
+}
+
 /// The files this device keeps beside the document `id` in the data folder `data`.
 fn beside(data: &Path, id: DocumentId, file: &str) -> PathBuf {
     data.join("documents").join(id.to_string()).join(file)
