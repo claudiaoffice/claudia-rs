@@ -13,6 +13,10 @@ use super::{DocumentId, durable, file_names};
 use crate::Error;
 use crate::error::io_error;
 
+mod several;
+
+pub(crate) use several::{FileOfDocument, SET_ASIDE};
+
 /// The file the program locks in the working folder, hidden where a dot hides a file: never deleted, as another program
 /// may be waiting on it (D3084).
 const LOCK: &str = ".claudia-lock";
@@ -54,6 +58,9 @@ struct Files {
     coming: BTreeSet<DocumentId>,
     /// The documents whose file went, and when; until one comes back.
     gone: BTreeMap<DocumentId, Instant>,
+    /// The documents with several files, none of them in use: no document host opens one until the person has chosen
+    /// (D3229).
+    undecided: BTreeSet<DocumentId>,
     /// The documents of which the log said that there are two files.
     twice: BTreeSet<DocumentId>,
     /// Whether the folder was looked at before: the first time, every file counts at once.
@@ -75,7 +82,7 @@ struct Here {
 
 /// By what a file that changed is told from one that did not, without reading it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Stamp {
+pub(crate) struct Stamp {
     length: u64,
     modified: Option<SystemTime>,
     /// The file itself, whatever its name, where the system says it.
@@ -115,6 +122,8 @@ struct Seen {
     stamp: Stamp,
     /// Since when it has been so.
     since: Instant,
+    /// Whether it was so at the first look, where every file counts at once.
+    from_the_start: bool,
     /// The document in it, by its first step; `None` when it has no step, or cannot be read.
     document: Option<DocumentId>,
     /// Whether it cannot be read: it is tried again at each look.
@@ -229,15 +238,18 @@ impl WorkingFolder {
     /// Looks at the folder: finds the document in each claudia file directly in it, by its first step (D3110), and what came,
     /// changed, moved and went since the last look (D3225). A new file counts once it has stayed the same for a while; at
     /// the first look every file does. A file that names no document is passed over, and said in the log. Of two files of
-    /// one document the one known stays, else the one is taken that `last_worked_on` names, else the first by name.
+    /// one document the one known stays, else the one is taken that `last_worked_on` names, else none: it is undecided (D3229).
     ///
     /// # Errors
     ///
     /// When the folder cannot be read; what is known of it then stays.
     pub(crate) fn look(&self, last_worked_on: impl Fn(DocumentId) -> Option<String>) -> Result<(), Error> {
         let _changing = self.changing();
-        let before = std::mem::take(&mut self.files().seen);
-        let seen = match self.see(&before) {
+        let (before, first) = {
+            let mut files = self.files();
+            (std::mem::take(&mut files.seen), !files.looked)
+        };
+        let seen = match self.see(&before, first) {
             Ok(seen) => seen,
             Err(error) => {
                 self.files().seen = before;
@@ -254,6 +266,7 @@ impl WorkingFolder {
         let mut coming = BTreeSet::new();
         let mut here = BTreeMap::new();
         let mut gone = Vec::new();
+        let mut undecided = BTreeSet::new();
         for (&id, file) in &known {
             let paths = found.get(&id).map_or(&[][..], Vec::as_slice);
             match follow(id, file, &before, &seen, paths) {
@@ -263,18 +276,23 @@ impl WorkingFolder {
                     }
                     here.insert(id, followed);
                 }
+                None if paths.len() > 1 => {
+                    undecided.insert(id);
+                }
                 None => gone.push(id),
             }
         }
-        let first = !self.files().looked;
         for (&id, paths) in found.iter().filter(|(id, _)| !known.contains_key(id)) {
             let used = last_worked_on(id);
             let is_used = |path: &&PathBuf| path.file_name().and_then(|name| name.to_str()) == used.as_deref();
-            let Some(path) = paths.iter().find(is_used).or(paths.first()) else {
+            let only = || if let [only] = &paths[..] { Some(only) } else { None };
+            // One still being copied counts too: the first of ten to arrive whole is not the one chosen.
+            let Some(path) = paths.iter().find(is_used).or_else(only) else {
+                undecided.insert(id);
                 continue;
             };
             let file = &seen[path];
-            if first || is_settled(path, file) {
+            if is_settled(path, file) {
                 here.insert(
                     id,
                     Here {
@@ -302,13 +320,15 @@ impl WorkingFolder {
         files.gone.retain(|id, _| !here.contains_key(id));
         files.here = here;
         files.coming = coming;
+        files.undecided = undecided;
         files.seen = seen;
         files.looked = true;
         Ok(())
     }
 
-    /// Every claudia file directly in the folder; one that stayed the same since `before` is not read again.
-    fn see(&self, before: &BTreeMap<PathBuf, Seen>) -> Result<BTreeMap<PathBuf, Seen>, Error> {
+    /// Every claudia file directly in the folder, at the `first` look or a later one; one that stayed the same since `before`
+    /// is not read again.
+    fn see(&self, before: &BTreeMap<PathBuf, Seen>, first: bool) -> Result<BTreeMap<PathBuf, Seen>, Error> {
         let mut seen = BTreeMap::new();
         for name in names_in(&self.path)? {
             let path = self.path.join(&name);
@@ -323,16 +343,17 @@ impl WorkingFolder {
                 seen.insert(path, file.clone());
                 continue;
             }
-            let first = first_step(&path);
+            let step = first_step(&path);
             // Not its name, nor the error, which holds it: a document's name is its author's own words (§6). Said once.
-            if first.is_err() && same.is_none() {
+            if step.is_err() && same.is_none() {
                 tracing::warn!("a claudia file that cannot be read is passed over");
             }
             let file = Seen {
                 stamp,
                 since: same.map_or_else(Instant::now, |file| file.since),
-                unreadable: first.is_err(),
-                document: first.ok().flatten().map(DocumentId::of_creating_step),
+                from_the_start: first || same.is_some_and(|file| file.from_the_start),
+                unreadable: step.is_err(),
+                document: step.ok().flatten().map(DocumentId::of_creating_step),
             };
             seen.insert(path, file);
         }
@@ -449,7 +470,7 @@ impl WorkingFolder {
 }
 
 /// The file `known` of the document `id` at a look that found the files `seen`, those of the document at `paths`, after one
-/// that found `before`; `None` when it is gone.
+/// that found `before`; `None` when it is gone, also when several copies of it stay, of which the person chooses (D3229).
 fn follow(
     id: DocumentId,
     known: &Here,
@@ -481,6 +502,9 @@ fn follow(
         let stamp = seen[*path].stamp;
         Some(stamp) == known.stamp && (stamp.identity.is_some() || !before.contains_key(*path))
     });
+    if renamed.is_none() && is_away && paths.len() > 1 {
+        return None;
+    }
     let copy = || paths.iter().find(|path| is_away && is_settled(path, &seen[*path]));
     if let Some(path) = renamed.or_else(copy) {
         return Some(Here {
@@ -498,7 +522,9 @@ fn follow(
 /// Whether `file`, at `path`, has stayed the same for long enough to count (D3225).
 fn is_settled(path: &Path, file: &Seen) -> bool {
     let same_for = file.since.elapsed();
-    same_for >= CUT_SHORT_SETTLED_AFTER || same_for >= SETTLED_AFTER && matches!(ends_whole(path), Ok(true))
+    file.from_the_start
+        || same_for >= CUT_SHORT_SETTLED_AFTER
+        || same_for >= SETTLED_AFTER && matches!(ends_whole(path), Ok(true))
 }
 
 /// The names of everything directly in `folder`, in order. A name that is not UTF-8 comes with its odd characters
@@ -544,6 +570,7 @@ mod tests {
                 identity,
             },
             since: Instant::now(),
+            from_the_start: false,
             document: Some(id),
             unreadable: false,
         };

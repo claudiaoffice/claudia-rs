@@ -48,6 +48,7 @@ pub use window_event::{
 };
 
 pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
+pub(crate) use document_host::read_overview;
 
 use crate::Error;
 use crate::program::DocumentId;

@@ -23,7 +23,7 @@ const ANSWERED_WITHIN: Duration = Duration::from_millis(500);
 /// A document host asked whether its file is still as it left it.
 struct Asked {
     id: DocumentId,
-    /// The file asked about; `None` when it is gone.
+    /// The file asked about; `None` when it is gone, or none of several is in use.
     file: Option<FileNow>,
     answered: oneshot::Receiver<()>,
     state: watch::Receiver<HostState>,
@@ -123,10 +123,20 @@ where
                     None | Some((_, HostState::FileChanged | HostState::OpenFailed(_))) => to_open.push(id),
                 }
             }
-            for (&id, document) in documents.iter().filter(|(id, _)| working.is_gone(**id)) {
+            for (&id, document) in documents.iter() {
+                let undecided = working.is_undecided(id);
+                if !undecided && !working.is_gone(id) {
+                    continue;
+                }
                 if let Some(host) = document.host.as_ref().filter(|host| host.state() == HostState::Running) {
                     let (answer, answered) = oneshot::channel();
                     let _ = host.windows.send(WindowRequest::CheckFile { file: None, answer });
+                    if undecided {
+                        // A first replica that waits takes only this for a file that came (D3229).
+                        let (answer, _) = oneshot::channel();
+                        let file = Some(working.path().to_owned());
+                        let _ = host.windows.send(WindowRequest::CheckFile { file, answer });
+                    }
                     asked.push(Asked {
                         id,
                         file: None,

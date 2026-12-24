@@ -439,5 +439,6 @@ pub use connections::AttachedConnections;
 pub use creating::NewDocumentNames;
 pub(super) use creating::name_given_in;
 pub use overview::DocumentOverview;
+pub(crate) use overview::read_overview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
 pub use welcome::{PresentAuthor, TextLock, Welcome};
