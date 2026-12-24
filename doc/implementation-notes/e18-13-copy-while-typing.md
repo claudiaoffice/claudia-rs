@@ -15,3 +15,8 @@ Task #1211 of E18.13. The architecture is `doc/notes/e18-13-architecture.md`, th
   their presence on yet counts as not there; their typing goes on in a new session.
 - In the first second after a copy opens, before its device counts itself apart, words held in it may be refused or wait. The
   file is opened as it is found in the folder, before a window can be.
+
+## Mutants that survive
+
+`cargo mutants` on the change leaves one: `keep_last_entries` writing `file.toml` also when nothing in it changed, which changes
+only how often the disk is written to.
