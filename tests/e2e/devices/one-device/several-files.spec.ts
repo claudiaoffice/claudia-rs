@@ -1,7 +1,7 @@
 // E18.13, rule "When a document has several files, claudia asks on opening which way to go on"
 // (doc/specs/e18-13/one-file.feature): the person opens the document from the front page, and the dialog asks once.
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { Locator } from '@playwright/test'
 import { expect, test, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
@@ -72,7 +72,7 @@ test('[must not break: E18.13] Ana goes on with the file she used', async ({ dev
   const [ana, window, asked] = await asking(devices, openWindow)
   const copy = readFileSync(inFolder(ana, COPY))
   await pressOpen(window)
-  await expect(asked).toContainText('Two files in ana/Claudia are copies of this document')
+  await expect(asked).toContainText(`Two files in ana${sep}Claudia are copies of this document`)
   await expect(chosen(asked)).toHaveValue(USED)
   await expect(chosen(asked).locator('option:checked')).toHaveText(/^Thesis\.claudia · in use, changed (just now|\d+ min ago)$/)
   await asked.getByRole('button', { name: 'Open' }).click()
@@ -116,7 +116,7 @@ test('claudia has used none of ten files, so Ben chooses', async ({ devices, ope
   await expect(window.page.getByTestId('server-documents').getByRole('button', { name: /^Thesis/ })).toHaveCount(1, { timeout: FOLLOWED_MS })
   await pressOpen(window)
   const asked = dialog(window)
-  await expect(asked).toContainText('10 files in ben/Claudia')
+  await expect(asked).toContainText(`10 files in ben${sep}Claudia`)
   await expect(chosen(asked)).toHaveValue('')
   await expect(asked.getByRole('button', { name: 'Open' })).toBeDisabled()
   await expect(chosen(asked).locator('option')).toHaveCount(11)
@@ -153,6 +153,7 @@ test('[must not break: E18.13] The chosen file does not open', async ({ devices,
   }
   window.expectedErrors.push('409 (Conflict)') // the refusal, which a browser logs
   await pressOpen(window)
+  await expect(asked).toBeVisible() // a copy that changes before it is asked about is not offered
   const whole = readFileSync(inFolder(ana, COPY))
   appendFileSync(inFolder(ana, COPY), 'damaged\nmore\n')
   await new Promise((later) => setTimeout(later, 3500)) // the change settles
