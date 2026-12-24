@@ -94,3 +94,21 @@ Pages:
 
 - **Connection indicator**: writing together, a short dropout, apart for longer, nobody else has it yet.
 - **Components**: the indicator, a person, a device, the offline devices (folded, open), the bar "Not connected".
+
+### Sharing: sharing.penpot
+
+`sharing.penpot` holds inviting with a one-time code, sending a document to another device, and the devices one has met
+as places on the front page (E18.14, Taiga story 1204), made of the same tokens and text styles as `claudia.penpot`.
+The mocks are drawn in `doc/notes/mockups/e18-14/mocks.mjs`; the file is built from them, from `generator/`, by
+`CHROME_PATH=<a Chromium> node build-sharing.mjs out/sharing.penpot`, after `npm ci` there and in `web/`; it needs no
+running web app. This file is not hand-corrected yet, so it can simply be built again.
+
+Pages:
+
+- **Mock 1 · Share, with a one-time code**: inviting, the code, not opened yet, a new code, a name that is taken.
+- **Mock 2 · Ben opens the document for the first time**: the link, code and password, a wrong, used or replaced code.
+- **Mock 3 · Send Document…**: by address, to a known place, straight from inviting, waiting, and what can come of it.
+- **Mock 4 · A document arrives**: while writing, on the front page, from a known place, accepted, taken back.
+- **Mock 5 · Places on the front page**: one's own address, the places, name and address of a place, removing it, and
+  when it can't be reached or a different device answers.
+- **Components**: the button, the app icons, the line icons and the wordmark that the mocks use.
