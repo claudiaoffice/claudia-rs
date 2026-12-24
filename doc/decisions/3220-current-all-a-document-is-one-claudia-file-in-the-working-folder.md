@@ -27,8 +27,8 @@ place.toml      where the author works (D3183)
 replica.toml    the device's replica id (Taiga #1058)
 ```
 
-- **Two files of one document.** The one `file.toml` names goes on; when it names neither, the first by name. The log says
-  that there are two. The front page shows the conflict with Taiga #1212.
+- **Two files of one document.** The one `file.toml` names goes on; when it names neither, none does until the person has
+  chosen (D3229). The log says that there are two.
 - **A document fetched again.** When its file is gone and the document comes from another device (D3190), what fits only the
   file before is removed: `session`, `place.toml`, `replica.toml` and `file.toml`, which is written anew. The author stays, and so does the list of openings, but
   for the one that made the creating step. A file that is there but cannot be read is not gone: the document is refused.
