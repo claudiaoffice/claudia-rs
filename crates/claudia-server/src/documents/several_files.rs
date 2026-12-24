@@ -10,7 +10,7 @@ use std::time::Duration;
 use claudia_core::storage::Store;
 use tokio::sync::oneshot;
 
-use super::{Documents, HostState, wait_for_the_end};
+use super::{Documents, HostState, blocking, wait_for_the_end};
 use crate::Error;
 use crate::host::{DocumentOverview, WindowRequest, read_overview};
 use crate::program::{DocumentId, FileOfDocument};
@@ -255,13 +255,5 @@ where
                 .collect()
         })
         .await
-    }
-}
-
-/// What `work` gives, on a thread for blocking work: a long file is read, or a slow folder changed.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    match tokio::task::spawn_blocking(work).await {
-        Ok(done) => done,
-        Err(error) => std::panic::resume_unwind(error.into_panic()),
     }
 }

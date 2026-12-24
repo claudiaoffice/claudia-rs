@@ -189,7 +189,11 @@ mod tests {
                 None
             })
             .unwrap();
+        let chosen = &folder.files_of(DocumentId::of_creating_step(step))[0];
+        std::fs::write(&chosen.path, "written over").unwrap();
+        let changed = folder.choose(DocumentId::of_creating_step(step), chosen);
         std::fs::remove_dir_all(&path).unwrap();
         assert_eq!(meanwhile.get(), Some(2));
+        assert!(matches!(changed, Err(Error::FileChanging)), "not as it was looked at");
     }
 }

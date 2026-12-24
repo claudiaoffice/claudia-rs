@@ -115,3 +115,28 @@ async fn must_not_break_another_web_page_can_neither_read_nor_move_files() {
     );
     assert!(working.join("Copy.claudia").exists() && !working.join("Set aside").exists());
 }
+
+/// Each refusal has a word of its own, by which the page tells the person what to do.
+#[tokio::test]
+async fn why_a_choice_is_refused_is_said() {
+    let scratch = Scratch::new("files-http-why");
+    seed(scratch.path());
+    let working = scratch.path().join("Claudia");
+    let letter = format!("{LETTER}.claudia");
+    std::fs::copy(working.join(&letter), working.join("Copy.claudia")).unwrap();
+    let mut damaged = std::fs::read(working.join(&letter)).unwrap();
+    damaged.extend_from_slice(b"damaged\nmore\n");
+    std::fs::write(working.join("Damaged.claudia"), damaged).unwrap();
+    // In the way of the folder.
+    std::fs::write(working.join("Set aside"), "a file").unwrap();
+    let (address, _stop) = serve(scratch.path()).await;
+    let choose = async |open: &str, others: &[&str]| {
+        let body = json!({"open": open, "set_aside": others}).to_string();
+        asked(&address, "POST", LETTER, "", &body).await
+    };
+    let refused = |why: &str| (409, json!({"error": why}));
+    assert_eq!(choose("Damaged.claudia", &[]).await, refused("cannot_be_opened"));
+    assert_eq!(choose(&letter, &["Copy.claudia"]).await, refused("cannot_be_set_aside"));
+    let (_window, _) = window_client::Client::welcomed(&address, LETTER).await;
+    assert_eq!(choose("Copy.claudia", &[]).await, refused("open_in_a_window"));
+}

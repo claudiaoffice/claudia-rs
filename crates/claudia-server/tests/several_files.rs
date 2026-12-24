@@ -444,7 +444,6 @@ async fn a_document_whose_only_file_is_damaged_is_not_listed() {
 }
 
 /// A name with no room for a number, taken in "Set aside" already: the file cannot be moved, which is said, and stays.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_file_whose_name_is_too_long_to_be_numbered_stays() {
     let scratch = Scratch::new("several-long-name");

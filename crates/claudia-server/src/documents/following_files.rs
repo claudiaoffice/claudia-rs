@@ -8,7 +8,7 @@ use claudia_core::storage::Store;
 use tokio::sync::{oneshot, watch};
 
 use super::first_replica::NotHere;
-use super::{Documents, HostState, wait_for_the_end};
+use super::{Documents, HostState, blocking, wait_for_the_end};
 use crate::Error;
 use crate::host::WindowRequest;
 use crate::program::{DocumentId, FileNow};
@@ -61,10 +61,7 @@ where
     pub async fn look_again(&self) -> Result<(), Error> {
         let _one_at_a_time = self.looking.lock().await;
         let data = Arc::clone(&self.data);
-        match tokio::task::spawn_blocking(move || data.look()).await {
-            Ok(looked) => looked?,
-            Err(error) => std::panic::resume_unwind(error.into_panic()),
-        }
+        blocking(move || data.look()).await?;
         let deadline = tokio::time::Instant::now() + ANSWERED_WITHIN;
         for asked in self.follow() {
             let Ok(answer) = tokio::time::timeout_at(deadline, asked.answered).await else {

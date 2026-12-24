@@ -125,6 +125,14 @@ impl HostState {
     }
 }
 
+/// What `work` gives, on a thread for blocking work: a long file is read, or a slow folder changed.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(done) => done,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
+}
+
 /// Completes once the document host `state` watches has ended, with how it ended.
 async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
     match state.wait_for(|state| *state != HostState::Running).await {
@@ -415,10 +423,7 @@ where
             return Ok(());
         }
         let data = Arc::clone(&self.data);
-        match tokio::task::spawn_blocking(move || data.look_for(id)).await {
-            Ok(looked) => looked,
-            Err(error) => std::panic::resume_unwind(error.into_panic()),
-        }
+        blocking(move || data.look_for(id)).await
     }
 
     /// The windows' channel of the document host of `id`, started if none is running and the document is in the working
