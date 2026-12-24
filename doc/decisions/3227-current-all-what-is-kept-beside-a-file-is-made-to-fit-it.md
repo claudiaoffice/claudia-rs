@@ -31,3 +31,5 @@ device's alone in a document (D3082) and one opening runs at a time, so an earli
 releases of a claim every device counts the same one (D3070). *Limit:* a file replaced by another device's copy that has
 `last_step` but lacks another step this device had is not noticed while claudia does not run; matters before locks are pruned
 between devices (`doc/open-points.md`). Follows `doc/notes/e18-13-architecture.md`, agreed by the owner on 2026-12-23.
+
+Amended by D3228 (Taiga #1211, 2026-12-24): `file.toml` keeps `last_lock`, the last lock entry, beside `last_step`.

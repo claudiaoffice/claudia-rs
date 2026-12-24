@@ -26,6 +26,7 @@ pub use command_line::CommandLine;
 pub use data_folder::DataFolder;
 pub(crate) use data_folder::NewDocument;
 pub use document_folder::DocumentFolder;
+pub(crate) use document_folder::LastEntries;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};

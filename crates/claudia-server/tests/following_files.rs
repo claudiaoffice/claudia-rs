@@ -79,6 +79,20 @@ async fn why_let_go(window: &mut AttachedWindow) -> WindowGone {
     window.why_gone().await
 }
 
+/// Completes once `window` is told that the device is apart, or was as it attached.
+async fn apart(window: &mut AttachedWindow) {
+    if window.welcome().apart {
+        return;
+    }
+    let told = async {
+        while !matches!(
+            window.next_event().await.unwrap(),
+            WindowEvent::Connected { apart: true, .. }
+        ) {}
+    };
+    tokio::time::timeout(Duration::from_secs(5), told).await.unwrap();
+}
+
 fn working(data: &Path) -> PathBuf {
     data.join("Claudia")
 }
@@ -116,15 +130,7 @@ async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_histo
     let mut window = ben.attach_window(id).await.unwrap();
     assert!(window.history_lines(10).await.unwrap().len() >= 2);
     // Somebody may go on writing in the original: Ben is on a branch of his own until he meets another device (D3226).
-    if !window.welcome().apart {
-        let apart = async {
-            while !matches!(
-                window.next_event().await.unwrap(),
-                WindowEvent::Connected { apart: true, .. }
-            ) {}
-        };
-        tokio::time::timeout(Duration::from_secs(5), apart).await.unwrap();
-    }
+    apart(&mut window).await;
     ben.stop().await;
 }
 
@@ -324,6 +330,42 @@ async fn a_file_replaced_by_one_that_looks_the_same_is_noticed() {
     ana.stop().await;
 }
 
+/// Ben's document has met other devices, and he puts a newer copy of Ana's in its place, made as she typed: that file came from
+/// elsewhere too, though it still has the last step Ben had. One he only opens again did not.
+#[tokio::test]
+async fn a_newer_copy_put_in_place_of_a_file_came_as_a_file_too() {
+    let scratch = Scratch::new("follow-newer-claims");
+    let (data, id) = anas(&scratch, "Hello").await;
+    let bens = scratch.path().join("ben");
+    let ben = started(&bens);
+    std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
+    looked(&ben).await;
+    ben.stop().await;
+    drop(ben);
+    let place = beside(&bens, id, "place.toml");
+    std::fs::write(&place, "format = 1\nbranch = \"main\"\nhas_met = true\n").unwrap();
+    for _ in 0..2 {
+        let ben = started(&bens);
+        assert_eq!(text_of(&ben, id).await, "Hello");
+        ben.stop().await;
+        drop(ben);
+        let kept = std::fs::read_to_string(&place).unwrap();
+        assert!(!kept.contains("came_as_a_file"), "{kept}");
+    }
+
+    let ana = started(&data);
+    let window = ana.attach_window(id).await.unwrap();
+    // Only her claim is new in the file: what she types is in no step yet.
+    type_at_the_head(&window, "Well. ").await;
+    std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
+    let ben = started(&bens);
+    assert_eq!(text_of(&ben, id).await, "Hello");
+    ben.stop().await;
+    let kept = std::fs::read_to_string(&place).unwrap();
+    assert!(kept.contains("came_as_a_file = true"), "{kept}");
+    ana.stop().await;
+}
+
 /// The files this device keeps beside the document `id` in the data folder `data`.
 fn beside(data: &Path, id: DocumentId, file: &str) -> PathBuf {
     data.join("documents").join(id.to_string()).join(file)
@@ -375,6 +417,65 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
         assert!(!place.contains("00000000000000ab"), "{place}");
         assert!(running || place.contains("has_met = true"), "{place}");
     }
+}
+
+/// Ben has read Ana's file, apart, and puts a newer copy of it in its place: he sees the newer text, not the one his own
+/// branch would have started from.
+#[tokio::test]
+async fn a_newer_copy_put_in_place_of_one_only_read_shows_the_newer_text() {
+    for running in [true, false] {
+        let scratch = Scratch::new(&format!("follow-newer-{running}"));
+        let (data, id) = anas(&scratch, "Hello").await;
+        let bens = scratch.path().join("ben");
+        let ben = started(&bens);
+        std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
+        looked(&ben).await;
+        apart(&mut ben.attach_window(id).await.unwrap()).await;
+        assert_eq!(text_of(&ben, id).await, "Hello");
+
+        let ana = started(&data);
+        type_at_the_head(&ana.attach_window(id).await.unwrap(), "Well. ").await;
+        ana.stop().await;
+        drop(ana);
+        let ben = if running {
+            std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
+            looked(&ben).await;
+            ben
+        } else {
+            ben.stop().await;
+            drop(ben);
+            std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
+            started(&bens)
+        };
+        assert_eq!(text_of(&ben, id).await, "Well. Hello", "running: {running}");
+        ben.stop().await;
+    }
+}
+
+/// Ben's copy was made while Ana typed: that it came as a file is kept until he meets another device, so that her claim is
+/// let go then, however often he opens it before (D3228).
+#[tokio::test]
+async fn that_a_document_came_as_a_file_is_kept_until_it_met_another_device() {
+    let scratch = Scratch::new("follow-came-as-file");
+    let data = scratch.path().join("ana");
+    let ana = started(&data);
+    let window = typed(&ana, "Hello").await;
+    let id = window.document();
+    let bens = scratch.path().join("ben");
+    let ben = started(&bens);
+    std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
+    looked(&ben).await;
+    assert_eq!(text_of(&ben, id).await, "", "Ana's unfinished words are not in it");
+    ben.stop().await;
+    drop(ben);
+    let ben = started(&bens);
+    apart(&mut ben.attach_window(id).await.unwrap()).await;
+    ben.stop().await;
+    let place = std::fs::read_to_string(beside(&bens, id, "place.toml")).unwrap();
+    assert!(place.contains("came_as_a_file = true"), "{place}");
+    ana.stop().await;
+    let place = std::fs::read_to_string(beside(&data, id, "place.toml")).unwrap_or_default();
+    assert!(!place.contains("came_as_a_file"), "{place}");
 }
 
 /// A document whose file could not be opened is opened once another file is there, without a restart.

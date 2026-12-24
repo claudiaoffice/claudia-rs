@@ -169,7 +169,7 @@ where
         output.connections.extend(resumed.connections);
         output.made.extend(resumed.made);
         host.list_steps();
-        host.keep_last_step();
+        host.keep_last_entries();
         Ok((host, output))
     }
 
@@ -376,7 +376,7 @@ where
             take_off_the_list(&mut self.folder);
         }
         // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks.
-        self.keep_last_step();
+        self.keep_last_entries();
         HostClosed {
             store_failed: self.write_failed,
             file: (self.file_state)(self.replica.store()),

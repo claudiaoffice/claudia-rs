@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod copied_while_typing;
 mod going_apart;
 mod meeting;
 mod pair;

@@ -13,6 +13,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - The documents follow the working folder while claudia runs (D3225, #1210): a file put there opens, one renamed stays the
   document, one taken out is no longer listed, and one replaced is opened again. Protocol 4: a window's document closes with
   4404 when its file is taken out, and with 4512 when it changed; a hello is refused with `restarted` while it still changes.
+- What is written in a copy of a file, in words somebody was typing in as it was made, shows on every device once the copy's
+  device met another (D3228, #1211).
 - A second `claudia` on the same working folder does not start (D3222).
 - A document fetched from another device gets an opening of its own from the start (D3220). Before, it wrote under the
   creator's opening until the next start, so that two different steps could get one id.
