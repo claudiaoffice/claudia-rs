@@ -23,7 +23,8 @@ three seconds while a person sees it. No service of the system that reports chan
   is not asked about. If the file is not as it was, the document host ends, its unfinished typing saved as after a crash, and the document is opened again from what is there. Its
   windows close with 4512 and connect again by themselves; until the file settled, they are refused with `restarted`, and other
   devices with "stopping", after which they dial again at once.
-- **A file renamed**, the same in all of the above under another name, needs not settle: its document opens again at once.
+- **A file renamed**, the same in all of the above under another name, needs not settle: its document opens again at once. Where the
+  system does not say which file it is, as on Windows, a copy that lay there at the look before is none, though it looks the same.
 - **A file taken out** is gone once no look has found it for a second, as a rename under way can hide it from one, and looks can
   follow each other closely. Only then is a copy of it that lies beside it taken for the document. Its windows
   close with 4404, which is final. For five seconds a window's hello for it is refused rather than fetching it from another
