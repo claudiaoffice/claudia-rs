@@ -8,7 +8,7 @@ use claudia_core::storage::Store;
 use tokio::sync::{oneshot, watch};
 
 use super::first_replica::NotHere;
-use super::{Documents, HostState, wait_for_the_end};
+use super::{Documents, HostState, blocking, wait_for_the_end};
 use crate::Error;
 use crate::host::WindowRequest;
 use crate::program::{DocumentId, FileNow};
@@ -23,7 +23,7 @@ const ANSWERED_WITHIN: Duration = Duration::from_millis(500);
 /// A document host asked whether its file is still as it left it.
 struct Asked {
     id: DocumentId,
-    /// The file asked about; `None` when it is gone.
+    /// The file asked about; `None` when it is gone, or none of several is in use.
     file: Option<FileNow>,
     answered: oneshot::Receiver<()>,
     state: watch::Receiver<HostState>,
@@ -61,10 +61,7 @@ where
     pub async fn look_again(&self) -> Result<(), Error> {
         let _one_at_a_time = self.looking.lock().await;
         let data = Arc::clone(&self.data);
-        match tokio::task::spawn_blocking(move || data.look()).await {
-            Ok(looked) => looked?,
-            Err(error) => std::panic::resume_unwind(error.into_panic()),
-        }
+        blocking(move || data.look()).await?;
         let deadline = tokio::time::Instant::now() + ANSWERED_WITHIN;
         for asked in self.follow() {
             let Ok(answer) = tokio::time::timeout_at(deadline, asked.answered).await else {
@@ -123,10 +120,20 @@ where
                     None | Some((_, HostState::FileChanged | HostState::OpenFailed(_))) => to_open.push(id),
                 }
             }
-            for (&id, document) in documents.iter().filter(|(id, _)| working.is_gone(**id)) {
+            for (&id, document) in documents.iter() {
+                let undecided = working.is_undecided(id);
+                if !undecided && !working.is_gone(id) {
+                    continue;
+                }
                 if let Some(host) = document.host.as_ref().filter(|host| host.state() == HostState::Running) {
                     let (answer, answered) = oneshot::channel();
                     let _ = host.windows.send(WindowRequest::CheckFile { file: None, answer });
+                    if undecided {
+                        // A first replica that waits takes only this for a file that came (D3229).
+                        let (answer, _) = oneshot::channel();
+                        let file = Some(working.path().to_owned());
+                        let _ = host.windows.send(WindowRequest::CheckFile { file, answer });
+                    }
                     asked.push(Asked {
                         id,
                         file: None,

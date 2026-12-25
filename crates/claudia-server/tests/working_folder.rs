@@ -213,14 +213,18 @@ async fn of_two_files_of_one_document_the_one_last_worked_on_is_taken() {
     std::fs::rename(working.join("Thesis.claudia"), working.join("B copy.claudia")).unwrap();
     data.document_ids().unwrap();
     assert_eq!(data.open_document(id).unwrap().file(), working.join("B copy.claudia"));
-    // Renamed as claudia does not run, neither is known as the one used: the first by name.
+    // Renamed as claudia does not run, neither is known as the one used: none is taken until the person has chosen (D3229).
     drop(data);
     std::fs::rename(working.join("B copy.claudia"), working.join("C copy.claudia")).unwrap();
     let data = DataFolder::lock(scratch.path()).unwrap();
-    assert_eq!(data.open_document(id).unwrap().file(), working.join("A copy.claudia"));
-    // Used now, so taken from now on.
+    assert_eq!(data.document_ids().unwrap(), []);
+    assert!(matches!(
+        data.open_document(id),
+        Err(claudia_server::Error::NoSuchDocument)
+    ));
+    // Alone, it needs no choice.
     drop(data);
-    std::fs::rename(working.join("C copy.claudia"), working.join("0 copy.claudia")).unwrap();
+    std::fs::remove_file(working.join("C copy.claudia")).unwrap();
     let data = DataFolder::lock(scratch.path()).unwrap();
     assert_eq!(data.open_document(id).unwrap().file(), working.join("A copy.claudia"));
 }

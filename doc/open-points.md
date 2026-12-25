@@ -43,6 +43,10 @@ brings the owner only the points that the story touches. Rules:
   for on 2026-12-18. *Matters when* the coding standards are next edited. (#1107)
 - **Protocol 3 leaves the web UI.** `base-session.ts` (about 1,600 lines) and what hangs on it go once no window needs them.
   *Matters when* computes and creates move to protocol 4, or are switched off in the web UI until then. (#1138)
+- **Only the files a person can open are offered.** When a document has several files, claudia tries the name and password
+  on each, and lists only those that open; the others stay in the working folder (the owner, 2026-12-24). If one opens,
+  there is no question; if none does, the usual message about name or password. All the tries count as one login. Drawn on
+  the page "Several files" of `design/connection-indicator.penpot`. *Matters when* passwords are checked, M9. (#1212)
 
 ## To decide with the first feature that needs it
 

@@ -29,4 +29,3 @@ architecture is `doc/notes/e18-13-architecture.md`, the decisions D3220–D3224.
 ## Until the next tasks
 
 - A window open on a document whose file is taken away says that there is no such document (#1213).
-- Of two files of one document only one is shown; the log says that there are two (#1212).

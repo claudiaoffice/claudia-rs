@@ -285,13 +285,16 @@ impl DataFolder {
     ///
     /// # Errors
     ///
-    /// When the working folder cannot be read; [`Error::FileChanging`] when a file of the document is there and does not
-    /// count yet; and when the file this device last worked on is there but cannot be read,
+    /// When the working folder cannot be read; [`Error::SeveralFiles`] when several files of the document are there and none is
+    /// in use; [`Error::FileChanging`] when a file of the document is there and does not count yet; and when the file this device last worked on is there but cannot be read,
     /// as one of a newer claudia: the document is not gone then.
     pub(crate) fn look_for(&self, id: DocumentId) -> Result<(), Error> {
         self.look()?;
         if self.has_document(id) {
             return Ok(());
+        }
+        if self.working.is_undecided(id) {
+            return Err(Error::SeveralFiles);
         }
         if self.working.is_coming(id) {
             return Err(Error::FileChanging);

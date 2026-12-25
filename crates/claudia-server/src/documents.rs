@@ -22,9 +22,12 @@ use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 mod creating;
 mod first_replica;
 mod following_files;
+mod several_files;
 
 use creating::{HostOpening, HostStart};
 use first_replica::NotHere;
+use several_files::FilesRead;
+pub use several_files::{ChoiceRefusal, DocumentFile};
 
 /// The random number drawn for a document once per run of the program, and kept nowhere: a connection's hello carries
 /// it (D3161).
@@ -62,6 +65,8 @@ pub struct Documents<S = JsonLinesStore> {
     starts: watch::Sender<()>,
     /// Held while the working folder is looked at and its documents follow it, one look at a time.
     looking: tokio::sync::Mutex<()>,
+    /// What was read from the files of documents with several (D3229).
+    files_read: Arc<FilesRead>,
     /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
     clock: WallClock,
     /// How long a window of a first replica waits for its welcome (Taiga #1062); `None` when a window's hello for a
@@ -120,6 +125,14 @@ impl HostState {
     }
 }
 
+/// What `work` gives, on a thread for blocking work: a long file is read, or a slow folder changed.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(done) => done,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
+}
+
 /// Completes once the document host `state` watches has ended, with how it ended.
 async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
     match state.wait_for(|state| *state != HostState::Running).await {
@@ -158,6 +171,7 @@ where
             opened: Mutex::new(Vec::new()),
             starts: watch::Sender::new(()),
             looking: tokio::sync::Mutex::new(()),
+            files_read: Arc::default(),
             first_replicas: None,
             clock: WallClock::SYSTEM,
         }
@@ -218,7 +232,7 @@ where
     ///
     /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
     /// the program restarts or the file changes; [`Error::FileChanging`] when its file has just changed, or is still being
-    /// written; [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
+    /// written; [`Error::SeveralFiles`] when it has several files and the person has chosen none (D3229); [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
     /// made; when these documents start first replicas, only once no connection caught up within the time they wait
     /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
     /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
@@ -308,6 +322,7 @@ where
 
     /// What the list of documents says of each (D3099), the one changed last first; `None` for a document that did not
     /// answer `within` that time, as one whose long file is still read, so that it holds up no other. A document that
+    /// with several files, none in use or the one in use not opening, says what its files do (D3229). Any other that
     /// could not be opened, whose store failed, or that has not come from another device yet, is left out. A document
     /// host that ended, as after a panic, is started again. Names are in it: never log it (coding standards §6).
     pub async fn overviews(&self, within: Duration) -> Vec<(DocumentId, Option<DocumentOverview>)> {
@@ -315,16 +330,20 @@ where
         let ids: Vec<_> = {
             let documents = self.documents();
             let opened = documents.iter().filter(|(_, document)| document.host.is_some());
-            opened.map(|(&id, _)| id).collect()
+            let decided = opened.filter(|(id, _)| !self.data.working().is_undecided(**id));
+            decided.map(|(&id, _)| id).collect()
         };
         // Every document is asked before the first answer is waited for.
         let mut asked = Vec::with_capacity(ids.len());
         let mut changing = Vec::new();
+        let mut by_their_files = self.data.working().undecided();
         for id in ids {
             match self.ask_overview(id).await {
                 Ok(answered) => asked.push((id, answered)),
                 // Its file is here: it stays listed, its name to come (D3225).
                 Err(Error::FileChanging) => changing.push((id, None)),
+                // The person can still go on with another of its files, if it has several (D3229).
+                Err(_) if self.data.working().files_of(id).len() > 1 => by_their_files.push(id),
                 Err(_) => {}
             }
         }
@@ -337,6 +356,7 @@ where
                 Err(_) => overviews.push((id, None)),
             }
         }
+        overviews.extend(self.overviews_of_files(by_their_files, deadline).await);
         // By id where two changed in the same second, so that the list does not jump.
         overviews.sort_by_key(|(id, overview)| (std::cmp::Reverse(overview.as_ref().map(|known| known.changed)), *id));
         overviews
@@ -403,10 +423,7 @@ where
             return Ok(());
         }
         let data = Arc::clone(&self.data);
-        match tokio::task::spawn_blocking(move || data.look_for(id)).await {
-            Ok(looked) => looked,
-            Err(error) => std::panic::resume_unwind(error.into_panic()),
-        }
+        blocking(move || data.look_for(id)).await
     }
 
     /// The windows' channel of the document host of `id`, started if none is running and the document is in the working
@@ -433,6 +450,9 @@ where
                 HostState::OpenFailed(_) if self.has_another_file(id) => {}
                 refused => return Err(refused.refusal().unwrap_or(Error::DocumentHostEnded)),
             }
+        }
+        if self.data.working().is_undecided(id) {
+            return Err(Error::SeveralFiles);
         }
         // Checked before anything is made: opening the folder of an id with no document would make one.
         if matches!(not_here, NotHere::FirstReplica) && !self.data.has_document(id) {

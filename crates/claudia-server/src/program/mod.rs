@@ -31,7 +31,7 @@ pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 pub use settings::Settings;
-pub(crate) use working_folder::FileNow;
+pub(crate) use working_folder::{FileNow, FileOfDocument, SET_ASIDE};
 
 use crate::Error;
 use crate::connection::Connections;

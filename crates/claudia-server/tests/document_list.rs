@@ -81,14 +81,17 @@ async fn a_document_that_cannot_be_opened_is_left_out_and_the_others_are_listed(
         .replace("0000000000000009", "00000000000000aa");
     std::fs::write(working.join("Damaged.claudia"), other).unwrap();
     let (address, _stop) = serve(scratch.path()).await;
-    let listed = list(&address).await;
-    let ids: Vec<_> = listed["documents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|one| &one["id"])
-        .collect();
-    assert_eq!(ids, [&json!(LETTER)]);
+    // Also once it is known that it cannot be.
+    for _ in 0..2 {
+        let listed = list(&address).await;
+        let ids: Vec<_> = listed["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| &one["id"])
+            .collect();
+        assert_eq!(ids, [&json!(LETTER)]);
+    }
 }
 
 #[tokio::test]

@@ -12,6 +12,7 @@ mod error;
 mod guard;
 mod index;
 mod json_lines;
+mod reading;
 mod record;
 mod session;
 
@@ -24,6 +25,7 @@ use claudia_core::replication::Dot;
 pub use error::Error;
 pub(crate) use error::io_error;
 pub use json_lines::{FileState, JsonLinesStore};
+pub use reading::read;
 pub use record::FORMAT as FILE_FORMAT;
 
 /// Whether the file at `file` ends with a whole line. One that does not was cut short by a crash, or is still being

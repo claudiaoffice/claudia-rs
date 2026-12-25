@@ -11,6 +11,8 @@ mod compaction;
 mod crashes;
 #[path = "json_lines_store/one_file.rs"]
 mod one_file;
+#[path = "json_lines_store/reading.rs"]
+mod reading;
 #[path = "json_lines_store/session.rs"]
 mod session;
 
