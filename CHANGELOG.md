@@ -19,6 +19,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   (D3229, #1212). HTTP: `GET /api/docs/{id}/files` names its files; `POST` there, with `open` and `set_aside`, goes on with one
   and moves the others to the folder `Set aside`; a refusal is 409 with an `error`. Protocol 4: a hello is refused with
   `restarted` until then.
+- A window says when the file of its document is deleted or replaced, and stops (D3230, #1213). Protocol 4: the new close code
+  4514, final, when another file is in place of the document's; 4512 now only when it was renamed.
 - A second `claudia` on the same working folder does not start (D3222).
 - A document fetched from another device gets an opening of its own from the start (D3220). Before, it wrote under the
   creator's opening until the next start, so that two different steps could get one id.

@@ -29,9 +29,3 @@ Task #1210 of E18.13. The architecture is `doc/notes/e18-13-architecture.md`, th
 - `is_there` and `file_now`: a file that is missing is also found changed, or fails to open, and is waited for either way.
 - `WorkingFolder::look` and `see`: whether the log says that a document has two files, or that a file cannot be read.
 - `close`: a program that stops ends a document host whose file changed one way or the other; nothing asks how.
-
-## Until the next tasks
-
-- On Windows, a file replaced by another between two looks can go unnoticed while its document is open, as the system's way to tell
-  two files apart is not in the standard library (`doc/open-points.md`, #1213).
-- A window whose file is taken away says only that there is no such document (#1213).

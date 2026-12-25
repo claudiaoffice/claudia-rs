@@ -11,7 +11,7 @@ function device() {
   const sockets: ScriptedSocket[] = []
   const welcomes: Welcome[] = []
   const time = new ManualTime()
-  const state: DeviceLinkState = reactive({ status: 'connecting', error: '' })
+  const state: DeviceLinkState = reactive({ status: 'connecting', error: '', fileLost: null })
   const link = new DeviceLink(
     state,
     () => {
@@ -40,7 +40,7 @@ describe('reconnecting a window to its device', () => {
     const opening = d.link.open()
     await d.welcome()
     await opening
-    expect(d.state).toEqual({ status: 'open', error: '' })
+    expect(d.state).toEqual({ status: 'open', error: '', fileLost: null })
     expect(d.welcomes).toEqual([WELCOME])
     expect(d.link.socket).not.toBeNull()
   })
@@ -64,7 +64,7 @@ describe('reconnecting a window to its device', () => {
     d.sockets[0]!.open()
     d.sockets[0]!.refuse(1, 'not_found', 'There is no such document.')
     await expect(opening).rejects.toMatchObject({ code: 'not_found' })
-    expect(d.state).toEqual({ status: 'closed', error: 'There is no such document.' })
+    expect(d.state).toEqual({ status: 'closed', error: 'There is no such document.', fileLost: null })
   })
 
   it('[must not break: E18.2] connects again by itself when the device is gone and back, waiting 0.25 s, 0.5 s, then every second', async () => {
@@ -84,7 +84,7 @@ describe('reconnecting a window to its device', () => {
     await d.welcome() // started again
     // each attempt gives its socket 5 s to open, and once it opened a second to be welcomed; between them the waits
     expect(d.time.asked).toEqual([5000, 1000, 250, 5000, 500, 5000, 1000, 5000, 1000])
-    expect(d.state).toEqual({ status: 'open', error: '' })
+    expect(d.state).toEqual({ status: 'open', error: '', fileLost: null })
     expect(d.welcomes).toHaveLength(2)
   })
 
@@ -117,13 +117,13 @@ describe('reconnecting a window to its device', () => {
   })
 
   it('stops at a close that will not change by itself, saying why', async () => {
-    for (const code of [4400, 4401, 4403, 4404, 4408, 4426, 4513, 1013]) {
+    for (const code of [4400, 4401, 4403, 4404, 4408, 4426, 4513, 4514, 1013]) {
       const d = device()
       const opening = d.link.open()
       await d.welcome()
       await opening
       d.sockets[0]!.drop(code)
-      expect(d.state).toEqual({ status: 'closed', error: closeWords(code) })
+      expect(d.state).toMatchObject({ status: 'closed', error: closeWords(code) })
     }
   })
 
@@ -137,7 +137,7 @@ describe('reconnecting a window to its device', () => {
     d.sockets[1]!.open()
     d.sockets[1]!.refuse(1, 'not_found', 'There is no such document.')
     await flush()
-    expect(d.state).toEqual({ status: 'closed', error: 'There is no such document.' })
+    expect(d.state).toEqual({ status: 'closed', error: 'There is no such document.', fileLost: 'gone' })
     expect(d.sockets[1]!.closedWith).toBe(1000) // the refused socket is not left open
   })
 
@@ -150,7 +150,7 @@ describe('reconnecting a window to its device', () => {
     await d.time.pass(250)
     d.sockets[1]!.drop(4404)
     await flush()
-    expect(d.state).toEqual({ status: 'closed', error: closeWords(4404) })
+    expect(d.state).toEqual({ status: 'closed', error: closeWords(4404), fileLost: 'gone' })
   })
 
   it('is closed, and does not come back, when the window closes it', async () => {
@@ -205,7 +205,7 @@ describe('reconnecting a window to its device', () => {
     d.sockets[1]!.open()
     d.sockets[1]!.refuse(1, 'held', 'This document cannot be opened right now.')
     await flush()
-    expect(d.state).toEqual({ status: 'closed', error: 'This document cannot be opened right now.' })
+    expect(d.state).toEqual({ status: 'closed', error: 'This document cannot be opened right now.', fileLost: null })
   })
 
   it('connects again after a 1000 it did not ask for, and after 1011 (a window that fell behind)', async () => {

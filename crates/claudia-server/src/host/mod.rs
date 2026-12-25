@@ -417,6 +417,10 @@ where
     let (end, why) = match (closed.file, file_left) {
         (FileState::Failed, _) => (HostEnd::StoreFailed, WindowGone::Refused),
         (_, Some(why)) => (HostEnd::FileChanged, why),
+        (FileState::Changed, None) if closed.store_failed && closed.file_replaced => {
+            (HostEnd::FileChanged, WindowGone::FileReplaced)
+        }
+        // Gone, or only renamed: a look finds out, and the windows ask again until then.
         (FileState::Changed, None) if closed.store_failed => (HostEnd::FileChanged, WindowGone::HostEnded),
         _ if closed.store_failed => (HostEnd::StoreFailed, WindowGone::Refused),
         _ => (HostEnd::Closed, WindowGone::Stopping),
@@ -532,11 +536,10 @@ where
                 Some(path) if self.host.has_its_file_at(&path) => {
                     let _ = answer.send(());
                 }
-                // They connect again by themselves, to the document opened again.
-                Some(_) => self.file_left = Some(WindowGone::HostEnded),
+                Some(path) => self.file_left = Some(self.host.why_its_file_left(Some(&path))),
                 // Asked before a first replica made its file, or put back since.
                 None if self.host.has_its_file() => {}
-                None => self.file_left = Some(WindowGone::FileGone),
+                None => self.file_left = Some(self.host.why_its_file_left(None)),
             },
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.

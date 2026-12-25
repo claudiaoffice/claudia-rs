@@ -494,6 +494,14 @@ export interface ProposalsSession {
   reject(id: string): Promise<boolean> | undefined
 }
 
+/** What a person can still do when their document's file was deleted or replaced while it was open (D3230). */
+export interface LostFileActions {
+  /** All of the text the window shows, a line for each paragraph: it may be the last copy there is. */
+  text(): string
+  /** Go on with the file that is there now; does nothing unless the file was replaced. */
+  openNew(): void
+}
+
 /** The session of a document window, whatever the app: what its frame, its panel and its dialogs use. */
 export interface DocumentWindowSession
   extends WindowBasics, HistorySession, RedactionSession, ThingsSession, FontsSession, FilesSession, ScrapbookSession, HelpSession, PeopleSession {
@@ -503,6 +511,8 @@ export interface DocumentWindowSession
   readonly builtActions?: ReadonlySet<string>
   /** Say that what the person asked for is not in this build yet. */
   notBuilt?(): void
+  /** Absent where a document's file is not the person's own to delete, as on a server. */
+  readonly lostFile?: LostFileActions
 }
 
 /** The session of a composes window: a document window's, and what its text, its panels and its dialogs use. */

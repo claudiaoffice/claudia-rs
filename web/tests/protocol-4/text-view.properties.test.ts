@@ -81,7 +81,7 @@ type State = TextViewState & PeopleState & DeviceLinkState
 class Harness {
   readonly socket = new ScriptedSocket()
   readonly device = new ModelDevice(' Hello world')
-  readonly state: State = reactive({ ...emptyTextView(), ...emptyPeople(), status: 'open', error: '' })
+  readonly state: State = reactive({ ...emptyTextView(), ...emptyPeople(), status: 'open', error: '', fileLost: null })
   readonly view = new TextView(this.state)
   private answered = 1
 

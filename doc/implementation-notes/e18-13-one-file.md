@@ -25,7 +25,3 @@ architecture is `doc/notes/e18-13-architecture.md`, the decisions D3220–D3224.
 - In `remove_folder` and `WorkingFolder::look`: they change only whether a line is written to the log.
 - Windows' `leads_to` in `claudia-document-file/src/durable.rs`: not built on Linux, where the run was.
 - `windows_channel`: looking at the folder once more than needed changes nothing for a document that is here.
-
-## Until the next tasks
-
-- A window open on a document whose file is taken away says that there is no such document (#1213).

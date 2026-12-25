@@ -74,15 +74,16 @@ brings the owner only the points that the story touches. Rules:
   a new step to undo. *Matters when* undo becomes a story. (#1091)
 - **Files are written safely by two copies of the same code**, in `claudia-document-file` and `claudia-server`. *Matters when*
   how files are written safely changes next: #1209 touched both, and left them as two. (#1097)
-- **A file replaced on Windows can go unnoticed.** Before each write the store checks a claudia file's length and its end
-  everywhere, but only on Linux and macOS that it is still the same file. *Matters when* #1213 tells a person that the file of
-  an open document was replaced. (#1209)
+- **A window that comes back by itself does not say that the file was replaced.** When a file is replaced while claudia is
+  stopped, or deleted and replaced within about two seconds while the person types, the open window shows the new file without
+  a word. The window could compare what it had with what it is welcomed with. *Matters when* people put backups back while
+  documents are open. (#1213)
 - **A file replaced by another device's copy can hide a missing step.** claudia keeps the last step it had, and notices a file that
   lacks it, but not one that has it and lacks another. *Matters when* locks are pruned between devices, which trusts what each
   device said it has. (#1210)
 - **A newer copy put in place of a file while its document has unfinished typing can hold somebody's words.** claudia cannot tell
-  it from a crash then. A claim in it holds until who made it lets go. *Matters when* #1213 closes a document whose file was
-  replaced. (#1211)
+  it from a crash then. A claim in it holds until who made it lets go. *Matters when* two people exchange files rather than
+  connect their devices. (#1211)
 - **A copy that stalls for more than ten seconds within a line is opened as it is**, and typing in it then cuts off its last,
   unfinished line. *Matters when* people copy long documents over slow networks. (#1210)
 - **Five coding standards are not checked automatically yet** (`doc/coding-standards.md`, status Planned): no names or text in

@@ -24,7 +24,7 @@ use claudia_core::replication::Dot;
 
 pub use error::Error;
 pub(crate) use error::io_error;
-pub use json_lines::{FileState, JsonLinesStore};
+pub use json_lines::{FileAt, FileState, JsonLinesStore};
 pub use reading::read;
 pub use record::FORMAT as FILE_FORMAT;
 

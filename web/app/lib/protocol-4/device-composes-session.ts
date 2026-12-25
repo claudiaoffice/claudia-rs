@@ -7,7 +7,7 @@ import { languageNow, onLanguageChange, translate as t } from '../i18n'
 import { lookOnlyWords } from '../fits/conditions'
 import type { Pos } from '../paragraphs'
 import type { StyleView } from '../style-css'
-import type { AccountActions, ComposesWindowSession } from '../window-session'
+import type { AccountActions, ComposesWindowSession, LostFileActions } from '../window-session'
 import type { Notice, NoticeAction, TextState } from '../window-state'
 import { BODY_TEXT, composesWindowState } from './composes-window-state'
 import { BUILT_ACTIONS, NotBuiltSession } from './not-built'
@@ -54,6 +54,7 @@ function initialState(): ComposesWindowState {
     app: 'composes',
     status: 'connecting',
     error: '',
+    fileLost: null,
     doc: '',
     name: '',
     me: null,
@@ -78,6 +79,12 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
   readonly builtActions = BUILT_ACTIONS
   readonly fonts = null // the text is drawn with the page's own fonts
   readonly account: AccountActions
+  readonly lostFile: LostFileActions = {
+    text: () => this.text.allDrawn().map((p) => p.characters.map((c) => c.ch).join('')).join('\n'),
+    openNew: () => {
+      if (this.link.openNewFile()) this.text.dropUnanswered() // typed into the file that is gone, not into this one
+    },
+  }
   private text: TextView
   private places = new ParagraphPlaces()
   private notices = 0

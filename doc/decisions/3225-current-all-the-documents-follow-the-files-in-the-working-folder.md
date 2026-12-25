@@ -42,7 +42,7 @@ When the folder cannot be read, every document stays as it is.
 restart. Nothing was written then, so the reason for D3093, a failed line the system may still hold, does not apply. A flush
 that failed still closes the document until the restart, whatever else happened to the file. *Why looking, not a service that
 reports changes:* those differ on each system, miss changes on network drives, and a look would still be needed after them.
-What a window says when its file is gone or was replaced is #1213; until then it is what any window of a document that is not
-here says. The store's check leaves a moment before each write in which the file can still change (D3223). Second opinion
+What a window says when its file is gone or was replaced is D3230, which amends this: the windows of a changed file close with
+4514 and do not connect again by themselves. The store's check leaves a moment before each write in which the file can still change (D3223). Second opinion
 (Fable), taken in: a stalled copy, a window that would fetch back what was taken out, and diallers waiting 30 s after a rename.
 Follows `doc/notes/e18-13-architecture.md`, agreed by the owner on 2026-12-23.
