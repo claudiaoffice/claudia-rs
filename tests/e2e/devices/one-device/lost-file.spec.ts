@@ -16,6 +16,12 @@ const screen = (window: HarnessWindow) => window.page.getByRole('alertdialog')
 const button = (window: HarnessWindow, name: string) => screen(window).getByRole('button', { name, exact: true })
 const file = (device: HarnessDevice, name = 'Thesis.claudia') => join(device.workingFolder, name)
 
+/** Puts the file `other` in place of `open`, as a person does: Windows lets nobody move a file over one that is open. */
+function putInPlaceOf(open: string, other: string): void {
+  rmSync(open)
+  renameSync(other, open)
+}
+
 /** Types `words` at the end of the text, and waits until the device keeps `whole`. */
 async function type(device: HarnessDevice, window: HarnessWindow, words: string, whole: string): Promise<void> {
   const doc = await shownDocument(window)
@@ -79,7 +85,7 @@ test('[must not break: E18.13] The file is replaced while Ana has it open', asyn
   copyFileSync(file(ana), backup)
   await type(ana, window, ' world', 'Hello world')
   const put = readFileSync(backup)
-  renameSync(backup, file(ana))
+  putInPlaceOf(file(ana), backup)
   await expect(screen(window)).toContainText('The file of “Thesis” was replaced', { timeout: FOLLOWED_MS })
   await takesNoTyping(window, 'Hello world')
   expect(readFileSync(file(ana)).equals(put)).toBe(true)
@@ -96,7 +102,7 @@ test("Another document's file is put in its place", async ({ devices, openWindow
   await other.page.close()
   const window = await open(ana, openWindow, 'Thesis', 'Hello world')
   const asked = window.page.waitForResponse((answer) => answer.url().endsWith('/files'), { timeout: FOLLOWED_MS })
-  renameSync(file(ana, 'Notes.claudia'), file(ana))
+  putInPlaceOf(file(ana), file(ana, 'Notes.claudia'))
   await expect(screen(window)).toContainText('The file of “Thesis” was replaced', { timeout: FOLLOWED_MS })
   await (await asked).finished()
   await expect(button(window, 'Copy the text')).toBeVisible()
