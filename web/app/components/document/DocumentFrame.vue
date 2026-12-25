@@ -16,6 +16,7 @@ import { actionShortcuts, chordLabel, installWindowShortcuts, regionShortcuts, t
 import { createShellBridge } from '~/lib/shell-bridge'
 import type { AnySession } from '~/lib/open'
 import { openedFromDocument } from '~/lib/switch-session'
+import { labelOf } from '~/lib/document-choice'
 import { useNoticeSaid } from '~/lib/notice-said'
 import type { ScrapbookHost, ScrapbookPin } from '~/lib/scrapbook'
 import { panels } from '~/lib/floating-panels'
@@ -44,6 +45,8 @@ const props = withDefaults(
 const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }]; saved: []; editStyle: [style: string] }>()
 
 const state = props.session.state
+/** The device or server the document is on, for what is asked over HTTP. */
+const origin = computed(() => `${location.protocol}//${state.host || location.host}`)
 const panelOpen = ref(true)
 const dialog = ref<FrameDialog | null>(null)
 const panel = ref<{
@@ -348,7 +351,16 @@ const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('Th
       </div>
     </div>
 
-    <div v-if="state.status === 'closed'" class="gone" role="alertdialog" aria-modal="true" aria-labelledby="gone-title" aria-describedby="gone-said">
+    <LostFileScreen
+      v-if="state.status === 'closed' && state.fileLost && session.lostFile"
+      :why="state.fileLost"
+      :name="labelOf({ id: state.doc, name: state.name })"
+      :doc="state.doc"
+      :origin="origin"
+      :lost-file="session.lostFile"
+      @leave="emit('leave')"
+    />
+    <div v-else-if="state.status === 'closed'" class="gone" role="alertdialog" aria-modal="true" aria-labelledby="gone-title" aria-describedby="gone-said">
       <div>
         <h2 id="gone-title">{{ t('You are not connected any more') }}</h2>
         <p id="gone-said">{{ state.error || t('The connection was closed.') }}</p>

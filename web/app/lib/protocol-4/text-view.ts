@@ -83,6 +83,8 @@ export class TextView {
   private lookWanted = false
   private moves = 0
   private selectionShown = false
+  /** What was drawn as an edit was lost with its socket, until the text is loaded again. */
+  private drawnAtLoss: DrawnParagraph[] | null = null
 
   private sleep: Sleep
   private renames: RenameListener | undefined
@@ -230,6 +232,7 @@ export class TextView {
     this.windowText = paragraphsOf(answer.paragraphs)
     this.windowCharacters = charactersOf(this.windowText)
     this.outOfStep = false
+    this.drawnAtLoss = null
     this.findPlaces()
     this.state.textReady = true
     this.redraw()
@@ -381,6 +384,7 @@ export class TextView {
     this.applyWaitingEvents(null)
     this.sent = null
     const code = error instanceof Refused ? error.code : 'internal'
+    if (code !== 'locked') this.drawnAtLoss ??= this.state.paragraphs
     if (code === 'closed') {
       // Whether the device took it is not known: the next welcome's text shows. What was not sent yet stays.
       if (this.keepUnsent(edit)) this.state.note = { kind: 'dropped' }
@@ -466,7 +470,13 @@ export class TextView {
     return this.queue.length < before
   }
 
-  private dropUnanswered() {
+  /** All of the text as the person last saw it, what they typed last included: the window may hold the last copy (D3230). */
+  allDrawn(): DrawnParagraph[] {
+    return this.drawnAtLoss ?? this.state.paragraphs
+  }
+
+  /** Forgets the edits not answered: they are neither sent nor drawn any more. */
+  dropUnanswered(): void {
     this.queue = []
     this.sent = null
     this.waitingEvents = []
