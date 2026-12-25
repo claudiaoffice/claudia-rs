@@ -46,3 +46,5 @@ Amended and agreed by the owner on 2026-12-19 (decisions review): the row for 44
 
 Extended by D3225 (Taiga #1210, 2026-12-23): a window open on a document closes with 4404 when its file is taken out of the working
 folder, and with 4512 when the file was changed or renamed; a hello is refused with `restarted` while the file still changes.
+
+Extended by D3230 (Taiga #1213, 2026-12-25): 4514, final, when another file is in place of the document's.

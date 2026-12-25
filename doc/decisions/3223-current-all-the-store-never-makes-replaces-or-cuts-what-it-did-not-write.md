@@ -21,6 +21,6 @@ A person can touch a claudia file at any time, so the store (`JsonLinesStore`) t
 - **Compacting** a file (D3087) keeps who may read it, and replaces the file a link leads to, not the link.
 
 **Notes.** The check leaves a moment in which a file can still change before the write; what is written then can be lost with
-the file. On Windows the standard library does not tell whether a name leads to the same file, so a file replaced by one of the
-same length and ending goes unnoticed there. What a window says when the file of an open document goes away is Taiga #1213's.
+the file. Amended by D3230: Windows is asked too whether the name still leads to the same file, and a window says when the file of
+its document goes away.
 Agreed by the owner with `doc/notes/e18-13-architecture.md` on 2026-12-23.
