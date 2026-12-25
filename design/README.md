@@ -86,7 +86,8 @@ Pages:
 ### Epic E18: connection-indicator.penpot
 
 `connection-indicator.penpot` holds the connection indicator in the top bar and the panel it opens (E18.3, Taiga task
-1224), and the dialog for several files of one document (E18.13, Taiga task 1212), made of the same tokens and text
+1224), the dialog for several files of one document (E18.13, Taiga task 1212), and the screen for an open document whose file
+is deleted or replaced (E18.13, Taiga task 1213), made of the same tokens and text
 styles as `claudia.penpot`. It opens in the colour of composes. Built from `generator/` by
 `CHROME_PATH=<a Chromium> node build-connection.mjs out/connection-indicator.penpot`, after `npm ci` there and in
 `web/`; it needs no running web app. This file is not hand-corrected yet, so it can simply be built again.
@@ -95,6 +96,7 @@ Pages:
 
 - **Connection indicator**: writing together, a short dropout, apart for longer, nobody else has it yet.
 - **Components**: the indicator, a person, a device, the offline devices (folded, open), the bar "Not connected".
+- **Lost file**: the file of an open document deleted, replaced by another file of it, and replaced by another document's.
 
 ### Sharing: sharing.penpot
 

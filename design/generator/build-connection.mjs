@@ -1,5 +1,6 @@
 // Builds connection-indicator.penpot, the designs of epic E18: the connection indicator and its panel (E18.3), and the
-// dialog for several files of one document (E18.13). What is new is built last, as ids come from the order.
+// dialog for several files of one document and the screen for a file that went away (E18.13). What is new is built last, as
+// ids come from the order.
 //
 //   CHROME_PATH=<a Chromium> node build-connection.mjs out/connection-indicator.penpot
 //
@@ -15,6 +16,7 @@ import { buildLibrary } from './src/library.mjs'
 import { buildConnectionLibrary, connectionBoard } from './src/connection.mjs'
 import { buildDialogLibrary } from './src/dialogs.mjs'
 import { buildConflictLibrary, conflictBoard } from './src/conflict.mjs'
+import { lostFileBoard } from './src/lost-file.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '../..')
@@ -45,6 +47,7 @@ const dialogs = buildDialogLibrary(lib)
 const files = buildConflictLibrary(lib, dialogs)
 pages['Several files'] = [conflictBoard(lib, dialogs, files)]
 pages['Several files · Components'] = [files.way, files.radio, files.file, files.document, files.bin, dialogs.grip, dialogs.select, lib.button, lib.field, lib.search, lib.rowAction, lib.glyph, lib.summary]
+pages['Lost file'] = [lostFileBoard(lib, parts)]
 for (const nodes of Object.values(pages)) {
   let y = 0
   for (const n of nodes) y += (await layout(n, 0, y)).h + 48
