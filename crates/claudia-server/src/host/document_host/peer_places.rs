@@ -350,6 +350,11 @@ where
             .all(|dot| here.contains(dot))
     }
 
+    /// Whether `opening` is present: its latest presence is kept.
+    pub(super) fn is_present(&self, opening: OpeningId) -> bool {
+        self.places.presences.contains_key(&opening)
+    }
+
     /// The name the presence of `opening` gives its author; `None` when it is not known here or empty.
     pub(super) fn peer_name_of(&self, opening: OpeningId) -> Option<String> {
         let read = self.places.presences.get(&opening)?.read.as_ref()?;

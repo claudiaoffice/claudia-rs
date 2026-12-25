@@ -1,8 +1,14 @@
 //! What the front page's list says of a document (D3099).
 
+use std::path::Path;
+
+use claudia_core::replication::{AllowAll, OpeningId, Replica};
 use claudia_core::storage::Store;
 
 use super::DocumentHost;
+use super::creating::name_in;
+use crate::Error;
+use crate::program::DocumentId;
 
 /// What the list of documents says of one.
 #[derive(Clone, PartialEq, Eq)]
@@ -31,11 +37,36 @@ where
 {
     /// The document as the list of documents shows it now.
     pub(crate) fn overview(&self) -> DocumentOverview {
-        let steps = self.replica.history().steps();
         DocumentOverview {
-            name: self.document_name().map(str::to_owned),
-            changed: steps.iter().map(|step| step.time).max().unwrap_or_default(),
             windows: self.windows.len(),
+            ..overview_of(&self.replica)
         }
     }
+}
+
+/// The document in `replica` as the list of documents shows it, with no window on it.
+fn overview_of<S: Store>(replica: &Replica<S>) -> DocumentOverview {
+    let steps = replica.history().steps();
+    DocumentOverview {
+        name: name_in(replica).map(str::to_owned),
+        changed: steps.iter().map(|step| step.time).max().unwrap_or_default(),
+        windows: 0,
+    }
+}
+
+/// The document `id` as the claudia file at `file` has it, read whole as a document host would open it, but with no trace
+/// (D3229).
+///
+/// # Errors
+///
+/// When the file cannot be read, is damaged, or holds another document.
+pub(crate) fn read_overview(id: DocumentId, file: &Path) -> Result<DocumentOverview, Error> {
+    let store = claudia_document_file::read(file).map_err(|error| Error::Document(Box::new(error)))?;
+    // It makes no step, so which opening it is does not matter.
+    let replica =
+        Replica::open(OpeningId::from_random(0), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))?;
+    if replica.history().creating_step() != Some(id.creating_step()) {
+        return Err(Error::OtherDocument);
+    }
+    Ok(overview_of(&replica))
 }

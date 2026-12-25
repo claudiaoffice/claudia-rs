@@ -83,10 +83,11 @@ Pages:
 - **Fonts · Components**: Fonts / Status, May go, Verdict, Radio, Font notice, Design status, and the Button, Field,
   Icon, Grip, Dialog header, Check box and Input of the main file's library that the screens use.
 
-### Connection indicator: connection-indicator.penpot
+### Epic E18: connection-indicator.penpot
 
 `connection-indicator.penpot` holds the connection indicator in the top bar and the panel it opens (E18.3, Taiga task
-1224), made of the same tokens and text styles as `claudia.penpot`. Built from `generator/` by
+1224), and the dialog for several files of one document (E18.13, Taiga task 1212), made of the same tokens and text
+styles as `claudia.penpot`. It opens in the colour of composes. Built from `generator/` by
 `CHROME_PATH=<a Chromium> node build-connection.mjs out/connection-indicator.penpot`, after `npm ci` there and in
 `web/`; it needs no running web app. This file is not hand-corrected yet, so it can simply be built again.
 
@@ -112,3 +113,7 @@ Pages:
 - **Mock 5 · Places on the front page**: one's own address, the places, name and address of a place, removing it, and
   when it can't be reached or a different device answers.
 - **Components**: the button, the app icons, the line icons and the wordmark that the mocks use.
+- **Several files**: opening a document that has two files, once merging is built and until then; ten files, none used
+  yet; ten files of which the person can open five (with M9).
+- **Several files · Components**: the two ways on, a file in the list, a row of the front page, and the shared parts the
+  page uses.

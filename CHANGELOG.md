@@ -9,8 +9,16 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 - A document is one claudia file, called as the document is (`Thesis.claudia`), in the working folder: `Documents/Claudia`,
   or the folder `working_folder` names in `settings.toml`; with `--data`, `Claudia` inside that data folder (D3220–D3222,
-  #1209). A `.claudia` file put there is a document from the next start on, whatever it is called. Documents made before are
-  not moved: their `document.jsonl` files stay in the data folder and are not listed.
+  #1209). A `.claudia` file put there is a document, whatever it is called. Documents made before are not moved: their `document.jsonl` files stay in the data folder and are not listed.
+- The documents follow the working folder while claudia runs (D3225, #1210): a file put there opens, one renamed stays the
+  document, one taken out is no longer listed, and one replaced is opened again. Protocol 4: a window's document closes with
+  4404 when its file is taken out, and with 4512 when it changed; a hello is refused with `restarted` while it still changes.
+- What is written in a copy of a file, in words somebody was typing in as it was made, shows on every device once the copy's
+  device met another (D3228, #1211).
+- A document with several files in the working folder opens none of them until the person has chosen, unless one is in use
+  (D3229, #1212). HTTP: `GET /api/docs/{id}/files` names its files; `POST` there, with `open` and `set_aside`, goes on with one
+  and moves the others to the folder `Set aside`; a refusal is 409 with an `error`. Protocol 4: a hello is refused with
+  `restarted` until then.
 - A second `claudia` on the same working folder does not start (D3222).
 - A document fetched from another device gets an opening of its own from the start (D3220). Before, it wrote under the
   creator's opening until the next start, so that two different steps could get one id.

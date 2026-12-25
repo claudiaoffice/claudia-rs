@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
 use claudia_core::storage::Store;
+use claudia_document_file::FileState;
 
 use super::{Attached, MainFingerprint, RequestToken, WindowId};
 use crate::Error;
@@ -60,6 +61,8 @@ pub struct HostClosed {
     /// Whether a write to the store failed in this opening: the document then stays closed until the program restarts
     /// (D3093).
     pub store_failed: bool,
+    /// How the document's file stood to what was written to it as it closed (D3225).
+    pub file: FileState,
     /// What ending the live session gave: no window is told, as each is let go, and its result goes to each
     /// connection subscribed (D3094).
     pub output: HostOutput,
@@ -97,6 +100,8 @@ pub struct DocumentHost<S> {
     places: peer_places::PeerPlaces,
     /// The name of the device's author: the document's own (D3098), else the settings', which its presence gives the others (D3162).
     author_name: String,
+    /// How the store says how the document's file stands (D3225).
+    file_state: fn(&S) -> FileState,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -155,14 +160,35 @@ where
             acknowledgements: acknowledgements::Acknowledgements::default(),
             place: AuthorPlace::default(),
             places: peer_places::PeerPlaces::default(),
+            file_state: |_| FileState::AsItWas,
         };
+        let place = host.fit_to_the_file(&place)?;
         let mut output = host.recover(now);
         let resumed = host.resume_place(place, now);
         output.windows.extend(resumed.windows);
         output.connections.extend(resumed.connections);
         output.made.extend(resumed.made);
         host.list_steps();
+        host.keep_last_entries();
         Ok((host, output))
+    }
+
+    /// This document host, its store asked with `file_state` how the document's file stands (D3225); without it, the file
+    /// is always as it was.
+    #[must_use]
+    pub(crate) fn following_its_file(mut self, file_state: fn(&S) -> FileState) -> Self {
+        self.file_state = file_state;
+        self
+    }
+
+    /// Whether the document's file is still the one at `path`, as this document host left it (D3225).
+    pub(crate) fn has_its_file_at(&self, path: &std::path::Path) -> bool {
+        self.folder.file() == path && self.has_its_file()
+    }
+
+    /// Whether the document's file is still where it was, as this document host left it (D3225).
+    pub(crate) fn has_its_file(&self) -> bool {
+        self.folder.file().exists() && (self.file_state)(self.replica.store()) == FileState::AsItWas
     }
 
     /// Attaches a new window at `now`: it is sent every event from now on, and is told what is there now, so that it
@@ -349,8 +375,11 @@ where
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
         }
+        // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks.
+        self.keep_last_entries();
         HostClosed {
             store_failed: self.write_failed,
+            file: (self.file_state)(self.replica.store()),
             output,
         }
     }
@@ -397,6 +426,7 @@ mod apart;
 mod buffer_shares;
 mod connections;
 mod creating;
+mod file_in_time;
 mod lock_sync;
 mod overview;
 mod recovery;
@@ -409,5 +439,6 @@ pub use connections::AttachedConnections;
 pub use creating::NewDocumentNames;
 pub(super) use creating::name_given_in;
 pub use overview::DocumentOverview;
+pub(crate) use overview::read_overview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

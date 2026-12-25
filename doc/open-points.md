@@ -43,6 +43,10 @@ brings the owner only the points that the story touches. Rules:
   for on 2026-12-18. *Matters when* the coding standards are next edited. (#1107)
 - **Protocol 3 leaves the web UI.** `base-session.ts` (about 1,600 lines) and what hangs on it go once no window needs them.
   *Matters when* computes and creates move to protocol 4, or are switched off in the web UI until then. (#1138)
+- **Only the files a person can open are offered.** When a document has several files, claudia tries the name and password
+  on each, and lists only those that open; the others stay in the working folder (the owner, 2026-12-24). If one opens,
+  there is no question; if none does, the usual message about name or password. All the tries count as one login. Drawn on
+  the page "Several files" of `design/connection-indicator.penpot`. *Matters when* passwords are checked, M9. (#1212)
 
 ## To decide with the first feature that needs it
 
@@ -73,6 +77,14 @@ brings the owner only the points that the story touches. Rules:
 - **A file replaced on Windows can go unnoticed.** Before each write the store checks a claudia file's length and its end
   everywhere, but only on Linux and macOS that it is still the same file. *Matters when* #1213 tells a person that the file of
   an open document was replaced. (#1209)
+- **A file replaced by another device's copy can hide a missing step.** claudia keeps the last step it had, and notices a file that
+  lacks it, but not one that has it and lacks another. *Matters when* locks are pruned between devices, which trusts what each
+  device said it has. (#1210)
+- **A newer copy put in place of a file while its document has unfinished typing can hold somebody's words.** claudia cannot tell
+  it from a crash then. A claim in it holds until who made it lets go. *Matters when* #1213 closes a document whose file was
+  replaced. (#1211)
+- **A copy that stalls for more than ten seconds within a line is opened as it is**, and typing in it then cuts off its last,
+  unfinished line. *Matters when* people copy long documents over slow networks. (#1210)
 - **Five coding standards are not checked automatically yet** (`doc/coding-standards.md`, status Planned): no names or text in
   the logs (§6), translations (§11), accessibility and menus (§12), documents never damaged (§13) and speed (§14). *Matters
   when* a story touches one of them; the log test before people other than us use claudia.

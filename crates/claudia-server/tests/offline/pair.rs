@@ -67,6 +67,32 @@ impl Pair {
         pair
     }
 
+    /// Someone types `typed` right after `words` in a document of `paragraphs`, and goes on typing, while Ben copies the file:
+    /// his device opens the copy, as the program opens a file that came from elsewhere (D3226), and Ana's has the document
+    /// without the claim. Who typed is on neither device.
+    pub(crate) fn copied_while_someone_typed(test: &str, paragraphs: &[&str], words: &str, typed: &str) -> Self {
+        let mut pair = Self::new(test, paragraphs);
+        let made = document(paragraphs);
+        let mut typist = Side::new(&format!("offline-{test}-typist"), "Cleo", &made, pair.now);
+        let edit = TextEdit {
+            after: Some(typist.after(words, pair.time())),
+            remove: None,
+            text: typed.to_owned(),
+        };
+        let (window, now) = (typist.window, pair.time());
+        let (done, _) = typist
+            .host()
+            .replace_text(window, RequestToken("1".to_owned()), edit, now);
+        assert!(done.is_ok(), "{done:?}");
+        pair.ben.opens_a_copy(&typist.scratch, pair.now);
+        pair
+    }
+
+    /// Ben's device, which had nothing of the document, opens a copy of Ana's file as it is now.
+    pub(crate) fn ben_copies_anas_file(&mut self) {
+        self.ben.opens_a_copy(&self.ana.scratch, self.now);
+    }
+
     pub(crate) fn side(&mut self, who: Who) -> &mut Side {
         match who {
             Who::Ana => &mut self.ana,
@@ -74,7 +100,7 @@ impl Pair {
         }
     }
 
-    fn time(&self) -> HostNow {
+    pub(crate) fn time(&self) -> HostNow {
         HostNow { wall_seconds: self.now }
     }
 
@@ -309,6 +335,21 @@ impl Side {
         }
     }
 
+    /// Forgets the document and opens a copy of the file of the device in `other`.
+    fn opens_a_copy(&mut self, other: &Scratch, now: u64) {
+        drop(self.host.take());
+        self.told.clear();
+        std::fs::remove_dir_all(self.scratch.path().join("document")).unwrap();
+        std::fs::create_dir_all(self.scratch.path().join("document")).unwrap();
+        std::fs::copy(
+            other.path().join("Letter.claudia"),
+            self.scratch.path().join("Letter.claudia"),
+        )
+        .unwrap();
+        self.write_place("format = 1\nbranch = \"main\"\nhas_met = true\ncame_as_a_file = true\n");
+        self.open(now);
+    }
+
     /// Opens the document host again, which recovers what a kill left, and attaches a new window.
     fn open(&mut self, now: u64) {
         let (host, window, welcomed) = open_host(&self.scratch, now);
@@ -376,7 +417,7 @@ impl Side {
     }
 
     /// The last character of `words` in the text the window shows now, where it stands once.
-    fn after(&mut self, words: &str, now: HostNow) -> WindowCharId {
+    pub(crate) fn after(&mut self, words: &str, now: HostNow) -> WindowCharId {
         let window = self.window;
         let shown = self.host().shown_text_now(window, now).0.unwrap();
         let mut characters: Vec<(WindowCharId, char)> = Vec::new();

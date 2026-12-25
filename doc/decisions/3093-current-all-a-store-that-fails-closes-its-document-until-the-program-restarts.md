@@ -38,3 +38,6 @@ document host started again after a panic opens the store again in the same run,
 a failed write. The risk is small, as the store returns errors rather than panicking.
 
 Agreed by the owner on 2026-12-19, as written (decisions review, D3090–D3093 together: "Agree all four").
+
+Amended by D3225 (Taiga #1210, 2026-12-23): a write refused because somebody else changed the document's file closes the document
+only until the file is opened again, and a document that could not be opened is tried again once its file changed.

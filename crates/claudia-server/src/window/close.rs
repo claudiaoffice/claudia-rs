@@ -32,6 +32,7 @@ impl Close {
             WindowGone::FellBehind => Self::FellBehind,
             WindowGone::HostEnded => Self::Restarted,
             WindowGone::Refused => Self::Held,
+            WindowGone::FileGone => Self::NotFound,
             WindowGone::Stopping => Self::GoingAway,
         }
     }
@@ -75,10 +76,11 @@ mod tests {
             WindowGone::FellBehind,
             WindowGone::HostEnded,
             WindowGone::Refused,
+            WindowGone::FileGone,
             WindowGone::Stopping,
         ]
         .map(|gone| Close::of(gone).code());
-        assert_eq!(codes, [1011, 4512, 4513, 1001]);
+        assert_eq!(codes, [1011, 4512, 4513, 4404, 1001]);
         assert_eq!(Close::FellBehind.reason(), "the window fell behind");
     }
 

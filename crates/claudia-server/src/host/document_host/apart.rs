@@ -50,17 +50,10 @@ where
         }
         let apart = match self.place.branch {
             PlaceBranch::Kept { .. } => ApartBranch::OnKept,
-            PlaceBranch::Main => ApartBranch::FromMain {
-                from: self.sessions.offline_heads(&mut self.replica),
+            PlaceBranch::Main | PlaceBranch::Merging { .. } => ApartBranch::FromMain {
+                from: self.offline_start(),
                 started: None,
             },
-            // The branch waiting to be merged is in the new one, so that its words stay shown and the merge at the
-            // next meeting brings both in.
-            PlaceBranch::Merging { offline } => {
-                let mut from = self.sessions.offline_heads(&mut self.replica);
-                from.extend(self.replica.branch(&Branch::Id(offline)).heads().iter().copied());
-                ApartBranch::FromMain { from, started: None }
-            }
         };
         let mut place = self.place.clone();
         place.apart = Some(apart);
@@ -74,6 +67,17 @@ where
         self.finish(output, now, ShownTextChange::Any { cause: None })
     }
 
+    /// What an offline branch not started yet starts from: main's heads as they are now, with the author's own steps
+    /// pending there. The branch waiting to be merged is in the new one too, so that its words stay shown and the merge
+    /// at the next meeting brings both in.
+    fn offline_start(&mut self) -> std::collections::BTreeSet<Dot> {
+        let mut from = self.sessions.offline_heads(&mut self.replica);
+        if let PlaceBranch::Merging { offline } = self.place.branch {
+            from.extend(self.replica.branch(&Branch::Id(offline)).heads().iter().copied());
+        }
+        from
+    }
+
     /// A connection caught up at `now`: the document has met another device (Q1), and the device is connected
     /// (D3164). The first one after the device was apart decides on its two first haves (Q3).
     pub(super) fn met(&mut self, connection: ConnectionKey, was_connected: bool, now: HostNow) -> HostOutput {
@@ -81,8 +85,17 @@ where
         if !self.place.has_met {
             let mut place = self.place.clone();
             place.has_met = true;
-            self.keep_place(place);
+            // Somebody wrote in a copy of the file while the author wrote here, on main, never apart (D3226).
+            let first = self.first_haves(connection).filter(both_wrote);
+            let told = first.and_then(|first| self.note_other(&first, &mut place));
+            if self.keep_place(place)
+                && let Some(told) = told
+            {
+                self.tell_windows(&mut output, &told);
+            }
         }
+        // Before the meeting merges: a claim that came with the file would refuse the merge, or hide it (D3228).
+        self.let_go_what_came_with_the_file(connection, now, &mut output);
         let was_apart = self.is_apart();
         if was_apart {
             self.meet(connection, now, &mut output);
@@ -91,6 +104,32 @@ where
             self.tell_connected(&mut output);
         }
         output
+    }
+
+    /// Releases the claims the document's file held when it came from elsewhere, as `connection` is the first to catch up
+    /// since (D3228): those of other openings with no release that this end's first have on it holds, so not what this
+    /// catch-up brought, and whose opening is not present. A crash before the place is stored releases nothing twice.
+    fn let_go_what_came_with_the_file(&mut self, connection: ConnectionKey, now: HostNow, output: &mut HostOutput) {
+        if !self.place.came_as_a_file {
+            return;
+        }
+        let Some(first) = self.first_haves(connection) else {
+            return;
+        };
+        let left: Vec<Dot> = self
+            .unreleased_claims()
+            .into_iter()
+            .map(|(_, claim)| claim)
+            .filter(|claim| claim.opening != self.folder.opening() && !self.is_present(claim.opening))
+            .filter(|&claim| first.ours.locks.contains(claim))
+            .collect();
+        self.release_claims(left, output, now);
+        if self.write_failed {
+            return;
+        }
+        let mut place = self.place.clone();
+        place.came_as_a_file = false;
+        self.keep_place(place);
     }
 
     /// Ends the live session while the device is apart, before a connection takes this end's first have: the words
@@ -131,21 +170,7 @@ where
             if let Some(started) = started {
                 place.branch = PlaceBranch::Kept { branch: started };
             }
-            let on_main = matches!(place.branch, PlaceBranch::Main | PlaceBranch::Merging { .. });
-            let main = self.replica.history().creating_step();
-            let noted = self
-                .others_branch(&first)
-                .filter(|&(theirs, _)| !(on_main && Some(theirs) == main));
-            if let Some((theirs, author)) = noted {
-                let other = OtherBranch {
-                    branch: theirs,
-                    author: Some(author),
-                    author_name: self.peer_author_name(author),
-                };
-                if !place.others.iter().any(|noted| noted.branch == theirs) {
-                    place.others.push(other.clone());
-                }
-                let told = WindowEvent::OtherWroteApart(self.other_wrote(&other));
+            if let Some(told) = self.note_other(&first, &mut place) {
                 self.tell_windows(output, &told);
             }
         } else if let Some(offline) = started {
@@ -159,6 +184,25 @@ where
         let back = sessions.come_back(&mut parts, branch, now);
         absorb(output, back);
         self.merge_if_waiting(now, output);
+    }
+
+    /// Notes in `place` the branch the other device wrote on while apart, by the two `first` haves of the connection, and
+    /// returns what the windows are told of it; `None` when it is main and the author is on main too.
+    fn note_other(&self, first: &FirstHaves, place: &mut AuthorPlace) -> Option<WindowEvent> {
+        let on_main = matches!(place.branch, PlaceBranch::Main | PlaceBranch::Merging { .. });
+        let main = self.replica.history().creating_step();
+        let (branch, author) = self
+            .others_branch(first)
+            .filter(|&(theirs, _)| !(on_main && Some(theirs) == main))?;
+        let other = OtherBranch {
+            branch,
+            author: Some(author),
+            author_name: self.peer_author_name(author),
+        };
+        if !place.others.iter().any(|noted| noted.branch == branch) {
+            place.others.push(other.clone());
+        }
+        Some(WindowEvent::OtherWroteApart(self.other_wrote(&other)))
     }
 
     /// The branch the other device wrote on while apart, by the steps its first have holds that this one's lacks:
@@ -289,18 +333,27 @@ where
 
     /// Takes in `place`, where the author works as the folder keeps it, once recovery is done, so that an apart H
     /// includes the recovered result (Q1): the typing goes on that branch, claiming nothing while apart. An offline
-    /// branch whose first step was made, but not stored as started before a kill, is found again by that step.
+    /// branch whose first step was made, but not stored as started before a kill, is found again by that step. One not
+    /// started starts from main as it is now, as somebody may have put a newer copy of the file in place of the one that
+    /// was only read (D3228).
     pub(super) fn resume_place(&mut self, place: AuthorPlace, now: HostNow) -> HostOutput {
         self.place = place;
-        if let Some(ApartBranch::FromMain { from, started: None }) = &self.place.apart
-            && let Some(started) = self.started_from(from)
-        {
-            let mut place = self.place.clone();
-            place.apart = Some(ApartBranch::FromMain {
-                from: from.clone(),
-                started: Some(started),
-            });
-            self.keep_place(place);
+        if let Some(ApartBranch::FromMain { from, started: None }) = self.place.apart.clone() {
+            let apart = match self.started_from(&from) {
+                Some(started) => ApartBranch::FromMain {
+                    from,
+                    started: Some(started),
+                },
+                None => ApartBranch::FromMain {
+                    from: self.offline_start(),
+                    started: None,
+                },
+            };
+            if self.place.apart.as_ref() != Some(&apart) {
+                let mut place = self.place.clone();
+                place.apart = Some(apart);
+                self.keep_place(place);
+            }
         }
         let branch = self.offline_branch();
         let apart = self.is_apart();

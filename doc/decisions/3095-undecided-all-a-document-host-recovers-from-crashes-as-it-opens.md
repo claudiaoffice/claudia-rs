@@ -43,3 +43,6 @@ the coordinator's and the owner's to choose (Taiga #1187). Until lock entries tr
 releases reach no other device; its step reaches them by catch-up, as every stored step does. Second opinion (Fable):
 recovery inside `open`, and a store failure closes the document with `Ok(host)` rather than open's error path, which
 would take the opening off the list "as it made nothing" though recovery may have made a step.
+
+Amended by D3227 (Taiga #1210, 2026-12-23): a saved session that names what its branch lacks, or whose claim is not in the file, is
+removed instead of kept.

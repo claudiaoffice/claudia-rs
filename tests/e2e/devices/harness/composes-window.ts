@@ -77,32 +77,33 @@ export async function openTwoWindows(
 /** The requests a page sends over its document's window sockets, and which the device has answered, per socket; and
  *  the requests a socket closed with no answer, which were lost. */
 class AnsweredRequests {
-  private readonly unanswered = new Map<WebSocket, Set<unknown>>()
-  readonly lost: unknown[] = []
+  /** Each open socket's requests that wait, by id: what was sent. */
+  private readonly unanswered = new Map<WebSocket, Map<unknown, string>>()
+  readonly lost: string[] = []
 
   constructor(window: HarnessWindow) {
     window.page.on('websocket', (socket) => {
       if (!socket.url().endsWith('/ws')) return
-      const waiting = new Set<unknown>()
+      const waiting = new Map<unknown, string>()
       this.unanswered.set(socket, waiting)
       socket.on('framesent', ({ payload }) => {
         const request = JSON.parse(String(payload)) as { id?: unknown }
-        if ('id' in request) waiting.add(request.id)
+        if ('id' in request) waiting.set(request.id, String(payload))
       })
       socket.on('framereceived', ({ payload }) => {
         const answer = JSON.parse(String(payload)) as { id?: unknown; ok?: unknown }
         if ('ok' in answer) waiting.delete(answer.id)
       })
       socket.on('close', () => {
-        this.lost.push(...waiting)
+        this.lost.push(...waiting.values())
         this.unanswered.delete(socket)
       })
     })
   }
 
-  /** How many requests of the open sockets wait for their answer. */
-  count(): number {
-    return [...this.unanswered.values()].reduce((sum, waiting) => sum + waiting.size, 0)
+  /** The requests of the open sockets that wait for their answer. */
+  waiting(): string[] {
+    return [...this.unanswered.values()].flatMap((waiting) => [...waiting.values()])
   }
 }
 
@@ -162,12 +163,14 @@ export class ComposesWindow {
       .poll(
         async () => {
           await this.window.page.waitForTimeout(25)
-          quiet = this.requests.count() === 0 ? quiet + 1 : 0
-          return quiet
+          const waiting = this.requests.waiting()
+          quiet = waiting.length === 0 ? quiet + 1 : 0
+          // What waits is in the failure's message.
+          return quiet >= QUIET_READS ? 'all answered' : waiting
         },
         { message: `${this.name}'s requests answered`, timeout: SHOW_MS, intervals: [0] },
       )
-      .toBeGreaterThanOrEqual(QUIET_READS)
+      .toBe('all answered')
     expect(this.requests.lost, `${this.name}'s socket closed before the device answered`).toEqual([])
   }
 

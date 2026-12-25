@@ -70,31 +70,54 @@ Feature: Each document is one file, so that I can find it, copy it, back it up a
       Then he sees what he wrote, also after he opens it again
       And the words Ana had not finished are not in his copy
 
+  # Agreed by the owner, Dec 24, 2026, in place of a conflict shown on the front page.
   @core
-  Rule: Two files of one document in the working folder are a conflict
+  Rule: When a document has several files, claudia asks on opening which way to go on
 
-    Scenario: Ana copies a file within the working folder
+    Scenario: The front page stays quiet
       Given Ana has worked on "Thesis.claudia"
       When she copies it to "Thesis copy.claudia" in the same folder
-      Then the front page lists "Thesis" once, as a conflict, with both file names
-      And claudia goes on working on "Thesis.claudia"
+      Then the front page lists "Thesis" once, and says nothing of two files
+
+    Scenario: Ana goes on with the file she used
+      Given "Thesis" has the files "Thesis.claudia", which Ana has worked on, and "Thesis copy.claudia"
+      When she opens "Thesis"
+      Then she is told that it has 2 files, and "Thesis.claudia" is chosen
+      When she presses "Open"
+      Then "Thesis" opens with the text of "Thesis.claudia"
+      And "Thesis copy.claudia" is in the folder "Set aside", unchanged
+      And the next time "Thesis" opens without a question
+
+    Scenario: claudia has used none of ten files, so Ben chooses
+      Given Ben has put ten files of "Thesis" into his working folder
+      When he opens "Thesis"
+      Then no file is chosen, and the list starts with the one changed last
+      When he chooses one and presses "Open"
+      Then "Thesis" opens with the text of that file
+      And the other nine are in the folder "Set aside"
 
     @extended
-    Scenario: claudia has used neither file, so Ben chooses
-      When Ben puts two files of "Thesis" into his working folder
-      Then the front page asks him which one to work on
-      And it opens with the text of the one he chose
+    Scenario: Ana cancels
+      Given "Thesis" has two files
+      When Ana opens it and presses "Cancel"
+      Then "Thesis" does not open, and both files are where they were
+
+    @extended
+    Scenario: The chosen file does not open
+      Given "Thesis" has two files
+      When Ana chooses one that cannot be opened
+      Then she is told so and can choose the other, and no file was moved
 
     @extended
     Scenario: Merging is offered, but not built yet
-      Given "Thesis" is shown as a conflict
-      When Ana clicks "Merge"
-      Then she is told "This is not in this build yet."
+      Given "Thesis" has two files
+      When Ana opens it, chooses to merge and presses "Open"
+      Then she is told "This is not in this build yet.", and no file was moved
 
-    Scenario: Taking one file away ends the conflict
-      Given "Thesis" is shown as a conflict
-      When Ana moves one of the two files to another folder
-      Then the front page lists "Thesis" without a conflict
+    Scenario: Taking one file away by hand
+      Given "Thesis" has two files
+      When Ana moves one of them to another folder and opens "Thesis"
+      Then it opens without a question
 
   @core
   Rule: claudia says so when the file of an open document goes away
