@@ -275,7 +275,12 @@ async fn must_not_break_a_window_that_comes_back_before_the_next_look_waits() {
             std::fs::write(&file, &whole[..whole.len() / 2]).unwrap();
         }
         let _ = window.shown_text().await;
-        assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+        let why = if renamed {
+            WindowGone::HostEnded
+        } else {
+            WindowGone::FileReplaced
+        };
+        assert_eq!(why_let_go(&mut window).await, why);
         assert!(matches!(ana.attach_window(id).await, Err(Error::FileChanging)));
         if !renamed {
             std::fs::write(&file, &whole).unwrap();
@@ -310,7 +315,6 @@ async fn must_not_break_a_file_out_of_sight_for_a_moment_is_not_given_up_for_a_c
 
 /// A file replaced by one of the same length and time, as a sync program does that keeps both, is noticed by a look, before
 /// anything is typed into the one that is gone.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_file_replaced_by_one_that_looks_the_same_is_noticed() {
     let scratch = Scratch::new("follow-same-look");
@@ -329,8 +333,82 @@ async fn a_file_replaced_by_one_that_looks_the_same_is_noticed() {
         .unwrap();
     std::fs::rename(&other, &file).unwrap();
     looked(&ana).await;
-    assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+    assert_eq!(why_let_go(&mut window).await, WindowGone::FileReplaced);
     assert_eq!(text_of(&ana, id).await, "Hello world");
+    ana.stop().await;
+}
+
+/// Must not break: E18.13. Ana has "Thesis" open and puts another file in its place, an older one of the same document or
+/// another document's: her window is told so, whether a look or her own typing finds it, and the file she put there is
+/// not written to.
+#[tokio::test]
+async fn must_not_break_a_file_put_in_place_of_an_open_one_is_said_and_left_as_it_is() {
+    for (same_document, typing) in [(true, false), (true, true), (false, false), (false, true)] {
+        let scratch = Scratch::new(&format!("follow-replaced-{same_document}-{typing}"));
+        let (data, id) = anas(&scratch, "Hello").await;
+        let other = scratch.path().join("other");
+        if same_document {
+            std::fs::copy(thesis(&data), &other).unwrap();
+        } else {
+            let elsewhere = scratch.path().join("elsewhere");
+            let documents = started(&elsewhere);
+            typed(&documents, "Another text").await;
+            documents.stop().await;
+            std::fs::copy(thesis(&elsewhere), &other).unwrap();
+        }
+        let put = std::fs::read(&other).unwrap();
+        let ana = started(&data);
+        let mut window = ana.attach_window(id).await.unwrap();
+        type_at_the_head(&window, "Well. ").await;
+        window.shown_text().await.unwrap();
+        if typing {
+            type_at_the_head(&window, "Oh. ").await;
+        }
+        std::fs::rename(&other, thesis(&data)).unwrap();
+        if typing {
+            // Ending the typing writes to the file.
+            let _ = window.shown_text().await;
+        } else {
+            looked(&ana).await;
+        }
+        assert_eq!(why_let_go(&mut window).await, WindowGone::FileReplaced);
+        assert_eq!(std::fs::read(thesis(&data)).unwrap(), put, "{same_document} {typing}");
+        ana.stop().await;
+    }
+}
+
+/// The file is deleted, and what is typed finds it before a look does: it may only be a rename, so the window comes again,
+/// and is told once a look knows.
+#[tokio::test]
+async fn a_window_that_types_into_a_deleted_file_is_told_once_a_look_knows() {
+    let scratch = Scratch::new("follow-deleted-typing");
+    let ana = started(scratch.path());
+    let mut window = typed(&ana, "Hello world").await;
+    let id = window.document();
+    std::fs::remove_file(thesis(scratch.path())).unwrap();
+    let _ = window.shown_text().await;
+    assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+    assert!(matches!(ana.attach_window(id).await, Err(Error::FileChanging)));
+    looked(&ana).await;
+    assert!(matches!(ana.attach_window(id).await, Err(Error::NoSuchDocument)));
+    ana.stop().await;
+}
+
+/// The file is deleted while a copy of it lies beside it: the window is told that its file is gone, before the document goes
+/// on with the copy.
+#[tokio::test]
+async fn a_window_is_told_that_its_file_is_gone_also_when_a_copy_of_it_stays() {
+    let scratch = Scratch::new("follow-gone-copy");
+    let (data, id) = anas(&scratch, "Hello").await;
+    let ana = started(&data);
+    let mut window = ana.attach_window(id).await.unwrap();
+    std::fs::copy(thesis(&data), working(&data).join("Backup.claudia")).unwrap();
+    looked(&ana).await;
+    std::fs::remove_file(thesis(&data)).unwrap();
+    looked(&ana).await;
+    assert_eq!(why_let_go(&mut window).await, WindowGone::FileGone);
+    looked(&ana).await;
+    assert_eq!(text_of(&ana, id).await, "Hello");
     ana.stop().await;
 }
 
@@ -535,7 +613,7 @@ async fn a_backup_with_its_old_time_put_back_right_after_typing_is_noticed() {
     file.set_modified(modified).unwrap();
     drop(file);
     looked(&ana).await;
-    assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
+    assert_eq!(why_let_go(&mut window).await, WindowGone::FileReplaced);
     assert_eq!(text_of(&ana, id).await, "Hello");
     ana.stop().await;
 }

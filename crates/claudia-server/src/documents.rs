@@ -3,11 +3,12 @@
 //! document's program run id is drawn here too (D3161).
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use claudia_core::storage::{SealedStep, Store};
-use claudia_document_file::{FileState, JsonLinesStore};
+use claudia_document_file::{FileAt, FileState, JsonLinesStore};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
@@ -52,6 +53,8 @@ pub struct Documents<S = JsonLinesStore> {
     open_store: OpenStore<S>,
     /// How a store says how its document's file stands (D3225): always as it was for stores that keep none.
     file_state: fn(&S) -> FileState,
+    /// What a store sees at a path where its document's file may be (D3230); `None` when it cannot be told.
+    file_at: fn(&S, &Path) -> Option<FileAt>,
     /// Every document opened or asked for in this run.
     known: Mutex<HashMap<DocumentId, KnownDocument>>,
     /// Set when the program stops: every document host closes (D3091).
@@ -150,6 +153,7 @@ impl Documents {
             JsonLinesStore::open(folder.file(), folder.session()).map_err(|error| Error::Document(Box::new(error)))
         });
         documents.file_state = JsonLinesStore::file_state;
+        documents.file_at = |store, path| store.file_at(path).ok();
         documents
     }
 }
@@ -165,6 +169,7 @@ where
             data: Arc::new(data),
             open_store,
             file_state: |_| FileState::AsItWas,
+            file_at: |_, _| None,
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
@@ -511,7 +516,7 @@ where
         let (state, watched) = watch::channel(HostState::Running);
         let data = Arc::clone(&self.data);
         let open_store = self.open_store;
-        let file_state = self.file_state;
+        let (file_state, file_at) = (self.file_state, self.file_at);
         let clock = self.clock;
         let requests = HostRequests {
             windows: windows_requests,
@@ -524,7 +529,7 @@ where
                 let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
                 let take_in = move |name: &str| {
                     creating::take_in(&data, id, name, open_store, clock.now())
-                        .map(|(host, made)| (host.following_its_file(file_state), made))
+                        .map(|(host, made)| (host.following_its_file(file_state, file_at), made))
                 };
                 let document = id.creating_step();
                 tokio::spawn(host::serve_first_replica(document, within, take_in, requests, clock))
@@ -533,7 +538,7 @@ where
                 let open = move || {
                     opening
                         .open(&data, id, open_store, clock.now())
-                        .map(|(host, made)| (host.following_its_file(file_state), made))
+                        .map(|(host, made)| (host.following_its_file(file_state, file_at), made))
                 };
                 tokio::spawn(host::serve(open, requests, clock))
             }
