@@ -1,15 +1,18 @@
 //! A document's people records and key slots between devices (D3203): what an end has, by hash, and what it sends, as
 //! bytes. Hashes never travel beside the bytes they name: whoever gets the bytes works them out.
 
-use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
+use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, SEALED_LIMIT, SealedKeySlot, SealedPeopleRecord};
 use claudia_crypto::sha256;
 use serde::{Deserialize, Serialize};
 
-use super::PART_BYTES;
+use super::{PART_BYTES, StepRefusal};
 
-/// The most key slots a device keeps of one document. A slot more, which any device could send, is passed over: a
-/// document has one for each user and each open invitation, so far fewer.
+/// The most key slots a device takes in of one document. A slot more that another device sends is passed over: a document
+/// has one for each user and each open invitation, so far fewer. One made here is always kept.
 pub const KEY_SLOTS_LIMIT: usize = 1024;
+
+/// The most bytes of one key slot: many times what version 1's have, which are all of one length.
+const KEY_SLOT_LIMIT: usize = 4096;
 
 /// Which people records and key slots an end of a connection has, and so is not to be sent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,18 +36,19 @@ impl PeopleHave {
     /// What of `people` this end lacks, in parts of at most [`PART_BYTES`], or one larger record alone: the records first,
     /// in the order they came.
     pub(super) fn lacks(&self, people: KeptPeople) -> Vec<PeopleBytes> {
-        let mut parts = Parts::default();
-        for record in people.records {
-            if !self.records.contains(&record.id) {
-                parts.part_for(record.bytes.len()).records.push(record.bytes);
-            }
-        }
-        for slot in people.key_slots {
-            if !self.key_slots.contains(&slot.hash) {
-                parts.part_for(slot.bytes.len()).key_slots.push(slot.bytes);
-            }
-        }
-        parts.parts
+        let records = people.records.into_iter();
+        let key_slots = people.key_slots.into_iter();
+        let lacking = PeopleBytes {
+            records: records
+                .filter(|record| !self.records.contains(&record.id))
+                .map(|record| record.bytes)
+                .collect(),
+            key_slots: key_slots
+                .filter(|slot| !self.key_slots.contains(&slot.hash))
+                .map(|slot| slot.bytes)
+                .collect(),
+        };
+        lacking.in_parts()
     }
 }
 
@@ -79,10 +83,27 @@ pub struct PeopleBytes {
 }
 
 impl PeopleBytes {
-    /// Whether there is nothing in it.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.records.is_empty() && self.key_slots.is_empty()
+    /// Refuses a record or a slot larger than a device takes, with all that came beside it.
+    pub(super) fn check_limits(&self) -> Result<(), StepRefusal> {
+        let within = |bytes: &[Vec<u8>], limit| bytes.iter().all(|bytes| bytes.len() <= limit);
+        if within(&self.records, SEALED_LIMIT) && within(&self.key_slots, KEY_SLOT_LIMIT) {
+            return Ok(());
+        }
+        tracing::warn!("a people record or key slot over the limit is refused");
+        Err(StepRefusal::Limit)
+    }
+
+    /// The same in parts for one frame each, of at most [`PART_BYTES`], or one larger record alone: the records first, in
+    /// their order. None when there is nothing.
+    pub(super) fn in_parts(self) -> Vec<Self> {
+        let mut parts = Parts::default();
+        for record in self.records {
+            parts.part_for(record.len()).records.push(record);
+        }
+        for slot in self.key_slots {
+            parts.part_for(slot.len()).key_slots.push(slot);
+        }
+        parts.parts
     }
 
     /// How many bytes its records and slots have.
@@ -161,24 +182,11 @@ mod tests {
     }
 
     #[test]
-    fn people_bytes_know_their_size_and_whether_there_are_any() {
-        assert!(PeopleBytes::default().is_empty());
-        let record = PeopleBytes {
+    fn people_bytes_know_their_size() {
+        let people = PeopleBytes {
             records: vec![vec![1; 3]],
-            ..PeopleBytes::default()
-        };
-        let slot = PeopleBytes {
             key_slots: vec![vec![1; 4]],
-            ..record.clone()
         };
-        assert!(!record.is_empty());
-        assert!(
-            !PeopleBytes {
-                records: vec![],
-                ..slot.clone()
-            }
-            .is_empty()
-        );
-        assert_eq!((record.size(), slot.size()), (3, 7));
+        assert_eq!(people.size(), 7);
     }
 }

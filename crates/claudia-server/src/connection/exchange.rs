@@ -50,8 +50,8 @@ pub(super) enum Side {
 }
 
 /// Runs the connection whose bytes come from `reader` and go to `writer`, until it ends, and says how. Steps go to
-/// and come from the document host `documents` serves. `device` is this device's id, which its hello says. Of two connections to the same program run for one document,
-/// `kept` keeps one (D3161).
+/// and come from the document host `documents` serves. `device` is this device's id, which its hello says. Of two
+/// connections to the same program run for one document, `kept` keeps one (D3161).
 pub(super) async fn run<R, W, S>(
     reader: R,
     writer: W,

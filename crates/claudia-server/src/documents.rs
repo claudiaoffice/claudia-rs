@@ -747,7 +747,7 @@ impl ConnectionSender {
 
     /// Hands the document host people records and key slots, from the other end of `connection`, or made here when it is
     /// `None`: those that are new are kept and passed on (D3203). What it answers, once they are stored, says why they were
-    /// refused; `None` when it has ended.
+    /// refused; `None` when it has ended, or its store failed.
     pub async fn take_people(
         &self,
         connection: Option<ConnectionKey>,

@@ -136,7 +136,7 @@ What each task of the cut adds here:
   once but sent only once the edit before it is answered (D3120), so a test that types in the other window or
   closes this one before then races the letters still on their way. `textReads` waits until every window draws the
   paragraphs and the device keeps them on main, which it does once the lock session ends.
-- **#1065 (the two-device scenario), in TypeScript:** `HarnessDevice.peers` (`--device`), `copyDocumentFrom` and
+- **#1065 (the two-device scenario), in TypeScript:** `HarnessDevice.connectTo` (`--device`), `copyDocumentFrom` and
   `says`, which waits for a line of the log as it comes. The fixture `two` makes the background: Ana creates the
   document and writes the two paragraphs alone, her device is stopped and its file copied to Ben's, as a device dials
   other devices only for the documents it has when it starts; then Ben's dials hers through a `Network`, and each opens

@@ -19,6 +19,8 @@ pub(crate) struct FailingStore {
     saved: usize,
     /// How many sessions are saved before the next saves fail; `None`: none fails.
     pub(crate) saves_from: Option<usize>,
+    /// Whether people records fail to be written.
+    pub(crate) people_fail: bool,
 }
 
 /// What the appends of a [`FailingStore`] do once it fails.
@@ -112,6 +114,9 @@ impl Store for FailingStore {
         Ok(kept(self.store.lock_floor()))
     }
     fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Failed> {
+        if self.people_fail {
+            return Err(Failed);
+        }
         Ok(kept(self.store.add_people_record(record)))
     }
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {

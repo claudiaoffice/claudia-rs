@@ -10,7 +10,8 @@ use crate::index::{self, Place};
 use crate::record::{self, Record};
 use crate::{Error, durable, io_error};
 
-/// The steps, the lock stream, the people records and the key slots in the document's file at `file`, read whole and checked as
+/// The steps, the lock stream, the people records and the key slots in the document's file at `file`, read whole and
+/// checked as
 /// [`JsonLinesStore::open`](crate::JsonLinesStore::open) checks them, but without its blobs. Nothing is written, neither
 /// the file nor beside it, also when it ends in a torn line or is worth compacting; a store may have it open.
 ///

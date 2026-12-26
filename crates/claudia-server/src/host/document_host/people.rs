@@ -1,14 +1,11 @@
 //! The document host's core, for people records and key slots between devices (D3203): it keeps what is new as it came, and
 //! passes it on once. Nobody judges them here: who is a user, and which slot a record drops, is Taiga #1215's.
 
-use claudia_core::storage::{SEALED_LIMIT, Store};
+use claudia_core::storage::Store;
 
 use super::DocumentHost;
 use crate::host::connections::{ConnectionEvent, ConnectionKey, StepRefusal};
 use crate::host::people::{KEY_SLOTS_LIMIT, PeopleBytes, PeopleHave};
-
-/// The most bytes of one key slot from another device: many times what version 1's have, which are all of one length.
-const KEY_SLOT_LIMIT: usize = 4096;
 
 impl<S: Store> DocumentHost<S>
 where
@@ -51,26 +48,28 @@ where
         from: Option<ConnectionKey>,
         people: PeopleBytes,
     ) -> Result<Vec<(ConnectionKey, ConnectionEvent)>, StepRefusal> {
-        let within = |bytes: &[Vec<u8>], limit| bytes.iter().all(|bytes| bytes.len() <= limit);
-        if !within(&people.records, SEALED_LIMIT) || !within(&people.key_slots, KEY_SLOT_LIMIT) {
-            tracing::warn!("a people record or key slot over the limit is refused");
-            return Err(StepRefusal::Limit);
-        }
+        people.check_limits()?;
+        let most = if from.is_some() { KEY_SLOTS_LIMIT } else { usize::MAX };
         let mut news = PeopleBytes::default();
-        if self.keep_people(people, &mut news).is_err() {
+        if self.keep_people(people, most, &mut news).is_err() {
             // Neither the error nor the document is logged: the error names the document's file (§6).
             tracing::warn!("a people record or key slot could not be stored; the document closes");
             self.write_failed = true;
         }
-        if news.is_empty() {
-            return Ok(Vec::new());
-        }
+        let parts = news.in_parts();
         let others = self.connections.subscribed_to_people().filter(|&key| Some(key) != from);
-        Ok(others.map(|key| (key, ConnectionEvent::People(news.clone()))).collect())
+        Ok(others
+            .flat_map(|key| {
+                parts
+                    .iter()
+                    .map(move |part| (key, ConnectionEvent::People(part.clone())))
+            })
+            .collect())
     }
 
-    /// Stores what of `people` is new, and adds it to `news`: the records first, as they name the slots.
-    fn keep_people(&mut self, people: PeopleBytes, news: &mut PeopleBytes) -> Result<(), S::Error> {
+    /// Stores what of `people` is new, and adds it to `news`: the records first, as they name the slots; and no slot once the
+    /// document has `most`.
+    fn keep_people(&mut self, people: PeopleBytes, most: usize, news: &mut PeopleBytes) -> Result<(), S::Error> {
         let (records, key_slots) = people.named();
         for record in records {
             let bytes = record.bytes.clone();
@@ -83,7 +82,7 @@ where
         }
         let mut here = self.replica.store().people()?.key_slots.len();
         for slot in key_slots {
-            if here >= KEY_SLOTS_LIMIT {
+            if here >= most {
                 tracing::warn!("a key slot is passed over: the document has as many as a device keeps");
                 break;
             }

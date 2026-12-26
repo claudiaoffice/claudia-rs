@@ -1,6 +1,5 @@
 //! Compaction of a document's file (D3087): at opening, when its dead lines pass 1 MiB and a quarter of it, or hold a
-//! dropped key slot, its live
-//! lines are copied byte for byte, in order, to a temporary file, which is flushed and renamed over the file.
+//! dropped key slot, its live lines are copied byte for byte, in order, to a temporary file, which is flushed and renamed over the file.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};

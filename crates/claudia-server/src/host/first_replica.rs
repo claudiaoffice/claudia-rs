@@ -349,6 +349,7 @@ impl Awaiting {
         let Some(connection) = connection.filter(|connection| self.connections.contains_key(connection)) else {
             return Ok(());
         };
+        people.check_limits()?;
         let kept: usize = self.people.iter().map(|(_, people)| people.size()).sum();
         if kept + people.size() > PEOPLE_KEPT {
             tracing::warn!("more people records and key slots came before a document than are kept");

@@ -91,13 +91,16 @@ fn a_record_or_slot_over_the_limit_is_refused_with_all_that_came_with_it() {
 #[test]
 fn a_slot_more_than_a_device_keeps_is_passed_over_and_records_go_on() {
     let mut host = host("too-many");
+    let connection = subscribed(&mut host);
     let bytes: Vec<[u8; 4]> = (0..1025_u32).map(u32::to_be_bytes).collect();
     let bytes: Vec<&[u8]> = bytes.iter().map(<[u8; 4]>::as_slice).collect();
-    host.take_people(None, slots(&bytes[..1000])).unwrap();
-    host.take_people(None, slots(&bytes)).unwrap();
+    host.take_people(Some(connection), slots(&bytes[..1000])).unwrap();
+    host.take_people(Some(connection), slots(&bytes)).unwrap();
     assert_eq!(host.people_have().unwrap().key_slots.len(), KEY_SLOTS_LIMIT);
-    host.take_people(None, records(&[b"Ana"])).unwrap();
+    host.take_people(Some(connection), records(&[b"Ana"])).unwrap();
     assert_eq!(host.people_have().unwrap().records.len(), 1);
+    host.take_people(None, slots(&[b"an invitation made here"])).unwrap();
+    assert_eq!(host.people_have().unwrap().key_slots.len(), KEY_SLOTS_LIMIT + 1);
     assert_eq!(host.have().steps, VersionVector::default());
 }
 
@@ -110,4 +113,15 @@ fn a_slot_is_named_by_the_hash_of_its_bytes() {
         bytes: b"abc".to_vec(),
     };
     assert_eq!(host.replica.store().people().unwrap().key_slots, [kept]);
+}
+
+/// Else every connection would break at the frame limit of 5 MiB (D3163).
+#[test]
+fn large_news_goes_out_in_parts() {
+    let mut host = host("large-news");
+    let connection = subscribed(&mut host);
+    let large = [vec![1; 3 * 1024 * 1024], vec![2; 3 * 1024 * 1024]];
+    let events = host.take_people(None, records(&[&large[0], &large[1]])).unwrap();
+    let expected = large.map(|record| (connection, ConnectionEvent::People(records(&[&record]))));
+    assert_eq!(events, expected);
 }

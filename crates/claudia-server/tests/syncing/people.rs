@@ -1,20 +1,43 @@
 //! People records and key slots between devices (Taiga #1204, D3203): each reaches every device once, and before any step.
 
+#![expect(clippy::panic, reason = "a helper of the tests, where a panic is the failure wanted")]
+
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::Store;
 use claudia_document_file::read;
-use claudia_server::connection::wire::Message;
+use claudia_server::connection::wire::{ClosingReason, Message};
 use claudia_server::host::{Have, PeopleBytes, PeopleHave};
+use claudia_server::program::DocumentId;
 use tokio::net::TcpListener;
 
 use crate::devices::scripted::Scripted;
 use crate::devices::{Author, DOCUMENT, Device, creating_step};
 use crate::first_replica::accept_for;
 
+/// A document no device of these tests holds.
+const ELSEWHERE: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x99),
+    counter: 1,
+});
+
 /// A people record and a key slot that say `text`: what is in them is Taiga #1215's.
 fn people(text: &str) -> PeopleBytes {
     PeopleBytes {
         records: vec![format!("record of {text}").into_bytes()],
         key_slots: vec![format!("slot of {text}").into_bytes()],
+    }
+}
+
+impl Scripted {
+    /// Reads until the device closes the connection, which must be for a limit.
+    async fn closes_limit(&mut self) {
+        loop {
+            match self.message().await {
+                Message::Closing(reason) => return assert_eq!(reason, ClosingReason::Limit),
+                Message::CaughtUp | Message::Have(_) | Message::PeopleHave(_) => {}
+                other => panic!("not before a closing: {other:?}"),
+            }
+        }
     }
 }
 
@@ -79,12 +102,8 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
 async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_document_came() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let b = Device::start("b", &[], &[listener.local_addr().unwrap()]).await;
-    let other = claudia_server::program::DocumentId::of_creating_step(claudia_core::replication::Dot {
-        opening: claudia_core::replication::OpeningId::from_random(0x99),
-        counter: 1,
-    });
-    b.open_first_replica(other);
-    let mut peer = accept_for(&listener, other).await;
+    b.open_first_replica(ELSEWHERE);
+    let mut peer = accept_for(&listener, ELSEWHERE).await;
     assert_eq!(peer.people_have().await, PeopleHave::default());
     for byte in 0..4 {
         let large = PeopleBytes {
@@ -95,16 +114,22 @@ async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_documen
     }
     peer.send(&Message::Have(Have::default())).await;
     peer.send(&Message::People(people("one more"))).await;
-    loop {
-        match peer.message().await {
-            Message::Closing(reason) => {
-                assert_eq!(reason, claudia_server::connection::wire::ClosingReason::Limit);
-                break;
-            }
-            Message::CaughtUp => {}
-            other => assert!(matches!(other, Message::Have(_)), "{other:?}"),
-        }
-    }
+    peer.closes_limit().await;
+}
+
+/// Refused as it comes, not when the document does, so that nothing that came with it is lost unseen.
+#[tokio::test]
+async fn a_first_replica_refuses_a_people_record_over_4_mebibytes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b = Device::start("b", &[], &[listener.local_addr().unwrap()]).await;
+    b.open_first_replica(ELSEWHERE);
+    let mut peer = accept_for(&listener, ELSEWHERE).await;
+    let over = PeopleBytes {
+        records: vec![b"Ana".to_vec(), vec![1; 4 * 1024 * 1024 + 1]],
+        ..PeopleBytes::default()
+    };
+    peer.send(&Message::People(over)).await;
+    peer.closes_limit().await;
 }
 
 /// People come beside steps typed at the same time, and change neither them nor their order.

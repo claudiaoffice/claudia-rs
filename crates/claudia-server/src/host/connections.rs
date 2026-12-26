@@ -350,8 +350,11 @@ impl ConnectionChannels {
                     Ok(events) => (Ok(()), events),
                     Err(refusal) => (Err(refusal), Vec::new()),
                 };
-                // A connection that stopped waiting has closed: its `Closed` follows.
-                let _ = answer.send(answer_with);
+                // When the store failed, the answer is dropped: nobody is told that what was not stored was. A
+                // connection that stopped waiting has closed: its `Closed` follows.
+                if !host.store_failed() {
+                    let _ = answer.send(answer_with);
+                }
                 self.send_to_connections(host, events);
             }
             // From a connection the document host let go: dropped, which closes it.

@@ -16,8 +16,8 @@ use crate::{Error, compact, durable, io_error, session};
 
 /// A document's store in one file of JSON Lines, unencrypted: its first line names the format, and each other line
 /// holds a step, a lock claim or release, a prune of the lock stream with its floor, a blob, a people record or a key
-/// slot, checked by a CRC (D3087, D3203). The saved session is a file beside it (D3088). Each write is on the disk before the store returns. Only
-/// ids and where their lines are stay in memory. One store per file in this program; other programs are kept out by the
+/// slot, checked by a CRC (D3087, D3203). The saved session is a file beside it (D3088). Each write is on the disk before
+/// the store returns. Only ids and where their lines are stay in memory. One store per file in this program; other programs are kept out by the
 /// working folder's lock (D3222).
 #[derive(Debug)]
 pub struct JsonLinesStore {
@@ -91,8 +91,9 @@ impl JsonLinesStore {
     ///
     /// When the file is missing, which is never made here, so that a document whose file is gone does not come back empty
     /// (D3223); when another store in this program has it open; when it cannot be read; when it is of a newer or an
-    /// older format, which is then left as it is; when its first line is not this store's; when a line is damaged or a step, blob,
-    /// people record or key slot kept twice, which is refused, never repaired; and when the folder cannot be flushed after a compaction.
+    /// older format, which is then left as it is; when its first line is not this store's; when a line is damaged or a
+    /// step, blob, people record or key slot kept twice, which is refused, never repaired; and when the folder cannot
+    /// be flushed after a compaction.
     pub fn open(file: impl Into<PathBuf>, session: impl Into<PathBuf>) -> Result<Self, Error> {
         let path = file.into();
         let guard = Guard::take(&path)?;
