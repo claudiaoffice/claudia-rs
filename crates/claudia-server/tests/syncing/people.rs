@@ -112,7 +112,14 @@ async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_documen
         };
         peer.send(&Message::People(large)).await;
     }
+    // Answered in the order sent: all four were kept.
     peer.send(&Message::Have(Have::default())).await;
+    loop {
+        match peer.message().await {
+            Message::CaughtUp => break,
+            other => assert!(matches!(other, Message::Have(_)), "{other:?}"),
+        }
+    }
     peer.send(&Message::People(people("one more"))).await;
     peer.closes_limit().await;
 }

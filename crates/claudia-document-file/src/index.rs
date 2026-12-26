@@ -44,7 +44,8 @@ pub(crate) struct Index {
     /// Whether the line of a dropped key slot is still in the file: it is compacted at the next opening, whatever its
     /// size, as an old password or a used code opens that slot (D3203).
     pub(crate) holds_a_dropped_key_slot: bool,
-    /// How many bytes of the file are dead: pruned lock entries, prunes a later one replaced, and dropped key slots.
+    /// How many bytes of the file are dead: pruned lock entries, and prunes a later one replaced. A dropped key slot needs
+    /// no counting, as one is enough to compact the file.
     pub(crate) dead: u64,
 }
 
@@ -102,8 +103,7 @@ impl Index {
             }
             Record::DropKeySlots(hashes) => {
                 for hash in hashes {
-                    if let Some(dropped) = self.key_slots.remove(hash) {
-                        self.dead += dropped.length;
+                    if self.key_slots.remove(hash).is_some() {
                         self.holds_a_dropped_key_slot = true;
                     }
                     self.dropped_key_slots.insert(*hash);

@@ -415,3 +415,41 @@ async fn a_window_after_the_document_came_waits_for_a_caught_up_and_is_refused_a
             .contains(creating.id)
     );
 }
+
+/// D3203: what a connection brought goes with it, as it sends it again on the next one; what the others brought is stored
+/// with the document, and what is asked for in between is answered with nothing.
+#[tokio::test]
+async fn a_first_replica_keeps_the_people_only_of_connections_that_stand() {
+    let creating = creating_step();
+    let host = Running::start("people", &creating, Duration::from_secs(60));
+    let (gone, _, _gone_events) = host.attach().await;
+    let (standing, _, _events) = host.attach().await;
+    let record = |bytes: &[u8]| PeopleBytes {
+        records: vec![bytes.to_vec()],
+        ..PeopleBytes::default()
+    };
+    for (connection, people) in [(gone, record(b"junk")), (standing, record(b"Ana"))] {
+        let (answer, answered) = oneshot::channel();
+        let request = ConnectionRequest::People {
+            connection: Some(connection),
+            people,
+            answer,
+        };
+        host.connections.send(request).await.unwrap();
+        assert_eq!(answered.await.unwrap(), Ok(()));
+    }
+    let lacking = || async {
+        let (answer, answered) = oneshot::channel();
+        let request = ConnectionRequest::LackingPeople {
+            connection: standing,
+            theirs: PeopleHave::default(),
+            answer,
+        };
+        host.connections.send(request).await.unwrap();
+        answered.await.unwrap()
+    };
+    assert_eq!(lacking().await, []);
+    host.connections.send(ConnectionRequest::Closed(gone)).await.unwrap();
+    host.steps(standing, vec![creating.clone()]).await.unwrap().unwrap();
+    assert_eq!(lacking().await, [record(b"Ana")]);
+}

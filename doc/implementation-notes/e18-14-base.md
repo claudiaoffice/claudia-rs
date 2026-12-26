@@ -71,3 +71,10 @@ undecided. The fourth number kept for this step is unused.
 - Ends of protocol 0.1 and 0.2 don't talk to each other.
 - Name and password are used as typed but for D3192's changes: the password's spaces count.
 - Whoever types a one-time code has to type it as it was made; accepting small letters or a hyphen is #1214's.
+
+## Mutants that survive
+
+`cargo mutants` on the changed files leaves these, each for a reason:
+
+- In `WorkingFolder::see`: they change only whether a line about a file passed over is written to the log.
+- `Exchange::pass_on` and `FrameReader::frame_within` time out: the tests hang, which is how they notice.
