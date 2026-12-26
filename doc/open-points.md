@@ -210,6 +210,11 @@ brings the owner only the points that the story touches. Rules:
   random bytes to the reader of frames. Wanted: a `cargo-fuzz` target for `FrameReader`, run in CI for a fixed time, its corpus
   committed. *Matters when* the protocol between devices next changes, and at the latest before claudia listens on the network
   by default. (#1130)
+- **A connected device can fill a document with people records and key slots.** Slots over 1,024 are passed over (D3203), which also
+  keeps honest ones out until somebody drops the junk; the number of people records has no limit. *Matters when* people records are
+  checked, #1215, and before claudia listens on the network by default, #1216.
+- **Unused key slots hide nothing yet.** They are worked out from the first people record, which everybody with the file can read, and
+  the file shows in which order slots came (D3194, D3203). *Matters when* E18.9 seals the people.
 - **Strangers can keep honest devices out.** Eight connections that never say hello fill the listener (D3186), and every refusal
   is logged, so a flood fills the log. *Matters when* claudia listens on the network by default, #1216. (#1131)
 - **The rarer two-device scenarios have no browser tests**: the rules tagged `@extended` in

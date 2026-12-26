@@ -329,6 +329,13 @@ I/O itself (D3035).
 A step's bytes as the store keeps and peers exchange them. Until M9 sealing does nothing; from then on only the
 document's users can read them (glossary: sealed).
 
+**People record bytes**, **key slot bytes**
+A people record or a key slot as the store keeps it and peers exchange it (`SealedPeopleRecord`, `SealedKeySlot`): its bytes
+and their hash. The store and the kernel read neither (D3203).
+
+**Dropped key slot**
+A key slot the store forgot for good, as a people record deleted it: its hash stays, so that no device brings it back (D3203).
+
 **Blob**
 Bytes too big for a step, such as a picture, kept once in the store and named by an address the caller gives.
 
@@ -575,6 +582,32 @@ _not_: harness device, which the test itself starts, stops and kills.
 How two devices talk over a connection: the preamble, then frames, each holding one message; versioned apart from
 protocol 4 and from the step format (D3160).
 
+**Preamble**
+What each end sends first, before any frame: `claudia`, the version, and random bytes drawn for the connection (D3160, D3202).
+
+**Document tag**
+What names a document on one connection to whoever has it too, and tells others nothing (`DocumentTag`, D3187, D3202). Each end
+says another.
+_not_: tag (of a document in a list), a word people put on their documents.
+
+**Access key**
+The key a document's tags are made with. It opens nothing (`AccessKey`, D3187).
+
+**Place connection**
+A connection between two devices that carries no document: it says who is there, carries offers, and finds the common documents
+(D3202).
+
+**Offer**
+One device's question to another whether its person wants a document: its name, app and size, under a random number of its own
+(`Offer`, `OfferId`, D3202).
+
+**Device hello**
+The first frame of a place connection: the device's id, name and port (`DeviceHello`, D3202).
+
+**People have**
+The message that says which people records and key slots an end has (`PeopleHave`, D3203).
+_not_: have message, which is about steps and lock entries.
+
 **Frame**
 A message on a connection between devices: its length, the byte naming its kind, then the message (D3160).
 
@@ -645,3 +678,20 @@ _not_: the browser's port, where windows connect.
 How many connections the listener for devices holds at once: open, and of those still **in their hello**, from being
 taken until the hellos are done (`ListenerCaps`, D3186). A connection over either is refused "limit". Each connection
 takes a unit of **room** under each cap, which it gives back as it leaves its hello and as it closes (`Admissions`).
+
+## Keys
+
+**Locator**
+The part of a key slot by which a name and a secret find it, made from both; it says nothing of whose slot it is (D3194, D3201).
+
+**Password cost**
+What Argon2id asks for one try of a password: memory, passes and lanes (`PasswordCost`, D3192). It stands in every key slot.
+
+**Document salt**
+What makes one name and password give other keys in every document; worked out from the document's id (`DocumentSalt`, D3201).
+
+**Signing key pair**, **receiving key pair**
+A user's two key pairs in a document: one to sign with, one to receive keys with (`SigningKeyPair`, `ReceivingKeyPair`, D3194).
+
+**Compared name**
+A name as two are compared: without space around it, case, or how it was typed (`compared_name`, D3192).
