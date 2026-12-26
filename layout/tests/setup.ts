@@ -3,15 +3,14 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { download } from './download'
 import { BUILTIN, CACHE, hyphenationLock, lock, type StarterFile } from './fonts'
 
 /** The bytes of a starter file: from its URL, or, for one taken out of a release archive (Selawik, D1807), as
  *  claudia-fonts ships it (`python -m claudia_fonts fetch` took it out and checked it). */
 async function starterBytes(folder: string, file: StarterFile): Promise<Uint8Array> {
   if (file.url === undefined) return new Uint8Array(readFileSync(join(BUILTIN, folder, file.name)))
-  const answer = await fetch(file.url)
-  if (!answer.ok) throw new Error(`cannot fetch the test fixture ${file.url}: HTTP ${answer.status}`)
-  return new Uint8Array(await answer.arrayBuffer())
+  return download(file.url)
 }
 
 export default async function setup(): Promise<void> {
