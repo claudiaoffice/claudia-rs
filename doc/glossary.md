@@ -155,7 +155,7 @@ To end one's own place in a document, with one's own password: one's key slot an
 _avoid_: quit, unsubscribe
 
 **Remove**
-An owner taking an editor or a viewer out of a document: her key slot and private notes are deleted, and the parts she could read get new keys, so that she cannot read what is written from then on. She keeps what she has seen, and her replica as it was when she was removed. Lowering someone to viewer gives the history and the chat new keys in the same way.
+An owner taking an editor or a viewer out of a document: her key slot and private notes are deleted, and the parts she could read get new keys, so that she cannot read what is written from then on. She keeps her replica and can go on editing it, but it no longer syncs with the others. Lowering someone to viewer gives the steps and the chat new keys in the same way.
 _avoid_: kick, revoke, ban
 
 **Presence**
@@ -185,12 +185,18 @@ Readable only by a document's users, with their own keys, wherever the file is. 
 _avoid_: encrypted, locked
 
 **Part**
-One of the sealed parts of a document (its content, its history, its chat), each with a key of its own; a viewer can read only the content.
+One of the sealed parts of a document (its people, its steps, its chat, its view), each with a key of its own; a viewer can read only the people and the view.
 _avoid_: domain, layer
 
+**View**
+The text of a document as it is now, without its history or anything deleted. It is what a viewer gets.
+
 **Key slot**
-One user's way into a document: opened by her name and password, it holds the keys to the parts her role may read. The recovery key has one too.
+One user's way into a document: opened by her name and password, it holds her own keys for this document. The recovery key and an open invitation have one too.
 _avoid_: account, login
+
+**One-time code**
+A short code an owner gives to someone she invites. With their name, it lets that person into the document once, to choose their own password.
 
 **Password**
 What one person chose for one document; with her name, it unlocks that document. Nobody else, no device or relay, can show it.
@@ -209,7 +215,7 @@ What can be read of a sealed document without unlocking it: its title, descripti
 _avoid_: manifest, metadata, details
 
 **Download**
-A sealed copy of a document for one user to keep: an owner gets the whole document, anyone else only her own key slot and the parts her keys open.
+A sealed copy of a document for one user to keep: an owner or editor gets the whole document, a viewer only the parts her keys open. Every copy holds the key slots of all users.
 _avoid_: save as, export
 
 **Export**
