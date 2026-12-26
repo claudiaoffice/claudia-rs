@@ -127,7 +127,7 @@ async function createDocument(ana: HarnessDevice): Promise<string> {
  *  within `ms`; then resolves with those paragraphs. A step made after a claim's release stays listed as pending for
  *  good (P2P design, decision 25), so the devices may agree with steps pending; one still hidden is in no text, which
  *  `expected` sees. Fails with what each device shows when they do not converge. */
-export async function converge(mesh: Mesh, expected: (paragraphs: string[]) => boolean, ms = CONVERGE_MS): Promise<string[]> {
+export async function converge(mesh: Pick<Mesh, 'devices' | 'doc'>, expected: (paragraphs: string[]) => boolean, ms = CONVERGE_MS): Promise<string[]> {
   const until = Date.now() + ms
   let shown: Fingerprint[] = []
   while (Date.now() < until) {

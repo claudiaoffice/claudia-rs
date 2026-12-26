@@ -22,6 +22,10 @@ pub struct AuthorPlace {
     /// Whether a connection of this document ever caught up here, or it came as a first replica (Q1): a document that
     /// met no other device cannot be on one, so it never counts itself apart.
     pub has_met: bool,
+    /// Whether the document's file came from elsewhere, or went back in time, and the document has met no other device
+    /// since: it may hold claims of people who type in them no more, or elsewhere, which are let go at the first meeting
+    /// (D3228).
+    pub came_as_a_file: bool,
     /// The branches other devices wrote while apart, told at a meeting where both wrote (#1099, the design skeleton's
     /// Q7), in the order told: kept so that the note survives a reload and a restart (the owner, 2026-12-20).
     pub others: Vec<OtherBranch>,
@@ -86,6 +90,8 @@ struct PlaceFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     merging: Option<String>,
     has_met: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    came_as_a_file: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     apart: Option<ApartFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -161,6 +167,7 @@ impl AuthorPlace {
             branch,
             apart,
             has_met: file.has_met,
+            came_as_a_file: file.came_as_a_file,
             others,
         })
     }
@@ -184,6 +191,7 @@ impl AuthorPlace {
             branch,
             merging,
             has_met: self.has_met,
+            came_as_a_file: self.came_as_a_file,
             apart,
             others: self
                 .others

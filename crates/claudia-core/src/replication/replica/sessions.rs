@@ -122,6 +122,15 @@ impl<S: Store> Replica<S> {
         self.store.save_session(&seal_in(SESSION_FORMAT, session))
     }
 
+    /// Forgets the device's saved session without ending it: it does not belong to the document's file (D3227).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails; the saved session stays.
+    pub fn forget_saved_session(&mut self) -> Result<(), S::Error> {
+        self.store.clear_session()
+    }
+
     /// Ends `session` (D3028): makes its result, if it changed anything, as one step on its branch, after the branch's
     /// heads, then releases its claim, so that the release follows the result; then forgets the saved session. Returns
     /// the step made, to be sent with the release, and which dot each new character of the session became (D3120).

@@ -83,10 +83,12 @@ Pages:
 - **Fonts · Components**: Fonts / Status, May go, Verdict, Radio, Font notice, Design status, and the Button, Field,
   Icon, Grip, Dialog header, Check box and Input of the main file's library that the screens use.
 
-### Connection indicator: connection-indicator.penpot
+### Epic E18: connection-indicator.penpot
 
 `connection-indicator.penpot` holds the connection indicator in the top bar and the panel it opens (E18.3, Taiga task
-1224), made of the same tokens and text styles as `claudia.penpot`. Built from `generator/` by
+1224), the dialog for several files of one document (E18.13, Taiga task 1212), and the screen for an open document whose file
+is deleted or replaced (E18.13, Taiga task 1213), made of the same tokens and text
+styles as `claudia.penpot`. It opens in the colour of composes. Built from `generator/` by
 `CHROME_PATH=<a Chromium> node build-connection.mjs out/connection-indicator.penpot`, after `npm ci` there and in
 `web/`; it needs no running web app. This file is not hand-corrected yet, so it can simply be built again.
 
@@ -94,3 +96,26 @@ Pages:
 
 - **Connection indicator**: writing together, a short dropout, apart for longer, nobody else has it yet.
 - **Components**: the indicator, a person, a device, the offline devices (folded, open), the bar "Not connected".
+- **Lost file**: the file of an open document deleted, replaced by another file of it, and replaced by another document's.
+
+### Sharing: sharing.penpot
+
+`sharing.penpot` holds inviting with a one-time code, sending a document to another device, and the devices one has met
+as places on the front page (E18.14, Taiga story 1204), made of the same tokens and text styles as `claudia.penpot`.
+The mocks are drawn in `doc/notes/mockups/e18-14/mocks.mjs`; the file is built from them, from `generator/`, by
+`CHROME_PATH=<a Chromium> node build-sharing.mjs out/sharing.penpot`, after `npm ci` there and in `web/`; it needs no
+running web app. This file is not hand-corrected yet, so it can simply be built again.
+
+Pages:
+
+- **Mock 1 · Share, with a one-time code**: inviting, the code, not opened yet, a new code, a name that is taken.
+- **Mock 2 · Ben opens the document for the first time**: the link, code and password, a wrong, used or replaced code.
+- **Mock 3 · Send Document…**: by address, to a known place, straight from inviting, waiting, and what can come of it.
+- **Mock 4 · A document arrives**: while writing, on the front page, from a known place, accepted, taken back.
+- **Mock 5 · Places on the front page**: one's own address, the places, name and address of a place, removing it, and
+  when it can't be reached or a different device answers.
+- **Components**: the button, the app icons, the line icons and the wordmark that the mocks use.
+- **Several files**: opening a document that has two files, once merging is built and until then; ten files, none used
+  yet; ten files of which the person can open five (with M9).
+- **Several files · Components**: the two ways on, a file in the list, a row of the front page, and the shared parts the
+  page uses.

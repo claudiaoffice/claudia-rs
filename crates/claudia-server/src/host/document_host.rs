@@ -3,11 +3,13 @@
 //! host's task stays thin and what it decides is tested without one.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
 use claudia_core::storage::Store;
+use claudia_document_file::{FileAt, FileState};
 
-use super::{Attached, MainFingerprint, RequestToken, WindowId};
+use super::{Attached, MainFingerprint, RequestToken, WindowGone, WindowId};
 use crate::Error;
 use crate::program::{AuthorPlace, DocumentFolder, Settings};
 
@@ -60,6 +62,10 @@ pub struct HostClosed {
     /// Whether a write to the store failed in this opening: the document then stays closed until the program restarts
     /// (D3093).
     pub store_failed: bool,
+    /// How the document's file stood to what was written to it as it closed (D3225).
+    pub file: FileState,
+    /// Whether another file was in place of the document's then, or somebody else had written in it (D3230).
+    pub file_replaced: bool,
     /// What ending the live session gave: no window is told, as each is let go, and its result goes to each
     /// connection subscribed (D3094).
     pub output: HostOutput,
@@ -97,6 +103,10 @@ pub struct DocumentHost<S> {
     places: peer_places::PeerPlaces,
     /// The name of the device's author: the document's own (D3098), else the settings', which its presence gives the others (D3162).
     author_name: String,
+    /// How the store says how the document's file stands (D3225).
+    file_state: fn(&S) -> FileState,
+    /// What the store sees at a path where the document's file may be (D3230); `None` when it cannot be told.
+    file_at: fn(&S, &Path) -> Option<FileAt>,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -155,14 +165,58 @@ where
             acknowledgements: acknowledgements::Acknowledgements::default(),
             place: AuthorPlace::default(),
             places: peer_places::PeerPlaces::default(),
+            file_state: |_| FileState::AsItWas,
+            file_at: |_, _| None,
         };
+        let place = host.fit_to_the_file(&place)?;
         let mut output = host.recover(now);
         let resumed = host.resume_place(place, now);
         output.windows.extend(resumed.windows);
         output.connections.extend(resumed.connections);
         output.made.extend(resumed.made);
         host.list_steps();
+        host.keep_last_entries();
         Ok((host, output))
+    }
+
+    /// This document host, its store asked with `file_state` how the document's file stands (D3225), and with `file_at` what
+    /// is at a path; without them, the file is always as it was.
+    #[must_use]
+    pub(crate) fn following_its_file(
+        mut self,
+        file_state: fn(&S) -> FileState,
+        file_at: fn(&S, &Path) -> Option<FileAt>,
+    ) -> Self {
+        self.file_state = file_state;
+        self.file_at = file_at;
+        self
+    }
+
+    /// Whether the document's file is still the one at `path`, as this document host left it (D3225).
+    pub(crate) fn has_its_file_at(&self, path: &Path) -> bool {
+        self.folder.file() == path && self.has_its_file()
+    }
+
+    /// Whether the document's file is still where it was, as this document host left it (D3225).
+    pub(crate) fn has_its_file(&self) -> bool {
+        self.folder.file().exists() && (self.file_state)(self.replica.store()) == FileState::AsItWas
+    }
+
+    /// What the windows are told as the document's file is no longer as this document host left it (D3230). A look found the
+    /// document in the file at `found`, or in none.
+    pub(crate) fn why_its_file_left(&self, found: Option<&Path>) -> WindowGone {
+        let own = self.folder.file();
+        let at = |path: &Path| (self.file_at)(self.replica.store(), path);
+        match (found, at(&own)) {
+            // Only renamed: they connect again by themselves, to the document opened again.
+            (Some(path), _) if at(path) == Some(FileAt::Own) => WindowGone::HostEnded,
+            (_, Some(FileAt::Other)) => WindowGone::FileReplaced,
+            (None, _) => WindowGone::FileGone,
+            // The document goes on with a copy of its file.
+            (Some(path), Some(FileAt::Missing)) if path != own => WindowGone::FileGone,
+            // Taken away since the look, as in the middle of a rename, or it cannot be told: the next look knows.
+            (Some(_), _) => WindowGone::HostEnded,
+        }
     }
 
     /// Attaches a new window at `now`: it is sent every event from now on, and is told what is there now, so that it
@@ -349,8 +403,12 @@ where
         if closes_cleanly(&self.replica, self.write_failed) {
             take_off_the_list(&mut self.folder);
         }
+        // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks.
+        self.keep_last_entries();
         HostClosed {
             store_failed: self.write_failed,
+            file: (self.file_state)(self.replica.store()),
+            file_replaced: (self.file_at)(self.replica.store(), &self.folder.file()) == Some(FileAt::Other),
             output,
         }
     }
@@ -397,6 +455,7 @@ mod apart;
 mod buffer_shares;
 mod connections;
 mod creating;
+mod file_in_time;
 mod lock_sync;
 mod overview;
 mod recovery;
@@ -409,5 +468,6 @@ pub use connections::AttachedConnections;
 pub use creating::NewDocumentNames;
 pub(super) use creating::name_given_in;
 pub use overview::DocumentOverview;
+pub(crate) use overview::read_overview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

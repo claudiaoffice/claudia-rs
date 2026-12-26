@@ -8,7 +8,7 @@ import { line, vector } from './library.mjs'
 import { WHITE, hline } from './workspace.mjs'
 
 const NOT_CONNECTED = 'Not connected to other devices: what you write is kept and shared when they are back'
-const WINDOW = { w: 640, h: 440 }
+export const WINDOW = { w: 640, h: 440 }
 const PANEL = 330
 
 /** The parts. `tokens` resolves the colours a stylesheet mixes (color-mix with paper). */
@@ -123,7 +123,7 @@ function panel(c, { head, devices, foot }) {
   )
 }
 
-function topBar(lib, c, people, connected) {
+export function topBar(lib, c, people, connected) {
   return board(
     'Top bar',
     { w: WINDOW.w, h: 'size.top-bar', layout: 'row', align: 'center', gap: 'space.24', pad: [0, 'space.16'], fill: 'color.surface' },

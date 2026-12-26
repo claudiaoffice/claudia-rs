@@ -25,6 +25,17 @@ pub(super) fn numbered(name: &str, number: u32) -> String {
     }
 }
 
+/// `file_name`, a claudia file's own, as the `number`th of that name in a folder it is moved to: as it is, then with the
+/// number before its ending.
+pub(super) fn renumbered(file_name: &str, number: u32) -> String {
+    let (stem, ending) = file_name.rsplit_once('.').unwrap_or((file_name, ""));
+    if number == 1 {
+        file_name.to_owned()
+    } else {
+        format!("{stem} {number}.{ending}")
+    }
+}
+
 /// Whether `file_name` is a claudia file's: it has the ending, in any capitals, with something before it. A hidden file
 /// is none, such as the `._Thesis.claudia` that macOS leaves beside a file on a drive of another system.
 pub(super) fn is_claudia_file(file_name: &str) -> bool {
@@ -114,6 +125,12 @@ mod tests {
     fn a_second_document_of_a_name_is_numbered() {
         assert_eq!(numbered("Thesis", 2), "Thesis 2.claudia");
         assert_eq!(numbered("", 13), "Untitled 13.claudia");
+    }
+
+    #[test]
+    fn a_file_moved_keeps_its_name_or_is_numbered_before_its_ending() {
+        assert_eq!(renumbered("Thesis v1.2.CLAUDIA", 1), "Thesis v1.2.CLAUDIA");
+        assert_eq!(renumbered("Thesis v1.2.CLAUDIA", 3), "Thesis v1.2 3.CLAUDIA");
     }
 
     #[test]

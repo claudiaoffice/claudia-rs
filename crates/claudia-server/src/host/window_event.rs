@@ -124,6 +124,10 @@ pub enum WindowGone {
     HostEnded,
     /// A write to the store failed: the document is refused until the program restarts (D3093).
     Refused,
+    /// The document's file is gone from the working folder (D3225).
+    FileGone,
+    /// Another file is in place of the document's, or somebody else wrote in it (D3230).
+    FileReplaced,
     /// The program stops.
     Stopping,
 }

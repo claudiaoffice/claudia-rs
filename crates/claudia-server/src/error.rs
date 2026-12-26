@@ -50,6 +50,12 @@ pub enum Error {
     /// No document by that id is in the working folder: creating one is not opening one (Taiga #1046), and a document
     /// another device has comes as a first replica (Taiga #1062).
     NoSuchDocument,
+    /// Somebody changed, moved or is still writing the document's file: whether and how it opens again is known in a
+    /// moment (D3225). To be tried again.
+    FileChanging,
+    /// The document has several files in the working folder and none is in use: it opens once the person has chosen one
+    /// (D3229).
+    SeveralFiles,
     /// The port could not be taken.
     Bind {
         /// The address asked for.
@@ -93,6 +99,8 @@ impl std::fmt::Display for Error {
             ),
             Self::NotADocumentId => write!(f, "not a document's id"),
             Self::NoSuchDocument => write!(f, "no document by that id is here"),
+            Self::FileChanging => write!(f, "the document's file has just changed; it opens again in a moment"),
+            Self::SeveralFiles => write!(f, "the document has several files; choose one on the front page"),
             Self::OtherDocument => write!(
                 f,
                 "the document's file holds another document than its folder's name says"
@@ -124,6 +132,8 @@ impl std::error::Error for Error {
             | Self::WorkingFolderLocked { .. }
             | Self::NotADocumentId
             | Self::NoSuchDocument
+            | Self::FileChanging
+            | Self::SeveralFiles
             | Self::OtherDocument
             | Self::UnfinishedDocument
             | Self::StoreFailed
@@ -191,6 +201,16 @@ mod tests {
             ),
             (Error::NotADocumentId, "not a document's id", false),
             (Error::NoSuchDocument, "no document by that id is here", false),
+            (
+                Error::FileChanging,
+                "the document's file has just changed; it opens again in a moment",
+                false,
+            ),
+            (
+                Error::SeveralFiles,
+                "the document has several files; choose one on the front page",
+                false,
+            ),
             (
                 Error::OtherDocument,
                 "the document's file holds another document than its folder's name says",

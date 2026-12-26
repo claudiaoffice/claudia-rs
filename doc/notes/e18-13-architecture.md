@@ -45,7 +45,7 @@ classDiagram
   names Windows reserves are avoided, long names are cut. "Taken" ignores capitals on every system, so that a folder can
   move between them (#1188). A file is made only if none has the name, never over another.
 - **`DocumentFolder`** keeps what is this device's. `file.toml` is new: the name of the file this device last worked on,
-  which decides which of two files goes on (the conflict), and lets a half-made document be recognised (#1126). It is
+  which says which of several files is in use (D3229), and lets a half-made document be recognised (#1126). It is
   written before the claudia file is made.
 - **`JsonLinesStore`** gets a call of its own for making a file, which fails if the name is taken; opening a missing file
   fails too. Today opening makes it, so a deleted document would come back empty. Before each write the store checks that
@@ -105,7 +105,7 @@ After a backup is put back, what this device keeps beside the file can be newer 
 | Locks | Claims that came with a file are released after the first catch-up | D3065, D3074 |
 | Settings | `working_folder` | D3085 |
 | Command line | With `--data` and no setting, the working folder is `Claudia` inside that data folder, so a trial never touches your own documents | D3084, D3096 |
-| HTTP | `GET /api/docs` names both files of a conflict; a new route chooses one | D3099 |
+| HTTP | A new route, `/api/docs/{id}/files`, names a document's files and takes the person's choice (D3229) | D3099 |
 | Protocol 4 | Two new reasons why a window's document stopped: its file is gone, its file was replaced | D3104 |
 
 ## Order of the work
@@ -117,7 +117,8 @@ One pull request for each task; each can be tried in the browser.
 2. **#1210** A file put into the folder opens. With the copied-file test as a person would do it (#1128), and a file that
    goes back in time.
 3. **#1211** A copy made while someone is typing: the release after the first catch-up.
-4. **#1212** Two files of one document show a conflict. Needs a mock first.
+4. **#1212** A document with several files asks on opening which one to go on with; the others go to the folder "Set aside" (D3229).
+   Changed with the mock on 2026-12-24: the front page shows no conflict.
 5. **#1213** An open file is deleted or replaced. Needs a mock first.
 
 ## Assumptions

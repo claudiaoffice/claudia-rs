@@ -9,6 +9,7 @@ import { useCollections } from '~/lib/collections'
 import { useFileImport } from '~/lib/file-import'
 import { useServerList } from '~/lib/server-list'
 import { documentToOpen, labelOf } from '~/lib/document-choice'
+import { keepRefreshing } from '~/lib/listing-refresh'
 import { keyOf, type MineEntry } from '~/lib/mine'
 import { holdPresence } from '~/lib/presence'
 import { currentLocale } from '~/lib/locale'
@@ -22,6 +23,7 @@ import type { AdminStatus } from '~/lib/admin-api'
 import { remember, rememberedText } from '~/lib/storage'
 import Modal from '~/components/ui/Modal.vue'
 import { openOnDevice } from '~/lib/protocol-4/opening'
+import { useSeveralFiles } from '~/lib/several-files'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
 const { dark, toggle: toggleDark } = useTheme()
@@ -57,6 +59,7 @@ const navigate = (url: string) => {
 const servers = reactive(useServerList({ origin, shell, inShell, protocol: location.protocol, navigate }))
 const collections = reactive(useCollections({ windowApp }))
 const imports = reactive(useFileImport({ origin, windowApp }))
+const several = reactive(useSeveralFiles({ origin, open: () => go('open') }))
 
 const documents = ref<Listed[]>([])
 const listError = ref('')
@@ -230,6 +233,17 @@ async function loadServer() {
   servers.offerLabel(defaultLabel(origin.value, status))
 }
 
+/** The list alone, asked for again while the page is shown; one that cannot be read leaves the list as it is. */
+async function refreshList() {
+  const [from, before] = [origin.value, documents.value]
+  const listing = await fetchDocsListing(from)
+  // Nor one that was changed here meanwhile, as by deleting a document or choosing another server: it is older than that.
+  if ('error' in listing || origin.value !== from || documents.value !== before) return
+  listError.value = ''
+  // Only a list that changed, so that nothing the person is about to press is drawn anew.
+  if (JSON.stringify(listing.documents) !== JSON.stringify(documents.value)) documents.value = listing.documents
+}
+
 /** Say hello to the shell, if there is one (not before this page knows which app its server runs, when it can). */
 const shellRemovers: Array<() => void> = []
 
@@ -323,6 +337,13 @@ onMounted(() => {
 })
 onBeforeUnmount(() => releasePresence?.())
 
+let stopRefreshing: (() => void) | null = null
+let left = false
+onBeforeUnmount(() => {
+  left = true
+  stopRefreshing?.()
+})
+
 onMounted(async () => {
   if (props.pickFile) chooseFile()
   user.value = rememberedText('claudia.user')
@@ -330,6 +351,7 @@ onMounted(async () => {
   if (props.startFresh) docField.value?.focus()
   listed = loadServer()
   await listed
+  if (!left) stopRefreshing = keepRefreshing(refreshList)
   attachShell()
   servers.settle()
 })
@@ -542,6 +564,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
     // final and shown below. Protocol 3 stays only for what the device does not do (a recovery key, an upload) and
     // the dialog inside a protocol 3 document (modal, not `onDevice`), until protocol 3 is removed.
     if (how !== 'recover' && !from && (!props.modal || props.onDevice)) {
+      if (how === 'open' && (await several.asks(target.id, doc.value.trim()))) return
       const onDevice = await openOnDevice({
         doc: how === 'create' ? 'new' : target.id,
         name: how === 'create' ? doc.value.trim() : undefined,
@@ -721,6 +744,7 @@ async function go(how: 'open' | 'create' | 'recover', from?: { upload: string; k
       @create="createFromTemplate"
       @close="templateChoice = null"
     />
+    <SeveralFilesDialog v-if="several.question" v-bind="several.question" :busy="several.busy" :error="several.error" @close="several.cancel" @open="several.goOn" />
     <RecoveryKeyDialog v-if="fresh" :recovery-key="fresh.key" :doc="doc.trim()" @done="proceed" />
     <DeleteFromListDialog v-if="deleting" :id="deleting.id" :user="user" :busy="deleteBusy" :error="deleteError" @close="deleting = null" @delete="deleteListed" />
     <DetailsDialog

@@ -44,4 +44,7 @@ releases reach no other device; its step reaches them by catch-up, as every stor
 recovery inside `open`, and a store failure closes the document with `Ok(host)` rather than open's error path, which
 would take the opening off the list "as it made nothing" though recovery may have made a step.
 
+Amended by D3227 (Taiga #1210, 2026-12-23): a saved session that names what its branch lacks, or whose claim is not in the file, is
+removed instead of kept.
+
 Amended 2026-12-26 by D3188: once documents are encrypted, recovery runs when the document is unlocked, not as it opens.

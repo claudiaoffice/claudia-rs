@@ -17,6 +17,7 @@ mod window_event;
 
 use claudia_core::replication::VersionVector;
 use claudia_core::storage::Store;
+use claudia_document_file::FileState;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use connections::{
@@ -47,6 +48,7 @@ pub use window_event::{
 };
 
 pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
+pub(crate) use document_host::read_overview;
 
 use crate::Error;
 use crate::program::DocumentId;
@@ -155,6 +157,14 @@ pub(crate) enum WindowRequest {
     Overview {
         /// Where it goes.
         answer: oneshot::Sender<DocumentOverview>,
+    },
+    /// Not a window's: the document's file may have been changed, moved or taken away by somebody else (D3225). Answered
+    /// when it is at `file`, as this document host left it; otherwise the document host ends, the answer dropped.
+    CheckFile {
+        /// Where the document's file is now; `None` when it is gone.
+        file: Option<std::path::PathBuf>,
+        /// Where the answer goes.
+        answer: oneshot::Sender<()>,
     },
     /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
     /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
@@ -286,11 +296,14 @@ pub(crate) enum HostEnd {
     OpenFailed(String),
     /// A write to its store failed: the document stays closed until the program restarts (D3093).
     StoreFailed,
+    /// Somebody else changed, moved or took away its file, in which nothing was written since: the document may be opened
+    /// again from what is there (D3225).
+    FileChanged,
 }
 
 /// Runs a document host: opens its core with `open`, serves the windows' requests first, then the connections'
 /// presence and previews, then the connections' other requests (D3162), and stays open, with or without windows, until
-/// the program stops (D3091), or until a write to its store fails (D3093). It closes the core before its channels, so
+/// the program stops (D3091), or until a write to its store fails (D3093) or its file is changed by others (D3225). It closes the core before its channels, so
 /// that a sender that sees the channels closed knows the store is closed. It opens the core on a blocking thread. When
 /// the core cannot be opened, it ends at once with the reason, and every request sent to it is dropped with its
 /// channels.
@@ -327,6 +340,7 @@ where
     };
     let (host, recovered) = match opened {
         Ok(opened) => opened,
+        Err(Error::FileChanging) => return Err(HostEnd::FileChanged),
         Err(error) => {
             // Not the error itself, which names the document's file (§6).
             tracing::warn!("a document could not be opened");
@@ -341,14 +355,14 @@ where
 
 /// Serves `task`'s requests, the windows' first, then the connections' presence, then their other requests (D3162),
 /// the times due and the grace before going apart (Taiga #1063),
-/// until the program stops or a write to the store fails (D3093).
+/// until the program stops, a write to the store fails (D3093) or the document's file is no longer as it was (D3225).
 async fn serve_until_stopped<S: Store>(task: &mut HostTask<S>, requests: &mut HostRequests)
 where
     S::Error: Send + Sync + 'static,
 {
     // A store that failed while recovering closes the document before anything is served (D3093).
     let mut grace = Grace::default();
-    while !task.host.store_failed() {
+    while !task.host.store_failed() && task.file_left.is_none() {
         let deadline = task.host.deadline();
         grace.keep(task.host.waits_to_go_apart());
         tokio::select! {
@@ -393,31 +407,35 @@ where
         windows,
         connections,
         clock,
+        file_left,
         ..
     } = task;
     let closed = host.close(clock.now());
     connections.send_last(closed.output.connections);
-    let_windows_go(windows, closed.store_failed);
-    let end = if closed.store_failed {
-        HostEnd::StoreFailed
-    } else {
-        HostEnd::Closed
+    // A flush that failed always wins: what the file holds then is not known. A write refused because somebody else
+    // changed the file wrote nothing.
+    let (end, why) = match (closed.file, file_left) {
+        (FileState::Failed, _) => (HostEnd::StoreFailed, WindowGone::Refused),
+        (_, Some(why)) => (HostEnd::FileChanged, why),
+        (FileState::Changed, None) if closed.store_failed && closed.file_replaced => {
+            (HostEnd::FileChanged, WindowGone::FileReplaced)
+        }
+        // Gone, or only renamed: a look finds out, and the windows ask again until then.
+        (FileState::Changed, None) if closed.store_failed => (HostEnd::FileChanged, WindowGone::HostEnded),
+        _ if closed.store_failed => (HostEnd::StoreFailed, WindowGone::Refused),
+        _ => (HostEnd::Closed, WindowGone::Stopping),
     };
+    let_windows_go(windows, why);
     // Closed after the core, so that a connection that sees its channel closed knows the store is closed.
     drop(requests);
     drop(connections);
     end
 }
 
-/// Tells each window why the document host lets it go as it closes, `store_failed` or as the program stops, before its
+/// Tells each window `why` the document host lets it go as it closes, before its
 /// channel of events closes; after a panic, unwinding tells none of them, which they take for a document host that
 /// ended (Taiga #1042).
-fn let_windows_go(windows: std::collections::BTreeMap<WindowId, WindowChannels>, store_failed: bool) {
-    let why = if store_failed {
-        WindowGone::Refused
-    } else {
-        WindowGone::Stopping
-    };
+fn let_windows_go(windows: std::collections::BTreeMap<WindowId, WindowChannels>, why: WindowGone) {
     for channels in windows.into_values() {
         channels.let_go(why);
     }
@@ -431,6 +449,8 @@ struct HostTask<S> {
     /// A first replica's windows that wait for their welcome until a connection has caught up (Taiga #1062); `None`
     /// once they may attach at once, as always for a document that was here.
     waiting: Option<first_replica::WaitingWindows>,
+    /// Set once the document's file is no longer the one opened, with what the windows are told: the document host ends.
+    file_left: Option<WindowGone>,
     /// The wall clock the core is told the time from.
     clock: WallClock,
 }
@@ -446,6 +466,7 @@ where
             windows: std::collections::BTreeMap::new(),
             connections: ConnectionChannels::reading(clock),
             waiting: None,
+            file_left: None,
             clock,
         }
     }
@@ -510,6 +531,16 @@ where
                 // The front page stopped waiting: nothing to do.
                 let _ = answer.send(self.host.overview());
             }
+            WindowRequest::CheckFile { file, answer } => match file {
+                // Whoever asked stopped waiting: asked again at the next look.
+                Some(path) if self.host.has_its_file_at(&path) => {
+                    let _ = answer.send(());
+                }
+                Some(path) => self.file_left = Some(self.host.why_its_file_left(Some(&path))),
+                // Asked before a first replica made its file, or put back since.
+                None if self.host.has_its_file() => {}
+                None => self.file_left = Some(self.host.why_its_file_left(None)),
+            },
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());

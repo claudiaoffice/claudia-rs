@@ -8,7 +8,7 @@ use crate::host::WindowGone;
 pub(super) enum Close {
     /// The hello could not be read, or the first frame was no hello: final.
     BadHello,
-    /// The hello names a document this device does not have: final.
+    /// The hello names a document this device does not have, or the file of the window's document is gone: final.
     NotFound,
     /// No hello came in time: final.
     HelloLate,
@@ -21,6 +21,8 @@ pub(super) enum Close {
     Restarted,
     /// The document is closed until the program restarts: its store failed or it cannot be opened (D3093).
     Held,
+    /// Another file is in place of the document's: final, so that the person is told before they see it (D3230).
+    FileReplaced,
     /// The program stops.
     GoingAway,
 }
@@ -32,6 +34,8 @@ impl Close {
             WindowGone::FellBehind => Self::FellBehind,
             WindowGone::HostEnded => Self::Restarted,
             WindowGone::Refused => Self::Held,
+            WindowGone::FileGone => Self::NotFound,
+            WindowGone::FileReplaced => Self::FileReplaced,
             WindowGone::Stopping => Self::GoingAway,
         }
     }
@@ -46,6 +50,7 @@ impl Close {
             Self::FellBehind => 1011,
             Self::Restarted => 4512,
             Self::Held => 4513,
+            Self::FileReplaced => 4514,
             Self::GoingAway => 1001,
         }
     }
@@ -60,6 +65,7 @@ impl Close {
             Self::FellBehind => "the window fell behind",
             Self::Restarted => "the document was opened again; connect again",
             Self::Held => "the document is closed until claudia is started again",
+            Self::FileReplaced => "the document's file was replaced",
             Self::GoingAway => "claudia is stopping",
         }
     }
@@ -75,10 +81,12 @@ mod tests {
             WindowGone::FellBehind,
             WindowGone::HostEnded,
             WindowGone::Refused,
+            WindowGone::FileGone,
+            WindowGone::FileReplaced,
             WindowGone::Stopping,
         ]
         .map(|gone| Close::of(gone).code());
-        assert_eq!(codes, [1011, 4512, 4513, 1001]);
+        assert_eq!(codes, [1011, 4512, 4513, 4404, 4514, 1001]);
         assert_eq!(Close::FellBehind.reason(), "the window fell behind");
     }
 
@@ -94,6 +102,7 @@ mod tests {
             (Close::FellBehind, 1011),
             (Close::Restarted, 4512),
             (Close::Held, 4513),
+            (Close::FileReplaced, 4514),
             (Close::GoingAway, 1001),
         ];
         let mut reasons = std::collections::BTreeSet::new();

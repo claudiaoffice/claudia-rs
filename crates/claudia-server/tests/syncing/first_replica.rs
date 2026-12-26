@@ -122,7 +122,14 @@ async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
     std::fs::rename(&file, &away).unwrap();
     let b = Device::start_again(data, &[a.address()]).await;
     std::fs::rename(&away, &file).unwrap();
-    drop(b.window_on(thesis).await);
+    // It may still be being copied: the window is asked to come again, as its web does by itself (D3225).
+    let window = loop {
+        match b.documents().attach_window(thesis).await {
+            Err(claudia_server::Error::FileChanging) => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+            answered => break answered.unwrap(),
+        }
+    };
+    drop(window);
     assert_eq!(
         claudia_files(b.data())
             .iter()
@@ -314,4 +321,90 @@ impl Peer {
             }
         }
     }
+}
+
+/// Must not break: E18.13. The document comes from another device at the moment a person puts its file back: the file is taken,
+/// nothing is made beside it, and what this device kept of the document stays.
+#[tokio::test]
+async fn must_not_break_a_file_put_back_as_the_document_comes_is_the_one_taken() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, made) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    let data = b.stopped().await;
+    let first = creating_step_of(thesis, &made);
+    drop(a);
+    let (file, away) = (
+        data.path().join("Claudia").join("Thesis.claudia"),
+        data.path().join("away"),
+    );
+    let kept = data
+        .path()
+        .join("documents")
+        .join(thesis.to_string())
+        .join("replica.toml");
+    let replica = std::fs::read(&kept).unwrap();
+    std::fs::rename(&file, &away).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b = Device::start_again(data, &[listener.local_addr().unwrap()]).await;
+    let documents = b.documents();
+    // A window waits for the document from the other device, and is asked to come again once the file is there.
+    let window = async {
+        loop {
+            match documents.attach_window(thesis).await {
+                Err(claudia_server::Error::FileChanging) => {
+                    documents.look_again().await.unwrap();
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                answered => break answered,
+            }
+        }
+    };
+    let coming = async {
+        let mut peer = Peer::accept_for(&listener, thesis).await;
+        peer.send(&Message::Have(Have::default())).await;
+        // Seen by no look yet as the creating step comes.
+        std::fs::rename(&away, &file).unwrap();
+        peer.send(&Message::Steps(vec![first])).await;
+        peer
+    };
+    let (window, _peer) = tokio::join!(window, coming);
+    drop(window.unwrap());
+    let files = claudia_files(b.data());
+    assert_eq!(
+        files.iter().filter(|name| name.starts_with("Thesis")).count(),
+        1,
+        "{files:?}"
+    );
+    assert_eq!(std::fs::read(&kept).unwrap(), replica);
+}
+
+/// Must not break: E18.13. A file taken out and put back connects again at once: the dialler that was told that the document
+/// is not here does not wait out its 30 s (D3164, D3225).
+#[tokio::test]
+async fn must_not_break_a_file_put_back_connects_again_at_once() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    drop(b.window_on(thesis).await);
+    let (file, away) = (b.data().join("Claudia").join("Thesis.claudia"), b.data().join("away"));
+    std::fs::rename(&file, &away).unwrap();
+    b.documents().look_again().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    b.documents().look_again().await.unwrap();
+    // Long enough for the dialler to dial again, and to be refused.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(b.documents().connection(thesis).is_none());
+    std::fs::rename(&away, &file).unwrap();
+    b.documents().look_again().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    b.documents().look_again().await.unwrap();
+    let connected = async {
+        while !b.window_on(thesis).await.welcome().connected {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), connected)
+        .await
+        .unwrap();
 }

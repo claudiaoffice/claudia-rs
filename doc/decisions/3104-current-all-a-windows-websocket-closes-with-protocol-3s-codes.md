@@ -43,3 +43,8 @@ accepted for the cut. Second opinion (Fable): 1011, and the close alone at a sto
 #1048 in the shared `intercom` file. Taiga #1042.
 
 Amended and agreed by the owner on 2026-12-19 (decisions review): the row for 4426 said "final; the web tries protocol 3"; nothing falls back since protocol 3 goes (D3115, Taiga #1138), so it reads "final".
+
+Extended by D3225 (Taiga #1210, 2026-12-23): a window open on a document closes with 4404 when its file is taken out of the working
+folder, and with 4512 when the file was changed or renamed; a hello is refused with `restarted` while the file still changes.
+
+Extended by D3230 (Taiga #1213, 2026-12-25): 4514, final, when another file is in place of the document's.

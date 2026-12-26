@@ -94,6 +94,11 @@ impl Device {
         open(folder.file(), folder.session()).session().unwrap()
     }
 
+    /// The document's file, which a person may copy, and put back later.
+    pub(crate) fn file(&self) -> PathBuf {
+        document_folder(self.scratch.path()).unwrap().file()
+    }
+
     /// Puts `sealed` in place of the saved session, as a version of another format left it, while the device is
     /// stopped or killed.
     pub(crate) fn save_session(&self, sealed: &[u8]) {
@@ -313,6 +318,13 @@ impl Device {
             .text(&text_key())
             .map_or_else(String::new, claudia_core::replication::Sequence::text);
         text.replace(PARAGRAPH_BREAK, "¶").trim_start_matches('¶').to_owned()
+    }
+
+    /// The list of the openings not closed cleanly and the saved session go, while the device is stopped or killed.
+    pub(crate) fn forget_the_crash(&self) {
+        let session = document_folder(self.scratch.path()).unwrap().session();
+        std::fs::remove_file(session.with_file_name("openings.toml")).unwrap();
+        std::fs::remove_file(session).unwrap();
     }
 
     /// The openings of the document not closed cleanly.

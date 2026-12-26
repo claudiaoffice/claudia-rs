@@ -37,6 +37,31 @@ pub struct JsonLinesStore {
     /// may still be in the system's cache, which a new store would read and write after: it is opened again only after
     /// the program restarts.
     failed: bool,
+    /// A write was refused, as somebody else changed the file (D3223): kept, as the file may be put back a moment later.
+    changed: bool,
+}
+
+/// How a document's file stands to what its store wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    /// It is as the store left it, or found it.
+    AsItWas,
+    /// Somebody else changed, moved or deleted it, or it cannot be looked at: the store wrote nothing since. It may be
+    /// opened again.
+    Changed,
+    /// A flush failed: it must not be opened again before the program restarts.
+    Failed,
+}
+
+/// What is at a path, seen from the store of a document's file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileAt {
+    /// The store's own file, as the store left it.
+    Own,
+    /// Another file, or the store's own after somebody else wrote in it.
+    Other,
+    /// Nothing.
+    Missing,
 }
 
 /// How many bytes of the last line the store compares before it writes: more than the line's CRC, which tells one line
@@ -101,6 +126,42 @@ impl JsonLinesStore {
             end: scanned.end,
             ending,
             failed: false,
+            changed: false,
+        })
+    }
+
+    /// How the file stands to what this store wrote, looked at now.
+    #[must_use]
+    pub fn file_state(&self) -> FileState {
+        if self.failed {
+            FileState::Failed
+        } else if self.changed || self.check_unchanged().is_err() {
+            FileState::Changed
+        } else {
+            FileState::AsItWas
+        }
+    }
+
+    /// What is at `path`, where this store's file may be: under its own name, or renamed.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be looked at.
+    pub fn file_at(&self, path: &Path) -> Result<FileAt, Error> {
+        match durable::leads_to(path, &self.file).map_err(io_error(path))? {
+            None => return Ok(FileAt::Missing),
+            Some(false) => return Ok(FileAt::Other),
+            Some(true) => {}
+        }
+        if self.file.metadata().map_err(io_error(path))?.len() != self.end {
+            return Ok(FileAt::Other);
+        }
+        let known = self.ending.len() as u64;
+        let ending = durable::read_at(&self.file, self.length - known, known).map_err(io_error(path))?;
+        Ok(if ending == self.ending {
+            FileAt::Own
+        } else {
+            FileAt::Other
         })
     }
 
@@ -118,7 +179,7 @@ impl JsonLinesStore {
                 path: self.path.clone(),
             });
         }
-        self.check_unchanged()?;
+        self.check_unchanged().inspect_err(|_| self.changed = true)?;
         if self.end > self.length {
             self.file.set_len(self.length).map_err(io_error(&self.path))?;
             self.end = self.length;
@@ -140,27 +201,20 @@ impl JsonLinesStore {
         Ok(())
     }
 
-    /// Checks that the file is as this store left it, as a person or another program can reach it (D3223): as long, with
-    /// the same last line, and, where the system tells one file from another, still the one its path leads to. It
-    /// leaves a moment before the write in which the file can still change.
+    /// Checks that the file is as this store left it, as a person or another program can reach it (D3223): still the one
+    /// its path leads to, as long, and with the same last line. It leaves a moment before the write in which the file
+    /// can still change.
     ///
     /// # Errors
     ///
     /// [`Error::Changed`] when it is not; nothing is written, and nothing cut off.
     fn check_unchanged(&self) -> Result<(), Error> {
-        let changed = || Error::Changed {
-            path: self.path.clone(),
-        };
-        let on_disk = self.file.metadata().map_err(io_error(&self.path))?.len();
-        if on_disk != self.end {
-            return Err(changed());
+        match self.file_at(&self.path)? {
+            FileAt::Own => Ok(()),
+            FileAt::Other | FileAt::Missing => Err(Error::Changed {
+                path: self.path.clone(),
+            }),
         }
-        let known = self.ending.len() as u64;
-        let ending = durable::read_at(&self.file, self.length - known, known).map_err(io_error(&self.path))?;
-        if ending != self.ending || !durable::leads_to(&self.path, &self.file).map_err(io_error(&self.path))? {
-            return Err(changed());
-        }
-        Ok(())
     }
 
     /// Keeps how long a write that failed with `error` left the file, as a full disk does, so that what it left is cut
@@ -342,6 +396,68 @@ mod tests {
         assert!(error.to_string().ends_with("the disk is full"));
         store.append(step()).unwrap();
         assert_eq!(std::fs::read(folder.join("document.jsonl")).unwrap(), whole);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Must not break: E18.13. A file that somebody replaced may be opened again, as nothing was written to it; after a
+    /// failed flush never, whatever else happened to the file.
+    #[test]
+    fn must_not_break_a_failed_flush_is_told_from_a_file_somebody_changed() {
+        let (folder, mut store) = new_store("file-state");
+        let file = folder.join("document.jsonl");
+        assert_eq!(store.file_state(), FileState::AsItWas);
+        store.append(step()).unwrap();
+        assert_eq!(store.file_state(), FileState::AsItWas, "its own write is no change");
+        let whole = std::fs::read(&file).unwrap();
+        std::fs::write(&file, [&whole[..], b"more\n"].concat()).unwrap();
+        assert_eq!(store.file_state(), FileState::Changed);
+        let mut next = step();
+        next.id.counter = 2;
+        assert!(matches!(store.append(next), Err(Error::Changed { .. })));
+        std::fs::write(&file, &whole).unwrap();
+        assert_eq!(store.file_state(), FileState::Changed, "a write was refused meanwhile");
+        store.flush_failed(std::io::Error::other("the disk failed"));
+        assert_eq!(store.file_state(), FileState::Failed);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Must not break: E18.13. The store knows its own file under another name, and never takes another for it, though it
+    /// looks the same.
+    #[test]
+    fn must_not_break_the_store_knows_its_own_file_from_another_one() {
+        let (folder, store) = new_store("file-at");
+        let (file, moved) = (folder.join("document.jsonl"), folder.join("moved"));
+        let whole = std::fs::read(&file).unwrap();
+        assert_eq!(store.file_at(&file).unwrap(), FileAt::Own);
+        std::fs::rename(&file, &moved).unwrap();
+        assert_eq!(store.file_at(&file).unwrap(), FileAt::Missing);
+        assert_eq!(store.file_at(&moved).unwrap(), FileAt::Own);
+        std::fs::write(&file, &whole).unwrap();
+        assert_eq!(store.file_at(&file).unwrap(), FileAt::Other, "a copy");
+        std::fs::write(&moved, [&whole[..], b"more\n"].concat()).unwrap();
+        assert_eq!(store.file_at(&moved).unwrap(), FileAt::Other, "longer");
+        std::fs::write(&moved, vec![b'x'; whole.len()]).unwrap();
+        assert_eq!(
+            store.file_at(&moved).unwrap(),
+            FileAt::Other,
+            "as long, with another end"
+        );
+        drop(store);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_ends_whole_only_after_a_line_break() {
+        let (folder, store) = new_store("ends-whole");
+        let file = folder.join("document.jsonl");
+        assert!(crate::ends_whole(&file).unwrap());
+        drop(store);
+        for cut_short in ["", "{\"claudia\":2,"] {
+            std::fs::write(&file, cut_short).unwrap();
+            assert!(!crate::ends_whole(&file).unwrap(), "{cut_short:?}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(crate::ends_whole(&file).is_err());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -80,7 +80,7 @@ pub(crate) fn write_at(file: &File, bytes: &[u8], offset: u64) -> std::io::Resul
 /// Flushing a folder, so that a rename in it is on the disk: Unix allows opening a folder to flush it.
 pub(crate) use platform::sync_folder;
 
-/// Whether `path` still leads to `file`, open since before: not when it was deleted, renamed or replaced.
+/// Whether `path` still leads to `file`, open since before: not when another took its place; `None` when nothing is there.
 pub(crate) use platform::leads_to;
 
 #[cfg(unix)]
@@ -93,14 +93,14 @@ mod platform {
         File::open(folder)?.sync_all()
     }
 
-    pub(crate) fn leads_to(path: &Path, file: &File) -> std::io::Result<bool> {
+    pub(crate) fn leads_to(path: &Path, file: &File) -> std::io::Result<Option<bool>> {
         let there = match std::fs::metadata(path) {
             Ok(there) => there,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
         let open = file.metadata()?;
-        Ok((there.dev(), there.ino()) == (open.dev(), open.ino()))
+        Ok(Some((there.dev(), there.ino()) == (open.dev(), open.ino())))
     }
 
     pub(crate) fn read_exact_at(file: &File, bytes: &mut [u8], offset: u64) -> std::io::Result<()> {
@@ -126,10 +126,18 @@ mod platform {
         Ok(())
     }
 
-    /// Windows tells one file from another only by calls the standard library does not have yet: whether anything has
-    /// the name is all that is asked.
-    pub(crate) fn leads_to(path: &Path, _file: &std::fs::File) -> std::io::Result<bool> {
-        path.try_exists()
+    /// The standard library cannot ask Windows yet which file it is.
+    pub(crate) fn leads_to(path: &Path, file: &std::fs::File) -> std::io::Result<Option<bool>> {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Opened for neither reading nor writing, which no other program's use of the file refuses.
+        let there = match std::fs::File::options().access_mode(0).open(path) {
+            Ok(there) => winapi_util::file::information(&there)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let open = winapi_util::file::information(file)?;
+        let same_volume = there.volume_serial_number() == open.volume_serial_number();
+        Ok(Some(same_volume && there.file_index() == open.file_index()))
     }
 
     pub(crate) use {windows_read_exact_at as read_exact_at, windows_write_all_at as write_all_at};
@@ -196,7 +204,7 @@ mod tests {
         let missing = leads_to(&folder.join("missing"), &file).unwrap();
         let through_a_file = leads_to(&path.join("inside"), &file);
         std::fs::remove_dir_all(&folder).unwrap();
-        assert!(there && !missing);
+        assert_eq!((there, missing), (Some(true), None));
         assert!(through_a_file.is_err());
     }
 }

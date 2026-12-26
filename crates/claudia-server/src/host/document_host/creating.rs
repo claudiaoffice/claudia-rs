@@ -88,10 +88,15 @@ where
 
     /// What the document is called, on main (D3097); `None` when it has no name. Never log it (coding standards §6).
     pub(crate) fn document_name(&self) -> Option<&str> {
-        match self.replica.content().registers().value(&Key::of_document(NAME)) {
-            Some(Value::Text(name)) => Some(name),
-            _ => None,
-        }
+        name_in(&self.replica)
+    }
+}
+
+/// What the document in `replica` is called, on main (D3097); `None` when it has no name.
+pub(super) fn name_in<S: Store>(replica: &Replica<S>) -> Option<&str> {
+    match replica.content().registers().value(&Key::of_document(NAME)) {
+        Some(Value::Text(name)) => Some(name),
+        _ => None,
     }
 }
 
