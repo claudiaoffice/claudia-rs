@@ -55,7 +55,7 @@ impl VerifyingKey {
     /// Refuses the higher of the two forms a signature has: anybody can turn one into the other, and so give a record
     /// signed by somebody else a second id.
     fn verifies_message(&self, message: &[u8], signature: &[u8]) -> bool {
-        if signature.get(PRIVATE_KEY..).is_none_or(|s| *s > HALF_THE_ORDER[..]) {
+        if !signature.get(PRIVATE_KEY..).is_some_and(is_low) {
             return false;
         }
         UnparsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, &self.0)
@@ -196,9 +196,14 @@ const HALF_THE_ORDER: [u8; PRIVATE_KEY] = [
 /// Both count for the same message (SEC 1, 4.1.4).
 fn lower(signature: &mut [u8; SIGNATURE]) {
     let s = &mut signature[PRIVATE_KEY..];
-    if *s > HALF_THE_ORDER[..] {
+    if !is_low(s) {
         turn_over(s);
     }
+}
+
+/// Whether `s` is that of a signature in its lower form.
+fn is_low(s: &[u8]) -> bool {
+    *s <= HALF_THE_ORDER[..]
 }
 
 /// Makes `s`, a number below [`ORDER`], the order less it.
@@ -282,6 +287,10 @@ mod tests {
         assert!(
             !pair.public().verifies_message(b"a record", &signature),
             "the kind is signed too"
+        );
+        assert!(
+            pair.public()
+                .verifies_message(b"claudia 1 people record\0a record", &signature)
         );
         assert!(
             !standard_pair()
