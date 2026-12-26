@@ -166,6 +166,12 @@ pub(crate) enum WindowRequest {
         /// Where the answer goes.
         answer: oneshot::Sender<()>,
     },
+    /// Not a window's: the document host is no longer to work on the file it has, though that may be just as it left it: it
+    /// ends (D3229). So does one that waits for a first replica.
+    LeaveFile {
+        /// The file the document goes on with; `None` while the person has yet to choose one of several.
+        goes_on_with: Option<std::path::PathBuf>,
+    },
     /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
     /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
     /// the document host not yet taken in does not show. A document host that could not open its document never gets
@@ -541,6 +547,14 @@ where
                 None if self.host.has_its_file() => {}
                 None => self.file_left = Some(self.host.why_its_file_left(None)),
             },
+            WindowRequest::LeaveFile { goes_on_with } => {
+                self.file_left = Some(if self.host.has_its_file() {
+                    // They connect again, to the file the document goes on with.
+                    WindowGone::HostEnded
+                } else {
+                    self.host.why_its_file_left(goes_on_with.as_deref())
+                });
+            }
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());
