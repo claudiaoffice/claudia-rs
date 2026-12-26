@@ -4,6 +4,18 @@ Dec 14, 2026 · @M
 
 claudia’s cryptography lives in one Rust crate and is fixed per **protocol version**: each version has exactly one suite of algorithms, nothing is negotiated, and every object says which version made it. Version 1 pairs every public-key operation with a post-quantum algorithm and P-384, so it is at least as strong as the stronger of the two. Symmetric encryption, hashing and password hashing need no post-quantum replacement. A document moves to a newer version by a signed step; every release reads all earlier versions. All decisions below are proposals for review; the paper builds on “claudia without a privileged copy: peer-to-peer design”.
 
+> **Where this paper stands (Dec 26, 2026).** E18.9 is built with classic methods only; post-quantum methods come
+> later. The decisions D3187, D3188 and D3192 to D3198 say what is built, and `doc/notes/e18-9-cryptography.md` how it fits
+> together. Of this paper's decisions:
+>
+> - **They stand:** 1 to 6, 8, 12, 17, 18, 22, 25 and 27.
+> - **They stand in part:** 7 (without ML-KEM and ML-DSA), 14 (the parts are people, steps, chat and view), 15 (the slot holds
+>   no part keys), 23 and 24 (keys are sealed per user; only the access key per device), 26 (the device key proves itself in TLS).
+> - **Replaced:** 9, 10, 11 and 13 (no person key; each user has new keys in each document), 16 (no key per step), 19 to 21
+>   (each step is signed by its opening, and relays see no user).
+> - **For later:** 28 and 29 (moving to a new version). From here on, "version 1" in this paper means its hybrid suite, which
+>   will be a later version.
+
 ## Goals
 
 1. **Replaceable.** A new algorithm arrives as a new protocol version, touches one crate, and leaves every released document readable.
