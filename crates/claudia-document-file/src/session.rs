@@ -40,12 +40,7 @@ pub(crate) fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(source) => return Err(io_error(path)(source)),
     };
-    if let Some(found) = record::format_of(&bytes).filter(|&found| found > FORMAT) {
-        return Err(Error::NewerFormat {
-            path: path.to_owned(),
-            found,
-        });
-    }
+    record::check_format(&bytes, path)?;
     serde_json::from_slice::<SessionFile>(&bytes)
         .ok()
         .filter(|file| file.claudia == FORMAT && file.kind == KIND)

@@ -260,7 +260,7 @@ fn crash(data: &Path, how: &Crashed) -> (PathBuf, PathBuf) {
     };
     match how {
         Crashed::BeforeItsFile => {}
-        Crashed::InItsFile => std::fs::write(&file, "{\"claudia\":2,").unwrap(),
+        Crashed::InItsFile => std::fs::write(&file, "{\"claudia\":3,").unwrap(),
         Crashed::AsItWasCreated => {
             JsonLinesStore::make(&file).unwrap();
             openings("0000000000004a1f");

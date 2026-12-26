@@ -3,15 +3,18 @@
 //! crates above it.
 //!
 //! A store holds sealed steps (D3025), appended in the order a replica delivers them, content-addressed blobs, the
-//! lock stream with how far its pruned entries went (D3032), and the saved lock session (D3028).
+//! lock stream with how far its pruned entries went (D3032), the document's people records and key slots (D3203), and the
+//! saved lock session (D3028).
 //! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
 mod limits;
 mod memory;
+mod people;
 mod sealed;
 
 pub use limits::{OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
+pub use people::{KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 
@@ -94,6 +97,36 @@ pub trait Store {
     ///
     /// When the store could not be read.
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Self::Error>;
+
+    /// Keeps the people record `record` after those kept before, durably, and says whether it is new: one whose id is
+    /// here already is passed over. The store judges nothing (D3203).
+    ///
+    /// # Errors
+    ///
+    /// When the record could not be kept durably.
+    fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Self::Error>;
+
+    /// Keeps the key slot `slot`, durably, and says whether it is new: one here already is passed over, and so is one
+    /// that was dropped, as a device that has not heard of it goes on sending it.
+    ///
+    /// # Errors
+    ///
+    /// When the slot could not be kept durably.
+    fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Self::Error>;
+
+    /// Forgets the key slots `dropped`, for good: none of them is kept again, whether it was here or not.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Self::Error>;
+
+    /// The people records and key slots here.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn people(&self) -> Result<KeptPeople, Self::Error>;
 
     /// Keeps `sealed`, the device's lock session sealed, in place of the one kept before (D3028).
     ///

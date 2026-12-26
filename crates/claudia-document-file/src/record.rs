@@ -4,15 +4,17 @@
 use std::path::Path;
 
 use claudia_core::replication::{Dot, OpeningId};
-use claudia_core::storage::{BlobAddress, SealedLock, SealedStep};
+use claudia_core::storage::{
+    BlobAddress, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::base64;
 use crate::crc::crc32c;
 
-/// The format of the document's file and its saved session that this version writes and reads (D3087, D3088).
-pub const FORMAT: u16 = 2;
+/// The format of the document's file and its saved session that this version writes and reads (D3087, D3088, D3203).
+pub const FORMAT: u16 = 3;
 
 /// The kind the first line of a document's file names.
 pub(crate) const DOCUMENT: &str = "document-store";
@@ -27,20 +29,25 @@ pub(crate) fn check_header(line: &[u8], kind: &str, path: &Path) -> Result<(), E
     if line == header(kind).as_bytes() {
         return Ok(());
     }
-    match format_of(line) {
-        Some(found) if found > FORMAT => Err(Error::NewerFormat {
-            path: path.to_owned(),
-            found,
-        }),
-        _ => Err(Error::Corrupt {
-            path: path.to_owned(),
-            reason: "it is not a file of this store, or not in a format this version reads",
-        }),
+    check_format(line, path)?;
+    Err(Error::Corrupt {
+        path: path.to_owned(),
+        reason: "it is not a file of this store",
+    })
+}
+
+/// Checks that `json`, of the file at `path`, names no other format than this version's; one that names none passes.
+pub(crate) fn check_format(json: &[u8], path: &Path) -> Result<(), Error> {
+    let path = || path.to_owned();
+    match format_of(json) {
+        Some(found) if found > FORMAT => Err(Error::NewerFormat { path: path(), found }),
+        Some(found) if found < FORMAT => Err(Error::OlderFormat { path: path(), found }),
+        _ => Ok(()),
     }
 }
 
 /// The format `json` names in its field `claudia`, whatever else it holds, as a newer format may hold more.
-pub(crate) fn format_of(json: &[u8]) -> Option<u16> {
+fn format_of(json: &[u8]) -> Option<u16> {
     /// The one field every format keeps.
     #[derive(Deserialize)]
     struct Format {
@@ -70,6 +77,12 @@ pub(crate) enum Record {
         /// The blob.
         bytes: Vec<u8>,
     },
+    /// A people record (D3203).
+    People(SealedPeopleRecord),
+    /// A key slot (D3203).
+    KeySlot(SealedKeySlot),
+    /// The key slots named, forgotten for good, before and after this line (D3203).
+    DropKeySlots(Vec<KeySlotHash>),
 }
 
 /// `record` as a line of the file, its line feed included.
@@ -90,6 +103,17 @@ pub(crate) fn line(record: &Record) -> Vec<u8> {
         Record::Blob { address, bytes } => Fields::Blob {
             address: hex(&address.0),
             b: base64::encode(bytes),
+        },
+        Record::People(record) => Fields::People {
+            id: hex(&record.id.0),
+            b: base64::encode(&record.bytes),
+        },
+        Record::KeySlot(slot) => Fields::KeySlot {
+            hash: hex(&slot.hash.0),
+            b: base64::encode(&slot.bytes),
+        },
+        Record::DropKeySlots(hashes) => Fields::DropKeySlots {
+            hashes: hashes.iter().map(|hash| hex(&hash.0)).collect(),
         },
     };
     // Strings, numbers and lists of them always serialise.
@@ -127,6 +151,20 @@ pub(crate) fn parse(line: &[u8]) -> Option<Record> {
             address: BlobAddress(unhex(&address)?),
             bytes: base64::decode(&b)?,
         },
+        Fields::People { id, b } => Record::People(SealedPeopleRecord {
+            id: PeopleRecordId(unhex(&id)?),
+            bytes: base64::decode(&b)?,
+        }),
+        Fields::KeySlot { hash, b } => Record::KeySlot(SealedKeySlot {
+            hash: KeySlotHash(unhex(&hash)?),
+            bytes: base64::decode(&b)?,
+        }),
+        Fields::DropKeySlots { hashes } => Record::DropKeySlots(
+            hashes
+                .iter()
+                .map(|hash| unhex(hash).map(KeySlotHash))
+                .collect::<Option<_>>()?,
+        ),
     })
 }
 
@@ -138,12 +176,15 @@ const CRC_SUFFIX: usize = CRC_FIELD.len() + 8 + 2;
 
 /// A record's fields as the line writes them, its type first.
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(tag = "t", rename_all = "kebab-case", deny_unknown_fields)]
 enum Fields {
     Step { id: Id, b: String },
     Lock { id: Id, b: String },
     Prune { ids: Vec<Id>, floor: String },
     Blob { address: String, b: String },
+    People { id: String, b: String },
+    KeySlot { hash: String, b: String },
+    DropKeySlots { hashes: Vec<String> },
 }
 
 /// A dot as a line writes it: the opening id as 16 hexadecimal digits, as JSON's numbers stop at 2⁵³, and the counter.
@@ -201,7 +242,7 @@ mod tests {
 
     const ANA: OpeningId = OpeningId::from_random(0x00ab_cdef_0123_4567);
 
-    fn records() -> [Record; 4] {
+    fn records() -> [Record; 7] {
         let id = Dot {
             opening: ANA,
             counter: 17,
@@ -226,6 +267,15 @@ mod tests {
                 address: BlobAddress([0xa5; 32]),
                 bytes: b"picture".to_vec(),
             },
+            Record::People(SealedPeopleRecord {
+                id: PeopleRecordId([0xb6; 32]),
+                bytes: b"Ana".to_vec(),
+            }),
+            Record::KeySlot(SealedKeySlot {
+                hash: KeySlotHash([0xc7; 32]),
+                bytes: vec![1, 2, 3],
+            }),
+            Record::DropKeySlots(vec![KeySlotHash([0xd8; 32]), KeySlotHash([0xe9; 32])]),
         ]
     }
 
@@ -236,6 +286,31 @@ mod tests {
         assert_eq!(
             String::from_utf8(line(&step)).unwrap(),
             "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\",\"crc\":\"4459ab87\"}\n"
+        );
+    }
+
+    #[test]
+    fn people_records_and_key_slots_are_written_as_the_format_says() {
+        let [.., people, key_slot, dropped] = records();
+        let text = |record| {
+            let line = String::from_utf8(line(&record)).unwrap();
+            line[..line.len() - CRC_SUFFIX - 1].to_owned()
+        };
+        assert_eq!(
+            text(people),
+            format!("{{\"t\":\"people\",\"id\":\"{}\",\"b\":\"QW5h\"", "b6".repeat(32))
+        );
+        assert_eq!(
+            text(key_slot),
+            format!("{{\"t\":\"key-slot\",\"hash\":\"{}\",\"b\":\"AQID\"", "c7".repeat(32))
+        );
+        assert_eq!(
+            text(dropped),
+            format!(
+                "{{\"t\":\"drop-key-slots\",\"hashes\":[\"{}\",\"{}\"]",
+                "d8".repeat(32),
+                "e9".repeat(32)
+            )
         );
     }
 
@@ -281,6 +356,9 @@ mod tests {
             "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":-1},\"b\":\"AQID\"",
             "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQI\"",
             "{\"t\":\"blob\",\"address\":\"a5\",\"b\":\"AQID\"",
+            "{\"t\":\"people\",\"id\":\"b6\",\"b\":\"AQID\"",
+            "{\"t\":\"key-slot\",\"hash\":\"c7\",\"b\":\"AQID\"",
+            "{\"t\":\"drop-key-slots\",\"hashes\":[\"d8\"]",
             "{\"t\":\"step\"",
             "[1",
         ] {
