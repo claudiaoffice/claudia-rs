@@ -78,7 +78,13 @@ brings the owner only the points that the story touches. Rules:
 - **Keys and the privacy model.** The post-quantum paper gives a person one lasting key for all documents (its decision 9). The
   owner decided on 2026-12-24: by default, each user gets new keys in each document, opened by their name and password there.
   Signing and encrypting with one's own personal key, such as a PGP key, is a feature of its own; the owner will describe it
-  on the wiki. *Matters when* E18.9's refinement ends; the paper then changes. The personal key waits for the wiki. (#1080)
+  on the wiki. How the keys work is in D3194. *Matters when* the wiki describes the personal key. (#1080)
+- **Post-quantum cryptography comes later.** The owner decided on 2026-12-24 that E18.9 uses only classic, established methods
+  from a standard library, with Argon2 for passwords. What a password seals is not affected. What is sealed with a user's
+  public key could be opened later by a quantum computer, if someone kept a copy: the new keys handed to the others when a
+  person is removed, and recorded connections. So everything sealed carries a version from the start, and a newer method can
+  be added without breaking old documents. The versions are in D3192. *Matters when* a Rust library combines both
+  methods as the standards describe. The paper is `doc/transition/5-post-quantum.md`.
 - **How strong passwords and one-time codes must be.** For now the rules stay as they were: a password has at least 8
   characters, with a capital letter, a small letter and a digit, and a one-time code is short. Whoever has the file can try
   passwords and codes on their own computer as often as they like. The owner has ideas and will write them on the wiki

@@ -43,3 +43,5 @@ the coordinator's and the owner's to choose (Taiga #1187). Until lock entries tr
 releases reach no other device; its step reaches them by catch-up, as every stored step does. Second opinion (Fable):
 recovery inside `open`, and a store failure closes the document with `Ok(host)` rather than open's error path, which
 would take the opening off the list "as it made nothing" though recovery may have made a step.
+
+Amended 2026-12-26 by D3188: once documents are encrypted, recovery runs when the document is unlocked, not as it opens.

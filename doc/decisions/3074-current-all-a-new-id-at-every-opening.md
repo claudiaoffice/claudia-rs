@@ -57,3 +57,7 @@ The author id is per author and document, kept beside the store by the program; 
 D3024 in part: the id is per opening of a replica, not per device and document. Supersedes D3031 in part: undo is per
 author and opening. Supersedes D3068 in part: recovery releases the claims of the openings named, not those of its
 device. Agreed with the owner on 2026-12-17 (Taiga #1078, #1087).
+
+Superseded in part, 2026-12-26, by D3196: the opening id is no longer drawn but taken from the opening's public key, and
+has 128 bits; a release counts only if the user of its opening is the claim's user or an owner. That each opening has an
+id of its own, never used again, stands.
