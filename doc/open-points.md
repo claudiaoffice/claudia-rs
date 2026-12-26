@@ -34,6 +34,16 @@ brings the owner only the points that the story touches. Rules:
   others type in it, and letters composed with dead keys or an input method are tested in Chromium only, not in Firefox.
   Home, End, up and down have no test in the composes window on a device.
   *Matters when* people other than us use claudia. (#1182, #1181)
+- **Two undos that surprise.** Ctrl+Z right after creating a document undoes "New document": it deletes the first paragraph
+  break. The creating step should never be on the undo stack, which is one check in `Stacks::of`. And typing over a selection
+  takes two Ctrl+Z, one for the typing and one for the deleted words (D3126); Word needs one. That fix is in the keystroke
+  grouping of `session.rs`; no format changes. *Matters when* undo becomes a story. (#1076, #1109)
+- **Nobody is told when the kernel had to choose.** It knows each case, but no window says it: two people set the same
+  property at once and one value lost (`Register::losers`); a removal crossed someone's work and went to a branch; a step is
+  hidden until a lock ends (`BranchView::pending`); typing left by a crash no longer fits the document's file and was left
+  out, which only the log says (D3227). Open: when a crossing stops being listed, and which steps others made meanwhile, as
+  `Replica::went_on` only says whether. Needs mocks. *Matters when* styles or objects can be changed by two people, or the
+  first of these cases is seen by someone other than us. (#1033, #1102)
 - **Offline work is never offered for merging.** When two people both wrote while apart, each stays on their own branch and is
   told so (D3180), but neither can merge. The owner's goal (2026-12-17): the window says that there is work Ben did while he
   was offline; Ana looks at it and merges all of it or a part; what Carol holds at that moment waits, the rest goes in at once
@@ -56,6 +66,20 @@ brings the owner only the points that the story touches. Rules:
   on each, and lists only those that open; the others stay in the working folder (the owner, 2026-12-24). If one opens,
   there is no question; if none does, the usual message about name or password. All the tries count as one login. Drawn on
   the page "Several files" of `design/connection-indicator.penpot`. *Matters when* passwords are checked, M9. (#1212)
+- **Restoring a checkpoint moves main.** The owner decided on 2026-12-20: people who are connected and restore a checkpoint
+  stay together on main, which then matches the checkpoint; the work that came after it becomes a branch, and the window lets
+  them name it. People who are apart each do the same on their own main, and can merge when they meet. The kernel does the
+  opposite today: a restore starts a new branch, one for each person (D3036, D3057, decision 20 of the peer-to-peer design,
+  the glossary's "Restore"). All of these change with it. *Matters when* checkpoints become a story. (#1038)
+- **What applying a step passes over is recorded.** An insert after a character that isn't here, or whose ids are taken, and a
+  delete of ids that aren't here change nothing, silently. In honest work this never happens, so each case means a bug or a
+  dishonest device. Agreed on 2026-12-16: the replica records each one, with the step, the primitive and the reason; the host
+  can read it, and it is made again when a document opens. Tests: every kind is recorded, and honest runs record nothing.
+  D3044 stays undecided until this is built and the owner has seen its new text, which also points to D3042 and D3063.
+  *Matters when* an app other than composes makes steps, or claudia connects to devices we don't run ourselves. (#1040)
+- **"Span" gets its agreed names.** The glossary avoids the word. The owner chose on 2026-12-20: `dot_count` for the kernel's
+  `Payload::span` (with the wording of D3041, D3044, D3050 and the handbook), and `StyledWords` for `Span` in
+  `web/app/lib/notes-markdown.ts`. No bytes of a step change. *Matters when* either file is next touched. (#1125)
 
 ## To decide with the first feature that needs it
 
@@ -71,6 +95,48 @@ brings the owner only the points that the story touches. Rules:
 - **A text without a paragraph break** reads as empty. In a composes text this never happens. Either such a text gets a
   read of its own, or every text gets a break. *Matters when* table cells (E18.4) or text boxes (E18.5) become texts of
   their own. (#1114)
+- **How lists and holders merge.** This covers slides, layouts, stacked objects, reordered rows, groups and parent styles.
+  D3047 and D3049 are agreed for now only (the owner, 2026-12-20). What is wrong with them:
+  two people move one thing at once and the earlier move is lost, though decision 12 of the peer-to-peer design promises a
+  branch; Ana puts group A into B while Ben puts B into A, and one of them ends up in no holder, perhaps leaving a slide
+  empty; single moves to one spot can interleave; a position key names the opening that made it. Keys also grow: after
+  10,000 appends the longest is 1.3 KB, and 35 KB when two devices keep inserting at one spot. The owner wants an established
+  fractional key scheme in place of our midpoint rule, with the opening id still at the end: first three options with pros,
+  cons and a recommendation, then the code, with the measured cases as tests and an answer on rebalancing. For loops,
+  Kleppmann's move operation loses one of three moves where our patches lost two; the owner's concept paper on it is
+  `tree-moves-concept.docx`, in `human/` beside this repository. It leaves open: whether holder and position move together, a position for
+  each holder, how a log of moves is kept and folded, trees per branch, and pending steps stamped later. *Matters when* the
+  first list or holder is stored in documents people keep, styles (E18.4) or objects (E18.5): changing it later means
+  converting documents. (#1024, #1039, #1199)
+- **What an app's parts are to the kernel.** Locks and removals work on ids. Each app must say which ids a style, an object, a
+  slide or a block of paragraphs is when it is held (decision 23), and must remove it with `DeleteIds`, so that a removal that
+  crosses someone's work is noticed; a property "exists = false" would need a footprint of its own. Work inside a thing, such
+  as a cell in a table on a slide, must count as touching the thing around it. Tests: a removal and an edit at once, for each
+  kind of part. *Matters when* styles or objects are built, E18.4 and E18.5. (#1035)
+- **A removed thing that comes back while a lock is held.** Ana deletes a row while Ben's hidden step writes in it. The removal
+  is held out at once (D3058), so everyone but Ben sees the row return for no visible reason, until the lock ends. Wanted:
+  the removal applies until the lock ends, and is held out only then, if the step still crosses it. That amends "once
+  crossed, always crossed" in D3058, needs the owner, and belongs in the convergence tests. Typing never causes it.
+  *Matters when* rows, objects or list items can be deleted. (#1191)
+- **Merging a branch in part.** A merge is one step and waits for every lock on what it touches. The owner's goal
+  (2026-12-17): Anna merges all or a part of Ben's offline work; what Carol holds waits and follows by itself when her lock
+  ends, the rest goes in at once. Needs a decision first: how the parts converge, and what undo and crossed removals make of
+  them. Done when that example runs as a test with three replicas. *Matters when* merging becomes a story. (#1101)
+- **How far back undo goes.** Today to the first thing a person ever did in the document; the Python version kept 200. The
+  limit must be the same on every device, as each works the stacks out from the history, and a snapshot can't stay small without
+  one. Also: Ana undoes one delete on two branches, and they are merged; one of the two undos is then on no stack, and redoing
+  the other shows nothing. D3059 should say what is meant, with a test. *Matters when* undo becomes a story, or snapshots are
+  built. (#1026)
+- **Claims from a device whose clock is wrong.** Behind by more than the longest lock time, its locks never hold for others.
+  Ahead, and its release lost, others are refused as "locked" with no mark to say why, about 40 s for a clock 30 s ahead;
+  D3164 ends only the mark. All devices still end up the same. The owner wants a formal rule that every replica applies alike.
+  `skewed-clocks.spec.ts` pins today's behaviour and changes with it. *Matters when* people other than us type together. (#1108)
+- **Cells named by row and column.** A key names one thing, but a cell belongs to its row and its column, so it needs both ids.
+  Footprints, undo checks and removals must know both: deleting a column crosses an edit in it as deleting a row does.
+  *Matters when* the sheet is built, M7. (#1036)
+- **Sets and counters.** D3021 and D3022 name them; the kernel has neither, as nothing needs them. Each needs a decision
+  (whether an add or a remove wins; sums per opening), a footprint, an undo and convergence tests. *Matters when* a feature
+  first needs one. (#1084)
 - **Who may make a document's first step.** Every step is checked for its author's rights as it arrives (D3038), the creating
   step too. If that one were refused, the document would be dead on that replica. So the creating step must give its author the
   owner's role; the test `a_refused_creating_step_leaves_main_with_nothing_to_go_on_from` then changes. *Matters when* roles
@@ -154,6 +220,26 @@ brings the owner only the points that the story touches. Rules:
   Linux devices together. (#1135, #1134)
 - **Nothing tests claudia on macOS by itself.** CI almost never got a macOS runner, so it leaves macOS out; the gate and
   the device tests can be run there by hand. *Matters when* we give claudia to someone with a Mac.
+- **Encryption in the kernel is a stand-in.** "Sealing" only puts a format byte before a step (D3025, D3052). M9 brings
+  authenticated encryption behind the same `Store`, blob addresses that are the hash of the sealed bytes instead of whatever
+  the caller says (D3054), and tests that changed or damaged bytes are refused. *Matters when* E18.9 is built. (#1031)
+- **Redaction.** An owner removes what past steps contained, such as a password pasted a month ago, and what stays is that they
+  happened. The owner put it in M9 on 2026-12-16. It needs a clear envelope for what a redacted step keeps, a replay that
+  delivers it without applying it (D3042), and an answer for undo, which reads the content. *Matters when* the sealed format is
+  designed, as it decides the split between envelope and content. (#1032)
+- **Devices that don't play fair.** Replicas can come apart if a step names what its author had not seen, if a device sends two
+  steps with one id, or if a step carries the greatest possible Lamport number, after which order falls to ids alone. A device
+  can also fill its buffer share with steps that never become ready, again and again; ending that connection would change D3163
+  and needs the owner. Each case is refused or shown harmless, with a test that plays the dishonest device. *Matters when*
+  steps are signed, E18.9, and before claudia connects to strangers. (#1030)
+- **Anyone can end anyone's lock.** The kernel takes a release from any author. Only who claimed it, or an owner of the document
+  when that device is gone for good, should be able to; the rights check (D3038) is the place. *Matters when* roles are
+  checked, E18.9. (#1034)
+- **Pruning old locks isn't safe between devices yet**, and none prunes. A newcomer that gets only the entries kept waits for
+  ever for those pruned before them: it needs the floor too, taken in together with the entries (D3162), and today a floor that comes
+  is passed over. And a device restored from an old backup can still hold a claim whose release the others have pruned; what it
+  then writes there is hidden on that device only, and the replicas come apart without an error. It could take in the floor
+  before it makes a step. *Matters when* locks are pruned between devices. (#1029, #1094)
 
 ## To measure first
 
@@ -162,3 +248,21 @@ brings the owner only the points that the story touches. Rules:
 - **Finding a character's paragraph walks back through the text.** The text's tree could count paragraph breaks and answer in
   a few steps; characters before the first break must still belong to its paragraph (D3073). *Matters when* styles (E18.4)
   or layout ask for it often, or long texts feel slow. (#1075)
+- **Opening replays every step ever made.** Snapshots (D3035) would start from a saved state. One must also carry the undo
+  stacks, the locks with their floor, and any log of moves; a replica opened from it must behave exactly like one that replayed
+  everything, and a missing or old snapshot may only cost time. The limit on undo comes first. *Matters when* a long document
+  opens slowly. (#1025)
+- **Version vectors grow by 16 bytes with every opening that changes something**, and travel in every greeting between devices:
+  about 160 KB after 10,000 openings. Openings that every device has in full could be folded into a floor, the same on every
+  replica, while catch-up still sends exactly what is missing. *Matters when* a document is years old. (#1086)
+- **Catching up reads the same steps again and again**: each part of 200 reads everything still lacking, so 10,000 steps are read
+  about 50 times. The store needs a read that starts at a given point and stops after one part; a counting store would test it.
+  *Matters when* devices are apart for long, or documents are long. (#1029)
+- **An author's view is built anew at every read** while a step of theirs is hidden by a lock (D3075), from the whole history. It
+  could be kept up to date, with a test that it always equals a fresh one. *Matters when* long documents are edited by
+  several people, and before the load test. (#1122)
+- **Other places the kernel keeps simple**, each with its likely fix: the buffer of waiting steps is searched after every
+  delivery (index by id); lists and children scan all registers of a property (index by holder); each undo works its stack out
+  anew (keep it, and redo it when a merge brings older steps); a branch view is rebuilt when a crossing or a lock changes it
+  (deleted characters that know who deleted them, D3056); a merge walks its whole past; and the history and the in-memory store
+  both hold every step. *Matters when* a benchmark or a person finds one slow. (#1037; see also the issue #1020)
