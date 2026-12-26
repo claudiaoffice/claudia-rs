@@ -20,8 +20,8 @@ use claudia_core::storage::Store;
 
 use super::{
     Attached, AttachedConnections, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, DocumentHost,
-    HostEnd, HostOutput, HostRequests, HostTask, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest,
-    StepRefusal, WallClock, WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
+    HostEnd, HostOutput, HostRequests, HostTask, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox,
+    PresenceRequest, StepRefusal, WallClock, WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
 };
 use crate::Error;
 
@@ -132,8 +132,15 @@ pub(super) struct Awaiting {
     /// The presence and previews that came, in their order, at most [`PRESENCE_REQUESTS`]: handed to the document
     /// host once it opens, as the other end sends its presence before its steps (D3162).
     places: Vec<(ConnectionKey, PeerPlace)>,
+    /// The people records and key slots that came, which come before the steps (D3203), at most [`PEOPLE_KEPT`] bytes:
+    /// stored before the creating step.
+    people: Vec<(ConnectionKey, PeopleBytes)>,
     windows: WaitingWindows,
 }
+
+/// The most bytes of people records and key slots a first replica keeps in memory before its document came: 16 MiB, as of
+/// steps that wait (D3163).
+const PEOPLE_KEPT: usize = 16 * 1024 * 1024;
 
 /// The channels of one connection of a first replica's document host before its document came.
 #[derive(Debug)]
@@ -147,7 +154,7 @@ struct AwaitingConnection {
 #[derive(Debug)]
 enum Waited {
     /// The document came, in this frame of steps.
-    Came(Awaiting, FirstFrame),
+    Came(Box<Awaiting>, FirstFrame),
     /// The program stops.
     Stopping,
     /// A person put the document's file into the working folder meanwhile (D3225).
@@ -197,6 +204,7 @@ async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut H
         attached: AttachedConnections::default(),
         connections: BTreeMap::new(),
         places: Vec::new(),
+        people: Vec::new(),
         windows: WaitingWindows::new(within),
     };
     loop {
@@ -211,7 +219,7 @@ async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut H
             Some(request) = requests.presence.recv() => awaiting.serve_presence(request),
             Some(request) = requests.connections.recv() => {
                 if let Some(frame) = awaiting.serve_connection(request) {
-                    return Waited::Came(awaiting, frame);
+                    return Waited::Came(Box::new(awaiting), frame);
                 }
             }
             () = WaitingWindows::next_due(Some(&awaiting.windows)) => awaiting.windows.refuse_due(),
@@ -301,6 +309,21 @@ impl Awaiting {
             ConnectionRequest::Locks { answer, .. } => {
                 let _ = answer.send(Ok(super::Have::default()));
             }
+            // Nothing is here yet. A connection that stopped waiting has closed: its `Closed` follows.
+            ConnectionRequest::PeopleHere { answer } => {
+                let _ = answer.send(PeopleHave::default());
+            }
+            ConnectionRequest::LackingPeople { connection, answer, .. } => {
+                self.attached.subscribe_to_people(connection);
+                let _ = answer.send(Vec::new());
+            }
+            ConnectionRequest::People {
+                connection,
+                people,
+                answer,
+            } => {
+                let _ = answer.send(self.people_came(connection, people));
+            }
             // Nothing here: no lock entry and no acknowledgement to catch up. A connection that stopped waiting has
             // closed: its `Closed` follows.
             ConnectionRequest::LockCatchUp { answer, .. } => {
@@ -320,11 +343,27 @@ impl Awaiting {
         None
     }
 
-    /// Forgets `connection`, and the presence and previews it brought.
+    /// Keeps `people` that came on `connection` until the document came; those from no connection attached are passed
+    /// over. Refused when more came than is kept.
+    fn people_came(&mut self, connection: Option<ConnectionKey>, people: PeopleBytes) -> Result<(), StepRefusal> {
+        let Some(connection) = connection.filter(|connection| self.connections.contains_key(connection)) else {
+            return Ok(());
+        };
+        let kept: usize = self.people.iter().map(|(_, people)| people.size()).sum();
+        if kept + people.size() > PEOPLE_KEPT {
+            tracing::warn!("more people records and key slots came before a document than are kept");
+            return Err(StepRefusal::Limit);
+        }
+        self.people.push((connection, people));
+        Ok(())
+    }
+
+    /// Forgets `connection`, and the presence, previews, people records and key slots it brought.
     fn detach(&mut self, connection: ConnectionKey) {
         self.attached.detach(connection);
         self.connections.remove(&connection);
         self.places.retain(|(from, _)| *from != connection);
+        self.people.retain(|(from, _)| *from != connection);
     }
 
     /// `steps` from `connection` as the first frame, when they begin with the document's creating step; refused as
@@ -368,6 +407,16 @@ impl Awaiting {
         for (key, channels) in self.connections {
             task.connections.adopt(key, channels.events);
             outboxes.extend(channels.outbox.map(|outbox| (key, outbox)));
+        }
+        // Before any step, as they came (D3203).
+        for (connection, people) in self.people {
+            // Whoever sent them was answered as they came.
+            let (answer, _) = oneshot::channel();
+            task.serve_connection(ConnectionRequest::People {
+                connection: Some(connection),
+                people,
+                answer,
+            });
         }
         // A caught up that came before the document is told now, as if it came at the hand-over: this device
         // acknowledges, is connected, and counts the document met (Taiga #1063).

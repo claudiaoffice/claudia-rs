@@ -2,11 +2,16 @@
 
 mod common;
 mod empty_document;
+#[path = "devices/scripted.rs"]
+mod scripted;
 
 use clap::Parser;
 use claudia_core::replication::{Dot, OpeningId};
+use claudia_server::connection::wire::ConnectionEnd;
+use claudia_server::host::PeopleHave;
 use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
 use common::Scratch;
+use scripted::Scripted;
 
 /// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
 const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
@@ -80,46 +85,6 @@ async fn a_folder_of_documents_that_cannot_be_read_is_said_when_the_program_serv
     assert!(matches!(refused, Err(claudia_server::Error::Io { .. })), "{refused:?}");
 }
 
-/// The creating step's dot of [`LETTER`], as a hello names it (D3161).
-fn letter() -> claudia_core::replication::Dot {
-    claudia_core::replication::Dot {
-        opening: claudia_core::replication::OpeningId::from_random(0x4d),
-        counter: 1,
-    }
-}
-
-/// The bytes a device sends first: the preamble, then its hello, which is returned (D3160, D3161).
-#[expect(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "a helper of the tests, where a panic is the failure wanted"
-)]
-async fn read_hello(stream: &mut tokio::net::TcpStream) -> claudia_server::connection::wire::Hello {
-    use claudia_server::connection::wire::{FrameReader, Message, Received};
-    use tokio::io::AsyncReadExt;
-    let mut frames = FrameReader::default();
-    let mut bytes = [0; 1024];
-    loop {
-        let count = stream.read(&mut bytes).await.unwrap();
-        assert_ne!(count, 0, "the device closed the connection");
-        frames.push(&bytes[..count]);
-        if frames.preamble().unwrap().is_some() {
-            break;
-        }
-    }
-    loop {
-        match frames.frame().unwrap() {
-            Some(Received::Message(Message::Hello(hello))) => return hello,
-            Some(other) => panic!("not a hello: {other:?}"),
-            None => {
-                let count = stream.read(&mut bytes).await.unwrap();
-                assert_ne!(count, 0, "the device closed the connection");
-                frames.push(&bytes[..count]);
-            }
-        }
-    }
-}
-
 #[tokio::test]
 async fn a_program_dials_the_devices_its_command_line_names_for_every_document() {
     let scratch = Scratch::new("program-dials");
@@ -133,16 +98,15 @@ async fn a_program_dials_the_devices_its_command_line_names_for_every_document()
     let serving = tokio::spawn(program.serve_with_devices(web, devices, async {
         let _ = stopped.await;
     }));
-    let (mut stream, _) = other.accept().await.unwrap();
-    assert_eq!(read_hello(&mut stream).await.document, letter());
+    let (stream, _) = other.accept().await.unwrap();
+    let mut other = Scripted::meet(stream, ConnectionEnd::Listener).await;
+    assert!(other.hears_hello_for(LETTER).await);
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
 
 #[tokio::test]
 async fn a_program_answers_a_device_that_connects_to_it() {
-    use claudia_server::connection::wire::{Hello, Message, PREAMBLE, encode};
-    use tokio::io::AsyncWriteExt;
     let scratch = Scratch::new("program-answers");
     empty_document::make(scratch.path(), LETTER);
     let program = start(&scratch, &[]);
@@ -153,15 +117,9 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     let serving = tokio::spawn(program.serve_with_devices(web, devices, async {
         let _ = stopped.await;
     }));
-    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
-    stream.write_all(&PREAMBLE).await.unwrap();
-    let hello = Hello {
-        document: letter(),
-        program_run: [9; 8],
-        step_formats: vec![1],
-    };
-    stream.write_all(&encode(&Message::Hello(hello))).await.unwrap();
-    assert_eq!(read_hello(&mut stream).await.document, letter());
+    let mut other = Scripted::dial(address, LETTER).await;
+    assert!(other.hears_hello_for(LETTER).await);
+    assert_eq!(other.people_have().await, PeopleHave::default());
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

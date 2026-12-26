@@ -8,7 +8,7 @@ use claudia_core::replication::VersionVector;
 use claudia_core::storage::{SealedLock, SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{DocumentHost, HostOutput, PeerPlace, PresenceOutbox, WallClock};
+use super::{DocumentHost, HostOutput, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, WallClock};
 
 /// How many events a connection's channel holds. A connection that lets more wait has fallen behind: it is dropped,
 /// and its dialler connects again and catches up (D3081).
@@ -106,6 +106,8 @@ pub enum ConnectionEvent {
     /// Lock entries delivered here, and so stored, in the order delivered, sealed as stored: made here or received
     /// from any other connection (Taiga #1060).
     Locks(LockEntries),
+    /// People records and key slots that are new here, made here or received from any other connection (D3203).
+    People(PeopleBytes),
     /// An acknowledgement, this device's own or one that came and was news, passed on as it came (D3162).
     Acknowledgement(Acknowledgement),
     /// A presence or preview to send (D3162): it goes to the connection's [`PresenceOutbox`], never its channel, so that
@@ -162,6 +164,30 @@ pub(crate) enum ConnectionRequest {
         locks: LockEntries,
         /// Where the answer goes.
         answer: oneshot::Sender<Result<Have, StepRefusal>>,
+    },
+    /// Which people records and key slots are here (D3203).
+    PeopleHere {
+        /// Where the answer goes; dropped when the store cannot be read.
+        answer: oneshot::Sender<PeopleHave>,
+    },
+    /// The people records and key slots `theirs` lacks. In the same request the connection is subscribed to each new one,
+    /// so that none falls between.
+    LackingPeople {
+        /// The connection.
+        connection: ConnectionKey,
+        /// What the other has.
+        theirs: PeopleHave,
+        /// Where they go, in parts; dropped when the store cannot be read.
+        answer: oneshot::Sender<Vec<PeopleBytes>>,
+    },
+    /// Take in people records and key slots; answered once they are stored.
+    People {
+        /// The connection they came on; `None` when they were made here.
+        connection: Option<ConnectionKey>,
+        /// What came.
+        people: PeopleBytes,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<(), StepRefusal>>,
     },
     /// Catch-up's lock entries and acknowledgements for `theirs`, after the last part of steps (D3162).
     LockCatchUp {
@@ -300,6 +326,33 @@ impl ConnectionChannels {
                 };
                 let _ = answer.send(answer_with);
                 return self.send(host, output);
+            }
+            // When the store cannot be read, the answer is dropped, which closes the connection.
+            ConnectionRequest::PeopleHere { answer } => {
+                let _ = host.people_have().map(|here| answer.send(here));
+            }
+            ConnectionRequest::LackingPeople {
+                connection,
+                theirs,
+                answer,
+            } => {
+                let _ = host
+                    .lacking_people(connection, &theirs)
+                    .map(|lacking| answer.send(lacking));
+            }
+            ConnectionRequest::People {
+                connection,
+                people,
+                answer,
+            } => {
+                let taken = host.take_people(connection, people);
+                let (answer_with, events) = match taken {
+                    Ok(events) => (Ok(()), events),
+                    Err(refusal) => (Err(refusal), Vec::new()),
+                };
+                // A connection that stopped waiting has closed: its `Closed` follows.
+                let _ = answer.send(answer_with);
+                self.send_to_connections(host, events);
             }
             // From a connection the document host let go: dropped, which closes it.
             ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } => {}

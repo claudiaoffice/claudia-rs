@@ -24,9 +24,8 @@ async fn a_listener_whose_program_stops_closes_stopping() {
     let documents = scratch.documents(&[]);
     documents.stop().await;
     let (mut other, ended) = listening(documents);
-    other.writer.write_all(&PREAMBLE).await.unwrap();
-    other.write(&hello_for(letter())).await;
-    other.incoming.preamble().await.unwrap();
+    other.preambles(ConnectionEnd::Dialler).await;
+    other.say_hello(LETTER, [9; 8], vec![1]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
 }
@@ -51,6 +50,10 @@ async fn a_connection_that_ends_tells_its_document_host() {
         panic!("an attach first");
     };
     answer.send((ConnectionKey::of(7), Have::default())).unwrap();
+    let Some(crate::host::ConnectionRequest::PeopleHere { answer }) = served.recv().await else {
+        panic!("then which people records and key slots are here");
+    };
+    answer.send(PeopleHave::default()).unwrap();
     assert!(attaching.await.unwrap());
     let closed = served.recv().await;
     assert!(

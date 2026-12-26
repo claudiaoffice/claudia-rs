@@ -28,6 +28,8 @@ pub enum Error {
     },
     /// The system gave no random numbers.
     NoRandomness(getrandom::Error),
+    /// The system failed where a key was to be made.
+    Cryptography(claudia_crypto::Error),
     /// No data folder was given, and the system does not say where a program's data goes (D3096).
     NoDataFolder,
     /// Another program holds the data folder (D3084).
@@ -85,6 +87,7 @@ impl std::fmt::Display for Error {
             }
             Self::Corrupt { path, reason } => write!(f, "{}: {reason}", path.display()),
             Self::NoRandomness(source) => write!(f, "no random numbers: {source}"),
+            Self::Cryptography(source) => write!(f, "no key could be made: {source}"),
             Self::NoDataFolder => write!(f, "no folder for the documents: say one with --data"),
             Self::Locked { path } => write!(
                 f,
@@ -124,6 +127,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } | Self::Bind { source, .. } | Self::Serve(source) => Some(source),
             Self::NoRandomness(source) => Some(source),
+            Self::Cryptography(source) => Some(source),
             Self::Document(source) => Some(source.as_ref()),
             Self::NewerFormat { .. }
             | Self::Corrupt { .. }
@@ -198,6 +202,11 @@ mod tests {
                 Error::NoDataFolder,
                 "no folder for the documents: say one with --data",
                 false,
+            ),
+            (
+                Error::Cryptography(claudia_crypto::Error::System),
+                "no key could be made: the system gave no random numbers or no memory",
+                true,
             ),
             (Error::NotADocumentId, "not a document's id", false),
             (Error::NoSuchDocument, "no document by that id is here", false),

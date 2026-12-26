@@ -17,11 +17,12 @@ use std::time::Duration;
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{KeptPeople, SealedStep, Store};
+use claudia_crypto::DeviceKey;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{
-    AttachedWindow, MainFingerprint, NewDocumentNames, ShownTextOperation, WindowCharId, WindowEvent,
+    AttachedWindow, MainFingerprint, NewDocumentNames, PeopleBytes, ShownTextOperation, WindowCharId, WindowEvent,
 };
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
@@ -202,9 +203,18 @@ impl Device {
     }
 
     fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
+        let device_id = DeviceKey::draw().unwrap().id();
         let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
-        self.connections =
-            Some(Connections::start(Arc::clone(&self.documents), listener, ListenerCaps::default(), &dials).unwrap());
+        self.connections = Some(
+            Connections::start(
+                Arc::clone(&self.documents),
+                listener,
+                ListenerCaps::default(),
+                device_id,
+                &dials,
+            )
+            .unwrap(),
+        );
     }
 
     /// How many connections the device met and keeps, from now on (D3161).
@@ -317,6 +327,51 @@ impl Device {
                     let shown = shown_ids(&operations);
                     lacking.retain(|id| !shown.contains(id));
                 }
+            }
+        };
+        tokio::time::timeout(AGREE_WITHIN, waiting).await.unwrap();
+    }
+
+    /// Adds `people` to the device's document, as made on this device (D3203).
+    pub(crate) async fn adds_people(&self, people: PeopleBytes) {
+        self.adds_people_to(DOCUMENT, people).await;
+    }
+
+    /// Adds `people` to the document `id`, as made on this device (D3203).
+    pub(crate) async fn adds_people_to(&self, id: DocumentId, people: PeopleBytes) {
+        let host = self.documents.connect(id).unwrap();
+        assert_eq!(host.take_people(None, people).await, Some(Ok(())));
+    }
+
+    /// The file of the document `id`.
+    pub(crate) fn file_of(&self, id: DocumentId) -> PathBuf {
+        self.documents.data().open_document(id).unwrap().file()
+    }
+
+    /// The people records and key slots in the file of the document `id`.
+    pub(crate) fn kept_people(&self, id: DocumentId) -> KeptPeople {
+        claudia_document_file::read(&self.file_of(id))
+            .unwrap()
+            .people()
+            .unwrap()
+    }
+
+    /// Completes once the device's document holds just the records and slots of `people`, in whatever order they came.
+    pub(crate) async fn has_people(&self, people: &PeopleBytes) {
+        let sorted = |mut bytes: Vec<Vec<u8>>| {
+            bytes.sort();
+            bytes
+        };
+        let wanted = (sorted(people.records.clone()), sorted(people.key_slots.clone()));
+        let waiting = async {
+            loop {
+                let kept = self.kept_people(DOCUMENT);
+                let records = kept.records.into_iter().map(|record| record.bytes).collect();
+                let key_slots = kept.key_slots.into_iter().map(|slot| slot.bytes).collect();
+                if (sorted(records), sorted(key_slots)) == wanted {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };
         tokio::time::timeout(AGREE_WITHIN, waiting).await.unwrap();

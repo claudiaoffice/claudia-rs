@@ -1,10 +1,12 @@
 //! A device's lasting id (D3200): the SHA-256 of its public key (D3187), so that TLS can prove it from E18.9 on.
 
+use serde::{Deserialize, Serialize};
+
 use crate::hash::sha256_of;
 use crate::{Error, PRIVATE_KEY, PrivateKeyBytes, SigningKeyPair, sha256};
 
 /// The id of a device, by which other devices know it: the SHA-256 of its public key's 97 bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct DeviceId(pub [u8; 32]);
 
 /// A device's own key, which stays on it.
@@ -110,7 +112,7 @@ impl AccessKey {
 }
 
 /// What names a document on one connection, to whoever has it too, and tells others nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct DocumentTag(pub [u8; 32]);
 
 #[cfg(test)]

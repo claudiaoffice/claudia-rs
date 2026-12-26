@@ -35,6 +35,7 @@ impl AttachedConnections {
             ours,
             theirs: None,
             subscribed: false,
+            subscribed_to_people: false,
             caught_up_received: false,
         };
         self.attached.insert(key, attached);
@@ -58,6 +59,22 @@ impl AttachedConnections {
         if let Some(attached) = self.attached.get_mut(&connection) {
             attached.subscribed = true;
         }
+    }
+
+    /// Subscribes `connection` to every people record and key slot that is new here.
+    pub(crate) fn subscribe_to_people(&mut self, connection: ConnectionKey) {
+        if let Some(attached) = self.attached.get_mut(&connection) {
+            attached.subscribed_to_people = true;
+        }
+    }
+
+    /// The connections subscribed to people records and key slots, in the order they attached.
+    pub(super) fn subscribed_to_people(&self) -> impl Iterator<Item = ConnectionKey> + '_ {
+        let subscribed = self
+            .attached
+            .iter()
+            .filter(|(_, attached)| attached.subscribed_to_people);
+        subscribed.map(|(&key, _)| key)
     }
 
     /// Keeps that the other end of `connection` said caught up.
@@ -90,6 +107,9 @@ struct Attached {
     theirs: Option<Have>,
     /// Whether it is sent every step delivered: from the last part of catch-up on.
     subscribed: bool,
+    /// Whether it is sent every people record and key slot that is new here: once it was sent those the other end lacked
+    /// (D3203).
+    subscribed_to_people: bool,
     /// Whether the other end said caught up.
     caught_up_received: bool,
 }

@@ -4,7 +4,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::time::advance;
 
 use super::*;
-use crate::connection::wire::PREAMBLE;
+use crate::connection::wire::preamble;
 
 /// Lets every task that can run, run, without the paused clock moving.
 async fn settle() {
@@ -82,7 +82,7 @@ async fn a_frame_that_comes_slowly_keeps_its_connection() {
     let (ours, mut theirs) = duplex(64);
     let mut incoming = Incoming::new(ours);
     tokio::spawn(async move {
-        theirs.write_all(&PREAMBLE).await.unwrap();
+        theirs.write_all(&preamble(&[7; 32])).await.unwrap();
         for byte in encode(&Message::CaughtUp) {
             tokio::time::sleep(QUIET_AFTER.checked_sub(Duration::from_millis(1)).unwrap()).await;
             theirs.write_all(&[byte]).await.unwrap();
@@ -90,7 +90,7 @@ async fn a_frame_that_comes_slowly_keeps_its_connection() {
         // Kept open until the test ends.
         std::future::pending::<()>().await;
     });
-    assert_eq!(incoming.preamble().await, Ok(Version { major: 0, minor: 1 }));
+    assert_eq!(incoming.preamble().await, Ok([7; 32]));
     assert_eq!(incoming.next().await, Ok(Received::Message(Message::CaughtUp)));
 }
 
@@ -98,16 +98,16 @@ async fn a_frame_that_comes_slowly_keeps_its_connection() {
 async fn bytes_that_waited_while_this_end_was_busy_are_read_and_are_not_quiet() {
     let (ours, mut theirs) = duplex(64);
     let mut incoming = Incoming::new(ours);
-    theirs.write_all(&PREAMBLE).await.unwrap();
+    theirs.write_all(&preamble(&[7; 32])).await.unwrap();
     advance(QUIET_AFTER * 2).await;
-    assert_eq!(incoming.preamble().await, Ok(Version { major: 0, minor: 1 }));
+    assert_eq!(incoming.preamble().await, Ok([7; 32]));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_next_frame_cancelled_keeps_what_came_and_the_quiet_time() {
     let (ours, mut theirs) = duplex(64);
     let mut incoming = Incoming::new(ours);
-    theirs.write_all(&PREAMBLE).await.unwrap();
+    theirs.write_all(&preamble(&[7; 32])).await.unwrap();
     incoming.preamble().await.unwrap();
     let frame = encode(&Message::CaughtUp);
     theirs.write_all(&frame[..2]).await.unwrap();
@@ -118,7 +118,7 @@ async fn a_next_frame_cancelled_keeps_what_came_and_the_quiet_time() {
     assert_eq!(incoming.next().await, Err(Ended::Closed(ClosingReason::Quiet)));
     let (ours, mut theirs) = duplex(64);
     let mut incoming = Incoming::new(ours);
-    theirs.write_all(&PREAMBLE).await.unwrap();
+    theirs.write_all(&preamble(&[7; 32])).await.unwrap();
     incoming.preamble().await.unwrap();
     theirs.write_all(&frame[..2]).await.unwrap();
     assert!(timeout(QUIET_AFTER / 4, incoming.next()).await.is_err());
@@ -139,7 +139,7 @@ async fn a_stream_that_ends_is_broken_and_bytes_that_break_a_limit_close_with_it
     );
     let (ours, mut theirs) = duplex(64);
     let mut incoming = Incoming::new(ours);
-    theirs.write_all(&PREAMBLE).await.unwrap();
+    theirs.write_all(&preamble(&[7; 32])).await.unwrap();
     theirs.write_all(&[0xff; 4]).await.unwrap();
     incoming.preamble().await.unwrap();
     assert_eq!(incoming.next().await, Err(Ended::Closed(ClosingReason::Limit)));

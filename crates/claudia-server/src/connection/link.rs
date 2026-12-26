@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use super::wire::{ClosingReason, FRAME_LIMIT, FrameReader, Message, Received, Version, WireError, encode};
+use super::wire::{CONNECTION_RANDOM, ClosingReason, FRAME_LIMIT, FrameReader, Message, Received, WireError, encode};
 
 /// An end sends a ping when it has sent nothing for this long (D3164).
 pub const PING_AFTER: Duration = Duration::from_secs(1);
@@ -39,6 +39,7 @@ impl From<WireError> for Ended {
         Self::Closed(match error {
             WireError::Limit => ClosingReason::Limit,
             WireError::Malformed => ClosingReason::Malformed,
+            WireError::Version => ClosingReason::Version,
         })
     }
 }
@@ -64,15 +65,15 @@ impl<R: AsyncRead + Unpin> Incoming<R> {
         }
     }
 
-    /// The other end's preamble.
+    /// The random bytes of the other end's preamble.
     ///
     /// # Errors
     ///
-    /// How the connection ended, as when the bytes are no claudia preamble.
-    pub(super) async fn preamble(&mut self) -> Result<Version, Ended> {
+    /// How the connection ended, as when the bytes are no claudia preamble, or one of another version.
+    pub(super) async fn preamble(&mut self) -> Result<[u8; CONNECTION_RANDOM], Ended> {
         loop {
-            if let Some(version) = self.frames.preamble()? {
-                return Ok(version);
+            if let Some(random) = self.frames.preamble()? {
+                return Ok(random);
             }
             self.fill().await?;
         }
