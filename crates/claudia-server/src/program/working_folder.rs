@@ -5,9 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use claudia_document_file::{JsonLinesStore, ends_whole, first_step};
+// The runtime's clock, not the system's, so that a test can move the time on instead of waiting.
+use tokio::time::Instant;
 
 use super::{DocumentId, durable, file_names};
 use crate::Error;

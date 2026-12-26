@@ -182,9 +182,8 @@ where
         let working = self.data.working();
         working.choose(id, file).map_err(|_| ChoiceRefusal::Changed)?;
         if let Some((windows, state)) = running {
-            let (answer, _) = oneshot::channel();
-            let file = Some(file.path.clone());
-            let _ = windows.send(WindowRequest::CheckFile { file, answer });
+            let goes_on_with = Some(file.path.clone());
+            let _ = windows.send(WindowRequest::LeaveFile { goes_on_with });
             let ended = tokio::time::timeout(OPENED_WITHIN, wait_for_the_end(state)).await;
             ended.map_err(|_| ChoiceRefusal::Changed)?;
         }

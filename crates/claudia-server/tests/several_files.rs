@@ -18,7 +18,8 @@ use claudia_server::host::{AttachedWindow, NewDocumentNames, RequestToken, TextE
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
 
-/// Longer than a file must stay the same before it counts, and be out of sight before it is gone (D3225).
+/// Longer than a file must stay the same before it counts, and be out of sight before it is gone (D3225). The tests stop the
+/// runtime's clock and move it on by this, so that nothing waits.
 const SETTLED: Duration = Duration::from_millis(1100);
 
 fn started(data: &Path) -> Documents {
@@ -29,7 +30,7 @@ fn started(data: &Path) -> Documents {
 
 async fn looked(documents: &Documents) {
     documents.look_again().await.unwrap();
-    tokio::time::sleep(SETTLED).await;
+    tokio::time::advance(SETTLED).await;
     documents.look_again().await.unwrap();
 }
 
@@ -103,7 +104,7 @@ fn owned(names: &[&str]) -> Vec<String> {
 
 /// Must not break: E18.13. The key risk of setting files aside: every word in them is still there, and the file gone on with
 /// is the one chosen.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_ana_goes_on_with_the_file_in_use_and_the_copy_is_set_aside_unchanged() {
     let scratch = Scratch::new("several-in-use");
     let data = scratch.path();
@@ -129,7 +130,7 @@ async fn must_not_break_ana_goes_on_with_the_file_in_use_and_the_copy_is_set_asi
 }
 
 /// The other file can be chosen too, but not while a window shows the one in use; both are what they were.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ana_changes_to_the_other_file_once_no_window_shows_the_one_in_use() {
     let scratch = Scratch::new("several-change");
     let data = scratch.path();
@@ -155,7 +156,7 @@ async fn ana_changes_to_the_other_file_once_no_window_shows_the_one_in_use() {
 
 /// Must not break: E18.13. With several files and none in use, claudia works on none: it opens none, fetches none from
 /// another device and writes nothing, until the person has chosen.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_of_ten_files_none_is_worked_on_until_ben_has_chosen() {
     let scratch = Scratch::new("several-ten");
     let anas = scratch.path().join("ana");
@@ -208,7 +209,7 @@ async fn must_not_break_of_ten_files_none_is_worked_on_until_ben_has_chosen() {
 
 /// Files put into the folder while claudia runs, one after the other: the first to arrive is not taken for the one chosen,
 /// and a file the person was not told of is not moved.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn files_that_come_while_claudia_runs_are_asked_about_and_one_not_told_of_stays() {
     let scratch = Scratch::new("several-come");
     let anas = scratch.path().join("ana");
@@ -217,7 +218,7 @@ async fn files_that_come_while_claudia_runs_are_asked_about_and_one_not_told_of_
     let ben = started(&data);
     std::fs::copy(file(&anas, "Thesis.claudia"), file(&data, "One.claudia")).unwrap();
     ben.look_again().await.unwrap();
-    tokio::time::sleep(SETTLED).await;
+    tokio::time::advance(SETTLED).await;
     std::fs::copy(file(&anas, "Thesis.claudia"), file(&data, "Two.claudia")).unwrap();
     let mut files = told(&ben, id).await;
     files.sort();
@@ -249,7 +250,7 @@ async fn files_that_come_while_claudia_runs_are_asked_about_and_one_not_told_of_
 }
 
 /// Must not break: E18.13. A file set aside is never written over another one there.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_name_taken_in_set_aside_is_numbered() {
     let scratch = Scratch::new("several-taken");
     let data = scratch.path();
@@ -270,7 +271,7 @@ async fn must_not_break_a_name_taken_in_set_aside_is_numbered() {
 }
 
 /// A file that cannot be moved is said, and stays: here something else is called as the folder is.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_file_that_cannot_be_set_aside_stays_where_it_is() {
     let scratch = Scratch::new("several-not-moved");
     let data = scratch.path();
@@ -288,7 +289,7 @@ async fn a_file_that_cannot_be_set_aside_stays_where_it_is() {
 
 /// Must not break: E18.13. A file that cannot be opened moves none, and claudia goes on with the one it used: whether that shows
 /// as it is read, or only as its document host opens it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_chosen_file_that_does_not_open_changes_nothing() {
     let scratch = Scratch::new("several-damaged");
     let data = scratch.path();
@@ -326,7 +327,7 @@ async fn must_not_break_a_chosen_file_that_does_not_open_changes_nothing() {
 }
 
 /// The file in use is deleted, and two copies stay: neither is taken unasked, and the window is told that its file is gone.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn when_the_file_in_use_goes_and_two_copies_stay_neither_is_taken_unasked() {
     let scratch = Scratch::new("several-gone");
     let data = scratch.path();
@@ -350,7 +351,7 @@ async fn when_the_file_in_use_goes_and_two_copies_stay_neither_is_taken_unasked(
 
 /// A first replica that waits for another device ends when several files of its document are put into the folder: the person
 /// chooses among them.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_first_replica_that_waits_ends_when_several_files_come() {
     let scratch = Scratch::new("several-first-replica");
     let anas = scratch.path().join("ana");
@@ -371,7 +372,7 @@ async fn a_first_replica_that_waits_ends_when_several_files_come() {
 }
 
 /// Must not break: E18.13. When the file in use is damaged, its good copy can still be reached: the document stays listed.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_damaged_file_in_use_does_not_hide_its_good_copy() {
     let scratch = Scratch::new("several-used-damaged");
     let data = scratch.path();
@@ -395,7 +396,7 @@ async fn must_not_break_a_damaged_file_in_use_does_not_hide_its_good_copy() {
 }
 
 /// A file somebody has just changed is asked about again, though it is the one in use: what is there may be half a copy.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_file_that_still_changes_is_not_gone_on_with() {
     let scratch = Scratch::new("several-still-changes");
     let data = scratch.path();
@@ -412,7 +413,7 @@ async fn a_file_that_still_changes_is_not_gone_on_with() {
 }
 
 /// Files are called as their documents are, which reaches no log (coding standards §6).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_files_name_is_in_what_debug_prints() {
     let scratch = Scratch::new("several-debug");
     let id = thesis_and_an_older_copy(scratch.path()).await;
@@ -428,7 +429,7 @@ async fn no_files_name_is_in_what_debug_prints() {
 }
 
 /// A document whose only file is damaged offers nothing to choose: it is left out of the list, as before (D3099).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_document_whose_only_file_is_damaged_is_not_listed() {
     let scratch = Scratch::new("several-only-damaged");
     let data = scratch.path();
@@ -444,7 +445,7 @@ async fn a_document_whose_only_file_is_damaged_is_not_listed() {
 }
 
 /// A name with no room for a number, taken in "Set aside" already: the file cannot be moved, which is said, and stays.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_file_whose_name_is_too_long_to_be_numbered_stays() {
     let scratch = Scratch::new("several-long-name");
     let data = scratch.path();

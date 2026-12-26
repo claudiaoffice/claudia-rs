@@ -18,7 +18,8 @@ use claudia_server::host::{AttachedWindow, NewDocumentNames, RequestToken, TextE
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
 
-/// Longer than a file must stay the same before it counts (D3225).
+/// Longer than a file must stay the same before it counts (D3225). The tests stop the runtime's clock and move it on by this,
+/// so that nothing waits.
 const SETTLED: Duration = Duration::from_millis(1100);
 
 /// The documents of the data folder at `data`, opened as the program opens them at its start.
@@ -31,7 +32,7 @@ fn started(data: &Path) -> Documents {
 /// Looks at the working folder, and again once what came has settled.
 async fn looked(documents: &Documents) {
     documents.look_again().await.unwrap();
-    tokio::time::sleep(SETTLED).await;
+    tokio::time::advance(SETTLED).await;
     documents.look_again().await.unwrap();
 }
 
@@ -111,7 +112,7 @@ async fn anas(scratch: &Scratch, text: &str) -> (PathBuf, DocumentId) {
 }
 
 /// Must not break: E18.13. The key risk of the story: Ben puts Ana's file into his folder, and it is not the document.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_history() {
     let scratch = Scratch::new("follow-put");
     let (ana, id) = anas(&scratch, "Hello world").await;
@@ -124,7 +125,7 @@ async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_histo
     )
     .unwrap();
     looked(&ben).await;
-    assert_eq!(opened.recv().await, Some(id), "the diallers are told of it");
+    assert_eq!(opened.try_recv(), Ok(id), "the diallers are told of it");
     assert_eq!(listed(&ben).await, [Some("Thesis".to_owned())]);
     assert_eq!(text_of(&ben, id).await, "Hello world");
     let mut window = ben.attach_window(id).await.unwrap();
@@ -136,7 +137,7 @@ async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_histo
 
 /// Must not break: E18.13. A copy that is still being made, or that stalled, must not be opened half-way: a write would
 /// damage it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_file_still_being_copied_is_not_opened() {
     let scratch = Scratch::new("follow-half");
     let (ana, id) = anas(&scratch, "Hello world").await;
@@ -164,7 +165,7 @@ async fn must_not_break_a_file_still_being_copied_is_not_opened() {
 }
 
 /// What claudia writes itself is no change from outside: a window stays open while its document is saved.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_document_that_claudia_writes_stays_open() {
     let scratch = Scratch::new("follow-own");
     let ana = started(scratch.path());
@@ -182,7 +183,7 @@ async fn a_document_that_claudia_writes_stays_open() {
 
 /// Must not break: E18.13. A person renames the file while they type: it is the same document, by the same name, open again
 /// at once, and nothing typed is lost.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_file_renamed_while_typing_stays_the_document_with_every_word() {
     let scratch = Scratch::new("follow-renamed");
     let ana = started(scratch.path());
@@ -207,7 +208,7 @@ async fn must_not_break_a_file_renamed_while_typing_stays_the_document_with_ever
 }
 
 /// A file taken out leaves the list, and a window left open on it does not bring it back; put back, it opens again.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
     let scratch = Scratch::new("follow-gone");
     // Nobody types for longer than the test takes, on a slow machine too: typing that ends would be written to the file, find
@@ -241,7 +242,7 @@ async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
 }
 
 /// A write to a file somebody moved is refused, but closes the document only until the file is found again.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_write_refused_as_the_file_was_moved_does_not_close_the_document_for_good() {
     let scratch = Scratch::new("follow-refused");
     let ana = started(scratch.path());
@@ -259,7 +260,7 @@ async fn a_write_refused_as_the_file_was_moved_does_not_close_the_document_for_g
 
 /// Must not break: E18.13. A window comes back right after a write was refused, as a browser does, before the folder is next
 /// looked at: it is asked to wait, never told that the document stays closed, nor given what may be half a copy.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_window_that_comes_back_before_the_next_look_waits() {
     for renamed in [true, false] {
         let scratch = Scratch::new(&format!("follow-early-{renamed}"));
@@ -293,7 +294,7 @@ async fn must_not_break_a_window_that_comes_back_before_the_next_look_waits() {
 
 /// Must not break: E18.13. The file is out of sight for one look while a copy of it lies beside it: the document stays with its
 /// own file, and what was not finished stays with it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_file_out_of_sight_for_a_moment_is_not_given_up_for_a_copy() {
     let scratch = Scratch::new("follow-copy-beside");
     let ana = started(scratch.path());
@@ -315,7 +316,7 @@ async fn must_not_break_a_file_out_of_sight_for_a_moment_is_not_given_up_for_a_c
 
 /// A file replaced by one of the same length and time, as a sync program does that keeps both, is noticed by a look, before
 /// anything is typed into the one that is gone.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_file_replaced_by_one_that_looks_the_same_is_noticed() {
     let scratch = Scratch::new("follow-same-look");
     let (data, id) = anas(&scratch, "Hello world").await;
@@ -341,7 +342,7 @@ async fn a_file_replaced_by_one_that_looks_the_same_is_noticed() {
 /// Must not break: E18.13. Ana has "Thesis" open and puts another file in its place, an older one of the same document or
 /// another document's: her window is told so, whether a look or her own typing finds it, and the file she put there is
 /// not written to.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_a_file_put_in_place_of_an_open_one_is_said_and_left_as_it_is() {
     for (same_document, typing) in [(true, false), (true, true), (false, false), (false, true)] {
         let scratch = Scratch::new(&format!("follow-replaced-{same_document}-{typing}"));
@@ -379,7 +380,7 @@ async fn must_not_break_a_file_put_in_place_of_an_open_one_is_said_and_left_as_i
 
 /// The file is deleted, and what is typed finds it before a look does: it may only be a rename, so the window comes again,
 /// and is told once a look knows.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_window_that_types_into_a_deleted_file_is_told_once_a_look_knows() {
     let scratch = Scratch::new("follow-deleted-typing");
     let ana = started(scratch.path());
@@ -396,7 +397,7 @@ async fn a_window_that_types_into_a_deleted_file_is_told_once_a_look_knows() {
 
 /// The file is deleted while a copy of it lies beside it: the window is told that its file is gone, before the document goes
 /// on with the copy.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_window_is_told_that_its_file_is_gone_also_when_a_copy_of_it_stays() {
     let scratch = Scratch::new("follow-gone-copy");
     let (data, id) = anas(&scratch, "Hello").await;
@@ -414,7 +415,7 @@ async fn a_window_is_told_that_its_file_is_gone_also_when_a_copy_of_it_stays() {
 
 /// Ben's document has met other devices, and he puts a newer copy of Ana's in its place, made as she typed: that file came from
 /// elsewhere too, though it still has the last step Ben had. One he only opens again did not.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_newer_copy_put_in_place_of_a_file_came_as_a_file_too() {
     let scratch = Scratch::new("follow-newer-claims");
     let (data, id) = anas(&scratch, "Hello").await;
@@ -450,7 +451,7 @@ async fn a_newer_copy_put_in_place_of_a_file_came_as_a_file_too() {
 
 /// Ana, whose document met no device, puts the file Ben wrote on in place of hers: he may go on writing in his, so she writes on
 /// a branch of her own from now on, as in any file from elsewhere (D3226). Putting her own backup back changes nothing of that.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_file_somebody_else_wrote_in_put_in_place_of_ones_own_counts_as_having_met() {
     let scratch = Scratch::new("follow-came-back");
     let (data, id) = anas(&scratch, "Hello").await;
@@ -489,7 +490,7 @@ fn beside(data: &Path, id: DocumentId, file: &str) -> PathBuf {
 
 /// Must not break: E18.13. Ana puts yesterday's backup back, claudia running or not: she sees yesterday's text, types on,
 /// and nothing she had beside the newer file gets into it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
     for running in [true, false] {
         let scratch = Scratch::new(&format!("follow-backup-{running}"));
@@ -537,7 +538,7 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
 
 /// Ben has read Ana's file, apart, and puts a newer copy of it in its place: he sees the newer text, not the one his own
 /// branch would have started from.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_newer_copy_put_in_place_of_one_only_read_shows_the_newer_text() {
     for running in [true, false] {
         let scratch = Scratch::new(&format!("follow-newer-{running}"));
@@ -570,7 +571,7 @@ async fn a_newer_copy_put_in_place_of_one_only_read_shows_the_newer_text() {
 
 /// Ben's copy was made while Ana typed: that it came as a file is kept until he meets another device, so that her claim is
 /// let go then, however often he opens it before (D3228).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn that_a_document_came_as_a_file_is_kept_until_it_met_another_device() {
     let scratch = Scratch::new("follow-came-as-file");
     let data = scratch.path().join("ana");
@@ -596,7 +597,7 @@ async fn that_a_document_came_as_a_file_is_kept_until_it_met_another_device() {
 
 /// A backup that keeps its time, as Windows and sync programs copy, put back between two looks, looks as the file did at the
 /// look before: the document knows its own file better, and follows it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_backup_with_its_old_time_put_back_right_after_typing_is_noticed() {
     let scratch = Scratch::new("follow-old-time");
     let (data, id) = anas(&scratch, "Hello").await;
@@ -619,7 +620,7 @@ async fn a_backup_with_its_old_time_put_back_right_after_typing_is_noticed() {
 }
 
 /// A document whose file could not be opened is opened once another file is there, without a restart.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_document_that_could_not_be_opened_opens_from_another_file() {
     let scratch = Scratch::new("follow-refused-file");
     let (data, id) = anas(&scratch, "Hello world").await;
@@ -642,7 +643,7 @@ async fn a_document_that_could_not_be_opened_opens_from_another_file() {
 }
 
 /// A window waits for a document that no device brings, and a person puts its file into the folder: it opens from there.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_folder() {
     let scratch = Scratch::new("follow-waiting");
     let (ana, id) = anas(&scratch, "Hello world").await;
@@ -661,7 +662,7 @@ async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_fo
 }
 
 /// Without anyone asking for the list, a file that comes is noticed; and following ends with the program.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn files_are_followed_by_themselves_until_the_program_stops() {
     let scratch = Scratch::new("follow-itself");
     let (ana, id) = anas(&scratch, "Hello world").await;
@@ -686,7 +687,7 @@ async fn files_are_followed_by_themselves_until_the_program_stops() {
 /// Must not break: E18.13. The whole working folder is away for a moment, as on a drive that was taken out: that is not every
 /// document taken out one by one. They stay, and go on once the folder is back.
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn must_not_break_documents_stay_while_the_working_folder_cannot_be_read() {
     let scratch = Scratch::new("follow-no-folder");
     let ana = Arc::new(started(scratch.path()));
@@ -698,7 +699,7 @@ async fn must_not_break_documents_stay_while_the_working_folder_cannot_be_read()
     });
     let away = scratch.path().join("drive");
     std::fs::rename(working(scratch.path()), &away).unwrap();
-    // Two looks of its own, and two asked for.
+    // Two looks of its own, on the stopped clock, and two asked for.
     tokio::time::sleep(Duration::from_millis(4200)).await;
     assert!(ana.look_again().await.is_err() && ana.look_again().await.is_err());
     // Ending the typing could not write to the file: its window comes again by itself, and is asked to wait.
@@ -714,7 +715,7 @@ async fn must_not_break_documents_stay_while_the_working_folder_cannot_be_read()
 }
 
 /// What this device keeps of the file is damaged: the document is refused, and nothing is written over.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_damaged_last_step_keeps_the_document_closed_and_is_left_as_it_is() {
     let scratch = Scratch::new("follow-damaged");
     let (data, id) = anas(&scratch, "Hello").await;
@@ -729,7 +730,7 @@ async fn a_damaged_last_step_keeps_the_document_closed_and_is_left_as_it_is() {
 
 /// Where the last step cannot be kept beside the file, as it is only there to notice a backup, the document closes and opens as
 /// ever.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_last_step_that_cannot_be_kept_harms_no_document() {
     let scratch = Scratch::new("follow-no-last-step");
     let (data, id) = anas(&scratch, "Hello").await;
