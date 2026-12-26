@@ -214,7 +214,8 @@ brings the owner only the points that the story touches. Rules:
   keeps honest ones out until somebody drops the junk; the number of people records has no limit. *Matters when* people records are
   checked, #1215, and before claudia listens on the network by default, #1216.
 - **Unused key slots hide nothing yet.** They are worked out from the first people record, which everybody with the file can read, and
-  the file shows in which order slots came (D3194, D3203). *Matters when* E18.9 seals the people.
+  the file shows in which order slots came (D3194, D3203). They are also sent like the others, though D3194 says they are not
+  (D3201). *Matters when* the people part is sealed, #1226.
 - **Strangers can keep honest devices out.** Eight connections that never say hello fill the listener (D3186), and every refusal
   is logged, so a flood fills the log. *Matters when* claudia listens on the network by default, #1216. (#1131)
 - **The rarer two-device scenarios have no browser tests**: the rules tagged `@extended` in

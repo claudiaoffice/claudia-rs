@@ -36,7 +36,7 @@ connection but the one that brought it. *People have* may be sent again at any t
 that step.
 
 **Limits.** A people record has 4 MiB at most, a key slot 4 KiB; a larger one closes with "limit". Of more than 1,024 key slots of
-one document, those that come later are passed over, and the connection stays.
+one document, those that come later from another device are passed over, and the connection stays; one made here is always kept.
 
 **Notes.** Changes D3087's format and D3162's order. *Dropped for good:* a device that has not unlocked the document can't know that a
 slot was deleted. It would bring it back at every connection, and the file would be compacted at every opening (Fable). A slot has

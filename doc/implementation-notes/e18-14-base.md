@@ -19,8 +19,15 @@ undecided. The fourth number kept for this step is unused.
 
 **Track A (#1215, #1214)**
 
-- *Creating a document* makes no people record yet. It needs two: the first makes the owner and names no slot, the second names her
-  slot, as the slot holds the first one's hash.
+- *Creating a document* makes no people record yet. It needs two, as agreed with the coordinator on 2026-12-26: the first makes
+  the owner and names no slot, the second, signed by her, names her slot. One record can't do both, as the slot holds the first
+  record's hash.
+- *The step format stays as it is* in this story (the coordinator, 2026-12-26). Whether a step counts depends only on the set of
+  people records a device has, as there are no role changes and no removals yet. #1214 proves with a property test that devices
+  with the same records and steps judge alike, in whatever order they came. What a step's author knew comes with #1226.
+- *One case needs a rule for that:* Ana's desktop confirms Ben while her laptop, which hasn't heard of it, makes him a new code. The
+  set then holds a confirmation and a withdrawal of one invitation, neither knowing the other. "Void beats confirmed" doesn't
+  say which counts.
 - *Made here:* `ConnectionSender::take_people(None, …)`, or `DocumentHost::take_people` in the host, stores and passes on. This is
   also the place to judge the history again.
 - *Drop a slot* only when a record deletes it. One that no record names yet may be waiting for its record.
