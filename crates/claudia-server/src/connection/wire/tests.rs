@@ -2,6 +2,7 @@ use claudia_core::replication::{Dot, OpeningId};
 
 use super::*;
 
+mod version_0_2;
 
 /// The random bytes of a preamble.
 const RANDOM: [u8; CONNECTION_RANDOM] = [7; CONNECTION_RANDOM];
