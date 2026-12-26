@@ -7,6 +7,7 @@
 )]
 
 mod common;
+mod new_document;
 
 use std::path::{Path, PathBuf};
 
@@ -14,17 +15,9 @@ use claudia_core::replication::{Dot, OpeningId};
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::NewDocumentNames;
 use claudia_server::program::{DataFolder, DocumentFolder, DocumentId};
 use common::Scratch;
-
-/// The name a person gives a document as they create it.
-fn called(name: &str) -> NewDocumentNames {
-    NewDocumentNames {
-        document: name.to_owned(),
-        author: String::new(),
-    }
-}
+use new_document::new_document;
 
 /// The documents of the data folder at `data`, opened as the program opens them at its start.
 fn started(data: &Path) -> Documents {
@@ -51,7 +44,7 @@ async fn must_not_break_a_new_document_is_exactly_one_file_called_as_the_documen
     let scratch = Scratch::new("one-file");
     let working = scratch.path().join("Claudia");
     let documents = started(scratch.path());
-    let id = documents.create(called("Thesis")).await.unwrap().document();
+    let id = documents.create(new_document("", "Thesis")).await.unwrap().document();
     assert_eq!(seen_in(&working), ["Thesis.claudia"]);
     documents.stop().await;
     assert_eq!(seen_in(&working), ["Thesis.claudia"]);
@@ -73,7 +66,7 @@ async fn a_name_that_is_taken_is_numbered_whatever_has_it_and_in_any_capitals() 
     std::fs::write(working.join("thesis.CLAUDIA"), "Ana's own words").unwrap();
     std::fs::create_dir(working.join("Thesis 2.claudia")).unwrap();
     for name in ["Thesis", "Thesis", "", ""] {
-        documents.create(called(name)).await.unwrap();
+        documents.create(new_document("", name)).await.unwrap();
     }
     documents.stop().await;
     assert_eq!(
@@ -105,7 +98,7 @@ async fn another_working_folder_shows_only_its_own_documents_and_moves_none() {
     let scratch = Scratch::new("one-file-elsewhere");
     let (data, texts) = (scratch.path().join("data"), scratch.path().join("My texts"));
     let documents = started(&data);
-    let thesis = documents.create(called("Thesis")).await.unwrap().document();
+    let thesis = documents.create(new_document("", "Thesis")).await.unwrap().document();
     documents.stop().await;
     drop(documents);
 
@@ -117,7 +110,7 @@ async fn another_working_folder_shows_only_its_own_documents_and_moves_none() {
         documents.attach_window(thesis).await,
         Err(Error::NoSuchDocument)
     ));
-    documents.create(called("Letter")).await.unwrap();
+    documents.create(new_document("", "Letter")).await.unwrap();
     documents.stop().await;
     drop(documents);
     assert_eq!(seen_in(&texts), ["Letter.claudia"]);
@@ -173,7 +166,7 @@ fn a_working_folder_that_cannot_be_made_is_said() {
 /// Makes a document called `name` in the data folder at `data`, in a program of its own: its id.
 async fn made(data: &Path, name: &str) -> DocumentId {
     let documents = started(data);
-    let id = documents.create(called(name)).await.unwrap().document();
+    let id = documents.create(new_document("", name)).await.unwrap().document();
     documents.stop().await;
     id
 }

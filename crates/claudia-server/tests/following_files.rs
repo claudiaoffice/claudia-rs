@@ -7,6 +7,7 @@
 )]
 
 mod common;
+mod new_document;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,9 +15,10 @@ use std::time::Duration;
 
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{AttachedWindow, NewDocumentNames, RequestToken, TextEdit, WindowEvent, WindowGone};
+use claudia_server::host::{AttachedWindow, RequestToken, TextEdit, WindowEvent, WindowGone};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
+use new_document::new_document;
 
 /// Longer than a file must stay the same before it counts (D3225).
 const SETTLED: Duration = Duration::from_millis(1100);
@@ -37,11 +39,7 @@ async fn looked(documents: &Documents) {
 
 /// Creates "Thesis" with `text` typed in it, and returns its window, still typing.
 async fn typed(documents: &Documents, text: &str) -> AttachedWindow {
-    let names = NewDocumentNames {
-        document: "Thesis".to_owned(),
-        author: "Ana".to_owned(),
-    };
-    let window = documents.create(names).await.unwrap();
+    let window = documents.create(new_document("Ana", "Thesis")).await.unwrap();
     type_at_the_head(&window, text).await;
     window
 }

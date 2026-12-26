@@ -22,13 +22,15 @@ use claudia_crypto::DeviceKey;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{
-    AttachedWindow, MainFingerprint, NewDocumentNames, PeopleBytes, ShownTextOperation, WindowCharId, WindowEvent,
+    AttachedWindow, MainFingerprint, PeopleBytes, ShownTextOperation, WindowCharId, WindowEvent,
 };
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
 
 use crate::common::Scratch;
 
+#[path = "../new_document/mod.rs"]
+mod new_document;
 pub(crate) mod scripted;
 
 /// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
@@ -202,6 +204,8 @@ impl Device {
         self.connect_on(listener, dials);
     }
 
+    /// Connects the device: the one way tests connect devices of the program (E18.14), by the addresses it dials until
+    /// claudia has places. A device played by a test goes through [`scripted`].
     fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
         let device_id = DeviceKey::draw().unwrap().id();
         let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
@@ -245,10 +249,7 @@ impl Device {
 
     /// As [`create`](Self::create), the document called `name`.
     pub(crate) async fn create_called(&self, name: &str) -> (DocumentId, PathBuf) {
-        let names = NewDocumentNames {
-            document: name.to_owned(),
-            author: String::new(),
-        };
+        let names = new_document::new_document("", name);
         let id = self.documents.create(names).await.unwrap().document();
         let file = self.documents.data().open_document(id).unwrap().file();
         (id, file)

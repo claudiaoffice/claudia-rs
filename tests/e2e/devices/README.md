@@ -21,6 +21,7 @@ configured here.
 | `harness/fixtures.ts` | The Playwright Test fixtures `devices` and `openWindow`; console errors fail a test, a failing test gets every log |
 | `harness/composes-window.ts` | `ComposesWindow`: the web build's composes window on a device, driven by key presses and read by its `data-testid`s; `startScenarioDevice`, `textReads` |
 | `one-device/*.spec.ts` | The scenarios of `doc/specs/p2p-cut/one-device.feature`, one file per rule, one test per scenario (Taiga #1057) |
+| `harness/signing-in.ts` | How every test signs in: the form's name and password, and a scripted window's hello (E18.14); `connectTo` of `harness/devices.ts` is how every test connects two devices |
 | `harness/network.ts` | `Network`: a relay between two devices that a test breaks, as a cable pulled out, and brings back (Taiga #1065) |
 | `harness/two-devices.ts` | The fixture `two`: Ana's and Ben's devices connected through a `Network`, each with a window on the document "cut" with the background's two paragraphs |
 | `two-devices/*.spec.ts` | The `@core` scenarios of `doc/specs/p2p-cut/two-devices.feature`, one file per rule, one test per scenario (Taiga #1065) |

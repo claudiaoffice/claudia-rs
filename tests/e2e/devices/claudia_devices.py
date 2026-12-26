@@ -121,8 +121,8 @@ class HarnessDevice:
     author: str
     data: Path
     logs: Path
-    #: The addresses of the other devices it connects to (``--device``), as the command line gives them.
-    peers: list[str] = field(default_factory=list)
+    #: The addresses of the other devices it connects to, as :meth:`connect_to` keeps them.
+    _dialled: list[str] = field(default_factory=list)
     #: The web build it serves (``--web``), at every start; ``None``: none.
     web: Path | None = None
     #: Where it serves the web build, its windows and the debug route; set by its first start.
@@ -158,6 +158,12 @@ class HarnessDevice:
         """Where the program keeps its documents: in the data folder, as one is named with ``--data`` (D3222)."""
         return self.data / "Claudia"
 
+    def connect_to(self, other: HarnessDevice) -> None:
+        """Connects it, from its next start on, to ``other``, which has been started once. The one way tests connect two
+        devices (E18.14): today ``--device``; once claudia has places, as a person does it."""
+        assert other.peer_address is not None, f"{other.name} was never started"
+        self._dialled.append(other.peer_address)
+
     def start(self) -> None:
         """Starts its program and returns once it says where it listens: on any free port the first time, on the same
         port and with the same web build after that. Its standard error goes to a log of its own, one per start."""
@@ -165,7 +171,7 @@ class HarnessDevice:
         command = [str(claudia_binary()), "--data", str(self.data), "--port", str(self.port or 0), "--debug"]
         command += ["--listen", self.peer_address or "127.0.0.1:0"]
         command += ["--author-name", self.author]
-        for peer in self.peers:
+        for peer in self._dialled:
             command += ["--device", peer]
         if self.web is not None:
             command += ["--web", str(self.web)]
@@ -307,7 +313,9 @@ class HarnessDevices:
         for device in made:
             for document, fixture in (seeds or {}).items():
                 device.seed(document, fixture)
-            device.peers = [other.peer_address for other in self.all if other.peer_address and other is not device]
+            for other in self.all:
+                if other.peer_address and other is not device:
+                    device.connect_to(other)
             device.web = web
             device.start()
         return made

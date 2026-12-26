@@ -16,10 +16,13 @@ PARAGRAPH_BREAK = "\u2029"
 #: How long the device may take to make the step of a session its window closed.
 STEP_SECONDS = 10
 
+#: The password of every user of the tests, as in ``harness/signing-in.ts``.
+PASSWORD = "Thesis-2027"
+
 
 def hello(**more: Any) -> dict[str, Any]:
-    """Protocol 4's hello, request 1."""
-    return {"id": 1, "method": "hello", "params": {"protocol": 4, "user": "someone", "password": "", **more}}
+    """Protocol 4's hello, request 1: how every test in Python signs in (E18.14)."""
+    return {"id": 1, "method": "hello", "params": {"protocol": 4, "user": "someone", "password": PASSWORD, **more}}
 
 
 def answer(frames: list[dict[str, Any]], request: int) -> dict[str, Any]:

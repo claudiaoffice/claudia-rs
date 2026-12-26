@@ -3,6 +3,7 @@
 import { expect, test as base, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
 import { IDLE_PASSED_MS, keptParagraphs, SHOW_MS, shownDocument, startScenarioDevice, waitForText } from '../harness/composes-window.js'
+import { fillInDocumentForm } from '../harness/signing-in.js'
 
 const test = base.extend<{ device: HarnessDevice; front: HarnessWindow }>({
   device: async ({ devices }, use) => {
@@ -15,16 +16,9 @@ const test = base.extend<{ device: HarnessDevice; front: HarnessWindow }>({
   },
 })
 
-/** Fills in the front page's form. */
-async function fillIn({ page }: HarnessWindow, document: string, user: string): Promise<void> {
-  await page.fill('input[name=document]', document)
-  await page.fill('input[name=user]', user)
-  await page.fill('input[name=password]', 'Thesis-2027')
-}
-
 /** Creates the document `name` as `user`, lands in its window, and returns its id. */
 async function create(window: HarnessWindow, name: string, user: string): Promise<string> {
-  await fillIn(window, name, user)
+  await fillInDocumentForm(window.page, name, user)
   await window.page.getByRole('button', { name: 'Create document' }).click()
   await waitForText(window)
   return shownDocument(window)
@@ -57,7 +51,7 @@ test('The text is in the list and opens again after claudia was restarted', asyn
   await again.page.goto(`${device.url}/`)
   await again.page.getByTestId('server-documents').getByRole('button', { name: /^Thesis/ }).click()
   await expect(again.page.locator('input[name=document]')).toHaveValue('Thesis')
-  await fillIn(again, 'Thesis', 'Ana')
+  await fillInDocumentForm(again.page, 'Thesis', 'Ana')
   await again.page.getByRole('button', { name: 'Open', exact: true }).click()
   await waitForText(again)
   expect(await shownDocument(again)).toBe(doc)
@@ -94,7 +88,7 @@ test('Of two texts of one name, the one chosen from the list is opened', async (
 
   const again = await openWindow(device)
   await again.page.goto(`${device.url}/`)
-  await fillIn(again, 'Letter', 'Ana')
+  await fillInDocumentForm(again.page, 'Letter', 'Ana')
   await again.page.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(again.page.getByRole('alert')).toHaveText('More than one document is called “Letter”. Choose one from the list.')
   await again.page.getByTestId('server-documents').getByTitle(older, { exact: true }).click()

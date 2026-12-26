@@ -49,10 +49,10 @@ export class HarnessDevice {
   peerAddress: string | null = null
   /** The web build it serves, at every start. */
   web: string | null = null
-  /** The addresses of the other devices it dials (`--device`), at every start. */
-  peers: string[] = []
   /** How many seconds its wall clock is set ahead of the system's, or behind for a negative number (D3185). */
   clockOffset = 0
+  /** The addresses of the other devices it dials, at every start. */
+  private readonly dialled: string[] = []
   private process: ChildProcess | null = null
   private starts = 0
   /** What its program has said in this start so far, without colours. */
@@ -99,12 +99,20 @@ export class HarnessDevice {
     copyFileSync(join(other.workingFolder, file), join(this.workingFolder, file))
   }
 
+  /** Connects it, from its next start on, to the device reached at `address`: another's `peerAddress`, or that of a relay
+   *  before it. The one way tests connect two devices (E18.14): today `--device`; once claudia has places, as a person
+   *  does it. */
+  connectTo(address: string | null): void {
+    if (!address) throw new Error(`${this.name} cannot reach a device that was never started`)
+    this.dialled.push(address)
+  }
+
   /** Starts its program and returns once it says where it listens: on any free ports the first time, the same after. */
   async start(): Promise<void> {
     if (this.process) throw new Error(`${this.name} runs already`)
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
     line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
-    for (const peer of this.peers) line.push('--device', peer)
+    for (const peer of this.dialled) line.push('--device', peer)
     if (this.clockOffset !== 0) line.push('--debug-clock-offset', String(this.clockOffset))
     if (this.web !== null) line.push('--web', this.web)
     this.starts += 1
