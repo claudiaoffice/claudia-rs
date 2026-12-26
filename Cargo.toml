@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 claudia-composes = { path = "crates/claudia-composes", version = "0.0.0" }
 claudia-core = { path = "crates/claudia-core", version = "0.0.0" }
+claudia-crypto = { path = "crates/claudia-crypto", version = "0.0.0" }
 claudia-document-file = { path = "crates/claudia-document-file", version = "0.0.0" }
 claudia-protocol = { path = "crates/claudia-protocol", version = "0.0.0" }
 
@@ -37,3 +38,11 @@ print_stdout = "warn"
 print_stderr = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
+
+# Argon2id is slow on purpose (D3192), and without optimising many times slower still: a debug build, as
+# `cargo run` makes, would open a document only after many seconds.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
