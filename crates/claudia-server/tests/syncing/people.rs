@@ -11,7 +11,7 @@ use claudia_server::program::DocumentId;
 use tokio::net::TcpListener;
 
 use crate::devices::scripted::Scripted;
-use crate::devices::{Author, DOCUMENT, Device, creating_step};
+use crate::devices::{Author, Device, creating_step};
 use crate::first_replica::accept_for;
 
 /// A document no device of these tests holds.
@@ -154,6 +154,6 @@ async fn people_and_steps_made_at_once_all_arrive() {
     for device in [&a, &b] {
         device.has_people(&together(&[people("Ana"), people("Ben")])).await;
     }
-    let store = read(&b.file_of(DOCUMENT)).unwrap();
+    let store = read(&b.file()).unwrap();
     assert_eq!(store.step(creating_step().id).unwrap(), Some(creating_step()));
 }
