@@ -77,6 +77,8 @@ h3 { font: 500 12px/1 var(--font-ui); letter-spacing: .06em; text-transform: upp
 .paper { width: 560px; margin: 26px 0 0 60px; background: #fff; box-shadow: var(--shadow); height: 520px; padding: 54px 60px; font: 16px/1.6 var(--font-display); } .paper h4 { font: 400 27px var(--font-display); margin: 0 0 12px; }
 .toast { width: 372px; background: var(--surface); border: 1px solid var(--line-field); border-radius: 12px; box-shadow: var(--shadow); padding: 16px 18px; display: grid; gap: 11px; } .win .toast { position: absolute; right: 18px; bottom: 18px; }
 .toast .h { display: flex; gap: 11px; align-items: center; font-size: 14.5px; }
+.over { position: absolute; inset: 0; background: color-mix(in srgb, var(--paper) 92%, transparent); display: grid; place-items: center; }
+.gone { width: 540px; display: grid; gap: 13px; justify-items: center; text-align: center; } .gone h2 { font: 400 27px/1.2 var(--font-display); }
 .toast.full { width: auto; margin-bottom: 20px; border-color: var(--iris); }
 `
 const ICON = {
@@ -115,6 +117,9 @@ const share = [
     board('E · The new code', 'The same window as B.', modal('A new code for Ben', `<p>Tell Ben this code yourself.</p>${code('T3HW-9NVC', 'Copy')}<p class="lead">It works once and is shown only now.</p>${buttons(btn('Done', 'primary'))}`)),
     board('F · A name that is taken', 'Names are unique in a document.', modal('Share this document', `<div class="sec"><h3>Invite someone</h3><div class="two">${field('Name', 'Ben', 'bad')}${field('May', 'edit <span style="color:var(--muted)">▾</span>')}</div><p class="error">There is already a Ben in this document. Choose another name, such as “Ben K”.</p>${buttons(btn('Invite', 'primary'), btn('Done'))}</div>`)),
   ),
+  row(
+    board('G · The code was used twice', 'Two devices used Ben’s code before Ana’s had seen either. Neither counts, as claudia can’t tell which one was Ben.', modal('Share this document', `<div class="sec"><h3>People in this document</h3><ul class="roster">${ana}<li><span class="who">Ben<small style="color:var(--rose-dark)">code used twice, nobody got in</small></span><span class="lead">edit</span>${btn('New code…', 'small')}</li></ul></div>${box('err', '<b style="font-weight:500">Ben’s code was used on two devices.</b><br>One of them may not be Ben’s, so claudia let neither in. Ask Ben about it, then make a new code.')}${invite('Name', true)}${plain}`, 'w')),
+  ),
 ]
 
 // --- front page ------------------------------------------------------------------------------------------------------
@@ -123,6 +128,7 @@ const sidebar = (mine, addr, others, cur = true) => `<p class="st-title">This pl
 const front = (side, main) => `<div class="page"><div class="word">claudia</div><div class="card"><div class="side">${side}</div><div class="main">${main}</div></div></div>`
 const tools = (place) => `<div class="tools"><div class="input ph">Search Mine and ${place}</div>${btn('Open a File…')}</div>`
 const signIn = (d, n) => `<div class="form">${field('Document', d)}${field('Your name', n)}${field('Password', `<span></span>${eye}`)}${buttons(btn('Open', 'primary'))}<p style="display:grid;gap:7px;justify-items:start"><span class="link">I have a one-time code</span><span class="link">I forgot my password</span></p></div>`
+const overWindow = (title, says, ways) => `<div class="win" style="height:420px"><div class="top">${app('text')}<b style="font-weight:500">Thesis</b><span class="menu"><span>File</span><span>Edit</span><span>View</span><span>Insert</span><span>Format</span><span>Tools</span><span>Help</span></span><span class="lead">Ben</span></div><div class="paper" style="height:320px"><h4>Thesis</h4>Rivers carry more than water. Every flood leaves behind a layer that can be read like the page of a diary.</div><div class="over"><div class="gone"><h2>${title}</h2>${says.map((p) => `<p>${p}</p>`).join('')}<div class="buttons">${ways}</div></div></div></div>`
 const pwRule = '<p class="lead small">At least 8 characters, with a capital letter, a small letter and a digit. It opens this document only.</p>'
 const codeForm = (c, err = '', cls = '') => `<div class="form"><p class="lead small">For the first time you open a document you were invited to. From then on you use your password.</p>${field('Document', 'Thesis')}${field('Your name', 'Ben')}${field('One-time code', `<span class="mono">${c}</span>`, cls)}${err ? `<p class="error">${err}</p>` : ''}${field('Choose a password', `<span>••••••••••</span>${eye}`)}${pwRule}${buttons(btn('Open', 'primary'), btn('Back'))}</div>`
 const benSide = sidebar('Ben’s laptop', '192.168.1.23', srv('on', 'Ana’s laptop', 'online', pen))
@@ -135,6 +141,10 @@ const first = [
     board('C · A typing mistake', 'Small letters and a missing dash are accepted.', small(codeForm('K7QM-4PXB', 'This isn’t the code for Ben. Check the code and the name.', 'bad'))),
     board('D · Already used', 'If it wasn’t Ben, someone else has got in: so it says what to do.', small(codeForm('K7QM-4PXR', 'This code has already been used. If that wasn’t you, tell the person who invited you.', 'bad'))),
     board('E · Replaced by a new one', 'Only once this device has heard of the new code.', small(codeForm('K7QM-4PXR', 'This code has been replaced by a newer one. Ask for the new code.', 'bad'))),
+  ),
+  row(
+    board('F · The code was used twice', 'Ben had come in and was writing. Over the whole window, as when a file is lost (task #1213).', overWindow('Your code was used twice', ['Your code for “Thesis” was used on two devices, so claudia let neither in. You can’t type any further.', 'What you wrote doesn’t reach the others. Copy the text from here, then ask Ana for a new code.'], btn('Copy the text') + btn('Back to the documents', 'primary')), 'wide'),
+    board('G · Someone else has it open on this computer', 'On Ana’s laptop, where Ana has opened “Thesis” since claudia was started. With “Lock” (#1227), the second sentence changes.', small(signIn('Thesis', 'Ben').replace('<div class="buttons">', '<p class="error">Ana has opened “Thesis” on this computer. To open it as someone else, start claudia again.</p><div class="buttons">'))),
   ),
 ]
 
@@ -193,11 +203,14 @@ const places = [
     board('G · Not reached', 'claudia keeps trying by itself.', alone(srv('on', 'Ben’s laptop', 'online', pen) + srv('off', 'Studio PC', 'not reached', connect + pen))),
     board('H · A different device answers', 'Nothing is sent to it. The link opens window C.', alone(srv('alert', 'Ben’s laptop', 'a different device answers', pen) + '<p class="error" style="padding:0 9px 8px 27px;font-size:12px">“Office PC” answers at 192.168.1.23. Nothing is sent to it. <span class="link" style="font-size:12px">Change the address…</span></p>' + srv('off', 'Studio PC', 'not online', connect + pen))),
   ),
+  row(
+    board('I · Without a network', 'In place of the address. It comes back by itself once there is a network.', `<div class="side alone"><p class="st-title">This place</p>${srv('off', 'Ana’s laptop', 'no network', pen)}<p style="padding:2px 9px 0 27px;font-size:11.5px;color:var(--muted)">Other devices can’t reach this one right now. Its address appears here once it is connected to a network.</p><p class="st-title next">Other places</p>${srv('off', 'Ben’s laptop', 'not online', connect + pen)}</div>`),
+  ),
 ]
 
 const list = [
-  ['1-share', 'Mock 1 · Share, with a one-time code', 'Ana’s device · tasks #1214, #1215, #1218', share],
-  ['2-first-opening', 'Mock 2 · Ben opens the document for the first time', 'Ben’s device · task #1214 · on the front page, “Mine” and “Or start a new one” stay as they are and are left out here', first],
+  ['1-share', 'Mock 1 · Share, with a one-time code', 'Ana’s device · tasks #1214, #1215, #1218 · the recovery key, changing a role and Remove come with E18.9', share],
+  ['2-first-opening', 'Mock 2 · Ben opens the document for the first time', 'Ben’s device · tasks #1214, #1215 · “I forgot my password” comes with E18.9 · on the front page, “Mine” and “Or start a new one” stay as they are and are left out here', first],
   ['3-send-document', 'Mock 3 · Send Document…', 'Ana’s device · tasks #1216, #1218', send],
   ['4-incoming-document', 'Mock 4 · A document arrives', 'Ben’s device · task #1216 · on the front page, “Mine” and “Or start a new one” stay as they are and are left out here', inc],
   ['5-places', 'Mock 5 · Places on the front page', 'Ana’s device · tasks #1217, #1216 · “Mine” and “Or start a new one” stay as they are and are left out here', places],

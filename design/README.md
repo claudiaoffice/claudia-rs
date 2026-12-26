@@ -97,6 +97,10 @@ Pages:
 - **Connection indicator**: writing together, a short dropout, apart for longer, nobody else has it yet.
 - **Components**: the indicator, a person, a device, the offline devices (folded, open), the bar "Not connected".
 - **Lost file**: the file of an open document deleted, replaced by another file of it, and replaced by another document's.
+- **Several files**: opening a document that has two files, once merging is built and until then; ten files, none used
+  yet; ten files of which the person can open five (with M9).
+- **Several files · Components**: the two ways on, a file in the list, a row of the front page, and the shared parts the
+  page uses.
 
 ### Sharing: sharing.penpot
 
@@ -108,14 +112,12 @@ running web app. This file is not hand-corrected yet, so it can simply be built 
 
 Pages:
 
-- **Mock 1 · Share, with a one-time code**: inviting, the code, not opened yet, a new code, a name that is taken.
-- **Mock 2 · Ben opens the document for the first time**: the link, code and password, a wrong, used or replaced code.
+- **Mock 1 · Share, with a one-time code**: inviting, the code, not opened yet, a new code, a name that is taken, a code
+  used twice.
+- **Mock 2 · Ben opens the document for the first time**: the link, code and password, a wrong, used or replaced code, a
+  code used twice, and a document someone else has opened on this computer.
 - **Mock 3 · Send Document…**: by address, to a known place, straight from inviting, waiting, and what can come of it.
 - **Mock 4 · A document arrives**: while writing, on the front page, from a known place, accepted, taken back.
-- **Mock 5 · Places on the front page**: one's own address, the places, name and address of a place, removing it, and
-  when it can't be reached or a different device answers.
+- **Mock 5 · Places on the front page**: one's own address, the places, name and address of a place, removing it,
+  when it can't be reached or a different device answers, and one's own place without a network.
 - **Components**: the button, the app icons, the line icons and the wordmark that the mocks use.
-- **Several files**: opening a document that has two files, once merging is built and until then; ten files, none used
-  yet; ten files of which the person can open five (with M9).
-- **Several files · Components**: the two ways on, a file in the list, a row of the front page, and the shared parts the
-  page uses.
