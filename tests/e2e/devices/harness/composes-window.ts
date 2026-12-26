@@ -8,6 +8,7 @@ import type { Locator, WebSocket } from '@playwright/test'
 import { expect } from '@playwright/test'
 import { webBuild, type HarnessDevice, type HarnessDevices } from './devices.js'
 import type { HarnessWindow } from './fixtures.js'
+import { fillInDocumentForm } from './signing-in.js'
 
 /** The scenarios' lock settings (one-device.feature's background): 3 words on each side of the caret, released after
  *  2 seconds without typing, handed over after at most 10 seconds. */
@@ -27,8 +28,6 @@ export const TYPING_ELSEWHERE = 'You are typing here in another window'
 export const HELD_IN_ANOTHER_WINDOW = 'Held by her in another window'
 /** The paragraph break (D3045), which starts every paragraph of a text. */
 const PARAGRAPH_BREAK = '\u2029'
-/** The password the start page asks for; a device of the cut checks none. */
-const PASSWORD = 'Cut-2026'
 /** How many reads in a row, 25 ms apart, must find no request of a window waiting before it counts as settled. */
 const QUIET_READS = 4
 
@@ -122,7 +121,7 @@ export class ComposesWindow {
   static async create(window: HarnessWindow, name: string, label = 'her window'): Promise<ComposesWindow> {
     const requests = new AnsweredRequests(window)
     await window.page.goto(`${window.device.url}/?app=composes`)
-    await signIn(window, name)
+    await fillInDocumentForm(window.page, name, window.device.author)
     await window.page.getByRole('button', { name: 'Create document' }).click()
     await waitForText(window)
     return new ComposesWindow(window, requests, await shownDocument(window), label)
@@ -143,7 +142,7 @@ export class ComposesWindow {
 
   private async openAgain(): Promise<void> {
     await this.window.page.goto(`${this.window.device.url}/?app=composes&doc=${this.doc}`)
-    await signIn(this.window, this.doc)
+    await fillInDocumentForm(this.window.page, this.doc, this.window.device.author)
     await this.window.page.getByRole('button', { name: 'Open', exact: true }).click()
     await waitForText(this.window)
   }
@@ -356,13 +355,6 @@ export class ComposesWindow {
   private box(): Locator {
     return this.window.page.getByTestId('text')
   }
-}
-
-/** Fills the start page's form for `doc` as the device's author. */
-async function signIn(window: HarnessWindow, doc: string): Promise<void> {
-  await window.page.fill('input[name=document]', doc)
-  await window.page.fill('input[name=user]', window.device.author)
-  await window.page.fill('input[name=password]', PASSWORD)
 }
 
 /** The id of the document `window` shows, which its title does not say (D3097). */

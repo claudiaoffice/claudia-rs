@@ -7,6 +7,9 @@ use crate::program::{DataFolder, DocumentId};
 
 mod capped;
 
+/// The id of the device under test.
+const DEVICE: DeviceId = DeviceId([3; 32]);
+
 /// The document of the tests, named by the dot of its creating step.
 const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
     opening: OpeningId::from_random(0x4d),
@@ -58,8 +61,13 @@ async fn a_dialler_that_reaches_its_own_listener_stops() {
         Arc::clone(&kept),
         listener,
         ListenerCaps::default(),
+        DEVICE,
     ));
-    let dialled = timeout(Duration::from_secs(10), dial(documents, kept, letter(), address)).await;
+    let dialled = timeout(
+        Duration::from_secs(10),
+        dial(documents, kept, letter(), DEVICE, address),
+    )
+    .await;
     assert!(dialled.is_ok(), "the dialler went on dialling itself");
 }
 
@@ -72,7 +80,7 @@ async fn a_dialler_whose_attempts_fail_goes_on_dialling() {
     drop(nobody);
     let dialled = timeout(
         Duration::from_secs(30),
-        dial(scratch.documents(), KeptConnections::new(), letter(), address),
+        dial(scratch.documents(), KeptConnections::new(), letter(), DEVICE, address),
     )
     .await;
     assert!(dialled.is_err());
@@ -138,6 +146,7 @@ async fn a_dialler_whose_connection_closed_twice_dials_again_once_a_kept_one_end
         KeptConnections::new(),
         listener,
         ListenerCaps::default(),
+        DEVICE,
     ));
     let kept = KeptConnections::new();
     let mut counts = kept.counts();
@@ -146,6 +155,7 @@ async fn a_dialler_whose_connection_closed_twice_dials_again_once_a_kept_one_end
         Arc::clone(&devices[dialler]),
         Arc::clone(&kept),
         letter(),
+        DEVICE,
         address,
     ));
     let refused = counts.wait_for(|counts| counts.met >= 2);

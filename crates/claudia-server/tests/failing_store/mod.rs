@@ -1,7 +1,9 @@
 //! A store in memory for the tests, which fails or panics where a test wants it to.
 
 use claudia_core::replication::{Dot, VersionVector};
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
+use claudia_core::storage::{
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+};
 
 /// A store in memory whose appends fail, or panic, from a given one on; and whose lock entries and saved sessions
 /// fail from a given one on, if a test says so.
@@ -17,6 +19,8 @@ pub(crate) struct FailingStore {
     saved: usize,
     /// How many sessions are saved before the next saves fail; `None`: none fails.
     pub(crate) saves_from: Option<usize>,
+    /// Whether people records fail to be written.
+    pub(crate) people_fail: bool,
 }
 
 /// What the appends of a [`FailingStore`] do once it fails.
@@ -108,6 +112,22 @@ impl Store for FailingStore {
     }
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
         Ok(kept(self.store.lock_floor()))
+    }
+    fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Failed> {
+        if self.people_fail {
+            return Err(Failed);
+        }
+        Ok(kept(self.store.add_people_record(record)))
+    }
+    fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {
+        Ok(kept(self.store.add_key_slot(slot)))
+    }
+    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+        kept(self.store.drop_key_slots(dropped));
+        Ok(())
+    }
+    fn people(&self) -> Result<KeptPeople, Failed> {
+        Ok(kept(self.store.people()))
     }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
         count(&mut self.saved, self.saves_from)?;

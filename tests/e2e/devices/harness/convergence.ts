@@ -96,7 +96,7 @@ export async function startMesh(devices: HarnessDevices, count: number, dials: D
       const link = new FaultyLink(target.peerAddress)
       await link.up()
       links.set(linkKey(device, target), link)
-      device.peers.push(link.address)
+      device.connectTo(link.address)
     }
     await device.start()
   }

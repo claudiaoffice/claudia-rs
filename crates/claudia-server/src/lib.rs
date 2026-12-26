@@ -10,6 +10,9 @@ pub mod documents;
 mod error;
 pub mod host;
 pub mod program;
+#[cfg(test)]
+#[path = "../tests/sign_in/mod.rs"]
+mod sign_in;
 mod web;
 mod window;
 

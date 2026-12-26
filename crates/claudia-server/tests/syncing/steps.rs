@@ -9,13 +9,12 @@
 )]
 
 use crate::devices::scripted::Scripted;
-use crate::devices::{Author, Device, creating_step};
+use crate::devices::{Author, DOCUMENT, Device, creating_step};
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::SealedStep;
-use claudia_server::connection::wire::{ClosingReason, Hello, Message, PREAMBLE, encode};
+use claudia_server::connection::wire::{ClosingReason, Message};
 use claudia_server::host::Have;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use claudia_server::program::DocumentId;
 
 /// Completes once every one of `devices` has every one of `steps`, and checks that their mains are the same.
 pub(crate) async fn agree(devices: &[&Device], steps: &[SealedStep]) {
@@ -156,18 +155,17 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     let anas = ana.types("a", 4);
     let bens = ben.types("b", 3);
     let a = Device::start("a", &[anas.clone(), bens.clone()].concat(), &[]).await;
-    let mut rejoining = Scripted::dial(&a).await;
-    assert!(matches!(rejoining.message().await, Message::Hello(_)));
+    let mut rejoining = Scripted::dial(a.address(), DOCUMENT).await;
+    assert!(rejoining.hears_hello_for(DOCUMENT).await);
+    rejoining.people_have().await;
     assert!(matches!(rejoining.message().await, Message::Have(_)));
     let had = [&anas[..2], &bens[..]].concat();
     rejoining
-        .stream
-        .write_all(&encode(&Message::Have(Have {
+        .send(&Message::Have(Have {
             steps: have_of(&had),
             locks: VersionVector::default(),
-        })))
-        .await
-        .unwrap();
+        }))
+        .await;
     // The device's author's presence goes before catch-up (D3162).
     assert!(matches!(rejoining.message().await, Message::Presence { .. }));
     let Message::Steps(lacked) = rejoining.message().await else {
@@ -180,23 +178,12 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
 #[tokio::test]
 async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
     let a = Device::start("a", &[], &[]).await;
-    let mut stream = TcpStream::connect(a.address()).await.unwrap();
-    stream.write_all(&PREAMBLE).await.unwrap();
-    let hello = Hello {
-        document: Dot {
-            opening: claudia_core::replication::OpeningId::from_random(2),
-            counter: 1,
-        },
-        program_run: [9; 8],
-        step_formats: vec![1],
-    };
-    stream.write_all(&encode(&Message::Hello(hello))).await.unwrap();
-    let mut came = Vec::new();
-    stream.read_to_end(&mut came).await.unwrap();
-    assert_eq!(
-        came,
-        [&PREAMBLE[..], &encode(&Message::Closing(ClosingReason::NotHere))].concat()
-    );
+    let elsewhere = DocumentId::of_creating_step(Dot {
+        opening: claudia_core::replication::OpeningId::from_random(2),
+        counter: 1,
+    });
+    let mut stranger = Scripted::dial(a.address(), elsewhere).await;
+    assert_eq!(stranger.message().await, Message::Closing(ClosingReason::NotHere));
 }
 
 /// Must not break: E18.9. The key risk of diallers for documents opened while the program runs: a document created on

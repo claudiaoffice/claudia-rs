@@ -17,17 +17,21 @@ use std::time::Duration;
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{KeptPeople, SealedStep, Store};
+use claudia_crypto::DeviceKey;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{
-    AttachedWindow, MainFingerprint, NewDocumentNames, ShownTextOperation, WindowCharId, WindowEvent,
+    AttachedWindow, MainFingerprint, PeopleBytes, ShownTextOperation, WindowCharId, WindowEvent,
 };
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::common::Scratch;
 
+#[path = "../new_document/mod.rs"]
+mod new_document;
 pub(crate) mod scripted;
 
 /// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
@@ -38,6 +42,10 @@ pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
 
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
 const AGREE_WITHIN: Duration = Duration::from_secs(20);
+
+/// How long a window waits here until it is attached: for all steps of a first replica, each synced to the disk on its
+/// own, so longer than [`AGREE_WITHIN`], for a slow disk.
+const ATTACHED_WITHIN: Duration = Duration::from_secs(60);
 
 /// The creating step of the document, made by an author no device has: the first paragraph break of its text (D3111),
 /// so that the steps typed at its head show in a window, in the first paragraph (D3073).
@@ -168,7 +176,8 @@ impl Device {
     fn open(scratch: Scratch, listener: TcpListener, dials: &[SocketAddr]) -> Self {
         // A window's hello for a document not here starts a first replica of it, as in a program that dials others
         // (Taiga #1062).
-        let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_first_replicas(AGREE_WITHIN);
+        let data = DataFolder::lock(scratch.path()).unwrap();
+        let documents = Documents::new(data).with_first_replicas(ATTACHED_WITHIN);
         let documents = Arc::new(documents);
         documents.open_all().unwrap();
         let mut device = Self {
@@ -201,10 +210,21 @@ impl Device {
         self.connect_on(listener, dials);
     }
 
+    /// Connects the device: the one way tests connect devices of the program (E18.14), by the addresses it dials until
+    /// claudia has places. A device played by a test goes through [`scripted`].
     fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
+        let device_id = DeviceKey::draw().unwrap().id();
         let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
-        self.connections =
-            Some(Connections::start(Arc::clone(&self.documents), listener, ListenerCaps::default(), &dials).unwrap());
+        self.connections = Some(
+            Connections::start(
+                Arc::clone(&self.documents),
+                listener,
+                ListenerCaps::default(),
+                device_id,
+                &dials,
+            )
+            .unwrap(),
+        );
     }
 
     /// How many connections the device met and keeps, from now on (D3161).
@@ -235,10 +255,7 @@ impl Device {
 
     /// As [`create`](Self::create), the document called `name`.
     pub(crate) async fn create_called(&self, name: &str) -> (DocumentId, PathBuf) {
-        let names = NewDocumentNames {
-            document: name.to_owned(),
-            author: String::new(),
-        };
+        let names = new_document::new_document("", name);
         let id = self.documents.create(names).await.unwrap().document();
         let file = self.documents.data().open_document(id).unwrap().file();
         (id, file)
@@ -300,26 +317,78 @@ impl Device {
         self.has_in(DOCUMENT, steps).await;
     }
 
-    /// Completes once the device has delivered, and so stored, every one of `steps` of the document `id`.
+    /// Completes once the device has delivered, and so stored, every one of `steps` of the document `id`. It fails once
+    /// none of them came for [`AGREE_WITHIN`], however long all of them take: each is synced to the disk on its own, and
+    /// a slow disk takes longer than that for a few hundred.
     pub(crate) async fn has_in(&self, id: DocumentId, steps: &[SealedStep]) {
-        let waiting = async {
-            let mut lacking: Vec<Dot> = steps.iter().map(|step| step.id).collect();
-            while !lacking.is_empty() {
-                // A window that falls behind a long catch-up is detached (D3081): attached again, it is told what
-                // is there.
-                let mut window = self.documents.attach_window(id).await.unwrap();
+        let mut lacking: Vec<Dot> = steps.iter().map(|step| step.id).collect();
+        let attach = || async {
+            let attaching = self.documents.attach_window(id);
+            timeout(ATTACHED_WITHIN, attaching).await.unwrap().unwrap()
+        };
+        let mut window = attach().await;
+        lacking.retain(|&id| !window.version_vector().contains(id));
+        let mut until = Instant::now() + AGREE_WITHIN;
+        while !lacking.is_empty() {
+            let before = lacking.len();
+            let event = timeout_at(until, window.next_event()).await.unwrap();
+            if let Some(WindowEvent::Text { operations, .. }) = event {
+                // A step's id is the dot of the first character it puts in.
+                let shown = shown_ids(&operations);
+                lacking.retain(|id| !shown.contains(id));
+            } else {
+                // A window that falls behind a long catch-up is detached (D3081): attached again, it is told what is
+                // there.
+                window = attach().await;
                 lacking.retain(|&id| !window.version_vector().contains(id));
-                while !lacking.is_empty() {
-                    let Some(WindowEvent::Text { operations, .. }) = window.next_event().await else {
-                        break;
-                    };
-                    // A step's id is the dot of the first character it puts in.
-                    let shown = shown_ids(&operations);
-                    lacking.retain(|id| !shown.contains(id));
+            }
+            if lacking.len() < before {
+                until = Instant::now() + AGREE_WITHIN;
+            }
+        }
+    }
+
+    /// Adds `people` to the device's document, as made on this device (D3203).
+    pub(crate) async fn adds_people(&self, people: PeopleBytes) {
+        self.adds_people_to(DOCUMENT, people).await;
+    }
+
+    /// Adds `people` to the document `id`, as made on this device (D3203).
+    pub(crate) async fn adds_people_to(&self, id: DocumentId, people: PeopleBytes) {
+        let host = self.documents.connect(id).unwrap();
+        assert_eq!(host.take_people(None, people).await, Some(Ok(())));
+    }
+
+    /// The file of the device's document, as [`start_holding`](Self::start_holding) made it. The document's folder is not
+    /// opened for it: that writes in the folder, as its document host may be doing.
+    pub(crate) fn file(&self) -> PathBuf {
+        self.data().join("Claudia").join(format!("{DOCUMENT}.claudia"))
+    }
+
+    /// The people records and key slots in the file of the device's document.
+    fn kept_people(&self) -> KeptPeople {
+        claudia_document_file::read(&self.file()).unwrap().people().unwrap()
+    }
+
+    /// Completes once the device's document holds just the records and slots of `people`, in whatever order they came.
+    pub(crate) async fn has_people(&self, people: &PeopleBytes) {
+        let sorted = |mut bytes: Vec<Vec<u8>>| {
+            bytes.sort();
+            bytes
+        };
+        let wanted = (sorted(people.records.clone()), sorted(people.key_slots.clone()));
+        let waiting = async {
+            loop {
+                let kept = self.kept_people();
+                let records = kept.records.into_iter().map(|record| record.bytes).collect();
+                let key_slots = kept.key_slots.into_iter().map(|slot| slot.bytes).collect();
+                if (sorted(records), sorted(key_slots)) == wanted {
+                    return;
                 }
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };
-        tokio::time::timeout(AGREE_WITHIN, waiting).await.unwrap();
+        timeout(AGREE_WITHIN, waiting).await.unwrap();
     }
 
     /// Main's fingerprint of the document (D3100).

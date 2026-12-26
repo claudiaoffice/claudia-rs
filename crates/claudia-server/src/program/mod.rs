@@ -19,6 +19,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use claudia_crypto::DeviceKey;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -44,6 +45,8 @@ use crate::window::Windows;
 pub struct Program {
     documents: Arc<Documents>,
     author_name: String,
+    /// This device's key, whose id its hellos say. Drawn anew at every start until Taiga #1216 keeps it on the disk.
+    device: DeviceKey,
     devices: Vec<String>,
     listen: SocketAddr,
     web: Option<PathBuf>,
@@ -79,6 +82,7 @@ impl Program {
             documents = documents.with_first_replicas(crate::host::FIRST_REPLICA_WITHIN);
         }
         Ok(Self {
+            device: DeviceKey::draw().map_err(Error::Cryptography)?,
             documents: Arc::new(documents),
             author_name,
             devices: line.devices,
@@ -169,7 +173,13 @@ impl Program {
             devices
                 .map(|devices| {
                     let caps = self.documents.data().settings().listener_caps();
-                    Connections::start(Arc::clone(&self.documents), devices, caps, &self.devices)
+                    Connections::start(
+                        Arc::clone(&self.documents),
+                        devices,
+                        caps,
+                        self.device.id(),
+                        &self.devices,
+                    )
                 })
                 .transpose()
         });

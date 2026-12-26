@@ -340,8 +340,12 @@ impl WorkingFolder {
             }
             let step = first_step(&path);
             // Not its name, nor the error, which holds it: a document's name is its author's own words (§6). Said once.
-            if step.is_err() && same.is_none() {
-                tracing::warn!("a claudia file that cannot be read is passed over");
+            match &step {
+                Err(claudia_document_file::Error::OlderFormat { .. }) if same.is_none() => {
+                    tracing::warn!("a claudia file that an older version of claudia made is passed over");
+                }
+                Err(_) if same.is_none() => tracing::warn!("a claudia file that cannot be read is passed over"),
+                _ => {}
             }
             let file = Seen {
                 stamp,

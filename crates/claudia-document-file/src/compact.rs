@@ -1,5 +1,5 @@
-//! Compaction of a document's file (D3087): at opening, when its dead lines pass 1 MiB and a quarter of it, its live
-//! lines are copied byte for byte, in order, to a temporary file, which is flushed and renamed over the file.
+//! Compaction of a document's file (D3087): at opening, when its dead lines pass 1 MiB and a quarter of it, or hold a
+//! dropped key slot, its live lines are copied byte for byte, in order, to a temporary file, which is flushed and renamed over the file.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -11,9 +11,10 @@ use crate::{Error, durable, record};
 /// How many dead bytes a file must have before it is compacted, at the least.
 const LEAST_DEAD: u64 = 1 << 20;
 
-/// Whether a file of `length` bytes, with the live lines `index`, is worth compacting.
+/// Whether a file of `length` bytes, with the live lines `index`, is worth compacting: also for one key slot that was
+/// dropped, whatever the size, so that the file no longer opens by an old password or a used code (D3203).
 pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
-    index.dead > LEAST_DEAD && index.dead > length / 4
+    index.holds_a_dropped_key_slot || index.dead > LEAST_DEAD && index.dead > length / 4
 }
 
 /// Writes the first line and the live lines of `file`, at `path`, to a temporary file, and renames it over the file.

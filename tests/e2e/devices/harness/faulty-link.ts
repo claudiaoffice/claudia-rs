@@ -10,12 +10,12 @@
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { once } from 'node:events'
 
-/** The bytes each end sends first (D3160): `claudia`, a zero byte, the major and the minor version. */
-const PREAMBLE_BYTES = 12
+/** The bytes each end sends first (D3160, D3202): `claudia`, a zero byte, the major and the minor version, 32 random. */
+const PREAMBLE_BYTES = 44
 /** The bytes of a frame's length. */
 const LENGTH_BYTES = 4
 
-/** The kinds of the peer protocol's messages, by the byte that names each (D3165). */
+/** The kinds of the peer protocol's messages, by the byte that names each (D3165, D3202). */
 export const Kind = {
   hello: 1,
   have: 2,
@@ -27,6 +27,14 @@ export const Kind = {
   preview: 8,
   ping: 9,
   closing: 10,
+  deviceHello: 11,
+  tags: 12,
+  offer: 13,
+  offerAnswer: 14,
+  offerWithdrawn: 15,
+  offeredDocument: 16,
+  peopleHave: 17,
+  people: 18,
 } as const
 export type KindName = keyof typeof Kind
 

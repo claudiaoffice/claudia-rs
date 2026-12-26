@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use super::{BlobAddress, SealedLock, SealedStep, Store};
+use super::{BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store};
 use crate::replication::{Dot, VersionVector};
 
 /// A store that keeps everything in memory and never fails. What it holds is gone when it is dropped.
@@ -14,6 +14,7 @@ pub struct MemoryStore {
     blobs: BTreeMap<BlobAddress, Vec<u8>>,
     locks: Vec<SealedLock>,
     lock_floor: Option<Vec<u8>>,
+    people: KeptPeople,
     session: Option<Vec<u8>>,
 }
 
@@ -65,6 +66,36 @@ impl Store for MemoryStore {
 
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Infallible> {
         Ok(self.lock_floor.clone())
+    }
+
+    fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Infallible> {
+        let is_new = self.people.records.iter().all(|kept| kept.id != record.id);
+        if is_new {
+            self.people.records.push(record);
+        }
+        Ok(is_new)
+    }
+
+    fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Infallible> {
+        if self.people.dropped_key_slots.contains(&slot.hash) {
+            return Ok(false);
+        }
+        let slots = &mut self.people.key_slots;
+        let place = slots.binary_search_by_key(&slot.hash, |kept| kept.hash);
+        if let Err(place) = place {
+            slots.insert(place, slot);
+        }
+        Ok(place.is_err())
+    }
+
+    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Infallible> {
+        self.people.key_slots.retain(|slot| !dropped.contains(&slot.hash));
+        self.people.dropped_key_slots.extend(dropped);
+        Ok(())
+    }
+
+    fn people(&self) -> Result<KeptPeople, Infallible> {
+        Ok(self.people.clone())
     }
 
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Infallible> {

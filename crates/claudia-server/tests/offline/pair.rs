@@ -208,6 +208,10 @@ impl Pair {
                 connections: side.host().receive_acknowledgement(key, acknowledgement),
                 ..HostOutput::default()
             },
+            ConnectionEvent::People(people) => HostOutput {
+                connections: side.host().take_people(Some(key), people).unwrap(),
+                ..HostOutput::default()
+            },
             ConnectionEvent::Place(place) => side.host().peer_place(key, &place, now),
             ConnectionEvent::AskAnew(_) => HostOutput::default(),
         };

@@ -3,7 +3,9 @@ use claudia_core::replication::{
 };
 
 use claudia_core::replication::Step;
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep};
+use claudia_core::storage::{
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep,
+};
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::*;
@@ -322,6 +324,19 @@ impl Store for LocksFail {
     }
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, LockFailed> {
         Ok(kept(self.0.lock_floor()))
+    }
+    fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, LockFailed> {
+        Ok(kept(self.0.add_people_record(record)))
+    }
+    fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, LockFailed> {
+        Ok(kept(self.0.add_key_slot(slot)))
+    }
+    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), LockFailed> {
+        kept(self.0.drop_key_slots(dropped));
+        Ok(())
+    }
+    fn people(&self) -> Result<KeptPeople, LockFailed> {
+        Ok(kept(self.0.people()))
     }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), LockFailed> {
         kept(self.0.save_session(sealed));

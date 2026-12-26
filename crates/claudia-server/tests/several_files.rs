@@ -7,6 +7,7 @@
 )]
 
 mod common;
+mod new_document;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,9 +15,10 @@ use std::time::Duration;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::documents::{ChoiceRefusal, Documents};
-use claudia_server::host::{AttachedWindow, NewDocumentNames, RequestToken, TextEdit, WallClock, WindowGone};
+use claudia_server::host::{AttachedWindow, RequestToken, TextEdit, WallClock, WindowGone};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
+use new_document::new_document;
 
 /// Longer than a file must stay the same before it counts, and be out of sight before it is gone (D3225).
 const SETTLED: Duration = Duration::from_millis(1100);
@@ -68,11 +70,7 @@ async fn text_of(documents: &Documents, id: DocumentId) -> String {
 /// Ana's "Thesis" in `data`, closed: "Thesis.claudia" reads "new old", and "Thesis copy.claudia", made before, "old".
 async fn thesis_and_an_older_copy(data: &Path) -> DocumentId {
     let ana = started(data);
-    let new = NewDocumentNames {
-        document: "Thesis".to_owned(),
-        author: "Ana".to_owned(),
-    };
-    let window = ana.create(new).await.unwrap();
+    let window = ana.create(new_document("Ana", "Thesis")).await.unwrap();
     let id = window.document();
     type_at_the_head(&window, "old").await;
     drop(window);

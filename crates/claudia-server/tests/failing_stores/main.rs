@@ -20,6 +20,8 @@ use failing_store::FailingStore;
 mod empty_document;
 #[path = "../failing_store/mod.rs"]
 mod failing_store;
+#[path = "../new_document/mod.rs"]
+mod new_document;
 
 mod closing;
 mod creating;

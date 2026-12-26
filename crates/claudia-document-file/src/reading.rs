@@ -10,7 +10,8 @@ use crate::index::{self, Place};
 use crate::record::{self, Record};
 use crate::{Error, durable, io_error};
 
-/// The steps and the lock stream in the document's file at `file`, read whole and checked as
+/// The steps, the lock stream, the people records and the key slots in the document's file at `file`, read whole and
+/// checked as
 /// [`JsonLinesStore::open`](crate::JsonLinesStore::open) checks them, but without its blobs. Nothing is written, neither
 /// the file nor beside it, also when it ends in a torn line or is worth compacting; a store may have it open.
 ///
@@ -29,13 +30,18 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
     };
     let mut store = MemoryStore::default();
     let kept = index.steps.iter().chain(&index.locks).map(|&(_, place)| place);
-    for place in kept.chain(index.floor) {
+    let people = index.people.iter().map(|&(_, place)| place);
+    let people = people.chain(index.key_slots.into_values()).chain(index.drops);
+    for place in kept.chain(index.floor).chain(people) {
         // A store in memory refuses nothing.
         let Ok(()) = match record_at(place)? {
             Record::Step(step) => store.append(step),
             Record::Lock(entry) => store.append_lock(entry),
             Record::Prune { floor, .. } => store.prune_locks(&[], &floor),
             Record::Blob { .. } => Ok(()),
+            Record::People(record) => store.add_people_record(record).map(drop),
+            Record::KeySlot(slot) => store.add_key_slot(slot).map(drop),
+            Record::DropKeySlots(hashes) => store.drop_key_slots(&hashes),
         };
     }
     Ok(store)

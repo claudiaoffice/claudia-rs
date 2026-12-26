@@ -27,6 +27,14 @@ pub enum Error {
         /// The format it names.
         found: u16,
     },
+    /// The file was written by an older version, in a format this one no longer reads. Before the first release no document
+    /// is brought over (D3203). It is left as it is.
+    OlderFormat {
+        /// The file.
+        path: PathBuf,
+        /// The format it names.
+        found: u16,
+    },
     /// A line of the document's file is damaged: it is not a whole record with its CRC right, and another line comes
     /// after it, so it is no torn tail a crash left, which is one line at the most. The file is refused, never
     /// repaired.
@@ -78,6 +86,11 @@ impl std::fmt::Display for Error {
                 "{}: the file is in format {found}, newer than format {FILE_FORMAT} that this version reads",
                 path.display()
             ),
+            Self::OlderFormat { path, found } => write!(
+                formatter,
+                "{}: an older version of claudia made this file, in format {found}; this version reads format {FILE_FORMAT} only",
+                path.display()
+            ),
             Self::Damaged { path, line } => write!(formatter, "{}: line {line} is damaged", path.display()),
             Self::Failed { path } => write!(
                 formatter,
@@ -101,6 +114,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::NewerFormat { .. }
+            | Self::OlderFormat { .. }
             | Self::Damaged { .. }
             | Self::Failed { .. }
             | Self::Changed { .. }

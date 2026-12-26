@@ -9,7 +9,9 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use claudia_core::replication::{Dot, LockKind, OpeningId, VersionVector};
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
+use claudia_core::storage::{
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+};
 use claudia_server::host::{DocumentHost, HostNow, HostOutput, MadeHere, TextEdit};
 use claudia_server::program::Settings;
 
@@ -70,6 +72,19 @@ impl Store for SharedStore {
     }
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
         Ok(kept(self.inner().0.lock_floor()))
+    }
+    fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Failed> {
+        Ok(kept(self.inner().0.add_people_record(record)))
+    }
+    fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {
+        Ok(kept(self.inner().0.add_key_slot(slot)))
+    }
+    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+        kept(self.inner().0.drop_key_slots(dropped));
+        Ok(())
+    }
+    fn people(&self) -> Result<KeptPeople, Failed> {
+        Ok(kept(self.inner().0.people()))
     }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
         kept(self.inner().0.save_session(sealed));

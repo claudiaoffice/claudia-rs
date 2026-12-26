@@ -4,7 +4,6 @@
 
 #![expect(
     clippy::unwrap_used,
-    clippy::panic,
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
@@ -12,14 +11,14 @@ use std::time::Duration;
 
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::Error;
-use claudia_server::connection::wire::{ClosingReason, FrameReader, Hello, Message, PREAMBLE, Received, encode};
+use claudia_server::connection::wire::{ClosingReason, ConnectionEnd, Message};
 use claudia_server::documents::Documents;
 use claudia_server::host::Have;
 use claudia_server::program::{DataFolder, DocumentId};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 
 use crate::common::Scratch;
+use crate::devices::scripted::Scripted;
 use crate::devices::{Author, Device, creating_step};
 use crate::steps::{creating_step_of, listener};
 
@@ -250,7 +249,7 @@ async fn a_first_replica_sent_another_documents_creating_step_first_closes_the_c
     let peer = listener().await;
     let b = Device::start("b", &[], &[peer.local_addr().unwrap()]).await;
     b.open_first_replica(ELSEWHERE);
-    let mut dialled = Peer::accept_for(&peer, ELSEWHERE).await;
+    let mut dialled = accept_for(&peer, ELSEWHERE).await;
     dialled.send(&Message::Have(Have::default())).await;
     // The creating step of the document every device of these tests has, not the one dialled for.
     dialled.send(&Message::Steps(vec![creating_step()])).await;
@@ -263,62 +262,15 @@ async fn a_first_replica_sent_another_documents_creating_step_first_closes_the_c
     assert!(!b.holds(ELSEWHERE));
 }
 
-/// A device's end, played by the test, of a connection the device dialled.
-struct Peer {
-    stream: TcpStream,
-    frames: FrameReader,
-}
-
-impl Peer {
-    /// The first connection the device dials on `listener` for `document`, its hellos exchanged; those for other
-    /// documents are closed.
-    async fn accept_for(listener: &TcpListener, document: DocumentId) -> Self {
-        loop {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut peer = Self {
-                stream,
-                frames: FrameReader::default(),
-            };
-            while peer.frames.preamble().unwrap().is_none() {
-                peer.fill().await;
-            }
-            let Message::Hello(hello) = peer.message().await else {
-                panic!("a hello first");
-            };
-            if hello.document != document.creating_step() {
-                continue;
-            }
-            peer.stream.write_all(&PREAMBLE).await.unwrap();
-            let ours = Hello {
-                document: hello.document,
-                program_run: [9; 8],
-                step_formats: vec![1],
-            };
-            peer.send(&Message::Hello(ours)).await;
+/// The first connection the device dials on `listener` for `document`, its hellos exchanged; those for other documents are
+/// closed.
+pub(crate) async fn accept_for(listener: &TcpListener, document: DocumentId) -> Scripted {
+    loop {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut peer = Scripted::meet(stream, ConnectionEnd::Listener).await;
+        if peer.hears_hello_for(document).await {
+            peer.say_hello(document).await;
             return peer;
-        }
-    }
-
-    async fn send(&mut self, message: &Message) {
-        self.stream.write_all(&encode(message)).await.unwrap();
-    }
-
-    async fn fill(&mut self) {
-        let mut bytes = [0; 4096];
-        let count = self.stream.read(&mut bytes).await.unwrap();
-        assert_ne!(count, 0, "the device closed the connection");
-        self.frames.push(&bytes[..count]);
-    }
-
-    /// The next message other than a ping.
-    async fn message(&mut self) -> Message {
-        loop {
-            match self.frames.frame().unwrap() {
-                Some(Received::Message(Message::Ping)) => {}
-                Some(Received::Message(message)) => return message,
-                Some(other) => panic!("not a message: {other:?}"),
-                None => self.fill().await,
-            }
         }
     }
 }
@@ -361,7 +313,7 @@ async fn must_not_break_a_file_put_back_as_the_document_comes_is_the_one_taken()
         }
     };
     let coming = async {
-        let mut peer = Peer::accept_for(&listener, thesis).await;
+        let mut peer = accept_for(&listener, thesis).await;
         peer.send(&Message::Have(Have::default())).await;
         // Seen by no look yet as the creating step comes.
         std::fs::rename(&away, &file).unwrap();

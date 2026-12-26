@@ -9,7 +9,9 @@ use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Rights, Sequence, Step, Value,
     VersionVector,
 };
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
+use claudia_core::storage::{
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+};
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
 const BEN: OpeningId = OpeningId::from_random(0xbe11);
@@ -79,6 +81,22 @@ impl Store for Counting {
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Infallible> {
         self.reads.set(self.reads.get() + 1);
         self.inner.lock_floor()
+    }
+
+    fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Infallible> {
+        self.inner.add_people_record(record)
+    }
+
+    fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Infallible> {
+        self.inner.add_key_slot(slot)
+    }
+
+    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Infallible> {
+        self.inner.drop_key_slots(dropped)
+    }
+
+    fn people(&self) -> Result<KeptPeople, Infallible> {
+        self.inner.people()
     }
 
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Infallible> {

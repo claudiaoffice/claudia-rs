@@ -1,0 +1,253 @@
+//! The key slot (D3194, D3201): one user's way into a document, opened by their name and password, or by a name and a
+//! one-time code, both alike. Every slot has the same length, and nothing in the clear says whose it is.
+//!
+//! Its bytes: the version, 1; Argon2id's cost; the locator, by which name and secret find it; then, sealed, what it
+//! holds, all of a fixed length.
+
+use zeroize::Zeroizing;
+
+use crate::hash::{derive_into, derive_key, sha256_of};
+use crate::name_and_secret::joined;
+use crate::password_hash::{self, PasswordCost};
+use crate::sealing::{self, NONCE, TAG};
+use crate::{Error, PRIVATE_KEY, ReceivingKeyPair, SigningKeyPair};
+
+/// The version of the methods that make a slot (D3192).
+const VERSION: u8 = 1;
+
+/// How many bytes stand in the clear before a slot's locator: its version and its cost.
+const COST_END: usize = 1 + PasswordCost::BYTES;
+
+/// How many bytes stand in the clear: with the locator.
+const CLEAR: usize = COST_END + 32;
+
+/// How many bytes a slot holds: the user's id, two private keys, a secret and a hash.
+const CONTENT: usize = 8 + 2 * PRIVATE_KEY + 32 + 32;
+
+/// How many bytes every key slot has.
+pub const KEY_SLOT: usize = CLEAR + NONCE + CONTENT + TAG;
+
+/// Unused slots bring the number of slots up to a multiple of this (D3194).
+const SLOTS_TOGETHER: usize = 8;
+
+/// At how many other costs than version 1's a secret is tried: anybody can add slots, each with a cost of its own.
+const OTHER_COSTS_TRIED: usize = 3;
+
+/// What a key slot holds (D3194).
+#[derive(Debug)]
+pub struct KeySlotContent {
+    /// The user's id in the document: the author id of what they write.
+    pub user: u64,
+    /// The pair the user signs with.
+    pub signing: SigningKeyPair,
+    /// The pair the user receives keys with.
+    pub receiving: ReceivingKeyPair,
+    /// What the user's own key records are sealed with, from E18.9 on.
+    pub key_records_secret: Secret,
+    /// The hash of the document's first people record, so that nobody slips in another document with the same id.
+    pub first_people_record: [u8; 32],
+}
+
+/// A secret of 32 bytes, wiped from memory when it is dropped, and never shown.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(Zeroizing<[u8; 32]>);
+
+impl Secret {
+    /// The secret of these bytes.
+    #[must_use]
+    pub fn new(bytes: [u8; 32]) -> Self {
+        Self(Zeroizing::new(bytes))
+    }
+
+    /// Its bytes. Never log them (coding standards §6).
+    #[must_use]
+    pub fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    /// Leaves the secret out, so that it reaches no log (coding standards §6).
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Secret").finish_non_exhaustive()
+    }
+}
+
+/// The salt of a document, by which the same name and password give other keys in every document. It is made from the
+/// document's id, the same in every copy, so that nobody can change it and it needs no place of its own (D3201).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocumentSalt([u8; 32]);
+
+impl DocumentSalt {
+    /// The salt of the document whose id is `document`, in the bytes its id is written with.
+    #[must_use]
+    pub fn of_document(document: &[u8]) -> Self {
+        let length = (document.len() as u64).to_be_bytes();
+        Self(sha256_of(&[b"claudia 1 document salt\0", &length, document]))
+    }
+}
+
+/// What a name and a secret make at one cost: it finds, opens and makes the slot of the two.
+#[derive(Debug)]
+pub struct KeySlotKey {
+    cost: PasswordCost,
+    locator: [u8; 32],
+    sealing: Secret,
+}
+
+impl KeySlotKey {
+    /// What `name` and `secret`, a password or a one-time code, make in the document of `salt` at `cost`. Slow on
+    /// purpose, about half a second, and of much memory: run it where it holds up nothing else (coding standards §14).
+    ///
+    /// # Errors
+    ///
+    /// When there is not enough memory.
+    pub fn derive(salt: DocumentSalt, name: &str, secret: &str, cost: PasswordCost) -> Result<Self, Error> {
+        let hash = password_hash::hash(&joined(name, secret), &salt.0, cost)?;
+        Ok(Self {
+            cost,
+            locator: *derive_key(hash.as_ref(), &[b"claudia 1 key slot locator"]),
+            sealing: Secret(derive_key(hash.as_ref(), &[b"claudia 1 key slot sealing"])),
+        })
+    }
+
+    /// Where the slot of the name and the secret is: an invitation's people record keeps it, so that a code used or
+    /// replaced is told from one mistyped, also once the slot is gone.
+    #[must_use]
+    pub fn locator(&self) -> [u8; 32] {
+        self.locator
+    }
+
+    /// A new slot that opens by the name and the secret, and holds `content`.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn seal(&self, content: &KeySlotContent) -> Result<Vec<u8>, Error> {
+        let mut held = Zeroizing::new(Vec::with_capacity(CONTENT));
+        held.extend_from_slice(&content.user.to_be_bytes());
+        held.extend_from_slice(content.signing.private()?.as_ref());
+        held.extend_from_slice(content.receiving.private().as_ref());
+        held.extend_from_slice(content.key_records_secret.bytes());
+        held.extend_from_slice(&content.first_people_record);
+        let clear = [&clear_before_locator(self.cost)[..], &self.locator].concat();
+        let sealed = sealing::seal(self.sealing.bytes(), &clear, &held)?;
+        Ok([clear, sealed].concat())
+    }
+
+    /// What the slot `slot` holds; `None` when it is not one the name and the secret open.
+    #[must_use]
+    pub fn open(&self, slot: &[u8]) -> Option<KeySlotContent> {
+        let (clear, sealed) = slot.split_at_checked(CLEAR)?;
+        if clear[COST_END..] != self.locator {
+            return None;
+        }
+        let held = sealing::open(self.sealing.bytes(), clear, sealed)?;
+        let (user, held) = held.split_first_chunk()?;
+        let (signing, held) = held.split_first_chunk()?;
+        let (receiving, held) = held.split_first_chunk()?;
+        let (key_records_secret, first_people_record) = held.split_first_chunk()?;
+        Some(KeySlotContent {
+            user: u64::from_be_bytes(*user),
+            signing: SigningKeyPair::of_private(signing).ok()?,
+            receiving: ReceivingKeyPair::of_private(receiving).ok()?,
+            key_records_secret: Secret::new(*key_records_secret),
+            first_people_record: first_people_record.try_into().ok()?,
+        })
+    }
+}
+
+/// What trying a name and a secret on a document's slots gave.
+#[derive(Debug)]
+pub enum KeySlotTry {
+    /// They opened this one.
+    Opened {
+        /// Its place among the slots given.
+        slot: usize,
+        /// What it holds.
+        content: Box<KeySlotContent>,
+        /// What the name and the secret make, which seals the next slot of the two without the wait.
+        key: KeySlotKey,
+    },
+    /// They open none: a wrong name and a wrong password look the same.
+    NoneOpened {
+        /// The locators the two would have, to compare with those that invitations keep.
+        locators: Vec<[u8; 32]>,
+    },
+}
+
+/// Tries `name` and `secret` on `slots`, the key slots of the document of `salt`: once for each cost they name, version
+/// 1's first, and at most three others. Slots that are none, or ask for a cost this build does not take, are passed
+/// over, as any device could have added them. As slow as [`KeySlotKey::derive`].
+///
+/// # Errors
+///
+/// When there is not enough memory.
+pub fn open_key_slot(
+    slots: &[impl AsRef<[u8]>],
+    salt: DocumentSalt,
+    name: &str,
+    secret: &str,
+) -> Result<KeySlotTry, Error> {
+    let mut locators = Vec::new();
+    for cost in costs_to_try(slots) {
+        let key = KeySlotKey::derive(salt, name, secret, cost)?;
+        // Several may stand under one locator, as somebody could add junk under Ana's (D3194).
+        let opened = (0..)
+            .zip(slots)
+            .find_map(|(at, slot)| Some((at, key.open(slot.as_ref())?)));
+        if let Some((slot, content)) = opened {
+            return Ok(KeySlotTry::Opened {
+                slot,
+                content: Box::new(content),
+                key,
+            });
+        }
+        locators.push(key.locator);
+    }
+    Ok(KeySlotTry::NoneOpened { locators })
+}
+
+/// The costs `slots` name, version 1's first, then the least of the others.
+fn costs_to_try(slots: &[impl AsRef<[u8]>]) -> Vec<PasswordCost> {
+    let named: std::collections::BTreeSet<PasswordCost> =
+        slots.iter().filter_map(|slot| cost_of(slot.as_ref())).collect();
+    let own = named.get(&PasswordCost::VERSION_1).copied();
+    let others = named.into_iter().filter(|&cost| cost != PasswordCost::VERSION_1);
+    own.into_iter().chain(others.take(OTHER_COSTS_TRIED)).collect()
+}
+
+/// The cost `slot` names; `None` when it is no slot of version 1, or this build does not take the cost.
+fn cost_of(slot: &[u8]) -> Option<PasswordCost> {
+    if slot.len() != KEY_SLOT || slot[0] != VERSION {
+        return None;
+    }
+    PasswordCost::of_bytes(slot[1..].first_chunk()?)
+}
+
+/// What stands in the clear before a slot's locator.
+fn clear_before_locator(cost: PasswordCost) -> [u8; COST_END] {
+    let mut clear = [VERSION; COST_END];
+    clear[1..].copy_from_slice(&cost.to_bytes());
+    clear
+}
+
+/// The unused slots of a document with `used` slots in use, which bring their number up to a multiple of 8 (D3194). They
+/// look like the others, open by nothing, and are the same on every device, as they are derived from the hash of the
+/// document's first people record and a number.
+#[must_use]
+pub fn unused_key_slots(first_people_record: &[u8; 32], cost: PasswordCost, used: usize) -> Vec<Vec<u8>> {
+    let unused = used.next_multiple_of(SLOTS_TOGETHER) - used;
+    (0..unused as u64)
+        .map(|number| {
+            let mut slot = clear_before_locator(cost).to_vec();
+            slot.resize(KEY_SLOT, 0);
+            let info: [&[u8]; 2] = [b"claudia 1 unused key slot\0", &number.to_be_bytes()];
+            derive_into(first_people_record, &info, &mut slot[COST_END..]);
+            slot
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

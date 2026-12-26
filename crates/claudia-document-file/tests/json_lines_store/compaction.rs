@@ -147,7 +147,7 @@ fn a_crash_during_compaction_leaves_the_file_as_it_was() {
     let folder = Folder::new("compaction-crash");
     with_dead_lines(&folder);
     let temporary = folder.0.join("document.jsonl.tmp");
-    std::fs::write(&temporary, b"{\"claudia\":2,\"kind\":\"document-store\"}\n{\"t\":\"st").unwrap();
+    std::fs::write(&temporary, b"{\"claudia\":3,\"kind\":\"document-store\"}\n{\"t\":\"st").unwrap();
     holds_the_live_lines(&folder);
     assert!(!temporary.exists());
 }

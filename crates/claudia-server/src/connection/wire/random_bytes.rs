@@ -11,7 +11,7 @@ use super::*;
 /// until the reader refuses one: what it read, and its refusal if any.
 fn read_in_pieces(bytes: &[u8], cuts: &[usize]) -> (Vec<Received>, Option<WireError>) {
     let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE);
+    reader.push(&preamble(&[7; 32]));
     assert!(matches!(reader.preamble(), Ok(Some(_))));
     let mut read = Vec::new();
     let mut rest = bytes;
@@ -61,7 +61,7 @@ proptest! {
     ) {
         let length = u32::try_from(FRAME_LIMIT).unwrap() + over;
         let mut reader = FrameReader::default();
-        reader.push(&PREAMBLE);
+        reader.push(&preamble(&[7; 32]));
         reader.preamble().unwrap();
         reader.push(&length.to_be_bytes());
         prop_assert_eq!(reader.frame(), Err(WireError::Limit));
