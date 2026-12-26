@@ -42,3 +42,5 @@ identity, which certifies the devices) is still against the owner's word of 2026
 documents only by choice (Taiga #1080).
 
 Supersedes D3024 in part: a device can be followed from one document to the next, by the users of both.
+
+What was left open is settled, 2026-12-26, by D3187 (a P-384 key, proved in TLS) and D3194 (no person key).

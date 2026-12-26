@@ -21,3 +21,7 @@ them would wait forever. Checking a step its own device made is needed for D3038
 property test of #1009 found that otherwise the author applies a step all the others refuse. A parameter rather than a
 field keeps `History` to one type parameter, and M9's check needs state (who was a member at the step's causal past)
 that lives outside the history; if passing it gets awkward, keeping it in the history is the fallback.
+
+Superseded in part, 2026-12-26, by D3196 and D3197: this holds only for steps truly signed by their opening, a false one
+isn't delivered; and for steps that follow a refused one, what it inserted counts as inserted and deleted at once. The
+rest stands.

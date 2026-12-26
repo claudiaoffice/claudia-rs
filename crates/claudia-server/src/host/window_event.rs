@@ -126,6 +126,8 @@ pub enum WindowGone {
     Refused,
     /// The document's file is gone from the working folder (D3225).
     FileGone,
+    /// Another file is in place of the document's, or somebody else wrote in it (D3230).
+    FileReplaced,
     /// The program stops.
     Stopping,
 }

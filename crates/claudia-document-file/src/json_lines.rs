@@ -53,6 +53,17 @@ pub enum FileState {
     Failed,
 }
 
+/// What is at a path, seen from the store of a document's file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileAt {
+    /// The store's own file, as the store left it.
+    Own,
+    /// Another file, or the store's own after somebody else wrote in it.
+    Other,
+    /// Nothing.
+    Missing,
+}
+
 /// How many bytes of the last line the store compares before it writes: more than the line's CRC, which tells one line
 /// from another.
 const KNOWN_ENDING: u64 = 64;
@@ -131,6 +142,29 @@ impl JsonLinesStore {
         }
     }
 
+    /// What is at `path`, where this store's file may be: under its own name, or renamed.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be looked at.
+    pub fn file_at(&self, path: &Path) -> Result<FileAt, Error> {
+        match durable::leads_to(path, &self.file).map_err(io_error(path))? {
+            None => return Ok(FileAt::Missing),
+            Some(false) => return Ok(FileAt::Other),
+            Some(true) => {}
+        }
+        if self.file.metadata().map_err(io_error(path))?.len() != self.end {
+            return Ok(FileAt::Other);
+        }
+        let known = self.ending.len() as u64;
+        let ending = durable::read_at(&self.file, self.length - known, known).map_err(io_error(path))?;
+        Ok(if ending == self.ending {
+            FileAt::Own
+        } else {
+            FileAt::Other
+        })
+    }
+
     /// Writes `record` as the next line, and takes it in.
     fn write(&mut self, record: &Record) -> Result<(), Error> {
         // A blob here already is passed over before: only a step comes here twice.
@@ -167,27 +201,20 @@ impl JsonLinesStore {
         Ok(())
     }
 
-    /// Checks that the file is as this store left it, as a person or another program can reach it (D3223): as long, with
-    /// the same last line, and, where the system tells one file from another, still the one its path leads to. It
-    /// leaves a moment before the write in which the file can still change.
+    /// Checks that the file is as this store left it, as a person or another program can reach it (D3223): still the one
+    /// its path leads to, as long, and with the same last line. It leaves a moment before the write in which the file
+    /// can still change.
     ///
     /// # Errors
     ///
     /// [`Error::Changed`] when it is not; nothing is written, and nothing cut off.
     fn check_unchanged(&self) -> Result<(), Error> {
-        let changed = || Error::Changed {
-            path: self.path.clone(),
-        };
-        let on_disk = self.file.metadata().map_err(io_error(&self.path))?.len();
-        if on_disk != self.end {
-            return Err(changed());
+        match self.file_at(&self.path)? {
+            FileAt::Own => Ok(()),
+            FileAt::Other | FileAt::Missing => Err(Error::Changed {
+                path: self.path.clone(),
+            }),
         }
-        let known = self.ending.len() as u64;
-        let ending = durable::read_at(&self.file, self.length - known, known).map_err(io_error(&self.path))?;
-        if ending != self.ending || !durable::leads_to(&self.path, &self.file).map_err(io_error(&self.path))? {
-            return Err(changed());
-        }
-        Ok(())
     }
 
     /// Keeps how long a write that failed with `error` left the file, as a full disk does, so that what it left is cut
@@ -391,6 +418,31 @@ mod tests {
         assert_eq!(store.file_state(), FileState::Changed, "a write was refused meanwhile");
         store.flush_failed(std::io::Error::other("the disk failed"));
         assert_eq!(store.file_state(), FileState::Failed);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Must not break: E18.13. The store knows its own file under another name, and never takes another for it, though it
+    /// looks the same.
+    #[test]
+    fn must_not_break_the_store_knows_its_own_file_from_another_one() {
+        let (folder, store) = new_store("file-at");
+        let (file, moved) = (folder.join("document.jsonl"), folder.join("moved"));
+        let whole = std::fs::read(&file).unwrap();
+        assert_eq!(store.file_at(&file).unwrap(), FileAt::Own);
+        std::fs::rename(&file, &moved).unwrap();
+        assert_eq!(store.file_at(&file).unwrap(), FileAt::Missing);
+        assert_eq!(store.file_at(&moved).unwrap(), FileAt::Own);
+        std::fs::write(&file, &whole).unwrap();
+        assert_eq!(store.file_at(&file).unwrap(), FileAt::Other, "a copy");
+        std::fs::write(&moved, [&whole[..], b"more\n"].concat()).unwrap();
+        assert_eq!(store.file_at(&moved).unwrap(), FileAt::Other, "longer");
+        std::fs::write(&moved, vec![b'x'; whole.len()]).unwrap();
+        assert_eq!(
+            store.file_at(&moved).unwrap(),
+            FileAt::Other,
+            "as long, with another end"
+        );
+        drop(store);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

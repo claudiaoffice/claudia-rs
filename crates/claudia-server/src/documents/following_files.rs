@@ -177,7 +177,7 @@ mod tests {
     use claudia_document_file::FileState;
 
     use super::*;
-    use crate::host::NewDocumentNames;
+    use crate::host::{NewDocumentNames, WindowGone};
     use crate::program::DataFolder;
 
     /// A document host told that its file is gone, though it is there: as when a look found it gone just before a first
@@ -200,6 +200,30 @@ mod tests {
         std::fs::remove_file(documents.data().working().file_of(window.document()).unwrap()).unwrap();
         assert!(ask().await.is_err());
         assert_eq!(wait_for_the_end(state).await, HostState::FileChanged);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The file goes right after a look found it in its place, as in the middle of a rename: the window comes again by itself, and
+    /// is not told for good that the file is gone.
+    #[tokio::test]
+    async fn a_file_that_goes_right_after_a_look_is_not_called_gone_yet() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-goes-after-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        let mut window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let (windows, _) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
+        let file = documents.data().working().file_of(window.document()).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let (answer, _answered) = oneshot::channel();
+        windows
+            .send(WindowRequest::CheckFile {
+                file: Some(file),
+                answer,
+            })
+            .unwrap();
+        while window.next_event().await.is_some() {}
+        assert_eq!(window.why_gone().await, WindowGone::HostEnded);
         documents.stop().await;
         std::fs::remove_dir_all(&folder).unwrap();
     }

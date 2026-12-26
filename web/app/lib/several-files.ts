@@ -28,17 +28,23 @@ export type Refusal = 'changed' | 'open_in_a_window' | 'cannot_be_opened' | 'can
 
 const address = (origin: string, doc: string) => `${origin}/api/docs/${encodeURIComponent(doc)}/files`
 
-/** The files of `doc` when there is something to choose: `null` for one file or none, and when the device does not say, as
- *  opening the document then says why. */
-export async function severalFiles(origin: string, doc: string, fetchImpl: typeof fetch = fetch): Promise<SeveralFiles | null> {
+/** The files of `doc` in the working folder; `null` when the device does not say. */
+export async function filesOf(origin: string, doc: string, fetchImpl: typeof fetch = fetch): Promise<SeveralFiles | null> {
   try {
     const answer = await fetchImpl(address(origin, doc))
     if (!answer.ok) return null
     const said = (await answer.json()) as SeveralFiles | null
-    return said && Array.isArray(said.files) && said.files.length > 1 ? said : null
+    return said && Array.isArray(said.files) ? said : null
   } catch {
     return null
   }
+}
+
+/** The files of `doc` when there is something to choose: `null` for one file or none, and when the device does not say, as
+ *  opening the document then says why. */
+export async function severalFiles(origin: string, doc: string, fetchImpl?: typeof fetch): Promise<SeveralFiles | null> {
+  const said = await filesOf(origin, doc, fetchImpl)
+  return said && said.files.length > 1 ? said : null
 }
 
 /** Goes on with the file called `open`; the others the person was told of are set aside. Why not, or `null` when done. */

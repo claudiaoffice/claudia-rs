@@ -22,3 +22,6 @@ A `hello` that opens a document does not change the name: every window of a devi
 history, so how others learn it while its author is away is left to Taiga #1081. An older program refuses an
 `author.toml` with a `name`; none is released. Second opinion (Fable), who found that dropping the setting would leave
 a device nameless until its author types. Supersedes D3105 in part.
+
+Superseded in part, 2026-12-26, by D3197: a document keeps its users' names in its people records, for good. That the
+author's name is the one they typed creating the document stands.
