@@ -90,10 +90,10 @@ export class HarnessDevice {
   /** Copies the file of the document `doc` from `other`'s working folder into its own, as a person copies a claudia file,
    *  before it starts or while it runs: the program makes the rest (D3074, D3220, D3225). */
   copyDocumentFrom(other: HarnessDevice, doc: string): void {
-    // A document's id is its first step's: the opening's 16 hex digits and the counter, in the file's second line (D3110).
+    // A document's id is its first step's: the opening's 16 hex digits and the counter: the first of the file's lines that is a step (D3110).
     const [opening = '', counter = ''] = doc.split('-')
     const first = `"id":{"o":"${opening}","n":${counter}}`
-    const file = other.filesSeen().find((name) => readFileSync(join(other.workingFolder, name), 'utf8').split('\n')[1]?.includes(first))
+    const file = other.filesSeen().find((name) => readFileSync(join(other.workingFolder, name), 'utf8').split('\n').find((line) => line.startsWith('{"t":"step"'))?.includes(first))
     if (!file) throw new Error(`${other.name} has no file of the document ${doc}`)
     mkdirSync(this.workingFolder, { recursive: true })
     copyFileSync(join(other.workingFolder, file), join(this.workingFolder, file))

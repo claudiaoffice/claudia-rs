@@ -8,6 +8,7 @@
 import { expect, test as base } from './fixtures.js'
 import type { HarnessDevice } from './devices.js'
 import { Network } from './network.js'
+import { USER } from './signing-in.js'
 import { ComposesWindow, IDLE_PASSED_MS, POLL, SHOW_MS, keptParagraphs, makeScenarioDevice } from './composes-window.js'
 
 /** The background's two paragraphs. */
@@ -101,7 +102,7 @@ export async function seeEachOther({ anaWindow, benWindow }: TwoDevices): Promis
   await anaWindow.caretAfter('lazy')
   await benWindow.caretAfter('Far')
   await expect.poll(() => benWindow.showsCaretAfter('Ana', 'lazy'), { message: "Ben's window draws Ana's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
-  await expect.poll(() => anaWindow.showsCaretAfter('Ben', 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
+  await expect.poll(() => anaWindow.showsCaretAfter(USER, 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
 }
 
 /** The note that `name` also wrote while the devices were apart (Q7). The scenarios say "his" or "her"; the window says
