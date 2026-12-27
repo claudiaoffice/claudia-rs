@@ -1,5 +1,5 @@
-//! Sealing with AES-256-GCM, a random nonce for each object (D3192). Nothing outside this crate seals yet: a key slot
-//! does; steps and people records follow with E18.9.
+//! Sealing with AES-256-GCM, a random nonce for each object (D3192). Key slots use it,
+//! and all that is sealed with an epoch's keys (`epoch.rs`).
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use zeroize::Zeroizing;

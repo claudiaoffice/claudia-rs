@@ -52,8 +52,10 @@ skip = [
 # its `wrappers` alone. Those we do not use at all are named too, so that nobody brings one in beside claudia-encrypt.
 deny = [
     { crate = "argon2", wrappers = ["claudia-encrypt"], reason = "only claudia-encrypt does cryptography (D3192)" },
-    { crate = "aws-lc-rs", wrappers = ["claudia-encrypt"], reason = "only claudia-encrypt does cryptography (D3192)" },
+    { crate = "aws-lc-rs", wrappers = ["claudia-encrypt", "rustls", "rustls-webpki"], reason = "only claudia-encrypt does cryptography (D3192)" },
     { crate = "aws-lc-sys", wrappers = ["aws-lc-rs"], reason = "only claudia-encrypt does cryptography (D3192)" },
+    { crate = "rustls", wrappers = ["claudia-encrypt", "tokio-rustls"], reason = "only claudia-encrypt does cryptography (D3192)" },
+    { crate = "tokio-rustls", wrappers = ["claudia-encrypt"], reason = "only claudia-encrypt does cryptography (D3192)" },
     { crate = "blake2", wrappers = ["argon2"], reason = "only claudia-encrypt does cryptography (D3192)" },
     # The handshake of a WebSocket hashes with SHA-1, which protects nothing there (RFC 6455).
     { crate = "sha1", wrappers = ["axum", "tungstenite"], reason = "only claudia-encrypt does cryptography (D3192)" },
