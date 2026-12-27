@@ -139,6 +139,26 @@ jobs:
       - name: The harness's tests and the suite against the Python server
         run: source/.venv/bin/python -m pytest -p claudia_conformance -p no:cacheprovider --python-server tests/conformance
 
+  # A minute of random bytes for what other devices send (D3160, D3213), on the pinned toolchain, so without a sanitizer, which
+  # only a nightly one has: the crate has no unsafe code. It starts from the corpus in crates/claudia-server/fuzz/corpus.
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/claudia-server/fuzz
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-fuzz@0.13.2
+      - name: The frames of the protocol between devices
+        working-directory: crates/claudia-server
+        run: cargo fuzz run frames --sanitizer none -- -max_total_time=60
+
   # The scripts of the two Linux VMs (Taiga #1133), checked by ShellCheck; the VMs themselves run only by hand.
   vm-scripts:
     name: vm scripts
