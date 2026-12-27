@@ -195,10 +195,10 @@ pub(crate) fn come_in(
 /// Why a name and a code that make one of `locators` open no slot of the document `id`.
 fn why_no_slot(id: DocumentId, kept: &KeptPeople, locators: &[[u8; 32]]) -> Error {
     let peoples = people_records::who_invited_with(id.creating_step(), &kept.records, locators);
-    let states = peoples
+    let mut states = peoples
         .iter()
         .flat_map(|people| locators.iter().filter_map(|locator| people.code(locator)));
-    refusal(states.max_by_key(|state| *state == CodeState::Replaced))
+    refusal(states.next())
 }
 
 /// Why a code that is not open lets nobody in.

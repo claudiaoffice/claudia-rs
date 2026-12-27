@@ -116,7 +116,7 @@ async fn must_not_break_whoever_adds_a_people_record_is_not_told_that_it_was_sto
     let scratch = Scratch::new("people-fail");
     let documents = Documents::with_stores(data_with_documents(&scratch), |_| {
         let mut store = FailingStore::default();
-        store.people_fail = true;
+        store.people_from = Some((0, Then::Fail));
         Ok(store)
     });
     let host = documents.connect(LETTER).unwrap();

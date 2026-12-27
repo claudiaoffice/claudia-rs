@@ -80,11 +80,16 @@ impl Device {
 
     /// Ana invites Ben on this device, or makes him a new code; `None` when he is there.
     fn invites_ben(&mut self, role: Role) -> Option<OneTimeCode> {
+        self.invites("Ben", role)
+    }
+
+    /// As [`invites_ben`](Self::invites_ben), for who is called `name`.
+    fn invites(&mut self, name: &str, role: Role) -> Option<OneTimeCode> {
         let new = Invitee::New {
-            name: "Ben".to_owned(),
+            name: name.to_owned(),
             role,
         };
-        let invitee = [new, Invitee::Again("Ben".to_owned())]
+        let invitee = [new, Invitee::Again(name.to_owned())]
             .into_iter()
             .find(|invitee| self.host.may_invite(invitee).is_ok())?;
         let (name, first) = self.host.may_invite(&invitee).unwrap();
@@ -96,8 +101,13 @@ impl Device {
 
     /// Somebody comes in as Ben on this device, with `code`.
     fn ben_comes_in(&mut self, code: &OneTimeCode) -> Result<(), Error> {
+        self.comes_in("Ben", code)
+    }
+
+    /// As [`ben_comes_in`](Self::ben_comes_in), as who is called `name`.
+    fn comes_in(&mut self, name: &str, code: &OneTimeCode) -> Result<(), Error> {
         let kept = self.host.kept_people().unwrap();
-        let came = come_in(THESIS, &kept, "Ben", code, PASSWORD, PasswordCost::cheap())?;
+        let came = come_in(THESIS, &kept, name, code, PASSWORD, PasswordCost::cheap())?;
         self.host.take_slot_then_record(came.key_slot, came.record, NOW);
         self.signs_in(came.holder);
         Ok(())
@@ -354,6 +364,87 @@ fn a_branch_somebody_wrote_on_before_they_were_confirmed_is_noted_once_they_are(
             .any(|event| matches!(event, WindowEvent::OtherWroteApart(_)))
     );
     assert_eq!(desktop.text(), "", "it stays apart");
+
+    // Carol comes in too: of Ben's branch nobody is told again.
+    desktop.told.clear();
+    let code = desktop.invites("Carol", Role::Editor).unwrap();
+    let mut carol = Device::locked("noted-carol");
+    carol.takes_all_of(&mut desktop);
+    carol.comes_in("Carol", &code).unwrap();
+    desktop.takes_all_of(&mut carol);
+    assert_eq!(desktop.others(), [listed("Ben", None), listed("Carol", None)]);
+    let told_again = |event: &WindowEvent| matches!(event, WindowEvent::OtherWroteApart(_));
+    assert!(!desktop.told.iter().any(told_again), "{:?}", desktop.told);
+}
+
+/// What somebody releases before they are confirmed counts nowhere else, so what the file came with is let go only then.
+#[test]
+fn what_a_file_came_with_is_let_go_once_who_came_in_is_confirmed() {
+    let mut ana = Device::anas("let-go-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let mut ben = Device::locked("let-go-ben");
+    ben.takes_all_of(&mut ana);
+    ana.types("Hello").unwrap();
+    let claim = ana.host.replica.unreleased_claims()[0];
+    let entry = ana.host.replica.lock_entries()[0].clone();
+    ben.takes(&Thing::Lock(SealedLock::seal(&entry)));
+    ben.ben_comes_in(&code).unwrap();
+    ben.host.met.to_let_go = vec![claim];
+    let mut output = HostOutput::default();
+    ben.host.settle_what_was_met(&mut output, NOW);
+    assert_eq!(ben.host.replica.unreleased_claims(), [claim]);
+    assert_eq!(ben.host.met.to_let_go, [claim]);
+    ana.takes_all_of(&mut ben);
+    for thing in ana.has() {
+        if matches!(thing, Thing::Record(_)) {
+            ben.takes(&thing);
+        }
+    }
+    assert_eq!(ben.host.replica.unreleased_claims(), []);
+    assert_eq!(ben.host.met.to_let_go, []);
+}
+
+/// Ben, a user already, comes in with Carol's code too, under the keys he has. Were he confirmed as Carol as well, nobody could
+/// tell which of the two he is, and he would be neither.
+#[test]
+fn somebody_who_is_there_is_not_confirmed_under_a_second_name() {
+    let mut ana = Device::anas("second-name-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let mut ben = Device::locked("second-name-ben");
+    ben.takes_all_of(&mut ana);
+    ben.ben_comes_in(&code).unwrap();
+    ana.takes_all_of(&mut ben);
+    let carols = ana.invites("Carol", Role::Viewer).unwrap();
+
+    let kept = ana.host.kept_people().unwrap();
+    let slots: Vec<&[u8]> = kept.key_slots.iter().map(|slot| slot.bytes.as_slice()).collect();
+    let salt = crate::sign_in::salt_of(THESIS);
+    let tried = claudia_encrypt::open_key_slot(&slots, salt, "Carol", carols.secret()).unwrap();
+    let claudia_encrypt::KeySlotTry::Opened { slots, key } = tried else {
+        panic!("Carol's code opens her slot");
+    };
+    let Some(claudia_core::people::CodeState::Open(invitation)) = ana.host.people().unwrap().code(&key.locator())
+    else {
+        panic!("Carol's code is open");
+    };
+    let signed_in = ben.host.signed_in.as_ref().unwrap();
+    let signing = signed_in.signing.as_ref().unwrap();
+    let proof = signing.sign(claudia_encrypt::SignedKind::Acceptance, &invitation.0);
+    let codes_key = &slots[0].1.signing;
+    let record = PeopleRecord {
+        signer: people_records::public_key(codes_key),
+        knew: [invitation].into(),
+        change: PeopleChange::Accepted {
+            invitation,
+            user: signed_in.user,
+            keys: ben.host.own().unwrap().keys.clone(),
+            key_slot: KeySlotHash([1; 32]),
+            proof: proof.unwrap().to_vec(),
+        },
+    };
+    ana.takes(&Thing::Record(people_records::signed(&record, codes_key).unwrap()));
+    let carol = listed("Carol", Some(InvitationState::Unconfirmed));
+    assert_eq!(ana.others(), [listed("Ben", None), carol]);
 }
 
 /// A stranger's release lets nothing go, so the claim it names is still to be let go.

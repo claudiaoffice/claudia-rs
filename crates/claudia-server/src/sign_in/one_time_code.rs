@@ -101,6 +101,8 @@ mod tests {
             "K7QM-4PXRR",
             "K7QM-4PXU",
             "K7QM-4PX\u{e9}",
+            // Its last byte is that of an A.
+            "K7QM-4PX\u{141}",
             "Thesis-2027",
         ] {
             assert!(OneTimeCode::typed(no_code).is_none(), "{no_code}");

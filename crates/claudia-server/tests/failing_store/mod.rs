@@ -19,8 +19,9 @@ pub(crate) struct FailingStore {
     saved: usize,
     /// How many sessions are saved before the next saves fail; `None`: none fails.
     pub(crate) saves_from: Option<usize>,
-    /// Whether people records fail to be written.
-    pub(crate) people_fail: bool,
+    recorded: usize,
+    /// How many people records are written, and what the next ones do; `None`: none fails.
+    pub(crate) people_from: Option<(usize, Then)>,
 }
 
 /// Each test file that shares this uses a part of it: the rest is named here, so that it doesn't count as dead.
@@ -81,6 +82,14 @@ fn count(written: &mut usize, from: Option<usize>) -> Result<(), Failed> {
     }
 }
 
+/// As [`count`], but what comes after the first writes does what `from` says.
+fn count_or(written: &mut usize, from: Option<(usize, Then)>) -> Result<(), Failed> {
+    let counted = count(written, from.map(|(succeed, _)| succeed));
+    let panics = counted.is_err() && matches!(from, Some((_, Then::Panic)));
+    assert!(!panics, "the store panics, as the test wants");
+    counted
+}
+
 /// What a store that cannot fail returns.
 pub(crate) fn kept<T>(result: Result<T, std::convert::Infallible>) -> T {
     match result {
@@ -92,14 +101,7 @@ impl Store for FailingStore {
     type Error = Failed;
 
     fn append(&mut self, step: SealedStep) -> Result<(), Failed> {
-        self.appended += 1;
-        match self.from {
-            Some((succeed, then)) if self.appended > succeed => {
-                assert!(then == Then::Fail, "the store panics, as the test wants");
-                return Err(Failed);
-            }
-            _ => {}
-        }
+        count_or(&mut self.appended, self.from)?;
         kept(self.store.append(step));
         Ok(())
     }
@@ -132,9 +134,7 @@ impl Store for FailingStore {
         Ok(kept(self.store.lock_floor()))
     }
     fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Failed> {
-        if self.people_fail {
-            return Err(Failed);
-        }
+        count_or(&mut self.recorded, self.people_from)?;
         Ok(kept(self.store.add_people_record(record)))
     }
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {
