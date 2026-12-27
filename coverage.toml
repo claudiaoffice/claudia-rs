@@ -2,6 +2,7 @@
 # A floor may only go up. A new crate starts no lower than the lowest floor here.
 [floors]
 claudia-composes = 98.0
+claudia-composes-office = 98.0
 claudia-core = 98.0
 claudia-crypto = 98.0
 claudia-document-file = 98.0

@@ -8,6 +8,7 @@ of the repo. Arrives with E18.0 (M0).
 | ----------------------- | ---------------------------------------------------------------------------------- |
 | `claudia-core`          | The kernel: ids, steps, the history, sequences, registers, locks; no I/O           |
 | `claudia-composes`      | The engine of composes: the text model, read from the kernel's content (D3124)     |
+| `claudia-composes-office` | Word files to and from the text of a compose, with what is lost (D3241, D3252)  |
 | `claudia-crypto`        | The only crate that depends on cryptography: key slots, signatures, tags (D3192)   |
 | `claudia-document-file` | Where a document is kept on disk: one file of JSON Lines (D3087, D3203)      |
 | `claudia-docx`          | Word files as typed values, read and written; "MIT OR Apache-2.0" (D3243)          |

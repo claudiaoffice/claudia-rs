@@ -253,6 +253,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-composes-office"
+version = "0.0.0"
+dependencies = [
+ "claudia-composes",
+ "claudia-docx",
+ "claudia-exchange",
+ "claudia-office",
+ "claudia-office-package",
+ "claudia-ooxml",
+ "proptest",
+]
+
+[[package]]
 name = "claudia-core"
 version = "0.0.0"
 dependencies = [
