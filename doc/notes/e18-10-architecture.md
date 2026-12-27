@@ -21,7 +21,8 @@ same parts.
    asked.
 10. An import is one entry in the history, with its loss report for everyone. It cannot be undone.
 11. Words always survive: text inside something unknown comes in as plain text, a footnote's words as plain paragraphs at
-    the end. Tracked changes come in as accepted.
+    the end. Tracked changes come in as accepted. Comments, headers and footers stay out and are reported.
+12. The mocks are `doc/notes/mockups/e18-10/`: `1-import` and `2-export`.
 
 A format is good enough when every test file imports with its expected text and everything missing is in the report;
 export and import again give the same document; LibreOffice opens every export, and the owner checks a few in Word; and

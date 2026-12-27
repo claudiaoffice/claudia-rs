@@ -20,7 +20,8 @@ what the file cannot hold before it is saved. Without losses nothing is asked. T
 in the history, for everyone on the document.
 
 **Words survive.** Text inside something claudia does not know comes in as plain text, and the thing is reported.
-The words of a footnote come in as plain paragraphs at the end of the text, until claudia has footnotes.
+The words of a footnote come in as plain paragraphs at the end of the text, until claudia has footnotes. Comments,
+headers and footers are not part of the running text: they stay out, words included, and are reported as gone.
 Tracked changes come in as if accepted, and the report says so.
 
 **How it is held.**
