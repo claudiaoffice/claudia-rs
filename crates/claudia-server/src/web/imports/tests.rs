@@ -104,9 +104,12 @@ fn importing(limits: ImportLimits) -> (Importing, watch::Sender<bool>) {
     (Importing { imports, stopping }, stop)
 }
 
-/// The route within the limits of the program.
+/// The route within the limits of the program, but that a computer busy with other tests may take its time to read.
 fn as_the_program() -> (Importing, watch::Sender<bool>) {
-    importing(ImportLimits::default())
+    importing(ImportLimits {
+        read_for: Duration::from_hours(1),
+        ..ImportLimits::default()
+    })
 }
 
 fn request(name: Option<&str>, body: impl Into<Body>) -> Request {

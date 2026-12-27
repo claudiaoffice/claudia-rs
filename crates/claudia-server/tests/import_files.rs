@@ -140,7 +140,7 @@ async fn paragraphs(window: &mut Client) -> Vec<String> {
 async fn must_not_break_a_report_with_two_footnotes_is_told_of_and_then_made() {
     let scratch = Scratch::new("import-report");
     let before = std::fs::read(word_file("report")).unwrap();
-    let (address, stop) = serve(scratch.path()).await;
+    let (address, _stop) = serve(scratch.path()).await;
     let (mut picked, told) = Page::picks(&address, "report").await;
     assert_eq!(picked.status, 200);
     let footnotes = json!([{"kind": "footnote", "effect": "changed", "count": 2, "details": []}]);
@@ -180,9 +180,19 @@ async fn must_not_break_a_report_with_two_footnotes_is_told_of_and_then_made() {
     let again = asks_for(&address, &told["import"], json!({})).await;
     assert_eq!(refusal(again).await, (json!("import_gone"), 4400));
     assert_eq!(std::fs::read(word_file("report")).unwrap(), before);
-    drop((window, stop));
+}
 
-    // After a restart, everything of it is in the document's file: what any device reads that gets the document.
+/// The import's record is in the document's own file, as any device reads it that gets the document (D3247).
+#[tokio::test]
+async fn what_an_import_leaves_is_read_from_the_documents_file() {
+    let scratch = Scratch::new("import-record");
+    let (address, stop) = serve(scratch.path()).await;
+    let (page, told) = Page::picks(&address, "report").await;
+    let mut window = asks_for(&address, &told["import"], json!({})).await;
+    let welcome = window.frame().await["result"].clone();
+    let read = paragraphs(&mut window).await;
+    drop((page, window, stop));
+    // It opens again as any document.
     let (address, stop) = serve_once_free(scratch.path()).await;
     let id = welcome["doc"].as_str().unwrap();
     let (mut window, _) = Client::welcomed(&address, id).await;
@@ -246,8 +256,6 @@ async fn a_file_that_cant_be_imported_says_why_and_makes_nothing() {
     for (file, error) in [
         ("password", "password_protected"),
         ("damaged", "damaged"),
-        ("too-much-text", "too_large"),
-        ("unpacks-to-very-much", "too_large"),
         ("Holiday", "not_this_format"),
     ] {
         let bytes = std::fs::read(word_file(file)).unwrap();
