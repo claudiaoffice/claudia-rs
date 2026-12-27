@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use super::{BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store};
-use crate::replication::{Dot, VersionVector};
+use crate::replication::{AuthorId, Dot, VersionVector};
 
 /// A store that keeps everything in memory and never fails. What it holds is gone when it is dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -15,7 +15,9 @@ pub struct MemoryStore {
     locks: Vec<SealedLock>,
     lock_floor: Option<Vec<u8>>,
     people: KeptPeople,
-    session: Option<Vec<u8>>,
+    /// Whose session is saved and read; none before anyone signed in.
+    session_of: Option<AuthorId>,
+    sessions: BTreeMap<Option<AuthorId>, Vec<u8>>,
 }
 
 impl Store for MemoryStore {
@@ -98,17 +100,22 @@ impl Store for MemoryStore {
         Ok(self.people.clone())
     }
 
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Infallible> {
+        self.session_of = Some(author);
+        Ok(())
+    }
+
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Infallible> {
-        self.session = Some(sealed.to_vec());
+        self.sessions.insert(self.session_of, sealed.to_vec());
         Ok(())
     }
 
     fn session(&self) -> Result<Option<Vec<u8>>, Infallible> {
-        Ok(self.session.clone())
+        Ok(self.sessions.get(&self.session_of).cloned())
     }
 
     fn clear_session(&mut self) -> Result<(), Infallible> {
-        self.session = None;
+        self.sessions.remove(&self.session_of);
         Ok(())
     }
 }

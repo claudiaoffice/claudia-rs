@@ -1,8 +1,9 @@
 //! The saved session, in a file of its own beside the document's file, never in it (D3088): one JSON object naming
 //! its format, with the sealed session in base64, written atomically in place of the one before.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use claudia_core::replication::AuthorId;
 use serde::{Deserialize, Serialize};
 
 use crate::record::{self, FORMAT};
@@ -18,6 +19,14 @@ struct SessionFile {
     claudia: u16,
     kind: String,
     b: String,
+}
+
+/// Where the saved session of `author` is, when those of a document are at `sessions`: the author's id, as 16 hexadecimal
+/// digits, after that name.
+pub(crate) fn path_of(sessions: &Path, author: AuthorId) -> PathBuf {
+    let mut name = sessions.file_name().unwrap_or_default().to_owned();
+    name.push(format!("-{:016x}", author.0));
+    sessions.with_file_name(name)
 }
 
 /// Keeps `sealed` at `path`, in place of the one before.

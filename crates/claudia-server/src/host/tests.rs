@@ -338,6 +338,10 @@ impl Store for LocksFail {
     fn people(&self) -> Result<KeptPeople, LockFailed> {
         Ok(kept(self.0.people()))
     }
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), LockFailed> {
+        kept(self.0.use_session_of(author));
+        Ok(())
+    }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), LockFailed> {
         kept(self.0.save_session(sealed));
         Ok(())

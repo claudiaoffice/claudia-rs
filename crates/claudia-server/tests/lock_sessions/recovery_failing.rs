@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use claudia_core::replication::{Dot, LockKind, OpeningId, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, LockKind, OpeningId, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
 };
@@ -85,6 +85,10 @@ impl Store for SharedStore {
     }
     fn people(&self) -> Result<KeptPeople, Failed> {
         Ok(kept(self.inner().0.people()))
+    }
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Failed> {
+        kept(self.inner().0.use_session_of(author));
+        Ok(())
     }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
         kept(self.inner().0.save_session(sealed));

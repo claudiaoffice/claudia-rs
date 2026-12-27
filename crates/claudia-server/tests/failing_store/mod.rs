@@ -1,6 +1,6 @@
 //! A store in memory for the tests, which fails or panics where a test wants it to.
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
 };
@@ -128,6 +128,10 @@ impl Store for FailingStore {
     }
     fn people(&self) -> Result<KeptPeople, Failed> {
         Ok(kept(self.store.people()))
+    }
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Failed> {
+        kept(self.store.use_session_of(author));
+        Ok(())
     }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
         count(&mut self.saved, self.saves_from)?;
