@@ -7,7 +7,8 @@ import { currentLocale } from './locale'
 import { useLoginWait } from './login-wait'
 import { appOfAddress, openSession, type AnySession, type Listed, type ServerSession } from './open'
 import { Link, socketUrl } from './protocol'
-import { openOnDevice } from './protocol-4/opening'
+import type { MadeDocument, NewDocumentFields } from './file-import'
+import { openOnDevice, type DeviceOpening } from './protocol-4/opening'
 import { remember } from './storage'
 import { fetchTemplates, needsChoice, startFromTemplate, type TemplateCard } from './templates'
 
@@ -31,15 +32,6 @@ export interface DocumentFormOptions {
   /** Keeps that the document was opened, for Mine. */
   keepOpened: (app: string, id: string) => void
   opened: (session: AnySession) => void
-}
-
-/** What a new document is made from, when not from nothing. */
-export interface NewDocumentSource {
-  upload: string
-  keep: boolean
-  description?: string
-  tags?: string[]
-  template?: boolean
 }
 
 /** What is said of a document that an older version of claudia made. */
@@ -75,7 +67,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
   const wait = useLoginWait() // failed logins make the next one wait (D1266)
   const busy = ref(false)
   /** The recovery key of a document that was just made, shown before the person goes in (the session waits here). */
-  const fresh = shallowRef<{ session: ServerSession; key: string; announce: boolean } | null>(null)
+  const fresh = shallowRef<{ session: ServerSession; key: string } | null>(null)
   /** "I forgot my password": the form that comes in with the recovery key. */
   const recovering = ref(false)
   const recoveryKey = ref('')
@@ -93,23 +85,10 @@ export function useDocumentForm(options: DocumentFormOptions) {
   const meantId = computed(() => ('id' in meant.value ? meant.value.id : ''))
   /** Show the session at last. (What a new document starts with — a table's first sheet, a text's language — the server
    * made when it created it, as nobody's undo step: UX-33.) */
-  async function enter(session: ServerSession, announce = true) {
+  async function enter(session: ServerSession) {
     remember('claudia.user', user.value.trim())
     remember('claudia.doc', doc.value.trim())
     options.keepOpened(session.state.app, session.state.doc || doc.value.trim())
-    const imported = announce ? session.imported : undefined // a presentation from a template is no file anyone gave
-    if (imported) {
-      const hidden = imported.losses.reduce((sum, loss) => sum + loss.count, 0)
-      session.notice(
-        imported.kept
-          ? hidden === 1
-            ? t('{name} is here. One thing it holds is not shown, and stays in the kept file.', { name: imported.name })
-            : hidden
-              ? t('{name} is here. {count} things it holds are not shown, and stay in the kept file.', { name: imported.name, count: hidden })
-              : t('{name} is here, and kept inside the document for Download.', { name: imported.name })
-          : t('{name} is here. The file was not kept: Download writes a new one.', { name: imported.name }),
-      )
-    }
     options.opened(session)
   }
 
@@ -162,7 +141,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
       templateError.value = started.error
       return
     }
-    await go('create', { upload: started.upload, keep: false, template: true })
+    await go('create', started.upload)
     if (error.value) templateError.value = error.value
     else templateChoice.value = null
   }
@@ -170,15 +149,44 @@ export function useDocumentForm(options: DocumentFormOptions) {
   function proceed() {
     const waiting = fresh.value
     fresh.value = null
-    if (waiting) void enter(waiting.session, waiting.announce)
+    if (waiting) void enter(waiting.session)
+  }
+
+  /** Opens a document on the person's claudia device, or creates one there, and shows it. */
+  async function openHere(typed: Pick<DeviceOpening, 'doc' | 'name' | 'create' | 'import' | 'user' | 'password'>) {
+    const session = await openOnDevice({
+      ...typed,
+      doc: typed.create ? 'new' : typed.doc,
+      url: (id) => socketUrl(id, { protocol: location.protocol, host: server.value }),
+      locale: currentLocale(),
+    })
+    remember('claudia.user', typed.user)
+    remember('claudia.doc', session.state.doc)
+    options.opened(session)
+  }
+
+  /** Makes the document of a file the device has read, which `token` names (D3255), and shows it. */
+  async function importDocument(token: string, fields: NewDocumentFields): Promise<MadeDocument> {
+    const [name, author] = [fields.name.trim(), fields.user.trim()]
+    if (!name || !author || !fields.password) return { words: t('Fill in the document, your name and your password.'), ofPassword: !fields.password }
+    try {
+      await openHere({ doc: 'new', create: true, name, import: token, user: author, password: fields.password })
+      return 'made'
+    } catch (error) {
+      const { code, message } = error as { code?: string; message?: string }
+      if (code === 'import_gone') return code
+      if (code === 'closed') return { words: t('The connection to your device was lost.'), ofPassword: false }
+      return { words: refusedWords(code, null, name) ?? message ?? t('Could not connect.'), ofPassword: code === 'weak_password' }
+    }
   }
 
   /**
    * Connect. `how` decides the first connection only (the one that finds out what the document is): it creates the
    * document, or comes in with the recovery key and the new password. Every later connection (the session's own, and its
-   * reconnects) is an ordinary login with what the person typed, which by then is right.
+   * reconnects) is an ordinary login with what the person typed, which by then is right. `template` is the presentation the
+   * server made of a template, which a new one starts from.
    */
-  async function go(how: 'open' | 'create' | 'recover', from?: NewDocumentSource, onAnswered?: () => void) {
+  async function go(how: 'open' | 'create' | 'recover', template?: string) {
     error.value = ''
     if (wait.waiting.value) return // the server would refuse it anyway, and a wait that is running is not to be restarted
     startingNew.value = false
@@ -213,10 +221,8 @@ export function useDocumentForm(options: DocumentFormOptions) {
         user: user.value.trim(),
         password: password.value,
         create: how === 'create' && first,
-        upload: how === 'create' && first ? from?.upload : undefined,
-        keepOriginal: from?.keep,
-        description: how === 'create' && first ? from?.description : undefined,
-        tags: how === 'create' && first ? from?.tags : undefined,
+        upload: how === 'create' && first ? template : undefined,
+        keepOriginal: template === undefined ? undefined : false,
         recoveryKey: how === 'recover' && first ? recoveryKey.value.trim() : undefined,
         locale: currentLocale(),
       })
@@ -226,30 +232,19 @@ export function useDocumentForm(options: DocumentFormOptions) {
     let session: ServerSession | null = null
     try {
       // A document is opened or created on the window's claudia device, on protocol 4 (Taiga #1048); a refusal is
-      // final and shown below. Protocol 3 stays only for what the device does not do (a recovery key, an upload) and
+      // final and shown below. Protocol 3 stays only for what the device does not do (a recovery key, a template) and
       // the dialog inside a protocol 3 document (modal, not `onDevice`), until protocol 3 is removed.
-      if (how !== 'recover' && !from && options.onDevice()) {
+      if (how !== 'recover' && template === undefined && options.onDevice()) {
         if (how === 'open' && (await options.asksWhichFile(target.id, doc.value.trim()))) return
-        const onDevice = await openOnDevice({
-          doc: how === 'create' ? 'new' : target.id,
-          name: how === 'create' ? doc.value.trim() : undefined,
-          url: (id) => socketUrl(id, { protocol: location.protocol, host: server.value }),
-          user: user.value.trim(),
-          password: password.value,
-          create: how === 'create',
-          locale: currentLocale(),
-        })
-        remember('claudia.user', user.value.trim())
-        remember('claudia.doc', onDevice.state.doc)
-        options.opened(onDevice)
+        const name = how === 'create' ? doc.value.trim() : undefined
+        await openHere({ doc: target.id, name, create: how === 'create', user: user.value.trim(), password: password.value })
         return
       }
-      session = await openSession(factory, { host: server.value }, onAnswered)
+      session = await openSession(factory, { host: server.value })
       recoveryKey.value = ''
       const key = session.justCreated ? await session.newRecoveryKey({ quiet: true }) : null
-      const announce = !from?.template
-      if (key) fresh.value = { session, key, announce }
-      else await enter(session, announce)
+      if (key) fresh.value = { session, key }
+      else await enter(session)
     } catch (e) {
       const failure = e as { code?: string; message?: string; retryAfter?: number; signedIn?: string | null } | null // a ProtocolError, or whatever a link threw
       const refused = how !== 'recover' && options.onDevice() ? refusedWords(failure?.code, failure?.signedIn ?? null, doc.value.trim()) : null
@@ -275,7 +270,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
 
   return {
     doc, user, password, error, wait, busy, fresh, canRecover, recovering, recoveryKey, docApp, newApp, startingNew, meantId,
-    templateChoice, templateError, choose, create, createFromTemplate, proceed, go,
+    templateChoice, templateError, choose, create, createFromTemplate, proceed, go, importDocument,
   }
 }
 

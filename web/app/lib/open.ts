@@ -9,7 +9,7 @@ import { SlideSession } from './slide-session'
 import { TextSession } from './text-session'
 import { DeviceComposesSession } from './protocol-4/device-composes-session'
 
-import { languageNow, translate as t } from './i18n'
+import { translate as t } from './i18n'
 /** What a window shows a document with; a claudia device's texts are on protocol 4. */
 export type AnySession = ServerSession | DeviceComposesSession
 /** The sessions on protocol 3. */
@@ -125,13 +125,11 @@ export function appOfAddress(search: string): string {
   return isApp(app) ? app : ''
 }
 
-/** Connect, and give back the session of the document's app, loaded and open. A refused handshake is thrown.
- * `onAnswered` is called once the server has answered, before the document is loaded. */
-export async function openSession(makeLink: () => LinkLike, options: SessionOptions = {}, onAnswered?: () => void): Promise<ServerSession> {
+/** Connect, and give back the session of the document's app, loaded and open. A refused handshake is thrown. */
+export async function openSession(makeLink: () => LinkLike, options: SessionOptions = {}): Promise<ServerSession> {
   const probe = makeLink()
   const welcome = await probe.connect()
   probe.close()
-  onAnswered?.() // the server has made or found the document (an imported file has been read): now it is loaded
   const session: ServerSession =
     welcome.app === 'composes'
       ? new TextSession(makeLink, options)
@@ -139,7 +137,6 @@ export async function openSession(makeLink: () => LinkLike, options: SessionOpti
         ? new SlideSession(makeLink, options)
         : new Session(makeLink, options)
   session.justCreated = welcome.created === true
-  session.imported = welcome.imported ?? null
   try {
     await session.open()
   } catch (error) {
@@ -264,47 +261,6 @@ function fold(text: string): string {
   return text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
 }
 
-/** What `POST /api/uploads` said about a file (D440). */
-export interface Uploaded {
-  upload: string
-  name: string
-  /** `docx`, `odt`, `xlsx`, `ods`, `pptx`, `odp`, `claudia` or `claudia-export` (an unencrypted export, D1272) */
-  format: string
-  app: string
-  size: number
-  /** Does this server host the file's app? */
-  hosted: boolean
-  /** An Office or OpenDocument file: an id made from its name, and its kind in words. */
-  suggested_id?: string
-  kind?: string
-  /** A Claudia file: its own name (`id` on the wire), whether this server holds a document of that name already,
-   *  and the name of the document here that is the very same one (what the file is made of, not its name, decides:
-   *  it may be called otherwise here), else null. The file's random id is never sent. */
-  id?: string
-  exists?: boolean
-  same_document?: string | null
-  /** What the file says about itself (properties of an office file, the manifest of a Claudia one) to offer as a
-   *  start: the person may keep, change or clear it. */
-  description?: string
-  tags?: string[]
-  /** A Claudia export: who made it and when, as the file says (D1272), and whether it brings the history of the
-   *  original (D2005). */
-  made_by?: string
-  made_at?: string
-  with_history?: boolean
-}
-
-/** The file types the file picker offers: every one Claudia opens (sheet 10, B2). */
-export const OPENABLE = '.claudia,.docx,.odt,.xlsx,.ods,.pptx,.odp,.zip'
-
-/** The Office and OpenDocument formats of each app (the server's `formats.sniff` decides by the bytes; this is only
- * the name, for the picker and for refusing early). */
-const FORMATS: Record<string, readonly string[]> = {
-  composes: ['.docx', '.odt'],
-  computes: ['.xlsx', '.ods'],
-  creates: ['.pptx', '.odp'],
-}
-
 /** What the shell's native menu asks of the start page (sheet 11): the entries the manifest keeps there (`start`). */
 export type StartPageAction =
   | { kind: 'choose-file' }
@@ -324,88 +280,4 @@ export function startPageAction(action: string, target?: string): StartPageActio
   if (action === 'view.dark') return { kind: 'dark', on: target === undefined ? undefined : target === 'on' }
   if (action.startsWith('config.language.')) return { kind: 'language', tag: action.slice('config.language.'.length) }
   return null
-}
-
-/** What the file picker offers: everything in a browser tab, only the window's own app in a desktop window (D444). */
-export function openableFor(windowApp: string | null): string {
-  const own = windowApp ? FORMATS[windowApp] : undefined
-  return own ? [...own, '.claudia', '.zip'].join(',') : OPENABLE
-}
-
-/** The app an Office or OpenDocument file belongs to, by its name; `null` for a Claudia file (which app it is, only
- * its contents say) and anything else. */
-export function appOfFileName(name: string): string | null {
-  const dot = name.lastIndexOf('.')
-  const extension = dot < 0 ? '' : name.slice(dot).toLowerCase()
-  return Object.entries(FORMATS).find(([, formats]) => formats.includes(extension))?.[0] ?? null
-}
-
-/** A file on its way to the server: `done` is the answer, a message fit to show, or `{ cancelled }` after `abort`. */
-export interface Upload {
-  done: Promise<Uploaded | { error: string } | { cancelled: true }>
-  abort: () => void
-}
-
-/** Hand a file to the server (D440), telling `onProgress` how much of it is there (0 to 1) as it goes: a large file
- * takes a while, and `fetch` cannot tell how far an upload is, so this is an `XMLHttpRequest`. */
-export function sendFile(
-  origin: string,
-  file: Blob & { name: string },
-  onProgress: (fraction: number) => void,
-  makeXhr: () => XMLHttpRequest = () => new XMLHttpRequest(),
-): Upload {
-  const xhr = makeXhr()
-  const done = new Promise<Uploaded | { error: string } | { cancelled: true }>((resolve) => {
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total)
-    }
-    xhr.onload = () => resolve(answerOf(xhr.status, xhr.responseText))
-    xhr.onerror = () => resolve({ error: t('The server cannot be reached.') })
-    xhr.onabort = () => resolve({ cancelled: true })
-  })
-  xhr.open('POST', `${origin}/api/uploads`)
-  xhr.setRequestHeader('accept-language', languageNow()) // a refusal comes back in the page's language (D2003)
-  xhr.setRequestHeader('content-type', 'application/octet-stream')
-  xhr.setRequestHeader('x-claudia-name', encodeURIComponent(file.name))
-  xhr.send(file)
-  return { done, abort: () => xhr.abort() }
-}
-
-function answerOf(status: number, text: string): Uploaded | { error: string } {
-  if (status === 413) return { error: t('The file is too large for this server.') }
-  if (status === 415) return { error: t('This is not a file Claudia can open.') }
-  let body: unknown = null
-  try {
-    body = JSON.parse(text)
-  } catch {
-    /* no JSON: the status says enough */
-  }
-  if (status >= 200 && status < 300 && body) return body as Uploaded
-  const said = (body as { detail?: unknown } | null)?.detail
-  return { error: typeof said === 'string' ? said : t('The server answered with an error ({status}).', { status }) }
-}
-
-/** Put an uploaded Claudia file into this server as it is (D442). */
-export async function placeUpload(origin: string, token: string, fetchImpl: typeof fetch = fetch): Promise<{ app: string; id: string } | { error: string }> {
-  let response: Response
-  try {
-    response = await fetchImpl(`${origin}/api/uploads/${encodeURIComponent(token)}/place`, {
-      method: 'POST',
-      headers: { 'accept-language': languageNow() },
-    })
-  } catch {
-    return { error: t('The server cannot be reached.') }
-  }
-  if (!response.ok) return { error: await detail(response) }
-  return (await response.json()) as { app: string; id: string }
-}
-
-async function detail(response: Response): Promise<string> {
-  try {
-    const body = (await response.json()) as { detail?: unknown }
-    if (typeof body.detail === 'string') return body.detail
-  } catch {
-    /* no JSON: the status says enough */
-  }
-  return t('The server answered with an error ({status}).', { status: response.status })
 }
