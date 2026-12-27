@@ -293,6 +293,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-office-package"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "proptest",
+ "zip",
+]
+
+[[package]]
 name = "claudia-protocol"
 version = "0.0.0"
 dependencies = [

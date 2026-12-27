@@ -11,6 +11,7 @@ of the repo. Arrives with E18.0 (M0).
 | `claudia-crypto`        | The only crate that depends on cryptography: key slots, signatures, tags (D3192)   |
 | `claudia-document-file` | Where a document is kept on disk: one file of JSON Lines (D3087, D3203)      |
 | `claudia-golden`        | The golden files of import and export: the corpus and its comparison (D3018)       |
+| `claudia-office-package` | Office files as packages: safe zip, XML, `Unread`; "MIT OR Apache-2.0" (D3243) |
 | `claudia-protocol`      | Protocol 4's types, with their JSON Schema (D3014)                                 |
 | `claudia-py`            | The PyO3 shims of the transition (D3016)                                           |
 | `xtask`                 | The gate and the project's other tasks                                             |
