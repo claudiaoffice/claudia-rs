@@ -3,7 +3,7 @@
 use claudia_crypto::PasswordCost;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::program::DataFolder;
+use claudia_server::program::{DataFolder, DocumentFolder};
 
 use crate::new_document::new_document;
 
@@ -36,12 +36,23 @@ async fn a_document_left_by_a_panic_as_it_was_created_is_refused() {
     documents.stop().await;
 }
 
-/// A document whose creating step could not be stored leaves no folder (D3112).
+/// A document whose creating step, or whose people, could not be stored leaves no folder (D3112).
 #[tokio::test]
-async fn a_document_whose_creating_step_is_not_stored_leaves_no_folder() {
-    let scratch = Scratch::new("create-step-fails");
+async fn a_document_whose_creating_step_or_people_are_not_stored_leaves_no_folder() {
+    let no_step = |_: &DocumentFolder| Ok(FailingStore::after(0, Then::Fail));
+    let no_people = |_: &DocumentFolder| {
+        let mut store = FailingStore::default();
+        store.people_fail = true;
+        Ok(store)
+    };
+    leaves_no_folder("create-step-fails", no_step).await;
+    leaves_no_folder("create-people-fail", no_people).await;
+}
+
+async fn leaves_no_folder(test: &str, open_store: fn(&DocumentFolder) -> Result<FailingStore, Error>) {
+    let scratch = Scratch::new(test);
     let data = DataFolder::lock(scratch.0.join("data")).unwrap();
-    let documents = Documents::with_stores(data, |_| Ok(FailingStore::after(0, Then::Fail)));
+    let documents = Documents::with_stores(data, open_store).with_password_cost(PasswordCost::cheap());
     let refused = documents.create(new_document("Ana", "")).await.unwrap_err();
     assert!(matches!(refused, Error::Document(_)), "{refused}");
     let left: Vec<_> = std::fs::read_dir(scratch.0.join("data").join("documents"))

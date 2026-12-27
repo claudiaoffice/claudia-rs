@@ -126,6 +126,10 @@ fn a_file_the_program_did_not_write_is_refused() {
             "openings.toml",
             "format = 1\n[[openings]]\nid = \"0000000000000012\"\nstate = \"gone\"\n",
         ),
+        (
+            "openings.toml",
+            "format = 1\n[[openings]]\nid = \"0000000000000012\"\nuser = \"Ana\"\nstate = \"closed\"\n",
+        ),
         ("openings.toml", "format = 1\nopenings = [\n"),
     ] {
         let scratch = Scratch::new("corrupt");
@@ -151,4 +155,27 @@ fn the_files_are_readable_text() {
         openings,
         format!("format = 1\n[[openings]]\nid = \"{digits}\"\nuser = \"0000000000000007\"\nstate = \"running\"\n")
     );
+}
+
+/// Passed over, it would have the document meet the others as if for the first time.
+#[test]
+fn a_file_of_whom_the_document_met_that_the_program_did_not_write_is_refused() {
+    let scratch = Scratch::new("met-corrupt");
+    let folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
+    for more in [
+        "to_let_go = [\"x\"]\n",
+        "[also_wrote]\nbranch = \"x\"\nauthor = \"0000000000000007\"\n",
+        "[also_wrote]\nbranch = \"00000000000000ab-1f\"\nauthor = \"Ben\"\n",
+    ] {
+        std::fs::write(
+            scratch.path().join("met.toml"),
+            format!("format = 1\nhas_met = true\n{more}"),
+        )
+        .unwrap();
+        let read = folder.met();
+        assert!(
+            matches!(read, Err(claudia_server::Error::Corrupt { .. })),
+            "{more}: {read:?}"
+        );
+    }
 }

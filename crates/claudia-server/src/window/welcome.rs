@@ -126,4 +126,11 @@ mod tests {
         );
         assert!(last > 0);
     }
+
+    #[test]
+    fn a_window_is_told_the_role_the_people_records_give() {
+        use claudia_core::people::Role as Kept;
+        let told = [Kept::Owner, Kept::Editor, Kept::Viewer].map(role);
+        assert_eq!(told, [Role::Owner, Role::Editor, Role::Viewer]);
+    }
 }
