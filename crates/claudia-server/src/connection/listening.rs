@@ -40,15 +40,8 @@ where
         while connections.try_join_next().is_some() {}
         let (stream, address) = match listener.accept().await {
             Ok(taken) => taken,
-            // The other end is gone already: the next one waits for nobody.
-            Err(error) if is_of_the_connection(&error) => continue,
             Err(error) => {
-                // As when the program has no file handle left: said, and tried again after a while. Until then the system keeps
-                // those that come.
-                if let Some(count) = not_taken.one_more(Instant::now()) {
-                    tracing::warn!(%error, count, "connections from other devices could not be taken");
-                }
-                sleep(DIAL_AGAIN_AFTER).await;
+                sleep(wait_after(&error, &mut not_taken, Instant::now())).await;
                 continue;
             }
         };
@@ -79,10 +72,18 @@ where
     }
 }
 
-/// Whether `error`, met as a connection was taken, is that connection's own, and not the listener's.
-fn is_of_the_connection(error: &std::io::Error) -> bool {
+/// How long the listener waits after `error`, met at `now` as it took a connection. Not at all when it is that connection's own,
+/// whose other end is gone already. Else, as when the program has no file handle left, a while, in which the system keeps those
+/// that come; and it is counted in `not_taken` and said.
+fn wait_after(error: &std::io::Error, not_taken: &mut Refusals, now: Instant) -> Duration {
     use std::io::ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset};
-    matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset)
+    if matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset) {
+        return Duration::ZERO;
+    }
+    if let Some(count) = not_taken.one_more(now) {
+        tracing::warn!(%error, count, "connections from other devices could not be taken");
+    }
+    DIAL_AGAIN_AFTER
 }
 
 /// Refuses the connection on `stream` (D3186): sends the preamble and the closing "limit", so that a dialler waits its

@@ -379,6 +379,30 @@ mod tests {
         assert!(stopped.is_ok());
     }
 
+    /// `listen = false` in the settings file: the pages are served, and no other device reaches this one (D3212).
+    #[test]
+    fn a_program_that_does_not_listen_serves_its_pages_all_the_same() {
+        let data = std::env::temp_dir().join(format!("claudia-server-quiet-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("settings.toml"), "format = 1\nlisten = false\n").unwrap();
+        let line = || CommandLine {
+            data: Some(data.clone()),
+            port: 0,
+            author_name: None,
+            listen: None,
+            web: Some(data.clone()),
+            debug: false,
+            debug_clock_offset: 0,
+            until_input_closes: false,
+        };
+        // Checked before anything listens, so that no test opens a port to the network.
+        assert_eq!(Program::start(line()).unwrap().listen(), None);
+        let stopped = run_until(line(), || Ok(Box::pin(std::future::ready(()))));
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(stopped.is_ok(), "{stopped:?}");
+    }
+
     /// The author's name on the command line is the one each document's presence carries, not the settings' name.
     #[test]
     fn the_author_named_on_the_command_line_is_the_documents_author_too() {

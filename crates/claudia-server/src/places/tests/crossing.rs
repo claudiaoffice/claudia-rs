@@ -496,3 +496,56 @@ async fn each_device_has_its_own_ten_seconds() {
     assert_eq!(ben.received(), [state(1, "withdrawn"), state(2, "withdrawn")]);
     clock.abort();
 }
+
+/// A connection another took the place of says nothing more, whatever still comes on it.
+#[tokio::test]
+async fn what_comes_on_a_connection_that_no_longer_counts_changes_nothing() {
+    let ben = Side::new("Ben's laptop", 2);
+    let before = strangers::stranger(&ben, 1, [10, 0, 0, 9]);
+    before.came(strangers::offer(1)).unwrap();
+    let now = strangers::stranger(&ben, 1, [10, 0, 0, 9]);
+    assert_eq!(before.came(strangers::offer(2)), Err(ClosingReason::Twice));
+    before.own_documents_changed([document(1)].into());
+    assert!(ben.places.state().links.values().all(|link| link.common.is_empty()));
+    drop(before);
+    assert_eq!(ben.received(), [("Offer 1".to_owned(), "asked")]);
+    assert_eq!(now.came(strangers::offer(1)), Ok(()));
+}
+
+/// Ana takes it back while Ben's device is looked for: once it answers, it is offered nothing.
+#[tokio::test]
+async fn an_offer_taken_back_while_its_device_is_looked_for_is_not_made() {
+    let (ana, ben) = (Side::new("Ana's laptop", 1), Side::new("Ben's laptop", 2));
+    let offer = ana.sends(1, "Thesis", &ben.at());
+    ana.places.take_back(offer).unwrap();
+    let reached = Joined::new(&ana, &ben, Reached::ForOffer(offer));
+    assert_eq!(reached.err(), Some(ClosingReason::NoPlace));
+    ana.places.other_is_busy(offer);
+    assert_eq!(ana.sent(), shows_nothing());
+    assert_eq!(ben.received(), shows_nothing());
+    assert_eq!(
+        ana.places.place_with(ben.id(), document(1)).await,
+        None,
+        "it is no place"
+    );
+}
+
+/// The disk takes no more: the two are places of each other until claudia stops.
+#[tokio::test]
+async fn a_place_that_cannot_be_written_is_one_all_the_same() {
+    let (ana, ben, offer, mut joined) = thesis_sent().await;
+    // Nothing can be written where a folder is.
+    std::fs::create_dir(ben.folder.join("places.toml")).unwrap();
+    ben.places.answer(offer, true).unwrap();
+    joined.settle([&ana, &ben]).await;
+    assert!(ben.places.is_place(ana.id()));
+}
+
+#[test]
+fn a_file_is_shown_with_its_app_or_none_that_is_not_known() {
+    let shown = |app| shown::FileShown::from(&OfferedFile { app, ..file("Thesis") }).app;
+    assert_eq!(shown(OfferedApp::Composes), Some("composes"));
+    assert_eq!(shown(OfferedApp::Computes), Some("computes"));
+    assert_eq!(shown(OfferedApp::Creates), Some("creates"));
+    assert_eq!(shown(OfferedApp::Unknown(9)), None);
+}

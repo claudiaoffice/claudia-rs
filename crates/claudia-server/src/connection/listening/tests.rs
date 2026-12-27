@@ -230,16 +230,24 @@ async fn refused_connections_past_those_refused_at_once_are_dropped_without_the_
 #[test]
 fn only_an_error_of_the_listener_makes_it_wait() {
     use std::io::{Error, ErrorKind};
+    let (mut not_taken, now) = (Refusals::default(), Instant::now());
     for kind in [
         ErrorKind::ConnectionAborted,
         ErrorKind::ConnectionReset,
         ErrorKind::ConnectionRefused,
     ] {
-        assert!(is_of_the_connection(&Error::from(kind)), "{kind:?}");
+        assert_eq!(
+            wait_after(&Error::from(kind), &mut not_taken, now),
+            Duration::ZERO,
+            "{kind:?}"
+        );
     }
-    #[cfg(unix)]
-    assert!(
-        !is_of_the_connection(&Error::from_raw_os_error(24)),
-        "no file handle left"
+    let no_file_left = Error::other("too many open files");
+    assert_eq!(wait_after(&no_file_left, &mut not_taken, now), DIAL_AGAIN_AFTER);
+    let later = now + Duration::from_secs(60);
+    assert_eq!(
+        not_taken.one_more(later),
+        Some(1),
+        "only the last was said, and counted"
     );
 }

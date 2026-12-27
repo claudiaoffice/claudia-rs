@@ -2,7 +2,9 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
+use std::io::Read;
+use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 
 use claudia_server::connection::wire::DeviceId;
