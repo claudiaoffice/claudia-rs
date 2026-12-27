@@ -305,3 +305,14 @@ fn errors_say_what_happened_without_a_word_of_the_file() {
     assert_eq!(WriteError::Stopped.to_string(), "writing was stopped");
     assert_eq!(WriteError::CannotWrite.to_string(), "the file could not be written");
 }
+
+#[test]
+fn a_file_keeps_its_document_out_of_the_logs() {
+    let file = OfficeFile {
+        bytes: b"Salary".to_vec(),
+        report: LossReport::default(),
+    };
+    let said = format!("{file:?}");
+    assert!(said.contains("size: 6"), "{said}");
+    assert!(!said.contains("83") && !said.contains("Salary"), "{said}");
+}
