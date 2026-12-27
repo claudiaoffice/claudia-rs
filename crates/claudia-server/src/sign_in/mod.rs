@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use claudia_core::people::User;
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
-use claudia_crypto::{KeySlotContent, KeySlotTry, PasswordCost, Recognised, Recogniser, open_key_slot};
+use claudia_encrypt::{KeySlotContent, KeySlotTry, PasswordCost, Recognised, Recogniser, open_key_slot};
 
 use crate::documents::{Documents, blocking};
 use crate::error::Error;
@@ -252,7 +252,7 @@ mod tests {
         let holder = SlotHolder {
             user: AuthorId(7),
             first_people_record: PeopleRecordId([1; 32]),
-            signing: Arc::new(claudia_crypto::SigningKeyPair::draw().unwrap()),
+            signing: Arc::new(claudia_encrypt::SigningKeyPair::draw().unwrap()),
         };
         let ana = typed("Ana", "Thesis-2027");
         assert_eq!(sign_ins.again(document(1), ana, &slots(&[2])), None);

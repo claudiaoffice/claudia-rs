@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use claudia_core::people::{CodeState, PeopleChange, PeopleRecord};
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
-use claudia_crypto::{KeySlotKey, KeySlotTry, PasswordCost, SignedKind, open_key_slot, sha256};
+use claudia_encrypt::{KeySlotKey, KeySlotTry, PasswordCost, SignedKind, open_key_slot, sha256};
 
 use super::new_user::NewKeys;
 use super::{OneTimeCode, SignedIn, is_out, may_be_chosen, salt_of};
@@ -105,7 +105,7 @@ pub(crate) fn invitation(
     first: PeopleRecordId,
     name: &str,
     cost: PasswordCost,
-) -> Result<(OneTimeCode, MadeInvitation), claudia_crypto::Error> {
+) -> Result<(OneTimeCode, MadeInvitation), claudia_encrypt::Error> {
     let code = OneTimeCode::draw()?;
     let keys = NewKeys::draw()?;
     let public = keys.public.clone();

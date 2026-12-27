@@ -4,7 +4,7 @@
 use claudia_core::people::{InvitationState, WhyOut};
 use claudia_core::replication::{AllowAll, Dot, Key, LockKind, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::{MemoryStore, SealedLock, SealedStep};
-use claudia_crypto::PasswordCost;
+use claudia_encrypt::PasswordCost;
 
 use super::*;
 use crate::host::connections::LockEntries;

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use claudia_crypto::{DeviceId, DeviceKey, PRIVATE_KEY};
+use claudia_encrypt::{DeviceId, DeviceKey, PRIVATE_KEY};
 use serde::{Deserialize, Serialize};
 
 use super::names::shown_name;

@@ -3,18 +3,26 @@
 //! names its version. Each method is tested against its standard's vectors.
 
 mod device;
+mod epoch;
 mod error;
 mod hash;
 #[cfg(test)]
 mod hex;
+mod hpke;
 mod key_pairs;
 mod key_slot;
 mod name_and_secret;
+mod opening;
 mod password_hash;
 pub mod random;
+mod recovery_key;
 mod sealing;
+mod tls;
 
 pub use device::{AccessKey, CONNECTION_RANDOM, ConnectionEnd, ConnectionSecret, DeviceId, DeviceKey, DocumentTag};
+pub use epoch::{
+    EPOCH_ENTRY, EpochId, EpochKeyHashes, EpochKeys, KeyHolder, ObjectKey, SealedKind, epoch_entries, open_epoch_entry,
+};
 pub use error::Error;
 pub use hash::sha256;
 pub use key_pairs::{
@@ -26,4 +34,7 @@ pub use key_slot::{
     unused_key_slot, unused_key_slots,
 };
 pub use name_and_secret::{Recognised, Recogniser, compared_name};
+pub use opening::{OPENING_ID, OpeningKey, opening_id};
 pub use password_hash::PasswordCost;
+pub use recovery_key::RecoveryKey;
+pub use tls::{SecureConnection, dial_securely, listen_securely};

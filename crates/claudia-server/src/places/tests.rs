@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 
 use proptest::prelude::*;
 
-use claudia_crypto::DeviceKey;
+use claudia_encrypt::DeviceKey;
 
 use super::*;
 use crate::connection::wire::{ClosingReason, DeviceHello, Message, OfferedApp, OfferedDocument};

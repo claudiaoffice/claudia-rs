@@ -6,7 +6,7 @@ use std::sync::Arc;
 use claudia_core::people::{InvitationState, People, Role, User, WhyOut};
 use claudia_core::replication::{AuthorId, Branch, Dot};
 use claudia_core::storage::{PeopleRecordId, Store};
-use claudia_crypto::SigningKeyPair;
+use claudia_encrypt::SigningKeyPair;
 
 use super::sessions::{LiveText, Sessions};
 use super::who_writes::Counts;

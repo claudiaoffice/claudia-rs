@@ -13,7 +13,7 @@ mod signed_in;
 
 use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
-use claudia_crypto::PasswordCost;
+use claudia_encrypt::PasswordCost;
 use claudia_server::Error;
 use claudia_server::documents::{ConnectionSender, Documents};
 use claudia_server::host::{AttachedWindow, ShownTextOperation, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone};

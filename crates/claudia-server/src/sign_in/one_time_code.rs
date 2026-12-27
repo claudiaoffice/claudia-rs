@@ -18,8 +18,8 @@ impl OneTimeCode {
     /// # Errors
     ///
     /// When the system gives no random numbers.
-    pub fn draw() -> Result<Self, claudia_crypto::Error> {
-        Ok(Self::of_bits(claudia_crypto::random::bytes()?))
+    pub fn draw() -> Result<Self, claudia_encrypt::Error> {
+        Ok(Self::of_bits(claudia_encrypt::random::bytes()?))
     }
 
     /// The code of 40 random bits, five for each character.

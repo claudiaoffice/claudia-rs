@@ -173,8 +173,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use claudia_crypto::PasswordCost;
     use claudia_document_file::FileState;
+    use claudia_encrypt::PasswordCost;
 
     use super::*;
     use crate::host::WindowGone;

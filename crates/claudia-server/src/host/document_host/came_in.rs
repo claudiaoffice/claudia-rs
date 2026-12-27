@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKeys, Role, ToDecide};
 use claudia_core::replication::{AuthorId, OpeningId};
 use claudia_core::storage::{KeySlotHash, PeopleRecordId, SealedKeySlot, Store};
-use claudia_crypto::{compared_name, cost_of, sha256, unused_beside, unused_key_slot};
+use claudia_encrypt::{compared_name, cost_of, sha256, unused_beside, unused_key_slot};
 
 use super::people::Most;
 use super::{DocumentHost, HostNow, HostOutput};

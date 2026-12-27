@@ -5,7 +5,7 @@ use std::sync::Arc;
 use claudia_core::people::{PeopleChange, PeopleRecord, PublicKeys};
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeySlotHash, PeopleRecordId};
-use claudia_crypto::{
+use claudia_encrypt::{
     DocumentSalt, KeySlotContent, KeySlotKey, PasswordCost, ReceivingKeyPair, Secret, SigningKeyPair, random, sha256,
     unused_key_slots,
 };
@@ -24,7 +24,7 @@ pub(super) struct NewKeys {
 }
 
 impl NewKeys {
-    pub(super) fn draw() -> Result<Self, claudia_crypto::Error> {
+    pub(super) fn draw() -> Result<Self, claudia_encrypt::Error> {
         let (signing, receiving) = (SigningKeyPair::draw()?, ReceivingKeyPair::draw()?);
         let public = people_records::public_keys(&signing, &receiving)?;
         Ok(Self {
@@ -44,7 +44,7 @@ impl NewKeys {
     pub(super) fn into_content(
         self,
         first: PeopleRecordId,
-    ) -> Result<(KeySlotContent, SigningKeyPair), claudia_crypto::Error> {
+    ) -> Result<(KeySlotContent, SigningKeyPair), claudia_encrypt::Error> {
         let content = KeySlotContent {
             user: self.user().0,
             signing: SigningKeyPair::of_private(&*self.signing.private()?)?,
@@ -82,7 +82,7 @@ impl Founder {
         name: &str,
         password: &str,
         cost: PasswordCost,
-    ) -> Result<Self, claudia_crypto::Error> {
+    ) -> Result<Self, claudia_encrypt::Error> {
         let new = NewKeys::draw()?;
         let keys = new.public.clone();
         let founded = people_records::signed(
@@ -156,7 +156,7 @@ mod tests {
     use claudia_core::people::Role;
     use claudia_core::replication::{Dot, OpeningId};
     use claudia_core::storage::SealedPeopleRecord;
-    use claudia_crypto::{KEY_SLOT, KeySlotTry, open_key_slot};
+    use claudia_encrypt::{KEY_SLOT, KeySlotTry, open_key_slot};
 
     use super::*;
 
