@@ -89,6 +89,10 @@ fn each_drawing_is_told_of_once_for_what_it_shows() {
             old("<v:shapetype/><v:shape><v:imagedata/></v:shape>"),
             vec![(Gone, LossKind::Picture, 1)],
         ),
+        (
+            drawing("<x:g><pic:pic/><x:shape/><x:control/></x:g>"),
+            vec![(Gone, LossKind::Picture, 1)],
+        ),
         (old("<v:line/><v:oval/>"), vec![(Gone, LossKind::Drawing, 1)]),
         (
             old(&format!("<v:rect><v:textbox>{words}</v:textbox></v:rect>")),
@@ -333,6 +337,7 @@ fn what_no_table_has_is_something_unknown() {
         unknown(Changed)
     );
     assert_eq!(told_of("<w:p x:y='1'/>"), unknown(Gone));
+    assert_eq!(told_of("<w:p><w:r><w:t x:y='1'>a</w:t></w:r></w:p>"), unknown(Gone));
     assert_eq!(told_of("<w:p>stray</w:p>"), unknown(Changed));
     // The names of Word's words, but not in Word's namespace.
     assert_eq!(told_of(&paragraph("<x:bookmarkStart/>")), unknown(Gone));

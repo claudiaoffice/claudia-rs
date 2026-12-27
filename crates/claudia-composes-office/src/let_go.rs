@@ -27,7 +27,5 @@ pub(crate) enum LetGo {
 }
 
 /// Lets go of `value`, which is no loss for the reason `why`.
-pub(crate) fn let_go<T>(why: LetGo, value: T) {
-    // The reason is for whoever reads the call.
-    drop((why, value));
-}
+/// The reason is for whoever reads the call.
+pub(crate) fn let_go<T>(_why: LetGo, _value: T) {}

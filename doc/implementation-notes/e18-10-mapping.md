@@ -126,3 +126,8 @@ password, 1 nested too deep, 1 no Word file.
 The alternative was to search the text of the files, which cannot tell `..` in a pattern from a range.
 
 No code comes from the Python core.
+
+## Mutants
+
+`cargo mutants` on the slice's code: 375 mutants, 124 of which do not build. Eleven were without a test: three showed code that did nothing
+and is gone, the others have a test now. Five run into the time limit, loops that never end, which is how the tests notice them.

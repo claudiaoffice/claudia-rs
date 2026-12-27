@@ -174,7 +174,6 @@ impl<'c> WordText<'c> {
         let look = ParagraphLook { is_special, properties };
         let around = std::mem::replace(&mut self.paragraph, look);
         let start = self.draft.here();
-        self.draft.begin_paragraph();
         self.all_unread(unread)?;
         self.paragraph_items(items)?;
         let look = std::mem::replace(&mut self.paragraph, around);
