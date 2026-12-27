@@ -107,6 +107,11 @@ A part of a document as a plain value, without ids, history or branches: what an
 (`ExchangeParagraph`, D3241). The whole of a compose is an `ExchangeText`.
 _not_: text chunk, whose characters have ids.
 
+**Document piece**
+What a document passes in between a file and claudia (`OfficeFormat::Piece`, D3241): a whole text, or one sheet or row of a
+workbook. A `PieceReader` hands them out, a `PieceWriter` takes them.
+_not_: piece, what the composes window draws a paragraph from.
+
 **Loss report**
 The losses (glossary) of one import or export, one line for each kind and effect, with how many there were (`LossReport`,
 D3242).

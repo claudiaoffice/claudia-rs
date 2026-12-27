@@ -8,6 +8,9 @@
 //! the report. It is written as registers of the creating step, and [`RecordedImport`] is what this build can read of
 //! one that any version of claudia wrote (D3247).
 //!
+//! An [`OfficeFormat`] reads a file into the pieces of a document and writes one from them, never without the report. Why a file
+//! cannot be read is a [`ReadError`].
+//!
 //! The crate has no words for people: the window says them, in the person's language.
 //!
 //! It stands above the engines, which never learn of losses or files, and below the mappings, which report them.
@@ -16,6 +19,7 @@ mod file_format;
 mod import_record;
 mod loss;
 mod loss_report;
+mod office_format;
 mod recorded_losses;
 mod shown_text;
 
@@ -23,4 +27,5 @@ pub use file_format::FileFormat;
 pub use import_record::{ImportRecord, RecordedImport};
 pub use loss::{Loss, LossEffect, LossKind, LossSpot};
 pub use loss_report::LossReport;
+pub use office_format::{NextPiece, OfficeFile, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError};
 pub use recorded_losses::{NewerLoss, RecordedLosses};

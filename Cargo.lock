@@ -315,6 +315,7 @@ dependencies = [
  "claudia-composes",
  "claudia-core",
  "claudia-exchange",
+ "claudia-office-package",
  "proptest",
  "serde",
  "serde_json",
@@ -1727,8 +1728,10 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "claudia-protocol",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 3.0.10",
  "toml",
 ]
 

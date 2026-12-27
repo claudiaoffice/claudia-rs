@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 claudia-core.workspace = true
+claudia-office-package.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
