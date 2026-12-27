@@ -138,7 +138,7 @@ describe('signing in', () => {
 })
 
 describe('what still goes to a server of protocol 3', () => {
-  const session = (justCreated = false) => ({ state: { app: 'composes', doc: '' }, justCreated, newRecoveryKey: async () => 'ABCD', notice: vi.fn(), close: vi.fn(), imported: undefined as unknown })
+  const session = (justCreated = false) => ({ state: { app: 'composes', doc: '' }, justCreated, newRecoveryKey: async () => 'ABCD', close: vi.fn() })
 
   it('comes back in with the recovery key', async () => {
     const { form, opened, keepOpened } = formOn()
@@ -155,16 +155,15 @@ describe('what still goes to a server of protocol 3', () => {
     expect(form.error.value).toBe('That recovery key does not fit this document.')
   })
 
-  it('shows the recovery key of a new document before the person goes in, and says what an import kept', async () => {
+  it('shows the recovery key of a new document before the person goes in', async () => {
     const { form, opened } = formOn()
-    const made = { ...session(true), imported: { name: 'a.docx', kept: true, losses: [{ count: 2 }] } }
+    const made = session(true)
     openSession.mockResolvedValue(made)
-    await form.go('create', { upload: 'token', keep: true })
+    await form.go('create', 'token')
     expect(opened).not.toHaveBeenCalled()
     expect(form.fresh.value?.key).toBe('ABCD')
     form.proceed()
     expect(opened).toHaveBeenCalledWith(made)
-    expect(made.notice).toHaveBeenCalledWith('a.docx is here. 2 things it holds are not shown, and stay in the kept file.')
   })
 
   it('asks which template a new presentation starts from, when there are several', async () => {
@@ -181,6 +180,38 @@ describe('what still goes to a server of protocol 3', () => {
     openSession.mockResolvedValue(session())
     await form.createFromTemplate('ours')
     expect(form.templateChoice.value).toBeNull()
+  })
+})
+
+describe('a document made of a file', () => {
+  const fields = { name: ' Report ', user: ' Ana ', password: 'Thesis-2027' }
+
+  it('is asked for by the file’s token, shown once it is there, and leaves the form as it was', async () => {
+    const { form, opened } = formOn()
+    expect(await form.importDocument('token', fields)).toBe('made')
+    expect(openOnDevice).toHaveBeenCalledWith(expect.objectContaining({ doc: 'new', create: true, name: 'Report', import: 'token', user: 'Ana', password: 'Thesis-2027' }))
+    expect(opened).toHaveBeenCalledOnce()
+    expect(form.doc.value).toBe('Thesis')
+  })
+
+  it('says why it was not made, and what the reason is about', async () => {
+    const { form, opened } = formOn()
+    const refusedWith = async (failure: unknown, more = {}) => {
+      openOnDevice.mockRejectedValueOnce(failure)
+      return form.importDocument('token', { ...fields, ...more })
+    }
+    expect(await refusedWith({ code: 'import_gone' })).toBe('import_gone')
+    expect(await refusedWith({ code: 'weak_password' })).toEqual({ words: 'Choose a password of at least 8 characters, with a capital letter, a small letter and a digit.', ofPassword: true })
+    expect(await refusedWith({ code: 'closed', message: 'code 1006' })).toEqual({ words: 'The connection to your device was lost.', ofPassword: false })
+    expect(await refusedWith({ code: 'internal', message: 'The document could not be saved.' })).toEqual({ words: 'The document could not be saved.', ofPassword: false })
+    expect(await refusedWith({})).toEqual({ words: 'Could not connect.', ofPassword: false })
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  it('asks for what is missing before it asks the device', async () => {
+    const { form } = formOn()
+    expect(await form.importDocument('token', { ...fields, name: '  ' })).toEqual({ words: 'Fill in the document, your name and your password.', ofPassword: false })
+    expect(openOnDevice).not.toHaveBeenCalled()
   })
 })
 
