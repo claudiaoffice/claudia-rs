@@ -295,6 +295,20 @@ impl<'a> XmlReader<'a> {
         }
     }
 
+    /// The URI that `prefix` stands for where the element handed out last begins, for formats that name a prefix in a value.
+    /// The empty prefix is that of the default namespace. To be asked before anything inside the element.
+    #[must_use]
+    pub fn namespace_of(&self, prefix: &str) -> Option<&str> {
+        let mut bindings = self.source.resolver().bindings();
+        bindings.find_map(|(declared, uri)| {
+            let is_it = match declared {
+                PrefixDeclaration::Default => prefix.is_empty(),
+                PrefixDeclaration::Named(name) => name == prefix,
+            };
+            is_it.then_some(uri.0)
+        })
+    }
+
     /// How many child elements of the element handed out last were handed out so far.
     pub(crate) fn child_elements(&self) -> usize {
         self.open.last().map_or(0, |open| open.child_elements)

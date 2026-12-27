@@ -41,13 +41,15 @@ impl Unread {
         Self::plain(UnreadKind::Relationship, unqualified(name), target.to_owned(), position)
     }
 
-    /// An attribute, or its value, of the element that `xml` handed out last.
-    pub(crate) fn attribute(kind: UnreadKind, attribute: XmlAttribute, xml: &mut XmlReader<'_>) -> Self {
+    /// An attribute, or its value, of the element that `xml` handed out last. Declared types do this themselves; it is for
+    /// an [`XmlType`](crate::XmlType) written by hand.
+    pub fn attribute(kind: UnreadKind, attribute: XmlAttribute, xml: &mut XmlReader<'_>) -> Self {
         Self::plain(kind, attribute.name, attribute.value, xml.position())
     }
 
-    /// Characters in the element that `xml` handed out last: known ones that do not fit, or such where there are none.
-    pub(crate) fn text(kind: UnreadKind, text: String, xml: &mut XmlReader<'_>) -> Self {
+    /// Characters in the element that `xml` handed out last: known ones that do not fit, or such where there are none. As
+    /// [`Unread::attribute`], for a type written by hand.
+    pub fn text(kind: UnreadKind, text: String, xml: &mut XmlReader<'_>) -> Self {
         let position = xml.position();
         let name = position
             .path

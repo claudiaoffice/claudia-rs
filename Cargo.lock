@@ -286,6 +286,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-docx"
+version = "0.0.0"
+dependencies = [
+ "claudia-office-package",
+ "claudia-ooxml",
+]
+
+[[package]]
 name = "claudia-exchange"
 version = "0.0.0"
 dependencies = [
@@ -320,6 +328,13 @@ dependencies = [
  "proptest",
  "quick-xml",
  "zip",
+]
+
+[[package]]
+name = "claudia-ooxml"
+version = "0.0.0"
+dependencies = [
+ "claudia-office-package",
 ]
 
 [[package]]

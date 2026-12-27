@@ -19,6 +19,8 @@ claudia-core = { path = "crates/claudia-core", version = "0.0.0" }
 claudia-crypto = { path = "crates/claudia-crypto", version = "0.0.0" }
 claudia-document-file = { path = "crates/claudia-document-file", version = "0.0.0" }
 claudia-exchange = { path = "crates/claudia-exchange", version = "0.0.0" }
+claudia-office-package = { path = "crates/claudia-office-package", version = "0.0.0" }
+claudia-ooxml = { path = "crates/claudia-ooxml", version = "0.0.0" }
 claudia-protocol = { path = "crates/claudia-protocol", version = "0.0.0" }
 
 [workspace.lints.rust]

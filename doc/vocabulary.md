@@ -777,3 +777,13 @@ A child that repeats without end, handed out one after the other (`Streaming`, D
 **Conservation check**
 The test that what was read and what is unread is together everything a package part holds; what is not the same is a
 finding (`conservation`, D3246).
+
+**Followed relationship**
+A relationship between two parts of an OOXML file that somebody asked for, and so answers for (`OoxmlFile::follow`, D3250).
+Any other is unread.
+
+**Alternate content**
+The same thing in a file in several forms, for newer and older programs, of which one counts (`AlternateContent`, D3250).
+
+**Shown words**
+The words of a Word text that a person sees, as opposed to all characters that stand in it (`ShownWords`, D3251).
