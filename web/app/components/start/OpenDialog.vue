@@ -22,7 +22,7 @@ import { rememberedText } from '~/lib/storage'
 import DocumentForm from '~/components/start/DocumentForm.vue'
 import Modal from '~/components/ui/Modal.vue'
 import { useSeveralFiles } from '~/lib/several-files'
-import { useThisDevice } from '~/lib/this-device'
+import { placeWords, useThisDevice } from '~/lib/this-device'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
 const { dark, toggle: toggleDark } = useTheme()
@@ -58,13 +58,28 @@ const windowApp = computed(() => shell.value?.windowApp ?? null)
 const navigate = (url: string) => {
   location.href = url
 }
-const servers = reactive(useServerList({ origin, shell, inShell, protocol: location.protocol, navigate }))
+const servers = reactive(useServerList({ origin, shell, inShell, navigate }))
 const collections = reactive(useCollections({ windowApp }))
 const imports = reactive(useFileImport({ origin, windowApp }))
 const several = reactive(useSeveralFiles({ origin, open: () => form.go('open') }))
 
 /** This place, as the person calls it: the device's name, once it said it. */
 const placeLabel = computed(() => told.value?.device.name || servers.placeLabel)
+
+/** The other place whose documents are shown (mock 5 of E18.14, board B), by its id; `null` for this one. */
+const shownPlaceId = ref<string | null>(null)
+const shownPlace = computed(() => told.value?.places.find((place) => place.id === shownPlaceId.value) ?? null)
+/** The heading and the search say which place is shown. */
+const shownLabel = computed(() => shownPlace.value?.name ?? placeLabel.value)
+watch(shownPlaceId, (id) => {
+  if (id) collections.shown = null
+})
+watch(
+  () => collections.shown,
+  (collection) => {
+    if (collection !== null) shownPlaceId.value = null
+  },
+)
 
 const documents = ref<Listed[]>([])
 /** What an older version of claudia made, which nobody can open: said to who types its name. */
@@ -398,20 +413,23 @@ function openExisting() {
       <span v-if="!isSuite" class="tag"><AppIcon :size="20" :app="app" /> {{ app }}</span>
     </header>
     <section class="card" :class="{ inside: modal }">
-      <PlacesSidebar :collections="collections" />
+      <PlacesSidebar v-model:shown="shownPlaceId" :collections="collections" />
 
       <div class="main">
         <FrontPageNotices :refusal="imports.refusal" :notice="notice" @open="openArrived" />
         <button v-if="collections.shown !== null" type="button" class="back link" data-testid="all-documents" @click="collections.shown = null">← {{ t('All documents') }}</button>
-        <h1>{{ collections.shown ?? (showsAll ? placeLabel : words.headline) }}</h1>
-        <p class="sub">
+        <h1>{{ collections.shown ?? (shownPlace || showsAll ? shownLabel : words.headline) }}</h1>
+        <p v-if="shownPlace" class="sub" data-testid="shown-place">
+          {{ placeWords(shownPlace) }}<template v-if="shownPlace.address"> · {{ shownPlace.address }}</template>
+        </p>
+        <p v-else class="sub">
           {{ collections.shown !== null ? t('The documents you put into this collection, on any place.') : showsAll ? t('Tables, texts and slides on this place, and the documents you opened before.') : words.sub }}
         </p>
 
         <div class="tools">
           <label class="search">
             <span class="sr-only">{{ t('Search') }}</span>
-            <input ref="searchField" v-model="query" type="search" name="search" :placeholder="t('Search Mine and {place}', { place: placeLabel })" >
+            <input ref="searchField" v-model="query" type="search" name="search" :placeholder="t('Search Mine and {place}', { place: shownLabel })" >
             <kbd>Ctrl+F</kbd>
           </label>
           <button class="btn" type="button" :disabled="form.busy" @click="chooseFile">{{ t('Open a File…') }}</button>
@@ -429,6 +447,7 @@ function openExisting() {
               :list-error="listError"
               :origin="origin"
               :place-label="placeLabel"
+              :on-both="shownPlace?.documents ?? null"
               :place-tags="placeTags"
               :apps="apps"
               :is-suite="isSuite"

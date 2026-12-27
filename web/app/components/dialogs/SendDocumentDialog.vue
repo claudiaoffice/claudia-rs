@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import { isIpv6, nameOf, useThisDevice, type SendRefusal, type SendTo } from '~/lib/this-device'
 import Modal from '~/components/ui/Modal.vue'
+import PlaceDialog from '~/components/start/PlaceDialog.vue'
 
 const props = defineProps<{
   /** The document's id, what it is called, and its app. */
@@ -22,7 +23,7 @@ const { told, inDialog, send, act } = useThisDevice()
 const ANOTHER = ''
 const places = computed(() => told.value?.places ?? [])
 /** The place chosen, by its id, or another device. */
-const to = ref((places.value.find((place) => place.online) ?? places.value[0])?.id ?? ANOTHER)
+const to = ref((places.value.find((place) => place.state === 'online') ?? places.value[0])?.id ?? ANOTHER)
 const address = ref('')
 const refusal = ref<SendRefusal | null>(null)
 const busy = ref(false)
@@ -45,6 +46,10 @@ const kind = computed(() => {
   return words[props.app]()
 })
 
+/** The place the document was sent to, if it was one, and the window that changes its address. */
+const sentTo = computed(() => places.value.find((place) => place.id === to.value) ?? null)
+const changing = ref(false)
+
 /** Why nothing was offered, or nobody answered: the sentence, and what to do about it. */
 const problem = computed(() => {
   const where = shown.value?.to_address ?? address.value
@@ -59,6 +64,15 @@ const problem = computed(() => {
   if (refusal.value) return { title: t('The document could not be sent.'), more: t('Close this window and try again.') }
   if (state.value === 'own_device') return { title: t('That is the address of this device.'), more: t('Ask the other person for the address on their front page.') }
   if (state.value === 'busy') return { title: t('{device} can’t be asked right now.', { device: shown.value?.to || where }), more: t('Too many questions wait for an answer there. Try again later.') }
+  if (state.value === 'other_device') {
+    const other = sentTo.value?.other
+    return {
+      title: t('This isn’t the “{place}” you know.', { place: shown.value?.to ?? '' }),
+      more: other
+        ? t('A different device, “{device}”, answers at {address}. The document was not sent. Ask the other person for the address of theirs.', { device: other.name, address: other.address })
+        : t('A different device answers there. The document was not sent. Ask the other person for the address of theirs.'),
+    }
+  }
   if (state.value !== 'not_reached') return null
   return {
     title: where ? t('No claudia can be reached at {address}.', { address: where }) : t('{device} can’t be reached.', { device: shown.value?.to ?? '' }),
@@ -120,6 +134,12 @@ function again() {
   void offerTo(place ? { place: place.id } : { address: before.to_address ?? '' })
 }
 
+/** The address may be another now: the form asks again. */
+function closeChanging() {
+  changing.value = false
+  startAnew()
+}
+
 function takeBack() {
   void act(offer.value, 'take-back')
   emit('close')
@@ -145,7 +165,7 @@ function takeBack() {
         <label v-for="place in places" :key="place.id" class="place" :class="{ on: to === place.id }">
           <input v-model="to" type="radio" name="to" :value="place.id" :autofocus="to === place.id" >
           <span class="words"><span class="name">{{ place.name }}</span><span v-if="place.address" class="muted small">{{ place.address }}</span></span>
-          <span class="muted small online"><span class="dot" :class="{ on: place.online }" aria-hidden="true" />{{ place.online ? t('online') : t('not online') }}</span>
+          <span class="muted small online"><span class="dot" :class="{ on: place.state === 'online' }" aria-hidden="true" />{{ place.state === 'online' ? t('online') : t('not online') }}</span>
         </label>
         <label class="place" :class="{ on: byAddress }">
           <input v-model="to" type="radio" name="to" :value="ANOTHER" >
@@ -163,7 +183,8 @@ function takeBack() {
         <div v-if="problem" class="box bad" data-testid="send-problem"><p><strong>{{ problem.title }}</strong><br >{{ problem.more }}</p></div>
       </div>
       <div class="buttons">
-        <button class="btn primary" type="submit" :disabled="busy || (byAddress && !address.trim())">{{ problem ? t('Try again') : t('Send') }}</button>
+        <button v-if="state === 'other_device' && sentTo" class="btn primary" type="button" @click="changing = true">{{ t('Change the address…') }}</button>
+        <button v-else class="btn primary" type="submit" :disabled="busy || (byAddress && !address.trim())">{{ problem ? t('Try again') : t('Send') }}</button>
         <button class="btn" type="button" @click="emit('close')">{{ t('Cancel') }}</button>
       </div>
     </form>
@@ -187,6 +208,7 @@ function takeBack() {
         <p><strong>{{ t('{device} has declined “{document}”.', { device: shown.to, document: title }) }}</strong><br >{{ t('Nothing was sent.') }}</p>
       </div>
     </div>
+    <PlaceDialog v-if="changing && sentTo" :place="sentTo" @close="closeChanging" @removed="closeChanging" />
     <div v-if="!asks" class="buttons">
       <button ref="first" class="btn primary" type="button" @click="emit('close')">{{ state === 'accepted' ? t('Done') : t('Close') }}</button>
       <button v-if="waits" class="btn" type="button" @click="takeBack">{{ t('Don’t send') }}</button>

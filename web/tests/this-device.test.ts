@@ -4,14 +4,18 @@ import { describe, expect, it, vi } from 'vitest'
 import { createSSRApp, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import SendDocumentDialog from '~/components/dialogs/SendDocumentDialog.vue'
+import DeviceNameDialog from '~/components/start/DeviceNameDialog.vue'
+import OtherPlaces from '~/components/start/OtherPlaces.vue'
+import PlaceDialog from '~/components/start/PlaceDialog.vue'
 import ThisPlace from '~/components/start/ThisPlace.vue'
 import OfferNotices from '~/components/ui/OfferNotices.vue'
 import TransText from '~/components/ui/TransText.vue'
-import { fileWords, isIpv6, receivedToTell, sentToTell, sizeWords, useDeviceAt, type DeviceTold, type ReceivedOffer, type SentOffer } from '~/lib/this-device'
+import { fileWords, isIpv6, placeWords, receivedToTell, sentToTell, sizeWords, useDeviceAt, type DeviceTold, type Place, type ReceivedOffer, type SentOffer } from '~/lib/this-device'
 
 const thesis = { name: 'Thesis', app: 'composes', size: 240_000 } as const
 const asked: ReceivedOffer = { offer: '7f3a', from: 'Ana’s laptop', from_address: '192.168.1.10', from_a_place: false, file: thesis, state: 'asked', document: null }
 const sent: SentOffer = { offer: '9b1c', document: 'd-1', to: 'Ben’s laptop', to_address: '192.168.1.23', file: thesis, state: 'waiting' }
+const bens: Place = { id: 'b-1', name: 'Ben’s laptop', address: '192.168.1.23', state: 'online', other: null, documents: ['d-1'] }
 const told = (more: Partial<DeviceTold> = {}): DeviceTold => ({
   device: { name: 'Ben’s laptop', address: '192.168.1.23', reach: 'reachable' },
   places: [],
@@ -23,7 +27,7 @@ const told = (more: Partial<DeviceTold> = {}): DeviceTold => ({
 const now = ref<DeviceTold | null>(null)
 vi.mock('~/lib/this-device', async (original) => ({
   ...(await original<typeof import('~/lib/this-device')>()),
-  useThisDevice: () => ({ told: now, inDialog: new Set<string>(), act: vi.fn(), send: vi.fn() }),
+  useThisDevice: () => ({ told: now, inDialog: new Set<string>(), act: vi.fn(), send: vi.fn(), renameDevice: vi.fn(), changePlace: vi.fn(), connect: vi.fn(), removePlace: vi.fn() }),
 }))
 
 /** What a component shows while the device tells `says`, without its markup. */
@@ -32,6 +36,9 @@ async function drawn(component: Parameters<typeof createSSRApp>[0], says: Device
   const app = createSSRApp(component, props)
   app.component('TransText', TransText)
   app.component('AppIcon', { template: '<i />' })
+  app.component('PencilIcon', { template: '<i />' })
+  app.component('PlaceDialog', PlaceDialog)
+  app.component('DeviceNameDialog', DeviceNameDialog)
   const html = await renderToString(app)
   return html.replace(/<!--.*?-->/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 }
@@ -87,6 +94,53 @@ describe('following the device', () => {
   })
 })
 
+describe('what the person does with places', () => {
+  const answers = (body: unknown, status: number) => scripted(() => Promise.resolve(Response.json(body, { status })))
+
+  it('changes a place, and says why its address was not changed', async () => {
+    const done = scripted()
+    expect(await done.device.changePlace('b-1', { name: 'Ben at home', address: null })).toEqual({ done: true })
+    const [url, request] = done.fetch.mock.calls[0]!
+    expect(url).toBe('http://127.0.0.1:8765/api/device/places/b-1')
+    expect(request!.body).toBe('{"name":"Ben at home","address":null}')
+    const other = answers({ error: 'other_device', device: 'Office PC' }, 409)
+    expect(await other.device.changePlace('b-1', { name: '', address: '192.168.1.75' })).toEqual({ refused: 'other_device', device: 'Office PC' })
+    expect(await answers({ error: 'odd' }, 500).device.changePlace('b-1', { name: '', address: null })).toEqual({ refused: 'unreachable' })
+    const gone = scripted(() => Promise.reject(new TypeError('gone')))
+    expect(await gone.device.changePlace('b-1', { name: '', address: null })).toEqual({ refused: 'unreachable' })
+  })
+
+  it('connects and removes a place, and renames this device', async () => {
+    const done = scripted()
+    await done.device.connect('b-1')
+    expect(await done.device.removePlace('b-1')).toBe(true)
+    expect(await done.device.renameDevice('Ana’s desktop')).toBe(true)
+    expect(done.fetch.mock.calls.map(([url]) => url)).toEqual(['places/b-1/connect', 'places/b-1/remove', 'name'].map((path) => `http://127.0.0.1:8765/api/device/${path}`))
+    expect(await answers({ error: 'no_place' }, 404).device.removePlace('b-1')).toBe(true) // gone in another window
+    const gone = scripted(() => Promise.reject(new TypeError('gone')))
+    expect([await gone.device.removePlace('b-1'), await gone.device.renameDevice('x')]).toEqual([false, false])
+  })
+})
+
+describe('the other places', () => {
+  const shows = (more: Partial<Place>) => drawn(OtherPlaces, told({ places: [{ ...bens, ...more }] }), { shown: null })
+
+  it('says in words how each is, and offers Connect while it can be dialled', async () => {
+    expect(await drawn(OtherPlaces, told(), { shown: null })).toBe('')
+    expect(await shows({})).toBe('Other places Ben’s laptop online')
+    expect(await shows({ state: 'offline' })).toBe('Other places Ben’s laptop not online Connect')
+    expect(await shows({ state: 'offline', address: null })).toBe('Other places Ben’s laptop not online')
+    expect(await shows({ state: 'connecting' })).toBe('Other places Ben’s laptop connecting…')
+    expect(await shows({ state: 'not_reached' })).toBe('Other places Ben’s laptop not reached Connect')
+  })
+
+  it('[must not break: E18.14] says that a different device answers, and claims no more than that no document goes there', async () => {
+    const other = { name: 'Office PC', address: '192.168.1.23' }
+    expect(await shows({ state: 'other_device', other })).toBe('Other places Ben’s laptop a different device answers Connect “Office PC” answers at 192.168.1.23. No document is sent to it. Change the address…')
+    expect(placeWords({ ...bens, state: 'other_device', other })).toBe('a different device answers')
+  })
+})
+
 describe('what is told', () => {
   it('says a size as people do', () => {
     expect([3, 240_000, 1_250_000].map(sizeWords)).toEqual(['1 KB', '240 KB', '1.3 MB'])
@@ -139,7 +193,7 @@ describe('the notices', () => {
 
 describe('this place', () => {
   it('shows the address to tell somebody, or why there is none', async () => {
-    expect(await drawn(ThisPlace, told())).toBe('This place Ben’s laptop 192.168.1.23 Copy Tell this address to someone who wants to send you a document.')
+    expect(await drawn(ThisPlace, told(), { shown: true })).toBe('This place Ben’s laptop 192.168.1.23 Copy Tell this address to someone who wants to send you a document.')
     const without = (reach: DeviceTold['device']['reach']) => drawn(ThisPlace, told({ device: { name: 'Ben’s laptop', address: null, reach } }))
     expect(await without('no_network')).toContain('no network Other devices can’t reach this one right now.')
     expect(await without('turned_off')).toContain('not reachable Other devices can’t reach this one: the settings file')
@@ -161,8 +215,8 @@ describe('Send Document…', () => {
 
   it('offers the places known first', async () => {
     const places = [
-      { id: '01', name: 'Ben’s laptop', address: '192.168.1.23', online: true },
-      { id: '02', name: 'Studio PC', address: null, online: false },
+      bens,
+      { ...bens, id: 'b-2', name: 'Studio PC', address: null, state: 'offline' as const },
     ]
     expect(await drawn(SendDocumentDialog, told({ places }), props)).toMatch(/Ben’s laptop 192\.168\.1\.23 online Studio PC not online Another device by its address/)
   })

@@ -1,4 +1,5 @@
-// The servers of the start page's sidebar (CODE-39): which places there are, connecting to another one, renaming one.
+// The servers of protocol 3 the start page still knows (CODE-39): what this one is called, and going to another one for a
+// document of Mine. The places of a claudia device are its own (`this-device.ts`); this goes with protocol 3 (Taiga #1138).
 //
 // In a plain browser the places are this browser's own bookmarks (`localStorage`, per origin), and going to another
 // one is a full navigation there, never an in-page fetch to another origin (the page and its socket share one origin,
@@ -7,8 +8,7 @@
 // person's browser.
 
 import { computed, ref, watch, type Ref } from 'vue'
-import { translate as t } from './i18n'
-import { list, normalizeServerInput, rename as renameBookmark, upsert, withBookmark, withRenamed, adminUrl, type Bookmark } from './server-bookmarks'
+import { list, upsert, withBookmark, type Bookmark } from './server-bookmarks'
 import type { ShellBridge } from './shell-bridge'
 import type { Store } from './storage'
 
@@ -21,8 +21,6 @@ export interface ServerListOptions {
   shell: Ref<ServerShell | null>
   /** Is this page in a native shell at all (whether or not its bridge is there yet)? */
   inShell: boolean
-  /** This page's protocol, for an address typed without one. */
-  protocol: string
   /** Leave this page for `url`. */
   navigate: (url: string) => void
   /** Where a browser keeps its bookmarks; the browser's own storage when not given. */
@@ -38,7 +36,7 @@ export function hostOf(origin: string): string {
   }
 }
 
-export function useServerList({ origin, shell, inShell, protocol, navigate, storage }: ServerListOptions) {
+export function useServerList({ origin, shell, inShell, navigate, storage }: ServerListOptions) {
   const stored = ref<Bookmark[]>(list(storage))
   const viaShell = computed(() => shell.value?.hasServerList === true)
   const bookmarks = computed<Bookmark[]>(() => (viaShell.value ? (shell.value?.servers ?? []) : stored.value))
@@ -95,41 +93,6 @@ export function useServerList({ origin, shell, inShell, protocol, navigate, stor
     else navigate(page)
   }
 
-  function switchTo(bookmark: Bookmark) {
-    if (bookmark.origin !== origin.value) openOn(bookmark.origin, `${bookmark.origin}/`)
-  }
-
-  /** That server's settings pages — reachable from here even for a server nobody has opened a document on yet. */
-  function manage(bookmark: Bookmark) {
-    navigate(adminUrl(bookmark.origin))
-  }
-
-  /** A person's own name for a bookmark: in the shell's list, or in this browser's. */
-  function rename(bookmark: string, label: string) {
-    if (viaShell.value) shell.value?.sendServers(withRenamed(bookmarks.value, bookmark, label))
-    else stored.value = renameBookmark(bookmark, label, storage)
-  }
-
-  /** "+ Connect to a server…" is opened again: what went wrong last time is no longer said. */
-  function startConnect() {
-    connectError.value = ''
-  }
-
-  /** Go to an address typed by hand. In a shell it goes to the shell as typed (it knows what a bare host means and
-   * which addresses it accepts); in a browser it is a full navigation to it, which lands back on this page at that
-   * server's own origin and bookmarks it there. */
-  function goToTyped(address: string) {
-    if (shell.value?.canConnect) {
-      const typed = address.trim()
-      if (typed) connectInShell(typed)
-      else connectError.value = t('Type a server address.')
-      return
-    }
-    const target = normalizeServerInput(address, protocol)
-    if (target) navigate(`${target}/`)
-    else connectError.value = t('Type a server address.')
-  }
-
   return {
     bookmarks,
     viaShell,
@@ -141,11 +104,6 @@ export function useServerList({ origin, shell, inShell, protocol, navigate, stor
     connectInShell,
     connectFailed,
     openOn,
-    switchTo,
-    manage,
-    rename,
-    startConnect,
-    goToTyped,
   }
 }
 
