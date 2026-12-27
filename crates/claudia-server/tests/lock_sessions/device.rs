@@ -79,7 +79,7 @@ impl Device {
         assert!(self.host.is_none(), "the device was stopped or killed");
         let folder = document_folder(self.scratch.path()).unwrap();
         let settings = settings(&self.scratch);
-        let (host, output) = DocumentHost::open(folder, &settings, self.time(), |folder| {
+        let (host, output) = crate::signed_in::open_host("Ana", folder, &settings, self.time(), |folder| {
             Ok(open(folder.file(), folder.session()))
         })
         .unwrap();
@@ -91,7 +91,7 @@ impl Device {
     pub(crate) fn saved_session(&self) -> Option<Vec<u8>> {
         assert!(self.host.is_none(), "the device was stopped or killed");
         let folder = document_folder(self.scratch.path()).unwrap();
-        open(folder.file(), folder.session()).session().unwrap()
+        anas_store(&folder).session().unwrap()
     }
 
     /// The document's file, which a person may copy, and put back later.
@@ -104,7 +104,7 @@ impl Device {
     pub(crate) fn save_session(&self, sealed: &[u8]) {
         assert!(self.host.is_none(), "the device was stopped or killed");
         let folder = document_folder(self.scratch.path()).unwrap();
-        open(folder.file(), folder.session()).save_session(sealed).unwrap();
+        anas_store(&folder).save_session(sealed).unwrap();
     }
 
     /// The id of the running opening.
@@ -128,7 +128,7 @@ impl Device {
     /// A window attached now, and the text it is shown.
     pub(crate) fn attach_shown(&mut self) -> (WindowId, ShownText) {
         let now = self.time();
-        let (attached, output) = self.host().attach(now);
+        let (attached, output) = self.host().attach(now).unwrap();
         assert_eq!(output, HostOutput::default(), "attaching changes nothing");
         (attached.window, attached.welcome.text)
     }
@@ -136,7 +136,7 @@ impl Device {
     /// A window attached now, and its welcome.
     pub(crate) fn attach_welcome(&mut self) -> (WindowId, Welcome) {
         let now = self.time();
-        let (attached, output) = self.host().attach(now);
+        let (attached, output) = self.host().attach(now).unwrap();
         assert_eq!(output, HostOutput::default(), "attaching changes nothing");
         (attached.window, attached.welcome)
     }
@@ -310,8 +310,8 @@ impl Device {
     /// text, as [`Device::ben_text`] gives it.
     pub(crate) fn recovered_text(&self) -> String {
         let folder = document_folder(self.scratch.path()).unwrap();
-        let crashed = folder.not_closed_cleanly().to_vec();
-        let mut replica = Replica::open(folder.opening(), open(folder.file(), folder.session()), &AllowAll).unwrap();
+        let crashed = folder.not_closed_cleanly();
+        let mut replica = Replica::open(folder.opening(), anas_store(&folder), &AllowAll).unwrap();
         replica.recover(&crashed, self.now, &AllowAll).unwrap();
         let text = replica
             .content()
@@ -320,19 +320,17 @@ impl Device {
         text.replace(PARAGRAPH_BREAK, "¶").trim_start_matches('¶').to_owned()
     }
 
-    /// The list of the openings not closed cleanly and the saved session go, while the device is stopped or killed.
+    /// That the last opening crashed is no longer known, and the saved session goes, while the device is stopped or killed.
     pub(crate) fn forget_the_crash(&self) {
-        let session = document_folder(self.scratch.path()).unwrap().session();
-        std::fs::remove_file(session.with_file_name("openings.toml")).unwrap();
-        std::fs::remove_file(session).unwrap();
+        let mut folder = document_folder(self.scratch.path()).unwrap();
+        let crashed = folder.not_closed_cleanly();
+        folder.close_openings(&crashed).unwrap();
+        anas_store(&folder).clear_session().unwrap();
     }
 
     /// The openings of the document not closed cleanly.
     pub(crate) fn not_closed_cleanly(&self) -> Vec<OpeningId> {
-        document_folder(self.scratch.path())
-            .unwrap()
-            .not_closed_cleanly()
-            .to_vec()
+        document_folder(self.scratch.path()).unwrap().not_closed_cleanly()
     }
 }
 
@@ -400,6 +398,13 @@ fn document(paragraphs: &[&str]) -> Replica {
 /// The document's folder in `scratch`, and its file beside it, opened for a new opening.
 pub(super) fn document_folder(scratch: &std::path::Path) -> Result<DocumentFolder, Error> {
     DocumentFolder::open(scratch.join("document"), scratch.join("Letter.claudia"))
+}
+
+/// The store of the document in `folder`, for Ana, whose device it is.
+fn anas_store(folder: &DocumentFolder) -> JsonLinesStore {
+    let mut store = open(folder.file(), folder.session());
+    store.use_session_of(crate::signed_in::author_called("Ana")).unwrap();
+    store
 }
 
 fn open(file: PathBuf, session: PathBuf) -> JsonLinesStore {

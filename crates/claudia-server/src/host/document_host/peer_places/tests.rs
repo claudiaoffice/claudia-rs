@@ -21,13 +21,14 @@ impl Scratch {
         Self(path)
     }
 
-    /// Ana's document host, its author named Ana, opened at second 0.
+    /// Ana's document host, opened at second 0.
     fn host(&self) -> DocumentHost<MemoryStore> {
         let folder = DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap();
-        let settings: Settings = toml::from_str("author_name = \"Ana\"").unwrap();
-        DocumentHost::open(folder, &settings, at(0), |_| Ok(MemoryStore::default()))
-            .unwrap()
-            .0
+        crate::signed_in::open_host("Ana", folder, &Settings::default(), at(0), |_| {
+            Ok(MemoryStore::default())
+        })
+        .unwrap()
+        .0
     }
 }
 
@@ -153,7 +154,7 @@ fn presence_body(place: &PeerPlace) -> PresenceBody {
 fn a_windows_caret_goes_to_the_connections_in_the_authors_presence_numbered_anew_at_each_change() {
     let scratch = Scratch::new("own");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (ben, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
     let first = host.subscribe_places(ben, at(0));
     assert_eq!(first.len(), 1, "the author is present");
@@ -215,7 +216,7 @@ fn the_authors_presence_is_sent_again_every_2_seconds_while_a_connection_is_subs
 fn anothers_presence_is_shown_with_their_name_and_passed_on_to_the_other_connections_only_when_it_is_news() {
     let scratch = Scratch::new("people");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     let output = host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(0));
     assert_eq!(people(&output, window.window), [vec![bens_place()]]);
@@ -253,7 +254,7 @@ fn a_device_just_subscribed_is_given_every_presence_known_and_the_authors_own() 
 fn anothers_presence_is_forgotten_5_seconds_after_it_last_came() {
     let scratch = Scratch::new("forgotten");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     host.peer_place(came_on, &bens_presence(1, PresenceBranch::Main), at(0));
     host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(3));
@@ -270,7 +271,7 @@ fn anothers_presence_is_forgotten_5_seconds_after_it_last_came() {
 fn must_not_break_anothers_presence_goes_at_once_when_every_connection_it_came_on_closed() {
     let scratch = Scratch::new("closed");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (first, second) = (connection(&mut host), connection(&mut host));
     host.peer_place(first, &bens_presence(1, PresenceBranch::Main), at(0));
     host.peer_place(second, &bens_presence(1, PresenceBranch::Main), at(0));
@@ -287,7 +288,7 @@ fn must_not_break_anothers_presence_goes_at_once_when_every_connection_it_came_o
 fn presence_on_another_branch_or_naming_a_character_not_here_is_not_shown() {
     let scratch = Scratch::new("branch");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     let offline = host.peer_place(
         came_on,
@@ -319,7 +320,7 @@ fn presence_on_another_branch_or_naming_a_character_not_here_is_not_shown() {
 fn presence_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of_another_format_is_passed_on_only() {
     let scratch = Scratch::new("bodies");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     let own = PeerPlace::Presence {
         opening: host.folder.opening(),
@@ -363,7 +364,7 @@ fn presence_of_more_than_256_openings_is_not_kept() {
 fn anothers_preview_is_shown_named_by_its_claim_and_typed_by_the_author_their_presence_names() {
     let scratch = Scratch::new("preview");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     host.peer_place(came_on, &bens_presence(1, PresenceBranch::Main), at(0));
     let output = host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
@@ -390,7 +391,7 @@ fn anothers_preview_is_shown_named_by_its_claim_and_typed_by_the_author_their_pr
 fn a_preview_whose_claim_is_not_here_stays_the_longest_session_time_also_when_its_connection_closes() {
     let scratch = Scratch::new("preview-kept");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
     assert_eq!(previews(&host.forget_places_of(came_on, at(1)), window.window), None);
@@ -465,7 +466,7 @@ fn held(output: &HostOutput, window: WindowId) -> Vec<Vec<crate::host::HeldWords
 fn the_words_another_device_holds_are_shown_held_by_its_author_as_its_preview_places_them_until_the_longest_time() {
     let scratch = Scratch::new("held");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     let claim = bens_claim_taken_in(&mut host, 10);
     host.peer_place(came_on, &bens_presence(1, PresenceBranch::Main), at(10));
@@ -494,7 +495,7 @@ fn the_words_another_device_holds_are_shown_held_by_its_author_as_its_preview_pl
         Vec::<Vec<_>>::new(),
         "shown already from the text, where the preview places them too"
     );
-    assert_eq!(host.attach(at(10)).0.welcome.held, [bens_words]);
+    assert_eq!(host.attach(at(10)).unwrap().0.welcome.held, [bens_words]);
     let longest = host.replica.lock_times().longest;
     assert_eq!(host.deadline().map(|due| due.wall_seconds), Some(10 + PRESENCE_RESENT));
     host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(longest + 9));
@@ -506,7 +507,7 @@ fn the_words_another_device_holds_are_shown_held_by_its_author_as_its_preview_pl
 fn a_preview_that_names_characters_not_here_is_shown_once_they_come() {
     let scratch = Scratch::new("preview-not-here");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     let preview = PeerPlace::Preview {
         claim: bens_claim(9),
@@ -524,7 +525,7 @@ fn a_preview_that_names_characters_not_here_is_shown_once_they_come() {
         None
     );
     bens_claim_taken_in(&mut host, 1);
-    let (later, _) = host.attach(at(1));
+    let (later, _) = host.attach(at(1)).unwrap();
     let shown = &later.welcome.previews;
     assert_eq!(
         shown.iter().map(|preview| preview.text.as_str()).collect::<Vec<_>>(),
@@ -559,7 +560,7 @@ fn a_device_just_subscribed_is_given_every_preview_known() {
 fn a_preview_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of_another_format_is_passed_on_only() {
     let scratch = Scratch::new("preview-bodies");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     let own = PeerPlace::Preview {
         claim: Dot {
@@ -590,7 +591,7 @@ fn a_preview_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of
 fn a_preview_goes_when_its_claim_ends_and_one_of_a_claim_ended_is_not_kept() {
     let scratch = Scratch::new("preview-ended");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     let (mut ben, claim) = bens_replica_with_claim(&mut host, 1, 1);
     let preview = |number| PeerPlace::Preview {
@@ -608,7 +609,7 @@ fn a_preview_goes_when_its_claim_ends_and_one_of_a_claim_ended_is_not_kept() {
     let release = ben.release(AuthorId(20), 2, claim.id).unwrap().clone();
     host.receive_lock(&release, at(2));
     assert_eq!(previews(&host.tick(at(2)), window.window), None, "gone already");
-    let (later, _) = host.attach(at(2));
+    let (later, _) = host.attach(at(2)).unwrap();
     assert_eq!(later.welcome.previews, []);
     assert_eq!(sent_to(&host.peer_place(came_on, &preview(2), at(2)), other), []);
 }
@@ -618,7 +619,7 @@ fn the_authors_presence_names_a_windows_caret_and_selection_by_the_characters_th
     let scratch = Scratch::new("own-real");
     let mut host = scratch.host();
     bens_claim_taken_in(&mut host, 0);
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let ben = connection(&mut host);
     host.look(window.window, Some(WindowCharId::Real(bens_claim(2))), at(0));
     let selected = host.select(
@@ -727,7 +728,7 @@ fn a_caret_on_a_character_here_is_shown_and_a_selection_one_of_whose_ends_is_not
     let scratch = Scratch::new("caret-here");
     let mut host = scratch.host();
     bens_claim_taken_in(&mut host, 0);
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     let body = PresenceBody {
         author: AuthorId(20),
@@ -759,7 +760,7 @@ fn a_caret_on_a_character_here_is_shown_and_a_selection_one_of_whose_ends_is_not
 fn a_newer_preview_takes_the_place_of_the_one_before() {
     let scratch = Scratch::new("preview-newer");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     host.peer_place(came_on, &bens_preview(3, 1, "re"), at(0));
     let output = host.peer_place(came_on, &bens_preview(3, 2, "red"), at(0));
@@ -775,7 +776,7 @@ fn a_newer_preview_takes_the_place_of_the_one_before() {
 /// words it is shown.
 fn shown_to_a_new_window(host: &mut DocumentHost<MemoryStore>, now: u64) -> (Vec<String>, usize) {
     host.tick(at(now));
-    let (window, _) = host.attach(at(now));
+    let (window, _) = host.attach(at(now)).unwrap();
     let texts = window
         .welcome
         .previews
@@ -837,7 +838,7 @@ fn what_the_author_types_goes_to_the_connections_as_the_preview_of_their_claim_e
     let (mut ben, claim) = bens_replica_with_claim(&mut host, 0, 0);
     let release = ben.release(AuthorId(20), 0, claim.id).unwrap().clone();
     host.receive_lock(&release, at(0));
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let ben = connection(&mut host);
     let own_opening = host.folder.opening();
     let mut typed = |text: &str, token: &str| {
@@ -924,7 +925,7 @@ fn bens_presence_with_windows(number: u64, windows: &[u64]) -> PeerPlace {
 fn a_window_of_another_device_joins_who_is_here_with_its_authors_name_and_colour_and_leaves_when_it_goes() {
     let scratch = Scratch::new("joined");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     let first = FIRST_PEER_WINDOW_ID;
     assert_eq!(
@@ -939,7 +940,7 @@ fn a_window_of_another_device_joins_who_is_here_with_its_authors_name_and_colour
             WindowEvent::Joined(ben_listed(first + 1))
         ]
     );
-    let (later, _) = host.attach(at(0));
+    let (later, _) = host.attach(at(0)).unwrap();
     assert_eq!(later.welcome.peers, [ben_listed(first), ben_listed(first + 1)]);
     let closed = host.peer_place(came_on, &bens_presence_with_windows(2, &[4, 7]), at(1));
     assert_eq!(
@@ -965,7 +966,7 @@ fn a_window_of_another_device_joins_who_is_here_with_its_authors_name_and_colour
 fn a_window_of_another_device_on_another_branch_is_not_listed_and_its_numbers_go_with_its_connection() {
     let scratch = Scratch::new("joined-branch");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     let offline = host.peer_place(
         came_on,
@@ -973,7 +974,7 @@ fn a_window_of_another_device_on_another_branch_is_not_listed_and_its_numbers_go
         at(0),
     );
     assert_eq!(joins_and_leaves(&offline, window.window), []);
-    let (later, _) = host.attach(at(0));
+    let (later, _) = host.attach(at(0)).unwrap();
     assert_eq!(later.welcome.peers, []);
     assert_eq!(host.places.window_ids.len(), 1);
     host.forget_places_of(came_on, at(0));
@@ -984,7 +985,7 @@ fn a_window_of_another_device_on_another_branch_is_not_listed_and_its_numbers_go
 fn the_words_another_device_holds_are_shown_from_the_text_while_its_preview_is_not_here_until_the_longest_time() {
     let scratch = Scratch::new("held-no-preview");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(0));
+    let (window, _) = host.attach(at(0)).unwrap();
     let (mut ben, claim) = bens_replica_with_claim(&mut host, 0, 0);
     let unnamed = crate::host::HeldWords {
         holder: crate::host::HeldBy::OtherDevice {
@@ -995,7 +996,7 @@ fn the_words_another_device_holds_are_shown_from_the_text_while_its_preview_is_n
         stretch: Some((bens_claim(2), bens_claim(4))),
     };
     assert_eq!(shown_to_a_new_window(&mut host, 0), (vec![], 1));
-    assert_eq!(host.attach(at(0)).0.welcome.held, [unnamed]);
+    assert_eq!(host.attach(at(0)).unwrap().0.welcome.held, [unnamed]);
     let longest = host.replica.lock_times().longest;
     assert_eq!(host.deadline(), Some(at(longest)), "the claim's longest time");
     assert_eq!(held(&host.tick(at(longest - 1)), window.window), Vec::<Vec<_>>::new());
@@ -1084,7 +1085,7 @@ fn held_words_follow_the_preview_when_its_characters_are_here_and_the_text_when_
         .encode(),
     };
     let placed = |host: &mut DocumentHost<MemoryStore>| {
-        let held = host.attach(at(0)).0.welcome.held;
+        let held = host.attach(at(0)).unwrap().0.welcome.held;
         held.iter()
             .map(|words| (words.after, words.stretch))
             .collect::<Vec<_>>()
@@ -1137,6 +1138,7 @@ fn the_windows_of_two_devices_keep_their_numbers_as_each_ones_presence_comes() {
     host.peer_place(came_on, &carls, at(0));
     let ids: Vec<(String, u32)> = host
         .attach(at(0))
+        .unwrap()
         .0
         .welcome
         .peers
@@ -1156,7 +1158,7 @@ fn the_windows_of_two_devices_keep_their_numbers_as_each_ones_presence_comes() {
 fn the_authors_presence_is_sent_again_at_once_when_the_clock_was_set_back() {
     let scratch = Scratch::new("clock-back");
     let mut host = scratch.host();
-    let (window, _) = host.attach(at(100));
+    let (window, _) = host.attach(at(100)).unwrap();
     let ben = connection(&mut host);
     host.look(window.window, None, at(100));
     assert_eq!(sent_to(&host.tick(at(101)), ben), [], "not due yet");

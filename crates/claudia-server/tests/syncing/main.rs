@@ -8,6 +8,8 @@ mod claudia_file;
 mod common;
 #[path = "../devices/mod.rs"]
 mod devices;
+#[path = "../signed_in/mod.rs"]
+mod signed_in;
 
 mod apart;
 mod first_replica;

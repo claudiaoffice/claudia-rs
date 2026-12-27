@@ -1,13 +1,12 @@
-//! How every test creates a document without a window (E18.14): by its creator's name and, once Taiga #1215 checks one,
-//! a password, which then goes in here alone.
+//! How every test creates a document without a window (E18.14): by its creator's name and a password.
 
-use claudia_server::host::NewDocumentNames;
+use claudia_server::documents::DocumentToCreate;
 
-/// What creates a document called `document`, by the user `creator`; empty for one who gave no name, who is called as the
-/// settings say (D3098).
-pub(crate) fn new_document(creator: &str, document: &str) -> NewDocumentNames {
-    NewDocumentNames {
-        document: document.to_owned(),
-        author: creator.to_owned(),
+/// What creates a document called `document`, by the user `creator`.
+pub(crate) fn new_document(creator: &str, document: &str) -> DocumentToCreate {
+    DocumentToCreate {
+        name: document.to_owned(),
+        user: creator.to_owned(),
+        password: "Thesis-2027".to_owned(),
     }
 }

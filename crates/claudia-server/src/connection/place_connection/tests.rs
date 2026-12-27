@@ -223,8 +223,8 @@ async fn a_place_is_told_again_when_the_documents_here_change() {
     let mut other = Other::dials(&this).await;
     other.hears().await;
     other.hears().await;
-    let names = crate::host::NewDocumentNames::default();
-    let created = this.documents.create(names).await.unwrap().document();
+    let wanted = crate::new_document::new_document("Ana", "");
+    let created = this.documents.create(wanted).await.unwrap().document();
     let Message::Tags(tags) = other.hears().await else {
         panic!("the tags again");
     };

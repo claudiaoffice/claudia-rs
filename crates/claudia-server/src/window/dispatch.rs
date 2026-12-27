@@ -20,6 +20,7 @@ pub(super) fn error(code: ErrorCode, message: impl Into<String>) -> ProtocolErro
         message: message.into(),
         held_by: None,
         own_window: None,
+        signed_in: None,
         retry_after: None,
     }
 }
@@ -61,6 +62,7 @@ async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &st
         "snapshot" => methods::snapshot(socket, window).await?,
         "log" => methods::log(socket, window, params).await?,
         "branches" => methods::branches(socket, window).await?,
+        "roster" => methods::roster(socket, window).await?,
         other => Err(refusal(other)),
     };
     let frame = match answer {

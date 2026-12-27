@@ -10,7 +10,6 @@ fn nothing_must_be_given() {
     let line = CommandLine::try_parse_from(["claudia"]).unwrap();
     assert_eq!(line.data, None);
     assert_eq!(line.port, 8765);
-    assert_eq!(line.author_name, None);
     assert_eq!(line.listen, None);
     assert_eq!(line.web, None);
     assert!(!line.debug);
@@ -24,8 +23,6 @@ fn every_option_is_read() {
         "here",
         "--port",
         "9000",
-        "--author-name",
-        "Ann",
         "--listen",
         "0.0.0.0:9001",
         "--web",
@@ -36,7 +33,6 @@ fn every_option_is_read() {
     assert_eq!(line.data, Some(PathBuf::from("here")));
     assert_eq!(line.listen, "0.0.0.0:9001".parse().ok());
     assert_eq!(line.port, 9000);
-    assert_eq!(line.author_name.as_deref(), Some("Ann"));
     assert_eq!(line.web, Some(PathBuf::from("web/.output/public")));
     assert!(line.debug);
 }

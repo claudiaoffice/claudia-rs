@@ -243,6 +243,8 @@ async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
     drop(anas);
     a.stop().await;
     let a = Device::start_again(killed, &[b.address()]).await;
+    // What was left waits until she signs in (D3188).
+    let _window = a.window().await;
     let after_recovery = async {
         while type_after(&bens, end, "!").await.is_err() {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -251,6 +253,29 @@ async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
     tokio::time::timeout(WITHIN, after_recovery).await.unwrap();
     drop(bens);
     settled(&a, &b, &[" red", "!"]).await;
+}
+
+/// Must not break: E18.14. Ana types on her desktop, and on her laptop, killed as she typed there, she signs in again: one
+/// user, two devices. The laptop lets go of what it held itself, and not of the words she holds on the desktop.
+#[tokio::test]
+async fn must_not_break_signing_in_on_one_device_lets_go_of_nothing_held_on_the_other() {
+    let (words, end) = written();
+    let mut marker = Author::new(40);
+    let mut laptop = Device::start("laptop", &words, &[]).await;
+    let desktop = Device::start("desktop", &words, &[laptop.address()]).await;
+    passed_on(&laptop, &desktop, &mut marker).await;
+    let on_desktop = desktop.window().await;
+    type_after(&on_desktop, end, " red").await.unwrap();
+    passed_on(&desktop, &laptop, &mut marker).await;
+    let killed = laptop.killed_copy("laptop-killed");
+    laptop.disconnect();
+    laptop.stop().await;
+    let laptop = Device::start_again(killed, &[desktop.address()]).await;
+    let on_laptop = laptop.window().await;
+    passed_on(&laptop, &desktop, &mut marker).await;
+    assert!(type_after(&on_laptop, end, "!").await.is_err(), "held on the desktop");
+    drop(on_desktop);
+    settled(&laptop, &desktop, &[" red"]).await;
 }
 
 /// Acknowledgements are passed on as they came and kept, and the cut prunes nothing (D3162, Q9 of the design

@@ -99,6 +99,10 @@ impl Store for Counting {
         self.inner.people()
     }
 
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Infallible> {
+        self.inner.use_session_of(author)
+    }
+
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Infallible> {
         self.inner.save_session(sealed)
     }

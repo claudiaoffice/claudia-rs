@@ -123,6 +123,21 @@ fn both_are_told_when_both_wrote_in_their_copies_also_who_never_met_another() {
     assert_eq!(pair.ana.place().others.len(), 1);
 }
 
+/// Only Ben wrote, in his copy: his words arrive at Ana's, whose document met no device before, and neither is told of a
+/// branch.
+#[test]
+fn neither_is_told_when_only_ben_wrote_in_his_copy() {
+    let mut pair = Pair::new("copied-one", &[TEXT]);
+    pair.ben_copies_anas_file();
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ben, "brown", " red");
+    pair.link();
+    for who in [Who::Ana, Who::Ben] {
+        assert_eq!(pair.side(who).place().others, []);
+        assert_eq!(pair.text(who), BENS);
+    }
+}
+
 /// Ben types in his copy at once, on main, and another device connects before his counts itself apart: his own claim is none
 /// of those that came with the file, and his typing goes on.
 #[test]

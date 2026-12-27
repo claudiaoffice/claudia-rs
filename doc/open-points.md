@@ -63,7 +63,8 @@ brings the owner only the points that the story touches. Rules:
 - **Only the files a person can open are offered.** When a document has several files, claudia tries the name and password
   on each, and lists only those that open; the others stay in the working folder (the owner, 2026-12-24). If one opens,
   there is no question; if none does, the usual message about name or password. All the tries count as one login. Drawn on
-  the page "Several files" of `design/connection-indicator.penpot`. *Matters when* passwords are checked, M9. (#1212)
+  the page "Several files" of `design/connection-indicator.penpot`. Passwords are checked
+  since #1215. *Matters when* a document's files can have different users, #1214. (#1212)
 - **Restoring a checkpoint moves main.** The owner decided on 2026-12-20: people who are connected and restore a checkpoint
   stay together on main, which then matches the checkpoint; the work that came after it becomes a branch, and the window lets
   them name it. People who are apart each do the same on their own main, and can merge when they meet. The kernel does the
@@ -136,13 +137,9 @@ brings the owner only the points that the story touches. Rules:
   (whether an add or a remove wins; sums per opening), a footprint, an undo and convergence tests. *Matters when* a feature
   first needs one. (#1084)
 - **Who may make a document's first step.** Every step is checked for its author's rights as it arrives (D3038), the creating
-  step too. If that one were refused, the document would be dead on that replica. So the creating step must give its author the
-  owner's role; the test `a_refused_creating_step_leaves_main_with_nothing_to_go_on_from` then changes. *Matters when* roles
-  are checked, #1215. (#1072)
-- **Names of people who are away.** A step carries only its author's id, and names travel only while someone is there, so the
-  history can't name an author who is offline. The owner decided on 2026-12-17 that the document keeps the name each user
-  chose, for all its readers. A name written into the history can't be taken out again (D3098). *Matters when* a document
-  gets its list of users, #1214. (#1081)
+  step too, though the check allows everything yet. If that one were refused, the document would be dead on that replica. Its author
+  is the owner by the people records (D3205), so the check must let the owner make it before anything else is known of them; the test
+  `a_refused_creating_step_leaves_main_with_nothing_to_go_on_from` then changes. *Matters when* rights are checked, #1214. (#1072)
 - **Keys and the privacy model.** The post-quantum paper gives a person one lasting key for all documents (its decision 9). The
   owner decided on 2026-12-24: by default, each user gets new keys in each document, opened by their name and password there.
   Signing and encrypting with one's own personal key, such as a PGP key, is a feature of its own; the owner will describe it
@@ -201,9 +198,12 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
-- **A place can fill a document with people records and key slots.** Slots over 1,024 are passed over (D3203), which also keeps
-  honest ones out until somebody drops the junk; the number of people records has no limit. Only a place can do it now, and
-  only one that knows the document's id: a stranger is told "not here" (D3213). *Matters when* people records are checked, #1215.
+- **Junk people records and key slots stay in the file.** A place that knows the document's id can send up to 4,096 records and 1,024 slots that
+  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again, and
+  while it is locked it passes honest ones over. *Matters when* E18.9 seals the people part (#1226), before claudia is released.
+- **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
+  document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
+  long to open.
 - **Devices reach each other over IPv4 only.** Where a network has no IPv4, they don't, and Send Document… says that an IPv6
   address is none it uses. IPv6 addresses are often reached from the whole internet, so claudia doesn't listen there while no
   device proves who it is. *Matters when* devices do, E18.9: then listen on both, and count strangers by /64, not by address. (#1216)

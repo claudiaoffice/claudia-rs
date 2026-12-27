@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use clap::Parser;
 
 /// What `claudia` is started with.
-/// No `Debug`: the author's name must reach no log (coding standards §6).
+/// No `Debug`: the folders in it may name a person, and must reach no log (coding standards §6).
 #[derive(Clone, Parser)]
 #[command(
     name = "claudia",
@@ -22,10 +22,6 @@ pub struct CommandLine {
     /// The port on 127.0.0.1 to serve the web build and the windows' `WebSocket`s at; 0 takes any free one.
     #[arg(long, default_value_t = 8765)]
     pub port: u16,
-    /// The author's name, shown to the others in presence, instead of the one in the settings file. A
-    /// document created here has the name typed then instead (D3098). Never logged.
-    #[arg(long, value_name = "NAME")]
-    pub author_name: Option<String>,
     /// The address other devices connect to, as ip:port, whatever the settings file says; port 0 takes any free one, and
     /// 127.0.0.1 is reached from this computer only. Without it, every IPv4 address of this computer at port 8766, unless
     /// the settings file has `listen = false` (D3212). Nothing sent between devices is encrypted yet, and none proves who

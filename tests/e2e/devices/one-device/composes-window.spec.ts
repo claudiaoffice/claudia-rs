@@ -80,6 +80,8 @@ test('What Ana types in the chat stays there when the connection to her device c
   await textReads(device, [thesis], ['Hello'])
   const chat = page.getByRole('combobox', { name: 'chat message' })
   await chat.click()
+  // While the device is down, a browser may log that its window can't connect.
+  thesis.window.expectedErrors.push(`${device.url.replace('http', 'ws')}/api/docs/${thesis.doc}/ws`)
   expect(await device.stop()).toBe(0)
   await expect.poll(() => thesis.bar()).toContain('The connection to your device was lost')
   await device.start()

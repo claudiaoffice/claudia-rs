@@ -10,6 +10,7 @@
 
 mod claudia_file;
 mod common;
+mod signed_in;
 #[expect(dead_code, reason = "the methods tests close no window and wait for no close")]
 mod window_client;
 
@@ -310,7 +311,7 @@ async fn must_not_break_log_gives_the_lines_of_the_history_and_a_command_event_t
     let hi = json!({
         "step": "0000000000000009-2",
         "origin": "do",
-        "author": null,
+        "author": "Ana",
         "time": "1970-01-01T00:00:00Z",
         "description": {"kind": "typed", "words": {"text": "Hi", "cut": false}},
         "of": null,
@@ -344,4 +345,14 @@ async fn log_refuses_a_limit_it_does_not_give() {
     }
     window.request(6, "log", json!({"limit": "all"})).await;
     assert_eq!(window.frame().await["error"]["code"], json!("bad_request"));
+}
+
+#[tokio::test]
+async fn roster_names_the_users_of_the_document_with_what_they_may_do() {
+    let (_scratch, _stop, mut window, _) = letter("window-roster").await;
+    window.request(2, "roster", json!({})).await;
+    assert_eq!(
+        window.frame().await["result"],
+        json!([{"user": "Ana", "role": "owner"}])
+    );
 }

@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use claudia_core::replication::{Dot, LockKind, OpeningId, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, LockKind, OpeningId, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
 };
@@ -86,6 +86,10 @@ impl Store for SharedStore {
     fn people(&self) -> Result<KeptPeople, Failed> {
         Ok(kept(self.inner().0.people()))
     }
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Failed> {
+        kept(self.inner().0.use_session_of(author));
+        Ok(())
+    }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
         kept(self.inner().0.save_session(sealed));
         Ok(())
@@ -105,14 +109,13 @@ const NOW: HostNow = HostNow { wall_seconds: 0 };
 fn open(scratch: &Scratch, store: &SharedStore) -> (DocumentHost<SharedStore>, HostOutput) {
     let folder = super::device::document_folder(scratch.path()).unwrap();
     let store = store.clone();
-    DocumentHost::open(folder, &Settings::default(), NOW, |_| Ok(store)).unwrap()
+    crate::signed_in::open_host("Ana", folder, &Settings::default(), NOW, |_| Ok(store)).unwrap()
 }
 
 fn listed(scratch: &Scratch) -> Vec<OpeningId> {
     super::device::document_folder(scratch.path())
         .unwrap()
         .not_closed_cleanly()
-        .to_vec()
 }
 
 /// Ana's device, killed in a lock session on Carl's "brown fox", after typing " red" after "brown": the number of
@@ -123,7 +126,7 @@ fn killed_in_a_session(scratch: &Scratch, store: &SharedStore) -> usize {
     for step in carl.history().steps() {
         let _ = first.receive(None, &SealedStep::seal(step), NOW);
     }
-    let window = first.attach(NOW).0.window;
+    let window = first.attach(NOW).unwrap().0.window;
     let typed = TextEdit {
         after: Some(character(text, 4)),
         remove: None,

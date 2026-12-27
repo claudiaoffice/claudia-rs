@@ -74,6 +74,15 @@ pub struct HostOutput {
     pub made: Vec<MadeHere>,
 }
 
+impl HostOutput {
+    /// Adds `more` after what is here.
+    pub(in crate::host::document_host) fn extend(&mut self, more: Self) {
+        self.windows.extend(more.windows);
+        self.connections.extend(more.connections);
+        self.made.extend(more.made);
+    }
+}
+
 /// A step or a lock entry this device made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MadeHere {

@@ -206,8 +206,12 @@ where
         self.to_subscribed(Some(from), &ConnectionEvent::Acknowledgement(acknowledgement))
     }
 
-    /// This device's acknowledgement now, kept, for every connection subscribed (D3162).
+    /// This device's acknowledgement now, kept, for every connection subscribed (D3162). None while the document is locked, in
+    /// which nothing is made: it is sent once somebody signs in.
     pub(super) fn send_own_acknowledgement(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        if self.user().is_none() {
+            return Vec::new();
+        }
         let acknowledged = self.replica.acknowledged();
         let own = Acknowledgement {
             replica: self.folder.replica(),

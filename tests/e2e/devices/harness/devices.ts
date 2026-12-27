@@ -18,7 +18,7 @@ const LISTENING_FOR_DEVICES = /\blistening for devices address=127\.0\.0\.1:(\d+
 /** The colours a log may carry, taken out before a line is read. */
 // eslint-disable-next-line no-control-regex -- the escape character is what a colour starts with
 const COLOURS = /\x1b\[[0-9;]*m/g
-/** The authors of the devices, in the order they are made. */
+/** Whose devices they are, in the order they are made: a name for the test only, as who signs in is said in the window. */
 const AUTHORS = ['Ana', 'Ben', 'Cleo']
 
 /** The `claudia` program: `$CLAUDIA_BINARY`, else the workspace's debug build. */
@@ -99,10 +99,10 @@ export class HarnessDevice {
   /** Copies the file of the document `doc` from `other`'s working folder into its own, as a person copies a claudia file,
    *  before it starts or while it runs: the program makes the rest (D3074, D3220, D3225). */
   copyDocumentFrom(other: HarnessDevice, doc: string): void {
-    // A document's id is its first step's: the opening's 16 hex digits and the counter, in the file's second line (D3110).
+    // A document's id is its first step's: the opening's 16 hex digits and the counter: the first of the file's lines that is a step (D3110).
     const [opening = '', counter = ''] = doc.split('-')
     const first = `"id":{"o":"${opening}","n":${counter}}`
-    const file = other.filesSeen().find((name) => readFileSync(join(other.workingFolder, name), 'utf8').split('\n')[1]?.includes(first))
+    const file = other.filesSeen().find((name) => readFileSync(join(other.workingFolder, name), 'utf8').split('\n').find((line) => line.startsWith('{"t":"step"'))?.includes(first))
     if (!file) throw new Error(`${other.name} has no file of the document ${doc}`)
     mkdirSync(this.workingFolder, { recursive: true })
     copyFileSync(join(other.workingFolder, file), join(this.workingFolder, file))
@@ -120,7 +120,7 @@ export class HarnessDevice {
   async start(): Promise<void> {
     if (this.process) throw new Error(`${this.name} runs already`)
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
-    line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
+    line.push('--listen', this.peerAddress ?? '127.0.0.1:0')
     if (this.clockOffset !== 0) line.push('--debug-clock-offset', String(this.clockOffset))
     if (this.web !== null) line.push('--web', this.web)
     this.starts += 1

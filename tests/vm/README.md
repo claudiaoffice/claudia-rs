@@ -12,8 +12,7 @@ README is its setup note.
 
 Each page is reachable from inside its VM only, or from the host through an SSH tunnel to the same port, as `check`
 opens: claudia answers only a request for its own address (D3101), so the two pages are on ports of their own. Each
-claudia keeps its documents in `/home/vagrant/claudia-data/Claudia`, and names its author Ana or Ben (`--author-name`), as the
-other's window shows on her or his caret and held words.
+claudia keeps its documents in `/home/vagrant/claudia-data/Claudia`.
 
 ## What to install
 
@@ -78,7 +77,7 @@ in every Vagrant box. The VMs are reachable only from this machine.
   there, and restarts the service. Nothing is built in the shared checkout, so the host's `target/` and
   `web/.output` and the other VM's are never touched.
 - The service runs `claudia --data /home/vagrant/claudia-data --web …/web/.output/public --port <page port>
-  --listen <own>:8766 --author-name <Ana or Ben>`, stops it with SIGINT so that every document closes cleanly, and appends its log to
+  --listen <own>:8766`, stops it with SIGINT so that every document closes cleanly, and appends its log to
   `/var/log/claudia/claudia.log`. claudia warns at start that others on the network can reach
   it, and that nothing is encrypted yet (D3212): here only the two VMs and this machine do.
 - `cut` and `mend` run `provision/network.sh` in each VM: an nftables table of its own that drops every packet from
@@ -92,9 +91,11 @@ and it is accepted; from then on they connect by themselves, also after a restar
 test document is put in (the owner, 2026-12-19, A14).
 
 1. `tests/vm/vms.sh up`, and wait for both windows to show claudia's page. Each shows its own address under "This place".
-2. In A's window, give any name for the document, `Ana` as the user and a password, and create the document. Write a line or
+2. In A's window, give any name for the document, `Ana` as the user and a password of at least 8 characters with a
+   capital letter, a small letter and a digit, and create the document. Write a line or
    two. Choose File ▸ Manage ▸ Send Document…, give B's address, `192.168.56.12`, and press Send.
-3. B's window asks "claudia-a wants to send you …". Press Accept, then Open…, and open it as `Ben`.
+3. B's window asks "claudia-a wants to send you …". Press Accept, then Open…, and open it as `Ana` with her password: she is its
+   only user until others can be invited (Taiga #1214).
 4. The two claudias connect for that document: both logs say `connected to another device`. Type in one window and
    see it in the other.
 5. `tests/vm/vms.sh cut`: within about 3 seconds both logs say the connection ended for want of traffic
@@ -123,9 +124,10 @@ and held words; then the network is cut, and both windows must say "Not connecte
 Ben types while apart, the network is mended, and within 5 seconds both are connected again and draw what he wrote.
 Each run takes under a minute and leaves its document in both VMs.
 
-It needs VMs made with this checkout's `Vagrantfile`: B serves its page on 8775 and both claudias name their
-author since #1106, and both are set when a VM is made. VMs made before that, or before
-E18.14, whose service still names the other device, need `tests/vm/vms.sh destroy`, then `up`. It needs, on the host, Node 22 or later and Playwright's browsers, once, from `tests/e2e/devices`:
+It needs VMs made with this checkout's `Vagrantfile`: B serves its page on 8775 since #1106, and since E18.14 the service names
+neither the other device nor an author, which claudia no longer takes. Both are set when a VM is made, so older VMs need
+`tests/vm/vms.sh destroy`, then `up`. It needs, on the host, Node 22 or later and Playwright's browsers, once, from
+`tests/e2e/devices`:
 
 ```bash
 npm ci && npx playwright install firefox chromium

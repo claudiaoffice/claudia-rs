@@ -122,6 +122,15 @@ impl<S: Store> Replica<S> {
         self.store.save_session(&seal_in(SESSION_FORMAT, session))
     }
 
+    /// From now on the saved session is that of `author`, who signed in (D3188).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn use_session_of(&mut self, author: AuthorId) -> Result<(), S::Error> {
+        self.store.use_session_of(author)
+    }
+
     /// Forgets the device's saved session without ending it: it does not belong to the document's file (D3227).
     ///
     /// # Errors

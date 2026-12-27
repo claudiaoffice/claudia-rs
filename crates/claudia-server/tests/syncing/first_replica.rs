@@ -7,6 +7,7 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+use claudia_crypto::PasswordCost;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -130,7 +131,7 @@ async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
     a.sends(thesis, &b).await;
     // It may still be being copied: the window is asked to come again, as its web does by itself (D3225).
     let window = loop {
-        match b.documents().attach_window(thesis).await {
+        match crate::signed_in::window(b.documents(), thesis).await {
             Err(claudia_server::Error::FileChanging) => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
             answered => break answered.unwrap(),
         }
@@ -190,7 +191,7 @@ async fn a_document_created_here_in_an_opening_that_crashed_comes_again_from_ano
     let folder = data.path().join("documents").join(thesis.to_string());
     let creating = thesis.to_string();
     let (creating, _) = creating.split_once('-').unwrap();
-    let list = format!("format = 1\nnot_closed_cleanly = [\"{creating}\"]\n");
+    let list = format!("format = 1\n[[openings]]\nid = \"{creating}\"\nstate = \"running\"\n");
     let file = data.path().join("Claudia").join("Thesis.claudia");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let c = Device::start_holding("c", &[], &[(thesis, file.clone())], listener, &[]);
@@ -205,7 +206,7 @@ async fn a_document_created_here_in_an_opening_that_crashed_comes_again_from_ano
 }
 
 /// A document whose file Ben deleted comes again from the other device, as if new: what fitted only the deleted file is
-/// gone, and he is the same author in it as before (D3220).
+/// gone, and what he made here before is still known as made here (D3220).
 #[tokio::test]
 async fn a_document_deleted_here_comes_again_from_another_device() {
     let a = Device::start("a", &[], &[]).await;
@@ -215,7 +216,7 @@ async fn a_document_deleted_here_comes_again_from_another_device() {
     drop(b.window_on(thesis).await);
     let data = b.stopped().await;
     let folder = data.path().join("documents").join(thesis.to_string());
-    let author = std::fs::read(folder.join("author.toml")).unwrap();
+    let openings = std::fs::read_to_string(folder.join("openings.toml")).unwrap();
     let replica = std::fs::read(folder.join("replica.toml")).unwrap();
     std::fs::write(folder.join("session"), "fits only the file deleted").unwrap();
     std::fs::remove_file(data.path().join("Claudia").join("Thesis.claudia")).unwrap();
@@ -224,7 +225,11 @@ async fn a_document_deleted_here_comes_again_from_another_device() {
     let window = b.window_on(thesis).await;
     assert_eq!(window.welcome().document_name.as_deref(), Some("Thesis"));
     assert!(claudia_files(b.data()).contains(&"Thesis.claudia".to_owned()));
-    assert_eq!(std::fs::read(folder.join("author.toml")).unwrap(), author);
+    let still = std::fs::read_to_string(folder.join("openings.toml")).unwrap();
+    assert!(
+        still.starts_with(&openings),
+        "what was made here is still known: {still}"
+    );
     assert_ne!(std::fs::read(folder.join("replica.toml")).unwrap(), replica);
 }
 
@@ -233,7 +238,8 @@ async fn a_document_deleted_here_comes_again_from_another_device() {
 async fn a_window_for_a_document_that_does_not_come_is_refused_and_leaves_nothing_on_the_disk() {
     let scratch = Scratch::new("first-replica-nothing-comes");
     std::fs::create_dir_all(scratch.path()).unwrap();
-    let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
+    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
+    let documents = Arc::new(documents.with_password_cost(PasswordCost::cheap()));
     let fetching = tokio::spawn({
         let documents = Arc::clone(&documents);
         async move { documents.fetch(ELSEWHERE).await }
@@ -241,7 +247,7 @@ async fn a_window_for_a_document_that_does_not_come_is_refused_and_leaves_nothin
     while documents.here().is_empty() {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
-    let refused = documents.attach_window(ELSEWHERE).await;
+    let refused = crate::signed_in::window(&documents, ELSEWHERE).await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
     assert!(!scratch.path().join("documents").join(ELSEWHERE.to_string()).exists());
     documents.stop().await;
@@ -253,8 +259,8 @@ async fn a_window_for_a_document_that_does_not_come_is_refused_and_leaves_nothin
 async fn a_window_for_a_document_not_here_is_refused_at_once() {
     let scratch = Scratch::new("first-replica-not-started");
     std::fs::create_dir_all(scratch.path()).unwrap();
-    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
-    let refused = documents.attach_window(ELSEWHERE).await;
+    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_password_cost(PasswordCost::cheap());
+    let refused = crate::signed_in::window(&documents, ELSEWHERE).await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
     assert!(documents.here().is_empty());
 }
@@ -325,7 +331,7 @@ async fn must_not_break_a_file_put_back_as_the_document_comes_is_the_one_taken()
     // A window waits for the document from the other device, and is asked to come again once the file is there.
     let window = async {
         loop {
-            match documents.attach_window(thesis).await {
+            match crate::signed_in::window(documents, thesis).await {
                 Err(claudia_server::Error::FileChanging) => {
                     documents.look_again().await.unwrap();
                     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
