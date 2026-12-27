@@ -32,7 +32,6 @@ impl Default for Sources {
 }
 
 /// How a document host started gets its document.
-#[derive(Debug)]
 pub(super) enum HostStart {
     /// It opens it at once.
     Opening(HostOpening),
@@ -78,8 +77,7 @@ pub fn new_text() -> Primitives {
         .expect("an empty text fits")
 }
 
-/// How a document host opens its document.
-#[derive(Debug)]
+/// How a document host opens its document. Without `Debug`, as it holds the document's name and words (coding standards §6).
 pub(super) enum HostOpening {
     /// The document is in the working folder: its file is replayed.
     Existing {

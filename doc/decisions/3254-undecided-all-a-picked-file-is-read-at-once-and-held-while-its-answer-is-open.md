@@ -29,7 +29,7 @@ is what its bytes say, not its name.
 | `password_protected`, `damaged` | As `ReadError` says (D3253) |
 | `too_large` | More in it than a document can be created with, or than claudia unpacks |
 | `file_too_large` | The file itself; `most_bytes` says how large one may be |
-| `took_too_long` | Reading was stopped after its time |
+| `took_too_long` | The file did not come in time, or reading it was stopped after its time |
 
 **What is held** is the document's content and its import record, ready for the creating step (D3255), never the file. None of it is
 written to the disk.
@@ -42,14 +42,14 @@ written to the disk.
 | Unpacked | 512 MiB | Photos hardly pack, so four times a file is plenty |
 | Held of the XML at a time | 64 MiB | See below. A table of some 40,000 cells fits |
 | Read at a time | 2 | The others wait before their first byte is taken in. Two threads leave those who write alone |
-| Nothing comes from the page | 30 s | A page that hangs keeps nobody waiting |
-| Reading | 60 s | The largest text takes about a second |
+| Nothing comes from the page | 30 s, and 5 minutes for the whole file | A page that hangs keeps nobody waiting; a slow drive still can |
+| Reading | 60 s | The largest text takes about half a second |
 | Held | 4 | At most 16 MiB of text. A browser opens six connections to claudia, and each takes one. A fifth takes the place of the oldest, whose page is told |
 | Held for | 30 minutes | Whoever comes back later has the file still in the window, which can send it again |
 
 **Held at a time.** Without a limit, 32 MiB of XML in one paragraph took 2.7 GB of memory, and packed files of a few megabytes can
-have a hundred times that. `ReadLimits::held` counts what is held of a part between two items that are read one after the other,
-and 128 bytes more for each element and attribute. 200 MiB of the worst XML found stayed below 700 MB with the default of 128 MiB.
+have a hundred times that. `ReadLimits::held` counts what is held of a file: of an item that is let go before the next only that one,
+of all that is kept the whole; and 128 bytes more for each element and attribute. 200 MiB of the worst XML found stayed below 700 MB with the default of 128 MiB.
 
 **Notes.** *Rejected:* an answer that ends, with a request to forget it on Cancel and as the page goes. A page that crashes sends
 none, and the text of a stranger's file would stay in memory until a timer finds it. *Rejected:* a `WebSocket` for the whole import.

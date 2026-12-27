@@ -23,6 +23,9 @@ mod office_format;
 mod recorded_losses;
 mod shown_text;
 
+// What an `OfficeFormat` is read and written under.
+pub use claudia_office_package::{ReadLimits, StopSignal};
+
 pub use file_format::FileFormat;
 pub use import_record::{ImportRecord, RecordedImport};
 pub use loss::{Loss, LossEffect, LossKind, LossSpot};

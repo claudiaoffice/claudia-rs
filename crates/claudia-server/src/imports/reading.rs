@@ -5,8 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use claudia_core::replication::Primitives;
-use claudia_office::{FileFormat, ImportRecord, LossReport, ReadError};
-use claudia_office_package::{ReadLimits, StopSignal};
+use claudia_office::{FileFormat, ImportRecord, LossReport, ReadError, ReadLimits, StopSignal};
 use claudia_protocol::handshake::App;
 use claudia_protocol::imports::{ImportRefusal, OtherFileKind};
 use tokio::sync::OwnedSemaphorePermit;

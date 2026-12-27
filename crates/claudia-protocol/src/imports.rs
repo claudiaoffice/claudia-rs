@@ -144,7 +144,7 @@ pub enum ImportRefusal {
     TooLarge,
     /// The file itself is larger than the device takes.
     FileTooLarge,
-    /// Reading it took too long, and was stopped.
+    /// It did not come in time, or reading it took too long and was stopped.
     TookTooLong,
 }
 

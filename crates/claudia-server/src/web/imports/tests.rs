@@ -6,9 +6,8 @@ use std::time::Duration;
 use claudia_composes_office::WordFormat;
 use claudia_core::replication::{AllowAll, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_crypto::PasswordCost;
-use claudia_office::{LossReport, OfficeFile};
+use claudia_office::{LossReport, OfficeFile, ReadLimits, StopSignal};
 use claudia_office::{NextPiece, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError};
-use claudia_office_package::{ReadLimits, StopSignal};
 use claudia_protocol::handshake::App;
 use serde_json::{Value, json};
 
@@ -259,6 +258,10 @@ fn a_name_is_suggested_that_a_document_may_have() {
     assert_eq!(suggested_name("Report.docx"), "Report");
     assert_eq!(suggested_name("Report"), "Report");
     assert_eq!(suggested_name(".docx"), "");
+    assert_eq!(suggested_name("Plan.v2.odt"), "Plan.v2");
+    for no_ending in ["Letter to Mr. Smith", "Plan v1.25", "Mr. Ng", "Plan.final"] {
+        assert_eq!(suggested_name(no_ending), no_ending);
+    }
     assert_eq!(
         suggested_name(&format!("{} tail.docx", "é".repeat(199))),
         "é".repeat(199)
@@ -437,14 +440,31 @@ async fn reading_stops_when_it_takes_too_long() {
     );
 }
 
+/// `piece` every `seconds` seconds, without end.
+fn trickle(piece: &'static str, seconds: u64) -> Body {
+    Body::from_stream(stream::repeat(piece).then(move |piece| async move {
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+        Ok::<_, std::convert::Infallible>(piece)
+    }))
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_page_that_sends_nothing_more_keeps_nobody_waiting() {
+async fn a_page_that_sends_too_slowly_keeps_nobody_waiting() {
     let (importing, _stop) = as_the_program();
+    for (every, seconds) in [(31, 30), (29, 5 * 60)] {
+        let before = tokio::time::Instant::now();
+        let answer = sent(&importing, "a", trickle("a", every)).await;
+        assert_eq!(why(answer).await, (422, json!({"error": "took_too_long"})));
+        assert_eq!(before.elapsed().as_secs(), seconds);
+        assert_eq!(importing.imports.at_a_time.available_permits(), 2);
+    }
+    // The rest of a file that is too large is not waited for without end either.
+    let mut request = request(Some("a"), trickle("a", 29));
+    let too_large = (128_u64 << 20) + 1;
+    request.headers_mut().insert(header::CONTENT_LENGTH, too_large.into());
     let before = tokio::time::Instant::now();
-    let some = stream::once(async { Ok::<_, std::convert::Infallible>("slides") }).chain(stream::pending());
-    assert_eq!(sent(&importing, "a", Body::from_stream(some)).await.status(), 400);
-    assert_eq!(before.elapsed().as_secs(), 30);
-    assert_eq!(importing.imports.at_a_time.available_permits(), 2);
+    assert_eq!(why(import(State(importing), request).await).await.0, 413);
+    assert_eq!(before.elapsed().as_secs(), 5 * 60);
 }
 
 /// Must not break: E18.10. The key risk of the logs: they hold a file's name, its words, or a detail of what it lost.

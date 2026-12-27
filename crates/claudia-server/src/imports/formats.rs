@@ -4,8 +4,7 @@
 use claudia_composes::ExchangeText;
 use claudia_composes_office::WordFormat;
 use claudia_core::replication::Primitives;
-use claudia_office::{FileFormat, LossReport, OfficeFormat, PieceReader, ReadError};
-use claudia_office_package::ReadLimits;
+use claudia_office::{FileFormat, LossReport, OfficeFormat, PieceReader, ReadError, ReadLimits};
 use claudia_protocol::handshake::App;
 
 /// The formats this build imports. A file is of the first that knows it.

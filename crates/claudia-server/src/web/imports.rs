@@ -77,14 +77,14 @@ impl Importing {
         let Ok(permit) = Arc::clone(&self.imports.at_a_time).acquire_owned().await else {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         };
-        let bytes = match self.receive(body).await {
-            Received::Whole(bytes) => bytes,
-            Received::TooLarge(rest) => {
+        let receive_for = self.imports.limits.receive_for;
+        let bytes = match tokio::time::timeout(receive_for, self.receive(body)).await {
+            Ok(Received::Whole(bytes)) => bytes,
+            Ok(Received::TooLarge(rest)) => {
                 drop(permit);
                 return self.too_large(rest).await;
             }
-            // Nobody is left to tell.
-            Received::Broken => return StatusCode::BAD_REQUEST.into_response(),
+            Ok(Received::Broken) | Err(_) => return refused(ImportRefusal::TookTooLong.into(), None),
         };
         let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         match self.imports.read(name, bytes, permit).await {
@@ -118,7 +118,8 @@ impl Importing {
     /// Refuses a file that is too large, once the rest of it has come and was let go: a browser that still sends would
     /// not read the answer.
     async fn too_large(&self, mut rest: BodyDataStream) -> Response {
-        while let Some(Ok(_)) = self.next_of(&mut rest).await {}
+        let rest_comes = async { while let Some(Ok(_)) = self.next_of(&mut rest).await {} };
+        let _ = tokio::time::timeout(self.imports.limits.receive_for, rest_comes).await;
         let most = self.imports.limits.file.file_size;
         refused(ImportRefusal::FileTooLarge.into(), Some(most))
     }
@@ -221,7 +222,14 @@ fn length(headers: &HeaderMap) -> Option<u64> {
 
 /// What a document made of the file `name` could be called: as the file, without its ending.
 fn suggested_name(name: &str) -> String {
-    let without_ending = name.rsplit_once('.').map_or(name, |(before, _)| before);
+    // As docx, dotm or odt; not the last word of "Letter to Mr. Smith" or "Plan v1.25", files that have none.
+    let is_ending = |ending: &str| {
+        matches!(ending.len(), 3..=4) && ending.chars().all(|character| character.is_ascii_alphanumeric())
+    };
+    let without_ending = match name.rsplit_once('.') {
+        Some((before, ending)) if is_ending(ending) => before,
+        _ => name,
+    };
     let short: String = without_ending.trim().chars().take(LONGEST_NAME).collect();
     short.trim_end().to_owned()
 }

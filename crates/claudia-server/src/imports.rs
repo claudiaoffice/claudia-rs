@@ -9,7 +9,7 @@ mod reading;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudia_office_package::ReadLimits;
+use claudia_office::ReadLimits;
 use tokio::sync::Semaphore;
 
 pub(crate) use formats::ImportFormat;
@@ -29,6 +29,8 @@ pub(crate) struct ImportLimits {
     pub(crate) at_a_time: usize,
     /// How long nothing may come of a file on its way.
     pub(crate) silent_for: Duration,
+    /// How long all of a file may take to come.
+    pub(crate) receive_for: Duration,
     /// How long reading one file may take.
     pub(crate) read_for: Duration,
     /// How many files that were read are held; a further one takes the place of the oldest.
@@ -48,6 +50,7 @@ impl Default for ImportLimits {
             },
             at_a_time: 2,
             silent_for: Duration::from_secs(30),
+            receive_for: Duration::from_mins(5),
             read_for: Duration::from_secs(60),
             held: 4,
             held_for: Duration::from_mins(30),

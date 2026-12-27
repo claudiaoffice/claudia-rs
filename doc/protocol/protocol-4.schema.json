@@ -4739,7 +4739,7 @@
           "const": "file_too_large"
         },
         {
-          "description": "Reading it took too long, and was stopped.",
+          "description": "It did not come in time, or reading it took too long and was stopped.",
           "type": "string",
           "const": "took_too_long"
         }

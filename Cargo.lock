@@ -380,7 +380,6 @@ dependencies = [
  "claudia-crypto",
  "claudia-document-file",
  "claudia-office",
- "claudia-office-package",
  "claudia-protocol",
  "dirs",
  "futures-util",
