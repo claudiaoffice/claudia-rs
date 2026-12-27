@@ -227,6 +227,23 @@ fn a_long_part_goes_to_its_target_piece_by_piece() {
 }
 
 #[test]
+fn a_full_buffer_goes_to_its_target_at_once() {
+    for (missing, expected) in [(1, 0), (0, 1)] {
+        let mut writes = Vec::new();
+        let target = Target {
+            room: usize::MAX,
+            writes: &mut writes,
+        };
+        let mut xml = XmlWriter::new(target, &[]);
+        xml.start(&Namespace::NONE, "a").unwrap();
+        let held = HEAD.len() + "<a>".len();
+        xml.text(&"x".repeat(BUFFER_SIZE - held - missing)).unwrap();
+        drop(xml);
+        assert_eq!(writes.len(), expected, "{missing} bytes short of full");
+    }
+}
+
+#[test]
 fn a_writer_shows_its_name() {
     assert_eq!(format!("{:?}", XmlWriter::new(Vec::new(), &[])), "XmlWriter");
 }
