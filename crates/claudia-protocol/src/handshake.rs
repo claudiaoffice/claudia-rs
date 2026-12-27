@@ -51,7 +51,7 @@ impl JsonSchema for ProtocolVersion {
 }
 
 /// The client's first frame; credentials change with the cryptography (M9).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Hello {
     /// The version the client speaks.
@@ -78,6 +78,13 @@ pub struct Hello {
     /// An access link's secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<String>,
+}
+
+impl std::fmt::Debug for Hello {
+    /// Leaves everything out, so that no name, password or code reaches a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hello").finish_non_exhaustive()
+    }
 }
 
 /// The apps of claudia.

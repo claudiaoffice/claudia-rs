@@ -135,17 +135,30 @@ pub fn people_of(first: PeopleRecordId, kept: &[SealedPeopleRecord]) -> Option<P
     checked.people(first)
 }
 
-/// The people the records `kept` make of the document `document`, once for each first record of it: only one of them was made by
-/// who created the document, but which is not known here.
+/// The people the records `kept` make of the document `document`, by the first record of each owner who invited somebody with a
+/// code of one of `locators`. Only who knows a code knows its locator, so a stranger's records are not worked through; and of
+/// owners there is one, so no more than a few are.
 #[must_use]
-pub fn founded_in(document: Dot, kept: &[SealedPeopleRecord]) -> Vec<People> {
+pub fn who_invited_with(document: Dot, kept: &[SealedPeopleRecord], locators: &[[u8; 32]]) -> Vec<People> {
     let mut checked = CheckedRecords::default();
     checked.take_in(kept);
-    let founds =
-        |change: &PeopleChange| matches!(change, PeopleChange::Founded { document: of, .. } if *of == document);
-    let first = checked.records.iter().filter(|(_, record)| founds(&record.change));
-    first.filter_map(|(&first, _)| checked.people(first)).collect()
+    let inviting = checked
+        .records
+        .values()
+        .filter(|record| matches!(&record.change, PeopleChange::Invited { locator, .. } if locators.contains(locator)));
+    let owners: BTreeSet<&PublicKey> = inviting.map(|record| &record.signer).collect();
+    let first = checked.records.iter().filter(|(_, record)| {
+        matches!(&record.change, PeopleChange::Founded { document: of, .. } if *of == document)
+            && owners.contains(&record.signer)
+    });
+    first
+        .take(FOUNDERS_TRIED)
+        .filter_map(|(&first, _)| checked.people(first))
+        .collect()
 }
+
+/// How many first records of a document are tried to say why a code opens nothing.
+const FOUNDERS_TRIED: usize = 4;
 
 /// The public half of `signing`, as records name it.
 #[must_use]

@@ -24,7 +24,10 @@ impl Rights<Primitives> for Without {
 }
 
 fn main() {
-    println!("{:>7} steps {:>9} characters {:>10} {:>10} {:>10}", "", "", "opening", "out", "in again");
+    println!(
+        "{:>7} steps {:>9} characters {:>10} {:>10} {:>10}",
+        "", "", "opening", "out", "in again"
+    );
     for (steps, letters) in [(1_000, 20), (10_000, 20), (50_000, 20)] {
         let mut replica = Replica::new(OpeningId::from_random(1));
         let body = Key::of_document("body");

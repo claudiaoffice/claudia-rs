@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AuthorId, Dot, LockKind, MakeError, OpeningId, Session};
+use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Session};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere};
@@ -141,25 +141,7 @@ where
         };
         let earlier =
             |claim: &Dot| claim.opening != self.folder.opening() && self.folder.made_here_by(claim.opening, user);
-        self.unreleased_claims().into_iter().filter(earlier).collect()
-    }
-
-    /// The claims that have no release here.
-    pub(super) fn unreleased_claims(&self) -> Vec<Dot> {
-        let entries = self.replica.lock_entries();
-        let released: BTreeSet<Dot> = entries
-            .iter()
-            .filter_map(|entry| match entry.kind {
-                LockKind::Release { claim } => Some(claim),
-                LockKind::Claim { .. } => None,
-            })
-            .collect();
-        entries
-            .iter()
-            .filter(|entry| matches!(entry.kind, LockKind::Claim { .. }))
-            .map(|claim| claim.id)
-            .filter(|claim| !released.contains(claim))
-            .collect()
+        self.replica.unreleased_claims().into_iter().filter(earlier).collect()
     }
 
     /// Whether a step or a lock entry in the document's file was made on another device than this one.

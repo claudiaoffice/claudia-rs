@@ -281,6 +281,11 @@ async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_
     types(&bens, "Hello Ana").await.unwrap();
     reads(&anas, "Hello Ana").await;
     assert_eq!(text(&bens).await, "Hello Ana");
+    // He chose the same password both times: his old slot opens by it too, and is in the document for good.
+    drop(bens);
+    let b = Device::start_again(b.stopped().await, &[]).await;
+    let bens = opens(&b).await.unwrap();
+    assert_eq!((bens.welcome().out, text(&bens).await.as_str()), (None, "Hello Ana"));
 }
 
 #[tokio::test]

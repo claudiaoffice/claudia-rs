@@ -315,3 +315,94 @@ fn a_confirmed_user_whose_code_was_replaced_meanwhile_is_out() {
     let again = come_in(THESIS, &kept, "Ben", &new, PASSWORD, PasswordCost::cheap()).unwrap();
     assert!(ben.host.makes_way_for(&again.holder) && !laptop.host.makes_way_for(&again.holder));
 }
+
+/// Carol's laptop met Ben's before anybody had confirmed him: what he wrote apart counts only later, and she is told then.
+#[test]
+fn a_branch_somebody_wrote_on_before_they_were_confirmed_is_noted_once_they_are() {
+    let mut ana = Device::anas("noted-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let mut desktop = Device::anas("noted-desktop");
+    desktop.takes_all_of(&mut ana);
+    let mut ben = Device::locked("noted-ben");
+    ben.takes_all_of(&mut ana);
+    ben.ben_comes_in(&code).unwrap();
+    // Apart since he met somebody, and writing there.
+    let (connection, theirs, _) = ben.host.attach_connection(NOW);
+    ben.host.keep_first_have(connection, theirs);
+    ben.host.caught_up_received(connection, NOW);
+    ben.host.detach_connection(connection);
+    ben.host.device_apart(NOW);
+    ben.types("Apart. ").unwrap();
+    // His steps come before his record.
+    let mut things = ben.has();
+    things.sort_by_key(|thing| matches!(thing, Thing::Record(_)));
+    let (records, rest): (Vec<_>, Vec<_>) = things.into_iter().partition(|thing| matches!(thing, Thing::Record(_)));
+    for thing in &rest {
+        desktop.takes(thing);
+    }
+    assert_eq!(desktop.host.branches().others, []);
+    for thing in &records {
+        desktop.takes(thing);
+    }
+    let others = desktop.host.branches().others;
+    assert_eq!(others.len(), 1, "{others:?}");
+    assert_eq!(others[0].author_name.as_deref(), Some("Ben"));
+    assert!(
+        desktop
+            .told
+            .iter()
+            .any(|event| matches!(event, WindowEvent::OtherWroteApart(_)))
+    );
+    assert_eq!(desktop.text(), "", "it stays apart");
+}
+
+/// A stranger's release lets nothing go, so the claim it names is still to be let go.
+#[test]
+fn a_release_that_does_not_count_hides_no_dead_claim() {
+    let mut ana = Device::anas("released-ana");
+    ana.types("Hello").unwrap();
+    let claim = ana.host.replica.unreleased_claims()[0];
+    let mut stranger = Replica::new(OpeningId::from_random(0x5));
+    for step in ana.host.replica.history().steps() {
+        stranger.receive(step.clone(), &AllowAll).unwrap();
+    }
+    for entry in ana.host.replica.lock_entries() {
+        stranger.receive_lock(entry.clone(), &AllowAll).unwrap();
+    }
+    let release = stranger.release(AuthorId(0x5), 0, claim).unwrap().clone();
+    ana.takes(&Thing::Lock(SealedLock::seal(&release)));
+    assert_eq!(ana.host.replica.unreleased_claims(), [claim]);
+}
+
+/// Two who are both out would otherwise end the document for each other again and again.
+#[test]
+fn nobody_who_is_out_has_somebody_else_make_way() {
+    let mut ana = Device::anas("ways-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let mut ben = Device::locked("ways-ben");
+    ben.takes_all_of(&mut ana);
+    let kept = ben.host.kept_people().unwrap();
+    let other = come_in(THESIS, &kept, "Ben", &code, "Garden-2028", PasswordCost::cheap()).unwrap();
+    ben.ben_comes_in(&code).unwrap();
+    ben.host.take_slot_then_record(other.key_slot, other.record, NOW);
+    // Ana's laptop hears of both at once.
+    let records = ben
+        .host
+        .kept_people()
+        .unwrap()
+        .records
+        .into_iter()
+        .map(|record| record.bytes);
+    let both = PeopleBytes {
+        records: records.collect(),
+        key_slots: Vec::new(),
+    };
+    ana.host.take_people(None, both, NOW).unwrap();
+    ben.takes_all_of(&mut ana);
+    assert_eq!(ben.host.why_out(), Some(WhyOut::UsedTwice));
+    assert!(!ben.host.makes_way_for(&other.holder));
+    assert!(matches!(
+        ben.host.sign_in(other.holder, NOW),
+        Err(Error::SignedInAsAnother(_))
+    ));
+}

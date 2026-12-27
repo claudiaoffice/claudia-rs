@@ -59,10 +59,11 @@ where
             return output;
         };
         let was_out = before.out(user).is_some();
-        let counted = self
+        let counted = Writers::new(before, Some(user)).all();
+        let count = self
             .people()
-            .is_some_and(|people| Writers::new(before, Some(user)).all() == Writers::new(people, Some(user)).all());
-        if !counted {
+            .map_or_default(|people| Writers::new(people, Some(user)).all());
+        if count != counted {
             if let Some((sessions, mut parts)) = self.parts() {
                 // A failure closes the document (D3093).
                 let _ended_or_failed = sessions.end_live(&mut parts, &mut output, now);
@@ -70,6 +71,10 @@ where
             if self.replica.judge_again(&Counts::of(self.signed_in.as_ref())) {
                 self.list_no_refused_steps();
             }
+            let new = count
+                .keys()
+                .filter(|author| !counted.contains_key(author) && **author != user);
+            self.note_branches_of(&new.copied().collect(), &mut output);
             // What waited for who is signed in to count on every device.
             self.settle_what_was_met(&mut output, now);
             self.release_dead_claims(&mut output, now);

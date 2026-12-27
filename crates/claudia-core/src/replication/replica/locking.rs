@@ -102,6 +102,12 @@ impl<S: Store> Replica<S> {
         self.replicated.locks().claims(&branch).collect()
     }
 
+    /// The claims here, lost or not, that nobody released who may: those refused hold nothing and are none of them.
+    #[must_use]
+    pub fn unreleased_claims(&self) -> Vec<Dot> {
+        self.replicated.locks().unreleased_claims().collect()
+    }
+
     /// The claims and releases this replica has and has not pruned, by id: what a peer that lacks them is sent.
     pub fn lock_entries(&self) -> Vec<&LockEntry> {
         self.replicated.locks().entries().collect()

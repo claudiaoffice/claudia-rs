@@ -131,17 +131,25 @@ pub(crate) fn come_in(
 ) -> Result<CameIn, Error> {
     let slots: Vec<&[u8]> = kept.key_slots.iter().map(|slot| slot.bytes.as_slice()).collect();
     let tried = open_key_slot(&slots, salt_of(id), name, code.secret()).map_err(Error::Cryptography)?;
-    let (content, locator) = match tried {
-        KeySlotTry::Opened { content, key, .. } => (content, key.locator()),
+    let (opened, locator) = match tried {
+        KeySlotTry::Opened { slots, key } => (slots, key.locator()),
         // The slot of a code used or replaced is dropped; its invitation still says what became of it.
         KeySlotTry::NoneOpened { locators } => return Err(why_no_slot(id, kept, &locators)),
     };
-    let first = PeopleRecordId(content.first_people_record);
-    let people = people_records::people_of(first, &kept.records);
-    let people = people.filter(|people| people.document() == id.creating_step());
-    let invitation = match people.and_then(|people| people.code(&locator)) {
-        Some(CodeState::Open(invitation)) => invitation,
-        other => return Err(refusal(other)),
+    // Whoever knows the code can add a slot it opens; of several, the one of an open invitation counts.
+    let mut why = Error::CodeWrong;
+    let mut open = None;
+    for (_, content) in opened {
+        let first = PeopleRecordId(content.first_people_record);
+        let people = people_records::people_of(first, &kept.records);
+        let people = people.filter(|people| people.document() == id.creating_step());
+        match people.and_then(|people| people.code(&locator)) {
+            Some(CodeState::Open(invitation)) => open = Some((first, invitation, content)),
+            other => why = refusal(other),
+        }
+    }
+    let Some((first, invitation, content)) = open else {
+        return Err(why);
     };
     let new = NewKeys::draw().map_err(Error::Cryptography)?;
     let user = new.user();
@@ -177,7 +185,7 @@ pub(crate) fn come_in(
 
 /// Why a name and a code that make one of `locators` open no slot of the document `id`.
 fn why_no_slot(id: DocumentId, kept: &KeptPeople, locators: &[[u8; 32]]) -> Error {
-    let peoples = people_records::founded_in(id.creating_step(), &kept.records);
+    let peoples = people_records::who_invited_with(id.creating_step(), &kept.records, locators);
     let states = peoples
         .iter()
         .flat_map(|people| locators.iter().filter_map(|locator| people.code(locator)));

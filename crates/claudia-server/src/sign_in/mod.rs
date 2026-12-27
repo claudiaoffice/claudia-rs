@@ -8,6 +8,7 @@ mod one_time_code;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use claudia_core::people::User;
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
 use claudia_crypto::{KeySlotContent, KeySlotTry, PasswordCost, Recognised, Recogniser, open_key_slot};
@@ -78,10 +79,10 @@ impl SignIns {
         (before.recognised == recognised && slot_is_here).then(|| before.holder.clone())
     }
 
-    /// Forgets who is signed in to `document` when they are out of it by `people` and `who` is somebody else, who takes their
-    /// place (D3195).
+    /// Forgets who is signed in to `document` when they are out of it by `people` and `who` is somebody else who is not, and
+    /// takes their place (D3211).
     fn make_way(&self, document: DocumentId, who: &SlotHolder, people: &KeptPeople) {
-        let before = self.of(document).filter(|before| before != who);
+        let before = self.of(document).filter(|before| before != who && !is_out(who, people));
         if before.is_some_and(|before| is_out(&before, people)) {
             self.signed_in().remove(&document);
         }
@@ -141,10 +142,10 @@ where
         let (holder, slot) = blocking(move || {
             let slots: Vec<&[u8]> = people.key_slots.iter().map(|slot| slot.bytes.as_slice()).collect();
             let tried = open_key_slot(&slots, salt_of(id), &typed_name, &typed_password);
-            let KeySlotTry::Opened { slot, content, .. } = tried.map_err(Error::Cryptography)? else {
+            let KeySlotTry::Opened { slots: opened, .. } = tried.map_err(Error::Cryptography)? else {
                 return Err(Error::WrongNameOrPassword);
             };
-            let holder = holder_of(*content, &people).ok_or(Error::WrongNameOrPassword)?;
+            let (slot, holder) = holder_among(opened, &people).ok_or(Error::WrongNameOrPassword)?;
             Ok((holder, people.key_slots[slot].hash))
         })
         .await?;
@@ -187,19 +188,29 @@ where
     }
 }
 
-/// Who holds the slot that holds `content`, when they are a user by `people`, or came in with a code and are out, which they
-/// are told; `None` when the records don't know them or name other keys for them, as anybody can add a slot.
-fn holder_of(content: KeySlotContent, people: &KeptPeople) -> Option<SlotHolder> {
-    let holder = SlotHolder {
-        user: AuthorId(content.user),
-        first_people_record: PeopleRecordId(content.first_people_record),
-        signing: Arc::new(content.signing),
-    };
-    let people = people_records::people_of(holder.first_people_record, &people.records)?;
-    let out = people.out(holder.user).map(|(user, _)| user);
-    let user = people.user(holder.user).or(out)?;
-    let same_key = user.keys.signing.0 == holder.signing.public().0;
-    same_key.then_some(holder)
+/// Whose slot of those `opened` by one name and password lets them in, and its place: a user's by `people`, else that of who
+/// came in with a code and is out, which they are told. `None` when the records know none of them, or name other keys, as
+/// anybody can add a slot, and a crash can leave one of somebody whose record was not stored (D3210).
+fn holder_among(opened: Vec<(usize, KeySlotContent)>, people: &KeptPeople) -> Option<(usize, SlotHolder)> {
+    let mut out = None;
+    for (slot, content) in opened {
+        let holder = SlotHolder {
+            user: AuthorId(content.user),
+            first_people_record: PeopleRecordId(content.first_people_record),
+            signing: Arc::new(content.signing),
+        };
+        let Some(people) = people_records::people_of(holder.first_people_record, &people.records) else {
+            continue;
+        };
+        let same_key = |user: &User| user.keys.signing.0 == holder.signing.public().0;
+        if people.user(holder.user).is_some_and(same_key) {
+            return Some((slot, holder));
+        }
+        if people.out(holder.user).is_some_and(|(user, _)| same_key(user)) {
+            out = Some((slot, holder));
+        }
+    }
+    out
 }
 
 /// Whether `who` came in with a code and is out by `people`.

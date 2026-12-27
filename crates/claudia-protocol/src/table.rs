@@ -221,8 +221,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_the_19_methods_of_m2_and_the_21_of_m3_each_once() {
-        assert_eq!(METHODS.len(), 40);
+    fn the_table_has_the_19_methods_of_m2_the_21_of_m3_and_the_2_for_inviting_each_once() {
+        assert_eq!(METHODS.len(), 42);
         let names: HashSet<_> = METHODS.iter().map(|method| method.name).collect();
         assert_eq!(names.len(), METHODS.len());
         for dropped in ["answer_restore", "propose_restore", "changes_since", "restore_policy"] {
@@ -240,11 +240,15 @@ mod tests {
         assert_eq!(effect("hold"), Effect::Shared);
         assert_eq!(effect("replace_text"), Effect::Command);
         assert_eq!(effect("set_page"), Effect::Print);
+        assert_eq!(
+            (effect("add_user"), effect("new_code")),
+            (Effect::People, Effect::People)
+        );
     }
 
     #[test]
-    fn the_table_has_the_16_events_of_m2_and_m3_and_the_6_of_the_p2p_cut_each_once() {
-        assert_eq!(EVENTS.len(), 22);
+    fn the_table_has_the_16_events_of_m2_and_m3_the_6_of_the_p2p_cut_and_the_2_for_inviting_each_once() {
+        assert_eq!(EVENTS.len(), 24);
         assert_eq!(EVENTS.iter().collect::<HashSet<_>>().len(), EVENTS.len());
         for dropped in ["branch", "split", "join", "restore_proposed", "stale"] {
             assert!(!EVENTS.contains(&dropped), "{dropped} is not an event of protocol 4");

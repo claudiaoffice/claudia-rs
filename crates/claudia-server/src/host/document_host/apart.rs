@@ -4,6 +4,8 @@
 //! went apart, and this one wrote too (D3207). Then each device stays on its branch, unmerged (#1099); otherwise each merges
 //! its own offline branch into main. Where the author works is kept in the document's folder (`place-<user>.toml`, Q5).
 
+use std::collections::BTreeSet;
+
 use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, MakeError, Primitives, VersionVector};
 use claudia_core::storage::Store;
 
@@ -75,9 +77,9 @@ where
     /// What an offline branch not started yet starts from: main's heads as they are now, with the author's own steps
     /// pending there. The branch waiting to be merged is in the new one too, so that its words stay shown and the merge
     /// at the next meeting brings both in.
-    fn offline_start(&mut self) -> std::collections::BTreeSet<Dot> {
+    fn offline_start(&mut self) -> BTreeSet<Dot> {
         let Some(signed_in) = &self.signed_in else {
-            return std::collections::BTreeSet::new();
+            return BTreeSet::new();
         };
         let mut from = signed_in.sessions.offline_heads(&mut self.replica);
         if let PlaceBranch::Merging { offline } = signed_in.place.branch {
@@ -129,7 +131,8 @@ where
     /// first to catch up since (D3228): those of other openings with no release that this end's first have holds, so not what
     /// this catch-up brought, and whose opening is not present.
     fn claims_that_came_with_the_file(&self, first: &FirstHaves) -> Vec<Dot> {
-        self.unreleased_claims()
+        self.replica
+            .unreleased_claims()
             .into_iter()
             .filter(|claim| claim.opening != self.folder.opening() && !self.is_present(claim.opening))
             .filter(|&claim| first.ours.locks.contains(claim))
@@ -256,12 +259,35 @@ where
         Some(WindowEvent::OtherWroteApart(self.other_wrote(&other)))
     }
 
+    /// Notes the branches off main that `counts_now` wrote on, who count from now on and did not as the devices met: nobody was
+    /// told of them then (D3209). One merged into main meanwhile is none of them.
+    pub(super) fn note_branches_of(&mut self, counts_now: &BTreeSet<AuthorId>, output: &mut HostOutput) {
+        let main = self.replica.history().creating_step();
+        let (history, view) = self.replica.history_and_branch(&Branch::Main);
+        let steps = history.steps().iter().enumerate();
+        let apart = steps.filter(|(number, step)| {
+            Some(step.branch) != main && counts_now.contains(&step.author) && !view.shows(*number)
+        });
+        let wrote: BTreeSet<(Dot, AuthorId)> = apart
+            .filter(|(_, step)| !history.is_refused(step.id))
+            .map(|(_, step)| (step.branch, step.author))
+            .collect();
+        for wrote in wrote {
+            if let Some(mut place) = self.place().cloned()
+                && let Some(told) = self.note_other(wrote, &mut place)
+                && self.keep_place(place)
+            {
+                self.tell_windows(output, &told);
+            }
+        }
+    }
+
     /// The branch another device wrote on since the step `after` was the last here (D3207) and before the meeting whose first
     /// haves are `first`, as [`branch_of_the_first`](Self::branch_of_the_first) picks it; `None` when none wrote.
     fn branch_others_wrote_on_since(&self, after: Dot, first: &FirstHaves) -> Option<(Dot, AuthorId)> {
         let steps = self.replica.history().steps();
         let from = steps.iter().position(|step| step.id == after).map_or(0, |at| at + 1);
-        let came: std::collections::BTreeSet<Dot> = steps[from..]
+        let came: BTreeSet<Dot> = steps[from..]
             .iter()
             .map(|step| step.id)
             .filter(|step| !self.folder.made_here(step.opening))
@@ -407,7 +433,7 @@ where
 
     /// The first step of the offline branch of who is signed in from `from`, if it was made here: a step of theirs that
     /// starts a branch of its own on exactly those heads.
-    fn started_from(&self, from: &std::collections::BTreeSet<Dot>) -> Option<Dot> {
+    fn started_from(&self, from: &BTreeSet<Dot>) -> Option<Dot> {
         let user = self.user()?;
         self.replica
             .history()
@@ -417,7 +443,7 @@ where
                 step.author == user
                     && self.folder.made_here_by(step.id.opening, user)
                     && step.branch == step.id
-                    && step.parents.iter().copied().collect::<std::collections::BTreeSet<_>>() == *from
+                    && step.parents.iter().copied().collect::<BTreeSet<_>>() == *from
             })
             .map(|step| step.id)
     }

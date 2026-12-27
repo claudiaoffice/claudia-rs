@@ -41,6 +41,14 @@ impl Locks {
         (entry.is_claim() && self.unreleased(entry)).then(|| self.branch(claim).cloned().unwrap_or(Branch::Main))
     }
 
+    /// The claims here that count and have no release that does.
+    pub(crate) fn unreleased_claims(&self) -> impl Iterator<Item = Dot> {
+        let claims = self
+            .entries()
+            .filter(|entry| entry.is_claim() && !self.refused.contains(&entry.id));
+        claims.filter(|claim| self.unreleased(claim)).map(|claim| claim.id)
+    }
+
     /// The claims made in `opening` that have no release here, by any author, lost or not, each with its author: those
     /// a later opening recovering from a crash releases (D3074).
     pub(crate) fn unreleased_of(&self, opening: OpeningId) -> Vec<(AuthorId, Dot)> {

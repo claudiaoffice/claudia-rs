@@ -19,6 +19,9 @@ Taiga #1214, the second half of track A in `doc/notes/e18-14-architecture.md`. N
 - *Made here is not judged:* the lock sessions make their steps without asking, as only who may type gets there (`may_type`).
 - *Whose step counts is a user, so has a name.* Names of authors no longer come from presence, only from the people records.
 
+- *Several slots can open by one name and password*, when somebody chose the same password with a new code. The one of a user counts, else
+  the one of who is out (`holder_among`).
+
 ## Threat note
 
 - *A code* is 40 random bits. Whoever has the file can try codes against its slots on a computer of their own, at about half a second and

@@ -183,9 +183,10 @@ mod tests {
         assert_eq!((kept.len(), slots.len()), (2, 8));
         assert!(slots.iter().all(|slot| slot.len() == KEY_SLOT));
         let opened = open_key_slot(slots, salt_of(THESIS), "ana", "Thesis-2027").unwrap();
-        let KeySlotTry::Opened { slot, content, .. } = opened else {
+        let KeySlotTry::Opened { slots: opened, .. } = opened else {
             panic!("her name and password open none of the slots");
         };
+        let (slot, content) = &opened[0];
         assert_eq!(content.first_people_record, kept[0].id.0);
         let people = people_records::people_of(PeopleRecordId(content.first_people_record), &kept).unwrap();
         let ana = people.user(AuthorId(content.user)).unwrap();
@@ -193,7 +194,7 @@ mod tests {
         assert_eq!((ana.name.as_str(), ana.role), ("Ana", Role::Owner));
         assert_eq!(ana.keys.signing.0, content.signing.public().0);
         assert_eq!(ana.key_slot, Some(founder.key_slot));
-        assert_eq!(founder.key_slot, KeySlotHash(sha256(&slots[slot])));
+        assert_eq!(founder.key_slot, KeySlotHash(sha256(&slots[*slot])));
         assert_eq!(founder.holder().user, AuthorId(content.user));
     }
 

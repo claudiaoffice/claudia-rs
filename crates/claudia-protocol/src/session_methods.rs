@@ -220,11 +220,18 @@ pub struct NewCode {
 }
 
 /// `add_user`'s and `new_code`'s answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CodeMade {
     /// The one-time code, as it is shown. The core keeps it nowhere: it is told this once.
     pub code: String,
+}
+
+impl std::fmt::Debug for CodeMade {
+    /// Leaves everything out, so that no name, password or code reaches a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodeMade").finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

@@ -33,6 +33,41 @@ describe('the hello with a one-time code', () => {
   })
 })
 
+describe('a document that is opened again as the code is taken', () => {
+  /** The device takes the code, says that it opens the document again, and then answers `answer`: the window's sockets. */
+  async function asksAgain() {
+    const sockets: ScriptedSocket[] = []
+    const socket = () => {
+      sockets.push(new ScriptedSocket())
+      return sockets.at(-1)!
+    }
+    const opening = openOnDevice({ doc: 'd', url: () => 'ws://device', user: 'Ben', password: 'Garden-2028', code: 'K7QM-4PXR', socket }, { sleep: () => Promise.resolve() })
+    return { sockets, opening }
+  }
+
+  it('lets him in with his password when the code was taken already', async () => {
+    const { sockets, opening } = await asksAgain()
+    sockets[0]!.open()
+    sockets[0]!.refuse(1, 'restarted', 'again in a moment')
+    await flush()
+    sockets[1]!.open()
+    sockets[1]!.refuse(1, 'code_used', 'used')
+    await flush()
+    sockets[2]!.open()
+    expect(sockets[2]!.sent[0]!.params).not.toHaveProperty('one_time_code')
+    sockets[2]!.answer(1, WELCOME)
+    await opening
+  })
+
+  it('says at once that a code is used when it was so before', async () => {
+    const { sockets, opening } = await asksAgain()
+    sockets[0]!.open()
+    sockets[0]!.refuse(1, 'code_used', 'used')
+    await expect(opening).rejects.toMatchObject({ code: 'code_used' })
+    expect(sockets).toHaveLength(1)
+  })
+})
+
 describe('inviting', () => {
   it('gives the code the device made', async () => {
     const { session, device } = await opened()

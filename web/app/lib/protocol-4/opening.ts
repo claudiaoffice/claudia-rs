@@ -68,13 +68,20 @@ export async function openOnDevice(
 
 /** The first socket the device welcomes. A hello refused as the document is being opened again is said again, but never one
  *  that creates: it may have made its document. */
-async function firstWelcome(opening: DeviceOpening, sleep = (ms: number) => new Promise<void>((end) => setTimeout(end, ms))) {
+async function firstWelcome(asked: DeviceOpening, sleep = (ms: number) => new Promise<void>((end) => setTimeout(end, ms))) {
+  let opening = asked
   for (let attempt = 0; ; attempt++) {
     const first = socketOf(opening, opening.doc, opening.create === true)
     try {
       return { first, welcome: await first.connect() }
     } catch (error) {
       first.abandon() // a hello refused by an answer leaves the socket open
+      // Asked again, a code is used up when the device had taken it before it had to start the document again: then the person
+      // is in, and has their password.
+      if (attempt > 0 && opening.code !== undefined && error instanceof Refused && error.code === 'code_used') {
+        opening = { ...opening, code: undefined }
+        continue
+      }
       const wait = SETTLING_WAITS[attempt]
       const settles = !opening.create && error instanceof Refused && error.code === 'restarted'
       if (!settles || wait === undefined) throw error

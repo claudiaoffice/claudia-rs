@@ -206,8 +206,9 @@ brings the owner only the points that the story touches. Rules:
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
 - **Junk people records and key slots stay in the file.** A place that knows the document's id can send up to 4,096 records and 1,024 slots that
-  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again, and
-  while it is locked it passes honest ones over. *Matters when* E18.9 seals the people part (#1226), before claudia is released.
+  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again.
+  While it is locked it passes honest ones over, an invitation too: then somebody invited can't come in on that device, as their code stays
+  "wrong". *Matters when* E18.9 seals the people part (#1226), before claudia is released.
 - **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
   long to open.

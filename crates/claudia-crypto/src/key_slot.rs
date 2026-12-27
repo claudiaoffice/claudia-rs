@@ -160,12 +160,11 @@ impl KeySlotKey {
 /// What trying a name and a secret on a document's slots gave.
 #[derive(Debug)]
 pub enum KeySlotTry {
-    /// They opened this one.
+    /// They opened these.
     Opened {
-        /// Its place among the slots given.
-        slot: usize,
-        /// What it holds.
-        content: Box<KeySlotContent>,
+        /// The place of each among the slots given, and what it holds: one at least. More than one is somebody's who chose the
+        /// same password again, as with a new one-time code (D3195), and which of them still counts is not known here.
+        slots: Vec<(usize, KeySlotContent)>,
         /// What the name and the secret make, which seals the next slot of the two without the wait.
         key: KeySlotKey,
     },
@@ -195,13 +194,10 @@ pub fn open_key_slot(
         // Several may stand under one locator, as somebody could add junk under Ana's (D3194).
         let opened = (0..)
             .zip(slots)
-            .find_map(|(at, slot)| Some((at, key.open(slot.as_ref())?)));
-        if let Some((slot, content)) = opened {
-            return Ok(KeySlotTry::Opened {
-                slot,
-                content: Box::new(content),
-                key,
-            });
+            .filter_map(|(at, slot)| Some((at, key.open(slot.as_ref())?)));
+        let opened: Vec<(usize, KeySlotContent)> = opened.collect();
+        if !opened.is_empty() {
+            return Ok(KeySlotTry::Opened { slots: opened, key });
         }
         locators.push(key.locator);
     }

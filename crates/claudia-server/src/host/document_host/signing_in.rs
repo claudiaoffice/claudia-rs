@@ -109,11 +109,12 @@ where
         )
     }
 
-    /// Whether who is signed in is out of the document (D3195) and `who` is somebody else: this document host then ends, for a
+    /// Whether who is signed in is out of the document (D3195) and `who` is somebody else who is not: this document host then ends, for a
     /// new one that is `who`'s, as an opening belongs to one user (D3196).
     #[must_use]
     pub fn makes_way_for(&self, who: &SlotHolder) -> bool {
-        self.user() != Some(who.user) && self.why_out().is_some()
+        let is_out = |people: &People| people.out(who.user).is_some();
+        self.user() != Some(who.user) && self.why_out().is_some() && !self.people().is_some_and(is_out)
     }
 
     /// Takes in `people`, the first people records and key slots of a new document, and signs `founder` in to it at `now`, before
