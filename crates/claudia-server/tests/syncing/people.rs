@@ -139,13 +139,14 @@ async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_documen
 async fn a_first_replica_refuses_a_people_record_over_4_mebibytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let b = Device::start("b", &[], &[]).await;
-    let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
-    let mut peer = accept_for(&listener, ELSEWHERE).await;
-    let over = PeopleBytes {
+    // Made before the two meet, as above.
+    let over = encode(&Message::People(PeopleBytes {
         records: vec![b"Ana".to_vec(), vec![1; 4 * 1024 * 1024 + 1]],
         ..PeopleBytes::default()
-    };
-    peer.send(&Message::People(over)).await;
+    }));
+    let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
+    let mut peer = accept_for(&listener, ELSEWHERE).await;
+    peer.stream.write_all(&over).await.unwrap();
     peer.closes_limit().await;
 }
 
