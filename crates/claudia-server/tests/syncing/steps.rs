@@ -9,7 +9,7 @@
 )]
 
 use crate::devices::scripted::Scripted;
-use crate::devices::{Author, DOCUMENT, Device, creating_step};
+use crate::devices::{Author, DOCUMENT, Device, creating_step, long_text};
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::SealedStep;
 use claudia_server::connection::wire::{ClosingReason, Message};
@@ -27,10 +27,10 @@ pub(crate) async fn agree(devices: &[&Device], steps: &[SealedStep]) {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn two_devices_that_each_wrote_offline_get_what_they_lack_when_they_connect() {
     let (mut ana, mut ben) = (Author::new(10), Author::new(20));
-    let (anas, bens) = (ana.types("a", 3), ben.types("b", 250));
+    let (anas, bens) = (ana.types("a", 3), ben.types(&long_text(), 4));
     let a = Device::start("a", &anas, &[]).await;
     let b = Device::start("b", &bens, &[a.address()]).await;
     agree(&[&a, &b], &[anas, bens].concat()).await;
@@ -39,7 +39,7 @@ async fn two_devices_that_each_wrote_offline_get_what_they_lack_when_they_connec
 /// Must not break: E18.9. The key risk of syncing steps: what one device types reaches the others while they are
 /// connected, passed on by a device that did not write it when they are not connected to each other (P2P design,
 /// decision 7).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_step_typed_on_one_device_reaches_every_device_of_a_chain_of_three() {
     let (mut ana, mut cleo) = (Author::new(10), Author::new(30));
     let a = Device::start("a", &[], &[]).await;
@@ -54,7 +54,7 @@ async fn must_not_break_a_step_typed_on_one_device_reaches_every_device_of_a_cha
     agree(&[&a, &b, &c], &[typed_on_a, typed_on_c].concat()).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn three_devices_that_each_dial_the_others_converge() {
     let (mut ana, mut ben, mut cleo) = (Author::new(10), Author::new(20), Author::new(30));
     let offline = [ana.types("a", 2), ben.types("b", 2), cleo.types("c", 2)];
@@ -69,7 +69,7 @@ async fn three_devices_that_each_dial_the_others_converge() {
 }
 
 /// D3161: two devices that each dial the other meet twice, keep the same one of the two connections, and converge.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn two_devices_that_dial_each_other_keep_one_connection_and_converge() {
     let (to_a, to_b) = (listener().await, listener().await);
     let (a_address, b_address) = (to_a.local_addr().unwrap(), to_b.local_addr().unwrap());
@@ -96,7 +96,7 @@ pub(crate) async fn listener() -> tokio::net::TcpListener {
     tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_device_that_was_disconnected_catches_up_and_the_others_get_what_it_wrote_apart() {
     let (mut ana, mut ben, mut cleo) = (Author::new(10), Author::new(20), Author::new(30));
     let a = Device::start("a", &[], &[]).await;
@@ -106,7 +106,7 @@ async fn a_device_that_was_disconnected_catches_up_and_the_others_get_what_it_wr
     c.types(&before).await;
     agree(&[&a, &b, &c], &before).await;
     c.disconnect();
-    let while_apart = [ana.types("a", 120), ben.types("b", 120)];
+    let while_apart = [ana.types(&long_text(), 2), ben.types(&long_text(), 2)];
     a.types(&while_apart[0]).await;
     b.types(&while_apart[1]).await;
     agree(&[&a, &b], &while_apart.concat()).await;
@@ -116,7 +116,7 @@ async fn a_device_that_was_disconnected_catches_up_and_the_others_get_what_it_wr
     agree(&[&a, &b, &c], &[before, while_apart.concat(), written_apart].concat()).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_device_that_stopped_and_started_again_catches_up() {
     let (mut ana, mut ben) = (Author::new(10), Author::new(20));
     let offline = ana.types("a", 2);
@@ -149,7 +149,7 @@ pub(crate) fn have_of(steps: &[SealedStep]) -> VersionVector {
 
 /// Must not break: E18.9. The key risk of rejoining: a device that comes back gets exactly the steps it lacks, over a
 /// real socket, in the order stored, after the presence known, and then caught up (D3162).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     let (mut ana, mut ben) = (Author::new(10), Author::new(20));
     let anas = ana.types("a", 4);
@@ -176,7 +176,7 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     assert_eq!(rejoining.message().await, Message::CaughtUp);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
     let a = Device::start("a", &[], &[]).await;
     let elsewhere = DocumentId::of_creating_step(Dot {
@@ -192,14 +192,13 @@ async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
 /// Must not break: E18.9. The key risk of diallers for documents opened while the program runs: a document created on
 /// a running device reaches the devices it dials without a restart (Taiga #1132). The other device holds a copy of the
 /// new document's file, as receiving a first replica is Taiga #1062, and has no dialler of its own for it.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_document_created_while_the_program_runs_reaches_the_devices_it_dials() {
-    // Bound and not yet taking connections: the creating device's dialler waits for its answer meanwhile.
-    let b_listener = listener().await;
-    let a = Device::start("a", &[], &[b_listener.local_addr().unwrap()]).await;
+    let a = Device::start("a", &[], &[]).await;
     let (created, file) = a.create().await;
     let creating = creating_step_of(created, &file);
-    let b = Device::start_holding("b", &[], &[(created, file)], b_listener, &[]);
+    let b = Device::start_holding("b", &[], &[(created, file)], listener().await, &[]);
+    a.dials(b.address());
     let typed = Author::of(&creating, 10).types("a", 3);
     a.types_into(created, &typed).await;
     b.has_in(created, &typed).await;

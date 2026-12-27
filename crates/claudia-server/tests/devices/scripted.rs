@@ -10,6 +10,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use claudia_server::connection::PING_AFTER;
 use claudia_server::connection::wire::{
     ConnectionEnd, DeviceHello, DeviceId, DocumentNaming, FrameReader, Hello, Message, Offer, OfferAnswer, OfferId,
     OfferedApp, OfferedDocument, Received, encode, preamble,
@@ -20,6 +21,7 @@ use claudia_server::program::DocumentId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
+use tokio::time::timeout;
 
 /// The id a scripted device says.
 const SCRIPTED: DeviceId = DeviceId([5; 32]);
@@ -164,14 +166,21 @@ impl Scripted {
         self.stream.write_all(&encode(message)).await.unwrap();
     }
 
-    /// The next message other than a ping.
+    /// The next message other than a ping. It pings while it waits, as every end does (D3164): a device busy with what came
+    /// would else close the connection as quiet.
     pub(crate) async fn message(&mut self) -> Message {
         loop {
             match self.frames.frame().unwrap() {
                 Some(Received::Message(Message::Ping)) => {}
                 Some(Received::Message(message)) => return message,
                 Some(other) => panic!("not a message: {other:?}"),
-                None => read_more(&mut self.stream, &mut self.frames).await,
+                None => {
+                    let more = read_more(&mut self.stream, &mut self.frames);
+                    if timeout(PING_AFTER, more).await.is_err() {
+                        // Fails when the device has closed, which the next read tells.
+                        let _ = self.stream.write_all(&encode(&Message::Ping)).await;
+                    }
+                }
             }
         }
     }

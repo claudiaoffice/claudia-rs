@@ -22,7 +22,7 @@ use tokio::net::TcpListener;
 use crate::common::Scratch;
 use crate::devices::scripted::Scripted;
 use crate::devices::scripted_place::ScriptedPlace;
-use crate::devices::{Author, Device, creating_step};
+use crate::devices::{Author, Device, creating_step, long_text};
 use crate::steps::{creating_step_of, listener};
 
 /// A document no device of these tests holds.
@@ -34,13 +34,13 @@ const ELSEWHERE: DocumentId = DocumentId::of_creating_step(Dot {
 /// Must not break: E18.9. The key risk of a first replica: a document made on one device gets a full replica on a
 /// second, and on a third from the second only, as a replica never needs the author of a step; and from then on they
 /// sync like any peers (Taiga #1062).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_second_and_a_third_from_the_second() {
     let a = Device::start("a", &[], &[]).await;
     let (created, file) = a.create().await;
     let mut ana = Author::of(&creating_step_of(created, &file), 10);
     // More than one part of catch-up (D3162).
-    let written = ana.types("a", 250);
+    let written = ana.types(&long_text(), 4);
     a.types_into(created, &written).await;
     let b = Device::start("b", &[], &[a.address()]).await;
     a.sends(created, &b).await;
@@ -64,7 +64,7 @@ async fn must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_se
 
 /// Must not break: E18.13. The key risk of a document fetched from another device: were it opened under the opening that
 /// created it, both devices would give one id to different steps, and their documents would part for good (D3074).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_first_replica_has_an_opening_of_its_own_from_the_start() {
     let a = Device::start("a", &[], &[]).await;
     let (created, _) = a.create().await;
@@ -89,7 +89,7 @@ fn claudia_files(data: &std::path::Path) -> Vec<String> {
 }
 
 /// A document from another device is one file in the working folder too, called as the document is (D3220, D3221).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_document_from_another_device_is_a_file_called_as_the_document() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -107,7 +107,7 @@ async fn a_document_from_another_device_is_a_file_called_as_the_document() {
 }
 
 /// A file put back while claudia runs is the document, also when Ben accepts it before the folder is next looked at: nothing is fetched beside it, and what Ben had not finished typing stays.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -153,7 +153,7 @@ async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
 
 /// A file that is there but cannot be read, as one of a newer claudia, is not gone: the document is refused, nothing is
 /// fetched beside it, and what this device kept of it stays.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_document_whose_file_cannot_be_read_is_not_fetched_anew() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -178,7 +178,7 @@ async fn must_not_break_a_document_whose_file_cannot_be_read_is_not_fetched_anew
 }
 
 /// A document this device created in an opening that crashed, whose file is gone since, comes again from another device.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_document_created_here_in_an_opening_that_crashed_comes_again_from_another_device() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -207,7 +207,7 @@ async fn a_document_created_here_in_an_opening_that_crashed_comes_again_from_ano
 
 /// A document whose file Ben deleted comes again from the other device, as if new: what fitted only the deleted file is
 /// gone, and what he made here before is still known as made here (D3220).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_document_deleted_here_comes_again_from_another_device() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -255,7 +255,7 @@ async fn a_window_for_a_document_that_does_not_come_is_refused_and_leaves_nothin
 }
 
 /// A link to a document nobody sent asks no other device (D3212).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_window_for_a_document_not_here_is_refused_at_once() {
     let scratch = Scratch::new("first-replica-not-started");
     std::fs::create_dir_all(scratch.path()).unwrap();
@@ -267,7 +267,7 @@ async fn a_window_for_a_document_not_here_is_refused_at_once() {
 
 /// D3110 and Taiga #1046's note: a first replica takes in nothing before the document's own creating step; another
 /// document's creating step closes the connection as malformed, and nothing is made on the disk.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_first_replica_sent_another_documents_creating_step_first_closes_the_connection_as_malformed() {
     let peer = listener().await;
     let b = Device::start("b", &[], &[]).await;
@@ -300,7 +300,7 @@ pub(crate) async fn accept_for(listener: &TcpListener, document: DocumentId) -> 
 
 /// Must not break: E18.13. The document comes from another device at the moment a person puts its file back: the file is taken,
 /// nothing is made beside it, and what this device kept of the document stays.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_file_put_back_as_the_document_comes_is_the_one_taken() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, made) = a.create_called("Thesis").await;
@@ -361,7 +361,7 @@ async fn must_not_break_a_file_put_back_as_the_document_comes_is_the_one_taken()
 
 /// Must not break: E18.13. A file taken out and put back connects again at once: the dialler that was told that the document
 /// is not here does not wait out its 30 s (D3164, D3225).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_file_put_back_connects_again_at_once() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;

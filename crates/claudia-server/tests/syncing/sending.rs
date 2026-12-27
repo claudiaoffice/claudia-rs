@@ -10,14 +10,13 @@ use std::time::Duration;
 
 use claudia_server::places::DeviceShown;
 
-use crate::devices::{Author, Device};
+use crate::devices::{Author, Device, long_text};
 use crate::steps::creating_step_of;
 
 /// Completes once the pages of `device` show what `wanted` accepts.
 async fn shows(device: &Device, wanted: impl Fn(&DeviceShown) -> bool) {
     let mut shown = device.places().shown();
     let told = shown.wait_for(|shown| wanted(shown));
-    // A few hundred steps, each flushed on its own, take half a minute on a slow disk.
     tokio::time::timeout(Duration::from_secs(60), told)
         .await
         .unwrap()
@@ -29,11 +28,11 @@ fn is_online(shown: &DeviceShown) -> bool {
 }
 
 /// Must not break: E18.14. The key risk of sending: Ana is told that Ben accepted, and he has no document, or not all of it.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_document_sent_and_accepted_is_there_with_its_history_when_ben_is_told() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, file) = a.create_called("Thesis").await;
-    let written = Author::of(&creating_step_of(thesis, &file), 10).types("a", 250);
+    let written = Author::of(&creating_step_of(thesis, &file), 10).types(&long_text(), 4);
     a.types_into(thesis, &written).await;
     let b = Device::start("b", &[], &[a.address()]).await;
     a.sends(thesis, &b).await;
@@ -52,7 +51,7 @@ async fn must_not_break_a_document_sent_and_accepted_is_there_with_its_history_w
 }
 
 /// Ben has it already, as from a USB stick: he is asked all the same, and no second file is made.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_document_that_is_there_already_arrives_at_once_and_stays_one_file() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -73,7 +72,7 @@ async fn a_document_that_is_there_already_arrives_at_once_and_stays_one_file() {
 
 /// Ben's disk has no room for it, here a folder where one of its files goes: he is told, and once there is room, the
 /// document sent again comes, without a restart.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_document_that_could_not_be_kept_comes_when_it_is_sent_again() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -93,7 +92,7 @@ async fn a_document_that_could_not_be_kept_comes_when_it_is_sent_again() {
 
 /// Must not break: E18.14. The key risk of places: after a restart, the two don't find each other, and what one writes stays
 /// where it is.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_two_places_find_each_other_after_both_were_started_again() {
     let a = Device::start("a", &[], &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;
