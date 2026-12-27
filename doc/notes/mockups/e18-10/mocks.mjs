@@ -29,6 +29,7 @@ export const mocks = [
           gone('Header and footer', 'The lines on top and at the bottom of every page.'),
           gone('Macros', 'claudia doesn’t take programs from a file.'),
           ['head', 'Comes along changed'],
+          changed('The look of the words', 'Bold words, headings and lists come in as plain paragraphs.'),
           changed('Tracked changes (4)', 'The text comes in as if all were accepted.'),
           changed('Table', 'Its words come in as plain text, row by row.'),
           changed('Form fields (2)', 'Their words come in as plain text.'),
