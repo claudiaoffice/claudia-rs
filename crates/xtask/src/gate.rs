@@ -50,6 +50,8 @@ pub enum Step {
     CoverageFloors,
     /// The decision log (coding standards §8).
     DecisionLog,
+    /// Which crate depends on which, against the layers (coding standards §3).
+    Layering,
     /// `npm audit` of every npm folder, against the exceptions in `npm-audit.toml` (coding standards §7).
     NpmAudit,
 }
@@ -63,6 +65,7 @@ impl Step {
             Self::ReadabilityHints => "readability hints",
             Self::CoverageFloors => "coverage floors",
             Self::DecisionLog => "decision log",
+            Self::Layering => "layering",
             Self::NpmAudit => "npm audit",
         }
     }
@@ -72,7 +75,7 @@ impl Step {
     pub fn needs(&self) -> Option<&'static str> {
         match self {
             Self::CoverageFloors => Some("tests"),
-            Self::Command { .. } | Self::ReadabilityHints | Self::DecisionLog | Self::NpmAudit => None,
+            Self::Command { .. } | Self::ReadabilityHints | Self::DecisionLog | Self::Layering | Self::NpmAudit => None,
         }
     }
 }
@@ -169,6 +172,7 @@ pub fn steps() -> Vec<Step> {
             Some("cargo install --locked cargo-deny"),
         ),
         Step::DecisionLog,
+        Step::Layering,
     ]
 }
 
@@ -242,7 +246,8 @@ mod tests {
                 "coverage floors",
                 "docs",
                 "dependencies",
-                "decision log"
+                "decision log",
+                "layering"
             ]
         );
         let Step::Command { args, .. } = command("lints") else {
