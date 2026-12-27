@@ -1,7 +1,7 @@
 ---
 id: D3263
 title: "The entries of an epoch are 254 bytes and look alike; the recovery key is 52 signs; TLS shows bare device keys"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.9 Only the people I choose can read my document: the cryptography (Taiga #994)"
@@ -48,4 +48,4 @@ exported for `EXPORTER-claudia connection`.
 **Notes.** *Looking alike:* an entry sealed by the own secret needs no point, but without one everybody could count who is reached in which
 way. *What is not hidden:* the recovery key's slot is known by its cost, as D3201 already accepts. *The public key's form:* `rustls` also
 takes the hybrid form, whose first byte is 6 or 7; one key would then have two forms. None of these bytes is in a file or on the network
-yet; that comes with Taiga #1226 and #1229.
+yet; that comes with Taiga #1226 and #1229. Agreed with the owner on 2026-12-27.

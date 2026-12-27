@@ -1,7 +1,7 @@
 # E18.9 · The cryptography
 
 Step 1 of `doc/notes/e18-9-architecture.md`: what `claudia-encrypt` needs before files and connections are encrypted. Nothing uses it yet,
-so nothing changes for a person. The bytes are in D3263, undecided until the owner agrees. The crate was called `claudia-crypto` until
+so nothing changes for a person. The bytes are in D3263. The crate was called `claudia-crypto` until
 2026-12-27.
 
 | Item | Where in `crates/claudia-encrypt/src` | What it is |
