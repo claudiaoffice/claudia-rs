@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use claudia_core::replication::LockTimes;
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use super::versioned;
 use crate::Error;
@@ -15,22 +15,17 @@ use crate::connection::ListenerCaps;
 const FILE: &str = "settings.toml";
 
 /// The program's settings, as the settings file gives them.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Every settings file written before users had names in the document has this (D3206): passed over, whatever it says,
     /// so that claudia starts with it.
-    #[serde(rename = "author_name", deserialize_with = "passed_over", skip_serializing)]
-    _author_name: (),
+    #[serde(rename = "author_name", skip_serializing)]
+    _author_name: IgnoredAny,
     /// Where the documents are, each as one claudia file; empty for the usual place (D3222).
     working_folder: PathBuf,
     locks: Locks,
     listener_for_devices: CapsSetting,
-}
-
-/// Reads a setting there is no more, and keeps nothing of it.
-fn passed_over<'de, D: Deserializer<'de>>(setting: D) -> Result<(), D::Error> {
-    IgnoredAny::deserialize(setting).map(|_| ())
 }
 
 /// How locks behave: the times of D3069 in whole seconds, and the radius of D3028.
