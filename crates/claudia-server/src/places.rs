@@ -180,6 +180,12 @@ impl Places {
         self.change(|state| state.known.meet(device, String::new(), address));
     }
 
+    /// The connection to `device` is to say this device's tags again, as when a document was named.
+    #[cfg(test)]
+    pub(crate) fn tags_are_to_be_said(&self, device: DeviceId) {
+        self.change(|state| state.tell(device, ToSay::Tags));
+    }
+
     /// Told at every change from now on.
     pub(crate) fn changes(&self) -> watch::Receiver<()> {
         self.changed.subscribe()

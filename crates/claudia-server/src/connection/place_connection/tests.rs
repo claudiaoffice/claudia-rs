@@ -233,6 +233,44 @@ async fn a_place_is_told_again_when_the_documents_here_change() {
     this.documents.stop().await;
 }
 
+/// Must not break: E18.14. The key risk of common documents: Ben accepted one that Ana has, and his device never asks hers for it.
+/// Here the tags are to be said again at the very moment at which the document begins to come.
+#[tokio::test]
+async fn must_not_break_a_document_that_begins_to_come_as_the_tags_are_said_is_one_both_have() {
+    let scratch = Scratch::new("tags-as-it-comes");
+    let this = scratch.device(OTHER);
+    let mut other = Other::dials(&this).await;
+    other.hears().await;
+    other.hears().await;
+    let thesis = DocumentId::of_creating_step(Dot {
+        opening: OpeningId::from_random(0x7e),
+        counter: 1,
+    });
+    let mut changes = this.places.changes();
+    changes.mark_unchanged();
+    other.says(&Message::Tags(vec![other.naming.ours(thesis)])).await;
+    changes.changed().await.unwrap();
+    assert!(this.places.common_with()[0].1.is_empty());
+    let said = async {
+        // Polled right after the fetch, which began in the same turn: the connection has seen nothing of it yet.
+        while !this.documents.here().contains(&thesis) {
+            tokio::task::yield_now().await;
+        }
+        this.places.tags_are_to_be_said(OTHER);
+        let Message::Tags(tags) = other.hears().await else {
+            panic!("the tags again");
+        };
+        assert!(tags.contains(&other.naming.theirs(thesis)));
+    };
+    tokio::select! {
+        biased;
+        ended = this.documents.fetch(thesis) => panic!("it does not come: {ended:?}"),
+        () = said => {}
+    }
+    assert_eq!(this.places.common_with(), [(OTHER, BTreeSet::from([thesis]))]);
+    this.documents.stop().await;
+}
+
 /// Must not break: E18.14. The key risk of the limits: a stranger that never stops sending never has to go, and strangers
 /// take every connection there is.
 #[tokio::test(start_paused = true)]

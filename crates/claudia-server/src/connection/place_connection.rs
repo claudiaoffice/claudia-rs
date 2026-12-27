@@ -156,7 +156,7 @@ where
             ToSay::Message(message) => send(self.queue, encode(&message)).await,
             ToSay::Tags => {
                 self.tags_sent = true;
-                self.ours = self.this.documents.here();
+                self.see_documents();
                 self.send_tags().await
             }
             ToSay::Hello => send(self.queue, encode(&own_hello(self.this))).await,
@@ -183,18 +183,23 @@ where
         taken.map_err(Ended::Closed)
     }
 
-    /// Looks at this device's documents: when they changed, the other is told, and what both have is worked out anew.
+    /// Looks at this device's documents: when they changed, the other is told.
     async fn look_at_documents(&mut self) -> Result<(), Ended> {
-        let ours = self.this.documents.here();
-        if ours == self.ours {
-            return Ok(());
-        }
-        self.ours = ours;
-        self.link.own_documents_changed(self.common());
-        if self.tags_sent {
+        if self.see_documents() && self.tags_sent {
             self.send_tags().await?;
         }
         Ok(())
+    }
+
+    /// Keeps which documents this device has now, and what both have, worked out anew when they changed: whether they did.
+    fn see_documents(&mut self) -> bool {
+        let ours = self.this.documents.here();
+        let changed = ours != self.ours;
+        if changed {
+            self.ours = ours;
+            self.link.own_documents_changed(self.common());
+        }
+        changed
     }
 
     async fn send_tags(&self) -> Result<(), Ended> {
