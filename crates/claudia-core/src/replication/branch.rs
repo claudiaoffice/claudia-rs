@@ -321,8 +321,8 @@ impl BranchView {
                 .entry((step.author, step.id.opening))
                 .or_default()
                 .insert(at);
-            // A refused or held-back step brings nothing in and is no head: the next step made here does not follow
-            // it (D3042), and a removal made here does not count as having seen it.
+            // A refused or held-back step is no head: the next step made here does not follow it (D3042), and a removal
+            // made here does not count as having seen it.
             let shown = !history.is_refused(step.id) && !self.is_hidden(at);
             if shown {
                 for parent in &step.parents {
@@ -331,9 +331,8 @@ impl BranchView {
                 self.heads.insert(step.last());
             }
             replay |= self.cross(at, steps);
-            if !replay && shown {
-                self.content
-                    .apply(step, !self.held_out.contains(&at), self.lamport_of(at, step));
+            if !replay {
+                self.apply(at, history);
             }
         }
         if replay {
@@ -431,12 +430,20 @@ impl BranchView {
     /// Makes the content again from the steps here, in the order delivered.
     fn replay(&mut self, history: &History<Primitives>) {
         self.content = Content::default();
-        for &number in &self.steps {
-            let step = &history.steps()[number];
-            if !history.is_refused(step.id) && !self.is_hidden(number) {
-                self.content
-                    .apply(step, !self.held_out.contains(&number), self.lamport_of(number, step));
-            }
+        for number in self.steps.clone() {
+            self.apply(number, history);
+        }
+    }
+
+    /// Applies step `number`, which is here, to the content: nothing of a hidden one, and of a refused one only the places
+    /// of what it inserted (D3197).
+    fn apply(&mut self, number: usize, history: &History<Primitives>) {
+        let step = &history.steps()[number];
+        if history.is_refused(step.id) {
+            self.content.apply_refused(step);
+        } else if !self.is_hidden(number) {
+            let lamport = self.lamport_of(number, step);
+            self.content.apply(step, !self.held_out.contains(&number), lamport);
         }
     }
 }

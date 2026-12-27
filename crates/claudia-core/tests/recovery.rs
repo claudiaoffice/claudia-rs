@@ -293,7 +293,7 @@ fn a_session_left_with_nothing_to_make_makes_nothing_after_its_release_either() 
         let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 6..12, 6).unwrap();
         assert!(session.backspace(1), "she deletes the \"x\"");
         ana.save_session(&session).unwrap();
-        ana.receive_lock(his.clone()).unwrap();
+        ana.receive_lock(his.clone(), &AllowAll).unwrap();
         let claim = session.claim().unwrap();
         // The device dies after `kept` writes of the ending.
         ana.store().fail_after(kept);
@@ -304,7 +304,7 @@ fn a_session_left_with_nothing_to_make_makes_nothing_after_its_release_either() 
             .iter()
             .any(|entry| entry.kind == claudia_core::replication::LockKind::Release { claim });
         let released = ben.release(AuthorId(8), 3, his.id).unwrap().clone();
-        opened.receive_lock(released).unwrap();
+        opened.receive_lock(released, &AllowAll).unwrap();
         let recovered = opened.recover(&[ANA], 4, &AllowAll).unwrap();
         if released_before {
             assert_eq!(
@@ -323,7 +323,7 @@ fn a_result_that_left_out_a_hidden_character_is_recovered_once_after_the_release
     let (mut ana, mut ben, his) = hidden_x();
     let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 6..12, 6).unwrap();
     session.type_text("y", 1);
-    ana.receive_lock(his.clone()).unwrap();
+    ana.receive_lock(his.clone(), &AllowAll).unwrap();
     // The saved session naming the result and the result are kept; the release is not.
     ana.store().fail_after(2);
     assert_eq!(
@@ -332,7 +332,7 @@ fn a_result_that_left_out_a_hidden_character_is_recovered_once_after_the_release
     );
     ana.store().work();
     let released = ben.release(AuthorId(8), 3, his.id).unwrap().clone();
-    ana.receive_lock(released).unwrap();
+    ana.receive_lock(released, &AllowAll).unwrap();
     assert_eq!(words(&ana), "hello worldyx", "Carl's \"x\" shows again");
     let mut opened = reopened(SECOND, ana.store());
     let recovered = opened.recover(&[ANA], 4, &AllowAll).unwrap();

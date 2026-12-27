@@ -78,6 +78,10 @@ impl Rights<Primitives> for RefuseReaders {
     fn allows(&self, step: &Step<Primitives>) -> bool {
         step.author != READER
     }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
+    }
 }
 
 /// Ana's replica with two rows, and Ben's, which has them too.

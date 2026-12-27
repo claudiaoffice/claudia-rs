@@ -162,7 +162,7 @@ fn enter_at_a_paragraphs_start_is_refused_while_someone_holds_the_end_above() {
     let mut his = typing();
     replace(&mut his, &mut ben, &command(HIM, Some(kept(12)), None, "?"), 1).expect("nothing holds it");
     for entry in ben.lock_entries() {
-        ana.receive_lock(entry.clone()).expect("the store keeps it");
+        ana.receive_lock(entry.clone(), &AllowAll).expect("the store keeps it");
     }
     let mut hers = typing();
     replace(&mut hers, &mut ana, &command(HER, Some(kept(20)), None, "X"), 2).expect("nothing holds it");

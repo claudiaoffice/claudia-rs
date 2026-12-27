@@ -152,6 +152,10 @@ impl Rights<Primitives> for RefuseSets {
             .iter()
             .any(|primitive| matches!(primitive, Primitive::Set { .. }))
     }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
+    }
 }
 
 #[test]

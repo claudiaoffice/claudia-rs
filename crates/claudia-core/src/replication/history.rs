@@ -2,22 +2,30 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AuthorId, Branch, Dot, OpeningId, Payload, Step, VersionVector};
+use super::{AuthorId, Branch, Dot, LockEntry, OpeningId, Payload, Step, VersionVector};
 
-/// The rights check on receipt (D3038): was the author allowed to make this step? The step names its author, its
-/// payload and, by its parents, its causal past. A refused step is kept and passed on but never applied, the same on
-/// every replica.
+/// The rights check on receipt (D3038): was the author allowed to make this step, or this claim or release? The step names
+/// its author, its payload and, by its parents, its causal past. What is refused is kept and passed on but never applied,
+/// the same on every replica. The answer may change, as the people of the document do: then everything is judged again
+/// ([`Replica::judge_again`](super::Replica::judge_again), D3197).
 pub trait Rights<P> {
     /// Whether `step` was allowed.
     fn allows(&self, step: &Step<P>) -> bool;
+
+    /// Whether the claim or release `entry` was allowed: one refused holds nothing, or lets nothing go.
+    fn allows_lock(&self, entry: &LockEntry) -> bool;
 }
 
-/// The rights check of M1: every step is allowed. M9 brings the real one (D3038).
+/// Allows everything: for tests, and for a document whose people are not known, as while it is locked (D3206).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AllowAll;
 
 impl<P> Rights<P> for AllowAll {
     fn allows(&self, _step: &Step<P>) -> bool {
+        true
+    }
+
+    fn allows_lock(&self, _entry: &LockEntry) -> bool {
         true
     }
 }
@@ -259,16 +267,36 @@ impl<P: Payload> History<P> {
         false
     }
 
-    /// The numbers of the delivered steps that step `number` names as parents; none for a refused step, which
-    /// passes on nothing it had seen (D3042), so that a refused merge brings nothing in.
+    /// The numbers of the delivered steps that step `number` names as parents. A refused step brings nothing in from
+    /// another branch (D3042), so that a refused merge merges nothing; but what it had seen on its own branch, or on the one
+    /// branch it started from, is seen by whoever built on it before it was refused (D3197).
     pub(crate) fn seen_by(&self, number: usize) -> impl Iterator<Item = usize> + '_ {
         let step = &self.delivered[number];
-        let parents = if self.refused.contains(&step.id) {
-            &[][..]
+        let parents = || step.parents.iter().filter_map(|&parent| self.number(parent));
+        let from = if step.branch == step.id {
+            parents().next().map(|parent| self.delivered[parent].branch)
         } else {
-            &step.parents[..]
+            Some(step.branch)
         };
-        parents.iter().filter_map(|&parent| self.number(parent))
+        let refused = self.refused.contains(&step.id);
+        let brings_in_others = parents().any(|parent| Some(self.delivered[parent].branch) != from);
+        // A branch started from several at once would merge them.
+        let none = refused && step.branch == step.id && brings_in_others;
+        parents().filter(move |&parent| !none && (!refused || Some(self.delivered[parent].branch) == from))
+    }
+
+    /// Judges every delivered step again by `rights` (D3197), and says whether one is refused now that was not, or the other
+    /// way round. What was delivered, and in which order, stays.
+    pub(crate) fn judge_again(&mut self, rights: &impl Rights<P>) -> bool {
+        let refused: BTreeSet<Dot> = self
+            .delivered
+            .iter()
+            .filter(|step| !rights.allows(step))
+            .map(|step| step.id)
+            .collect();
+        let changed = refused != self.refused;
+        self.refused = refused;
+        changed
     }
 
     /// The numbers of the steps that step `number` brings in as a merge (P2P design, decision 21): those its parents

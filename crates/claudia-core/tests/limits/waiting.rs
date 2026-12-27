@@ -62,7 +62,7 @@ fn a_waiting_lock_entry_dropped_by_id_is_gone_and_is_taken_in_when_it_comes_agai
     let claim = ana.claim(AUTHOR, 0, &Branch::Main, holds).unwrap().clone();
     let mut ben = document::replica(BEN);
     assert_eq!(
-        ben.receive_lock(claim.clone()),
+        ben.receive_lock(claim.clone(), &AllowAll),
         Ok(vec![]),
         "it waits for the step it follows"
     );
@@ -81,7 +81,7 @@ fn a_waiting_lock_entry_dropped_by_id_is_gone_and_is_taken_in_when_it_comes_agai
         ben.lock_entries().is_empty(),
         "the claim dropped is not delivered with its step"
     );
-    assert_eq!(ben.receive_lock(claim.clone()), Ok(vec![claim.id]));
+    assert_eq!(ben.receive_lock(claim.clone(), &AllowAll), Ok(vec![claim.id]));
 }
 
 #[test]
@@ -98,8 +98,8 @@ fn only_the_lock_entries_named_are_dropped() {
         .unwrap()
         .clone();
     let mut ben = document::replica(BEN);
-    ben.receive_lock(second.clone()).unwrap();
-    ben.receive_lock(first.clone()).unwrap();
+    ben.receive_lock(second.clone(), &AllowAll).unwrap();
+    ben.receive_lock(first.clone(), &AllowAll).unwrap();
 
     assert_eq!(ben.drop_waiting_locks(&[first.id]), 1);
 

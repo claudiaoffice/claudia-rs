@@ -26,8 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use claudia_core::replication::{
-    Acknowledged, AuthorId, Branch, Content, Dot, Key, LockEntry, MakeError, OpeningId, PARAGRAPH_BREAK, Pending,
-    Primitive, Primitives, Replica, Rights, Stacks, Step,
+    Acknowledged, AllowAll, AuthorId, Branch, Content, Dot, Key, LockEntry, MakeError, OpeningId, PARAGRAPH_BREAK,
+    Pending, Primitive, Primitives, Replica, Rights, Stacks, Step,
 };
 use claudia_core::storage::Store;
 use locking::{claim, lock_entries, release_all, release_oldest};
@@ -48,6 +48,10 @@ pub(crate) struct RefuseReaders;
 impl Rights<Primitives> for RefuseReaders {
     fn allows(&self, step: &Step<Primitives>) -> bool {
         step.author != READER
+    }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
     }
 }
 
@@ -354,7 +358,7 @@ fn pass_on<S: Store<Error: Debug>>(
         to.receive(step, &RefuseReaders).expect("the store failed");
     }
     for entry in shuffler.share(entries, share) {
-        to.receive_lock(entry).expect("the store failed");
+        to.receive_lock(entry, &RefuseReaders).expect("the store failed");
     }
 }
 
@@ -398,6 +402,17 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
         prop_assert_eq!(applied(&opened), applied(replica));
         prop_assert_eq!(lock_entries(&opened), lock_entries(replica));
         reopened.push(opened);
+        // Opened while nobody knew who may only read, and judged again once it is known (D3197): the same.
+        let mut judged = Replica::open(opening(number), stores.reopen(number, replica.store()), &AllowAll)
+            .expect("a replica's own store opens");
+        for branch in branches(&judged) {
+            judged.branch(&branch);
+        }
+        judged.judge_again(&RefuseReaders);
+        prop_assert_eq!(judged.content(), replica.content());
+        prop_assert_eq!(applied(&judged), applied(replica));
+        prop_assert!(!judged.judge_again(&RefuseReaders));
+        reopened.push(judged);
     }
     assert_parents_end(first)?;
     assert_one_total_order(first)?;

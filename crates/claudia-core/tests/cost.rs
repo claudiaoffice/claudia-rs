@@ -125,6 +125,10 @@ impl Rights<Primitives> for CountingRights {
         self.0.set(self.0.get() + 1);
         true
     }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
+    }
 }
 
 /// The work counted so far, which is then counted from zero again.

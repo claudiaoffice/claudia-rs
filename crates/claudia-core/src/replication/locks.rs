@@ -17,7 +17,7 @@ pub use pending::Pending;
 pub(crate) use pruning::Prune;
 pub(crate) use rule::Attempt;
 
-use super::{Branch, Dot, History, LockEntry, LockKind, OpeningId, Primitives, VersionVector};
+use super::{Branch, Dot, History, LockEntry, LockKind, OpeningId, Primitives, Rights, VersionVector};
 
 /// A claim or release delivered, with the branch it covers.
 #[derive(Debug, Clone)]
@@ -36,6 +36,9 @@ pub(crate) struct Locks {
     /// The releases of each claim released, by the claim: usually one, but its claimant and an owner may end it at
     /// once.
     releases: BTreeMap<Dot, Vec<Dot>>,
+    /// The entries the rights check refuses: kept and passed on, but a claim among them holds nothing, and a release lets
+    /// nothing go.
+    refused: BTreeSet<Dot>,
     version_vector: VersionVector,
     lamport: u64,
     buffer: Vec<LockEntry>,
@@ -51,14 +54,19 @@ impl Locks {
 
     /// Delivers `entry`, read back from a store in the order it was delivered, unless a step it follows is not in
     /// `history`. Its claim, if it is a release, may be gone: a prune cut short.
-    pub(crate) fn replay(&mut self, entry: LockEntry, history: &History<Primitives>) -> bool {
+    pub(crate) fn replay(
+        &mut self,
+        entry: LockEntry,
+        history: &History<Primitives>,
+        rights: &impl Rights<Primitives>,
+    ) -> bool {
         let ready = !self.version_vector.contains(entry.id)
             && entry
                 .parents
                 .iter()
                 .all(|&parent| history.version_vector().contains(parent));
         if ready {
-            self.deliver(entry, history);
+            self.deliver(entry, history, rights);
         }
         ready
     }
@@ -111,6 +119,7 @@ impl Locks {
         &mut self,
         entry: Option<LockEntry>,
         history: &History<Primitives>,
+        rights: &impl Rights<Primitives>,
         mut persist: impl FnMut(&LockEntry) -> Result<(), E>,
     ) -> Result<Vec<Dot>, (Vec<Dot>, E)> {
         if let Some(entry) = entry
@@ -125,14 +134,19 @@ impl Locks {
             }
             let entry = self.buffer.remove(index);
             delivered.push(entry.id);
-            self.deliver(entry, history);
+            self.deliver(entry, history, rights);
         }
         Ok(delivered)
     }
 
-    /// Delivers `entry`, which is ready. A release whose claim was pruned is counted and not kept: it can matter to
+    /// Delivers `entry`, which is ready, checked by `rights`. A release whose claim was pruned is counted and not kept: it can matter to
     /// no one, and a peer sent it could never deliver it.
-    pub(crate) fn deliver(&mut self, entry: LockEntry, history: &History<Primitives>) {
+    pub(crate) fn deliver(
+        &mut self,
+        entry: LockEntry,
+        history: &History<Primitives>,
+        rights: &impl Rights<Primitives>,
+    ) {
         self.version_vector.advance_to(entry.id);
         self.lamport = self.lamport.max(entry.lamport);
         if let LockKind::Release { claim } = entry.kind {
@@ -141,9 +155,25 @@ impl Locks {
             }
             self.releases.entry(claim).or_default().push(entry.id);
         }
+        if !rights.allows_lock(&entry) {
+            self.refused.insert(entry.id);
+        }
         // An entry after nothing, which no honest claim is once a document has its creating step, counts on main.
         let branch = branch_of(&entry.parents, history).unwrap_or(Branch::Main);
         self.delivered.insert(entry.id, Delivered { entry, branch });
+    }
+
+    /// Judges every entry again by `rights` (D3197), and says whether one is refused now that was not, or the other way
+    /// round.
+    pub(crate) fn judge_again(&mut self, rights: &impl Rights<Primitives>) -> bool {
+        let refused: BTreeSet<Dot> = self
+            .entries()
+            .filter(|entry| !rights.allows_lock(entry))
+            .map(|entry| entry.id)
+            .collect();
+        let changed = refused != self.refused;
+        self.refused = refused;
+        changed
     }
 
     /// The entry `id`, if it is delivered and not pruned.
@@ -162,22 +192,23 @@ impl Locks {
         self.releases_of(claim).min_by_key(|release| release.stamp())
     }
 
-    /// Every release of `claim` here.
+    /// Every release of `claim` here, but those refused.
     fn releases_of(&self, claim: Dot) -> impl Iterator<Item = &LockEntry> {
         self.releases
             .get(&claim)
             .into_iter()
             .flatten()
+            .filter(|release| !self.refused.contains(release))
             .filter_map(|&release| self.entry(release))
     }
 
-    /// The claims that cover `branch`, released or not, each with the claims of the same branch.
+    /// The claims that cover `branch`, released or not, but those refused.
     fn every_claim_on<'a, 'b>(&'a self, branch: &'b Branch) -> impl Iterator<Item = &'a LockEntry> + use<'a, 'b> {
         self.delivered
             .values()
             .filter(move |delivered| &delivered.branch == branch)
             .map(|delivered| &delivered.entry)
-            .filter(|entry| entry.is_claim())
+            .filter(|entry| entry.is_claim() && !self.refused.contains(&entry.id))
     }
 
     /// The branch the entry `id` covers.
@@ -190,8 +221,10 @@ impl Locks {
         for claim in pruned {
             for release in self.releases.remove(claim).unwrap_or_default() {
                 self.delivered.remove(&release);
+                self.refused.remove(&release);
             }
             self.delivered.remove(claim);
+            self.refused.remove(claim);
         }
     }
 
