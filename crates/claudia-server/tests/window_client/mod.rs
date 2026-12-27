@@ -17,10 +17,10 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-pub(crate) use sign_in::hello_of;
+pub(crate) use signing_in::hello_of;
 
-#[path = "../sign_in/mod.rs"]
-mod sign_in;
+#[path = "../signing_in/mod.rs"]
+mod signing_in;
 
 /// The document "letter": named by its creating step, the first of opening 9 (D3110).
 pub(crate) const LETTER: &str = "0000000000000009-1";

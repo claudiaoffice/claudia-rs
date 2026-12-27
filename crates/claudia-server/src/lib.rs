@@ -9,10 +9,12 @@ pub mod connection;
 pub mod documents;
 mod error;
 pub mod host;
+pub mod people_records;
 pub mod program;
+pub mod sign_in;
 #[cfg(test)]
-#[path = "../tests/sign_in/mod.rs"]
-mod sign_in;
+#[path = "../tests/signing_in/mod.rs"]
+mod signing_in;
 mod web;
 mod window;
 
