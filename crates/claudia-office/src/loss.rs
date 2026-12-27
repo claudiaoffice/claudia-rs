@@ -120,7 +120,7 @@ pub enum LossSpot {
     Paragraph(NonZeroU32),
 }
 
-/// Something that is gone or came along changed, once or many times: a line of a [`LossReport`].
+/// Something that is gone or came along changed, once or many times: a line of a [`LossReport`](crate::LossReport).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Loss {
     kind: LossKind,
