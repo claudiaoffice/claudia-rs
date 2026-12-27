@@ -67,7 +67,7 @@ Bold kinds are new.
 - **Inside something reported nothing is counted again:** the links in a table of contents, a logo in a header.
 
 **Notes.** Measured on 283 Word files of LibreOffice and Apache POI: without the table 277 reports say "something unknown", with it
-6 at first and 4 now, each about something that is no valid Word. Codes are kept in documents for ever (D3247), so the kinds are
+6 at first and 3 now, each with elements where Word has none. Codes are kept in documents for ever (D3247), so the kinds are
 few: one can be split later, two can never become one. Rejected: a kind of its own for diagrams, and for the numbers of lists,
 since the agreed scenario tells of a list in the one line about looks. Rejected: reporting every content control, which each
 Word template has by the dozen. Second opinion (Fable): asked for fractions that do not read as one number, for sign fonts by their
