@@ -154,6 +154,11 @@ the first story that needs them.
 `XmlReader::namespace_of` is new, all for types written by hand such as `AlternateContent`. What is put back in the check now goes
 to its place in whatever order it is given. Tests: `tests/hand_written_type.rs`.
 
+## Mutants
+
+`cargo mutants` on the changes found eight without a test, which have one now. Two run into the time limit: loops that never
+end, which is how the tests notice them.
+
 ## Dependencies
 
 None new. No code comes from the Python core.
