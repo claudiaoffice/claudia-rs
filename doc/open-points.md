@@ -35,7 +35,8 @@ brings the owner only the points that the story touches. Rules:
   Home, End, up and down have no test in the composes window on a device.
   *Matters when* people other than us use claudia. (#1182, #1181)
 - **Two undos that surprise.** Ctrl+Z right after creating a document undoes "New document": it deletes the first paragraph
-  break. The creating step should never be on the undo stack, which is one check in `Stacks::of`. And typing over a selection
+  break. The creating step should never be on the undo stack, which is one check in `Stacks::of`; of an imported document it would take
+  back the whole text, and D3240 says that an import is not undone. And typing over a selection
   takes two Ctrl+Z, one for the typing and one for the deleted words (D3126); Word needs one. That fix is in the keystroke
   grouping of `session.rs`; no format changes. *Matters when* undo becomes a story. (#1076, #1109)
 - **Nobody is told when the kernel had to choose.** It knows each case, but no window says it: two people set the same

@@ -2,6 +2,7 @@
 
 mod anchors;
 mod common;
+mod exchange_text;
 mod paragraphs;
 mod step_description;
 mod typing;

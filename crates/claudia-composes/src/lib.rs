@@ -9,15 +9,20 @@
 //! sessions: keystrokes go into the live session, and an edit of a paragraph break is a step of its own (D3120,
 //! D3121).
 //!
+//! An [`ExchangeText`] is a text as plain values, without ids, history or branches: what an import makes, its creating
+//! step with it, and what an export reads from a branch (D3241).
+//!
 //! A [`StepDescription`] says what a step did to the text, for the history (D3109).
 
 mod anchor;
+mod exchange_text;
 mod paragraphs;
 mod session_stretch;
 mod step_description;
 mod typing;
 
 pub use anchor::TextAnchor;
+pub use exchange_text::{EXCHANGE_TEXT_LIMIT, ExchangeText, TextTooLong, body_key};
 pub use paragraphs::{Paragraph, TextChunk, paragraphs};
 pub use step_description::{STEP_WORDS_LENGTH, StepDescription, StepWords};
 pub use typing::{ReplaceTextCommand, TextTyping, TypingEnding, TypingError, TypingFailure, TypingOutcome};

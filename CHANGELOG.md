@@ -5,6 +5,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Import (E18.10)
+
+- Document file: the creating step of an imported document may set the registers `import-format`, `import-file` and
+  `import-losses` (D3247). Older files have none.
+
 ### Sharing a document (E18.14)
 
 - Document file, format 3 (D3203): three new kinds of line, `people`, `key-slot` and `drop-key-slots`. A file of format 2 is
