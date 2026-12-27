@@ -20,7 +20,8 @@ same parts.
 9. A person sees the losses before a document is made or a file is saved, and can cancel. Without losses nothing is
    asked.
 10. An import is one entry in the history, with its loss report for everyone. It cannot be undone.
-11. Words always survive: text inside something unknown comes in as plain text. Tracked changes come in as accepted.
+11. Words always survive: text inside something unknown comes in as plain text, a footnote's words as plain paragraphs at
+    the end. Tracked changes come in as accepted.
 
 A format is good enough when every test file imports with its expected text and everything missing is in the report;
 export and import again give the same document; LibreOffice opens every export, and the owner checks a few in Word; and

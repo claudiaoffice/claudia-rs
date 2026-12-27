@@ -14,11 +14,13 @@ superseded-by: []
 Nothing is dropped silently, on import or on export. A **loss** is something that is gone or comes along changed, with
 where in the document it was and how many there were.
 
-**What a person sees.** Ana opens a Word file with two footnotes. Before the document is made, claudia says that two
-footnotes will be missing, and she imports it or cancels. An export tells her the same before the file is saved. Without
-losses nothing is asked. The import's report stays with its entry in the history, for everyone on the document.
+**What a person sees.** Ana opens a Word file with two footnotes. Before the document is made, claudia says that the
+two footnotes come in as plain paragraphs at the end of the text, and she imports it or cancels. An export tells her
+what the file cannot hold before it is saved. Without losses nothing is asked. The import's report stays with its entry
+in the history, for everyone on the document.
 
 **Words survive.** Text inside something claudia does not know comes in as plain text, and the thing is reported.
+The words of a footnote come in as plain paragraphs at the end of the text, until claudia has footnotes.
 Tracked changes come in as if accepted, and the report says so.
 
 **How it is held.**
