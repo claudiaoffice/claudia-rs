@@ -33,6 +33,13 @@ impl PasswordCost {
         lanes: 4,
     };
 
+    /// What the recovery key's slot names, as it is opened without Argon2id. It is never taken for a password.
+    pub(crate) const NONE: Self = Self {
+        memory: 0,
+        passes: 0,
+        lanes: 0,
+    };
+
     /// The least Argon2id allows with version 1's lanes: anybody can try passwords at it, so it is for tests only. A
     /// release build has no such function, and takes no slot made with it.
     #[cfg(debug_assertions)]

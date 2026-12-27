@@ -10,7 +10,7 @@ mod common;
 mod new_document;
 mod signed_in;
 
-use claudia_crypto::PasswordCost;
+use claudia_encrypt::PasswordCost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;

@@ -3,7 +3,7 @@
 use claudia_core::people::{PeopleChange, PeopleRecord};
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeySlotHash, PeopleRecordId};
-use claudia_crypto::{
+use claudia_encrypt::{
     DocumentSalt, KeySlotContent, KeySlotKey, PasswordCost, ReceivingKeyPair, Secret, SigningKeyPair, random, sha256,
     unused_key_slots,
 };
@@ -36,7 +36,7 @@ impl Founder {
         name: &str,
         password: &str,
         cost: PasswordCost,
-    ) -> Result<Self, claudia_crypto::Error> {
+    ) -> Result<Self, claudia_encrypt::Error> {
         let (signing, receiving) = (SigningKeyPair::draw()?, ReceivingKeyPair::draw()?);
         let keys = people_records::public_keys(&signing, &receiving)?;
         let user = people_records::user_of(&keys.signing);
@@ -111,7 +111,7 @@ mod tests {
     use claudia_core::people::Role;
     use claudia_core::replication::{Dot, OpeningId};
     use claudia_core::storage::SealedPeopleRecord;
-    use claudia_crypto::{KEY_SLOT, KeySlotTry, open_key_slot};
+    use claudia_encrypt::{KEY_SLOT, KeySlotTry, open_key_slot};
 
     use super::*;
 
