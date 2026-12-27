@@ -62,6 +62,11 @@ fn a_formula_keeps_what_its_structure_says() {
             format!("<m:rad><m:deg>{one}</m:deg><m:e>{sum}</m:e></m:rad>"),
             "1√(a+b)",
         ),
+        (
+            format!("<m:rad><m:deg>{sum}</m:deg><m:e>{two}</m:e></m:rad>"),
+            "(a+b)√2",
+        ),
+        (format!("<m:rad><x:y>{one}</x:y><m:e>{two}</m:e></m:rad>"), "1√2"),
         (format!("<m:d><m:e>{sum}</m:e></m:d>"), "(a+b)"),
         (format!("<m:d><m:e>{one}</m:e><m:e>{two}</m:e></m:d>"), "(1|2)"),
         (

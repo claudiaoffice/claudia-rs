@@ -129,5 +129,8 @@ No code comes from the Python core.
 
 ## Mutants
 
-`cargo mutants` on the slice's code: 375 mutants, 124 of which do not build. Eleven were without a test: three showed code that did nothing
-and is gone, the others have a test now. Five run into the time limit, loops that never end, which is how the tests notice them.
+`cargo mutants` on the slice's code: 372 mutants, 32 of which do not build. None survives: those that did have a test now, or showed code
+that did nothing and is gone. Five run into the time limit, loops that never end, which is how the tests notice them.
+
+A memory cap needs a `TMPDIR` on a disk and outside the repository. Where `/tmp` is in memory, what is built there counts against the
+cap, builds are killed, and `cargo mutants` calls such a mutant "unviable": look for `SIGKILL` in `mutants.out/log`.
