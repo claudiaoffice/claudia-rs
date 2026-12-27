@@ -23,7 +23,7 @@ owner agrees; the last four numbers kept for this task are unused.
 - *Tests that #1214 changes:* the end-to-end tests with two devices, the convergence tests, the check on two VMs and the tests of
   devices in Rust sign in as Ana on every device, as she is the only user a document can have. In the browser tests that is `USER` in
   `harness/signing-in.ts`. Once Ben can be invited, they sign in as Ben on his device, and wherever `USER` stands for what the other
-  window shows, it names him again.
+  window shows, it names him again; so does `ALSO_WROTE_ELSEWHERE` in `harness/two-devices.ts`.
 - *Tests in Rust* get a founder with a password from `tests/signed_in`, at the cheap cost.
 
 ## Threat note
@@ -53,7 +53,6 @@ carries nothing alone.
 - The Share window shows on a device who is in the document and the notice; no form to invite, as it would do nothing before #1214.
 - A document an older version made isn't listed. Who types its name is told why it doesn't open.
 - Reloading a window leads to the front page, as before, where the password is typed again (#1227).
-- Somebody who wrote apart on two devices of their own is told that they "also wrote", under their own name (D3207, for the owner).
 - Until somebody signs in, the front page shows a document's changes as they come, but nobody is told of typing left by a crash.
 
 ## Mutants that survive
