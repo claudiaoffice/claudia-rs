@@ -17,6 +17,7 @@ mod password_hash;
 pub mod random;
 mod recovery_key;
 mod sealing;
+mod tls;
 
 pub use device::{AccessKey, CONNECTION_RANDOM, ConnectionEnd, ConnectionSecret, DeviceId, DeviceKey, DocumentTag};
 pub use epoch::{
@@ -36,3 +37,4 @@ pub use name_and_secret::compared_name;
 pub use opening::{OPENING_ID, OpeningKey, opening_id};
 pub use password_hash::PasswordCost;
 pub use recovery_key::RecoveryKey;
+pub use tls::{SecureConnection, dial_securely, listen_securely};

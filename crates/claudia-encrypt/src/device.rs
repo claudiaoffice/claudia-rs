@@ -1,4 +1,4 @@
-//! A device's lasting id (D3200): the SHA-256 of its public key (D3187), so that TLS can prove it from E18.9 on.
+//! A device's lasting id (D3200): the SHA-256 of its public key (D3187), so that TLS can prove it.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +41,16 @@ impl DeviceKey {
         self.0.private()
     }
 
+    /// The key in the form TLS reads it in (RFC 5915).
+    pub(crate) fn der(&self) -> Result<Vec<u8>, Error> {
+        self.0.der()
+    }
+
+    /// The public half.
+    pub(crate) fn public(&self) -> crate::VerifyingKey {
+        self.0.public()
+    }
+
     /// The device's id.
     #[must_use]
     pub fn id(&self) -> DeviceId {
@@ -60,8 +70,8 @@ pub enum ConnectionEnd {
     Listener,
 }
 
-/// What two ends of one connection share, and no other connection has: made from the random bytes of both. TLS's exported
-/// secret takes its place with E18.9 (D3187); until then whoever listens in knows it too.
+/// What two ends of one connection share, and no other connection has: TLS's exported secret (D3187). Until the
+/// server connects by TLS (Taiga #1229), it is made from the random bytes of both, and whoever listens in knows it too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConnectionSecret([u8; 32]);
 
@@ -70,6 +80,11 @@ impl ConnectionSecret {
     #[must_use]
     pub fn of(dialler: &[u8; CONNECTION_RANDOM], listener: &[u8; CONNECTION_RANDOM]) -> Self {
         Self(sha256_of(&[b"claudia 1 connection\0", dialler, listener]))
+    }
+
+    /// The one TLS exported.
+    pub(crate) fn exported(secret: [u8; 32]) -> Self {
+        Self(secret)
     }
 }
 
