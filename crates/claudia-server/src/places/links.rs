@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-use claudia_crypto::DeviceId;
+use claudia_encrypt::DeviceId;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 

@@ -3,7 +3,7 @@
 
 use std::net::IpAddr;
 
-use claudia_crypto::DeviceId;
+use claudia_encrypt::DeviceId;
 use tokio::time::Instant;
 
 use super::DeviceAddress;

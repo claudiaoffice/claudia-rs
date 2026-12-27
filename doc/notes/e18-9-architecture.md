@@ -23,7 +23,7 @@ not checked yet.
 ```mermaid
 classDiagram
   direction LR
-  class Crypto["claudia-crypto"]
+  class Crypto["claudia-encrypt"]
   class Kernel["claudia-core: replication"]
   class People["claudia-core: people"]
   class File["claudia-document-file"]
@@ -44,7 +44,7 @@ classDiagram
   Connection --> Crypto : TLS
 ```
 
-- **`claudia-crypto`** gets sealing for each kind of object, the opening's key, HPKE, the recovery key, and TLS around a
+- **`claudia-encrypt`** gets sealing for each kind of object, the opening's key, HPKE, the recovery key, and TLS around a
   connection. It stays the only crate that depends on cryptography.
 - **`DocumentKeeper`** is what a locked document is: the file, what others have, and passing on. It never sees a key. It
   is there in an unlocked document too, so both behave alike towards other devices.
@@ -153,9 +153,9 @@ throwaway program outside this repository:
 - `rustls` and the independent crate `hpke` 0.15 open what the other sealed, 500 times each way.
 - Changed bytes, wrong keys and points that are not on the curve (Wycheproof) are refused without a panic.
 - **One thing to mind:** `rustls` also takes a public key written in another form than the usual 97 bytes.
-  `claudia-crypto` accepts only those 97 bytes.
+  `claudia-encrypt` accepts only those 97 bytes.
 
-The vectors go into the tests of `claudia-crypto`, the one made here with a note on how it came about.
+The vectors go into the tests of `claudia-encrypt`, the one made here with a note on how it came about.
 
 ## The order of the work
 
@@ -163,7 +163,7 @@ One pull request for each row, at most two sessions at a time.
 
 | Step | What | Needs | What a person can try |
 | --- | --- | --- | --- |
-| 1 | `claudia-crypto`: sealing for each kind, the opening's key, HPKE, entries of an epoch, recovery key, TLS | nothing | Nothing yet |
+| 1 | `claudia-encrypt`: sealing for each kind, the opening's key, HPKE, entries of an epoch, recovery key, TLS | nothing | Nothing yet |
 | 2, track A | The keeper and the unlocked document; kept and delivered apart. The riskiest step, still in the clear | 1, #1214 | Nothing changes |
 | 2, track B | #1229 Connections over TLS | 1, #1217 | Two devices still work together; the network shows nothing |
 | 3, track A | Epochs in `people`: who holds what, which one is usable, two at once. Pure, with property tests | #1214 | Nothing yet |

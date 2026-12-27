@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use claudia_crypto::DeviceId;
+use claudia_encrypt::DeviceId;
 use serde::{Deserialize, Serialize};
 
 use super::DeviceAddress;

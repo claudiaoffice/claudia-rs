@@ -1,7 +1,7 @@
 //! What a page shows of this device, its places and the offers: all of it at once, each time something changed. It holds
 //! names, which are people's own words: no log may hold it (coding standards §6).
 
-use claudia_crypto::DeviceId;
+use claudia_encrypt::DeviceId;
 use serde::Serialize;
 
 use super::hex::to_hex;

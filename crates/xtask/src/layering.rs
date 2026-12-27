@@ -93,7 +93,7 @@ const LAYERS: [Layer; 15] = [
     },
     Layer {
         name: "security",
-        crates: &["claudia-crypto", "claudia-document-file"],
+        crates: &["claudia-encrypt", "claudia-document-file"],
         may_use: &["kernel"],
     },
     Layer {

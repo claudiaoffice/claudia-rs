@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
-use claudia_crypto::{KeySlotContent, KeySlotTry, PasswordCost, Recognised, Recogniser, open_key_slot};
+use claudia_encrypt::{KeySlotContent, KeySlotTry, PasswordCost, Recognised, Recogniser, open_key_slot};
 
 use crate::documents::{Documents, blocking};
 use crate::error::Error;

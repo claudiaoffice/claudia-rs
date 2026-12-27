@@ -1,7 +1,7 @@
 //! The messages of a place connection (D3202): who is there, and what one device's person offers the other's.
 
 use claudia_core::replication::Dot;
-use claudia_crypto::{AccessKey, DeviceId};
+use claudia_encrypt::{AccessKey, DeviceId};
 use serde::{Deserialize, Serialize};
 
 use super::{WireError, from_body, to_body};

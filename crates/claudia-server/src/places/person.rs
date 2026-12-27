@@ -1,7 +1,7 @@
 //! What this device's person does with offers (D3212): sends a document, takes it back, accepts, declines, and reads how it
 //! ended.
 
-use claudia_crypto::DeviceId;
+use claudia_encrypt::DeviceId;
 
 use super::links::ToSay;
 use super::names::shown_name;
@@ -32,7 +32,7 @@ impl Places {
     ///
     /// When the system gives no random numbers. `Ok(None)` when `to` is no place of this device.
     pub fn send(&self, document: DocumentId, file: &OfferedFile, to: &SendTo) -> Result<Option<OfferId>, Error> {
-        let offer = OfferId(claudia_crypto::random::bytes().map_err(Error::Cryptography)?);
+        let offer = OfferId(claudia_encrypt::random::bytes().map_err(Error::Cryptography)?);
         Ok(self.change(|state| state.send(offer, document, file, to)))
     }
 
