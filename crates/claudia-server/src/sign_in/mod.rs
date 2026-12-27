@@ -177,3 +177,57 @@ fn holder_of(content: &KeySlotContent, people: &KeptPeople) -> Option<SlotHolder
     let user = people.user(holder.user)?;
     (user.keys.signing.0 == content.signing.public().0).then_some(holder)
 }
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{Dot, OpeningId};
+    use claudia_core::storage::SealedKeySlot;
+
+    use super::*;
+
+    /// Without it, every window would wait for Argon2id. It holds only for the name and the password that opened the slot, in
+    /// the document they opened, and while the slot is there.
+    #[test]
+    fn who_signed_in_is_recognised_without_trying_their_password_again() {
+        let document = |counter| {
+            DocumentId::of_creating_step(Dot {
+                opening: OpeningId::from_random(9),
+                counter,
+            })
+        };
+        let slots = |slots: &[u8]| KeptPeople {
+            records: Vec::new(),
+            key_slots: slots
+                .iter()
+                .map(|&slot| SealedKeySlot {
+                    hash: KeySlotHash([slot; 32]),
+                    bytes: Vec::new(),
+                })
+                .collect(),
+            dropped_key_slots: std::collections::BTreeSet::new(),
+        };
+        let sign_ins = SignIns::default();
+        let typed = |name, password| {
+            sign_ins
+                .recognised(name, password)
+                .unwrap_or_else(|error| panic!("{error}"))
+        };
+        let holder = SlotHolder {
+            user: AuthorId(7),
+            first_people_record: PeopleRecordId([1; 32]),
+        };
+        let ana = typed("Ana", "Thesis-2027");
+        assert_eq!(sign_ins.again(document(1), ana, &slots(&[2])), None);
+        let signed_in = SignedIn {
+            holder,
+            slot: KeySlotHash([2; 32]),
+            recognised: ana,
+        };
+        sign_ins.remember(document(1), signed_in);
+        let again = |at, typed, there: &[u8]| sign_ins.again(document(at), typed, &slots(there));
+        assert_eq!(again(1, typed(" ana", "Thesis-2027"), &[1, 2]), Some(holder));
+        assert_eq!(again(1, typed("Ana", "Thesis-2028"), &[1, 2]), None);
+        assert_eq!(again(1, ana, &[1]), None, "her slot is gone");
+        assert_eq!(again(2, ana, &[2]), None, "another document");
+    }
+}
