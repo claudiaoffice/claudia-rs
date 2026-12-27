@@ -50,7 +50,7 @@ impl AttachedWindow {
         async move { answered.await.ok() }
     }
 
-    /// The users of the document, the owner first: what each is called and may do (protocol 4's `roster`); `None` when the
+    /// The users of the document, the first owner before the others: what each is called and may do (protocol 4's `roster`); `None` when the
     /// document host has ended. Sent at once, the answer borrowing nothing.
     pub fn users(&self) -> impl Future<Output = Option<Vec<(String, Role)>>> + Send + use<> {
         let (answer, answered) = oneshot::channel();

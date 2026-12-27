@@ -146,7 +146,7 @@ pub(crate) enum WindowRequest {
     },
     /// The users of the document, for the Share window (protocol 4's `roster`).
     Users {
-        /// Where they go: what each is called and may do, the owner first.
+        /// Where they go: what each is called and may do, the first owner before the others.
         answer: oneshot::Sender<Vec<(String, Role)>>,
     },
     /// The newest lines of the history (protocol 4's `log`, D3119).

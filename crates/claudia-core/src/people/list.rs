@@ -11,7 +11,8 @@ use crate::storage::{KeySlotHash, PeopleRecordId};
 pub struct People {
     first: PeopleRecordId,
     document: Dot,
-    owner: AuthorId,
+    /// The first owner, who made the document; others may own it too one day (E2.13).
+    founder: AuthorId,
     users: BTreeMap<AuthorId, User>,
 }
 
@@ -56,17 +57,17 @@ impl People {
         if founding.signer != keys.signing || !founding.knew.is_empty() {
             return None;
         }
-        let owner = User {
+        let founder = User {
             name: name.clone(),
             role: Role::Owner,
             keys: keys.clone(),
-            key_slot: Known::from(first, founding, records).owners_slot(&keys.signing),
+            key_slot: Known::from(first, founding, records).founders_slot(&keys.signing),
         };
         Some(Self {
             first,
             document: *document,
-            owner: *user,
-            users: BTreeMap::from([(*user, owner)]),
+            founder: *user,
+            users: BTreeMap::from([(*user, founder)]),
         })
     }
 
@@ -85,7 +86,7 @@ impl People {
     /// The author id of the user who made the document.
     #[must_use]
     pub fn founder(&self) -> AuthorId {
-        self.owner
+        self.founder
     }
 
     /// The user whose author id is `user`; `None` when there is none.
@@ -102,8 +103,8 @@ impl People {
 
     /// Every user, the founder first, then in the order of their ids.
     pub fn users(&self) -> impl Iterator<Item = (AuthorId, &User)> {
-        let founder = self.users.get_key_value(&self.owner);
-        let others = self.users.iter().filter(|(id, _)| **id != self.owner);
+        let founder = self.users.get_key_value(&self.founder);
+        let others = self.users.iter().filter(|(id, _)| **id != self.founder);
         founder.into_iter().chain(others).map(|(&id, user)| (id, user))
     }
 }
@@ -145,9 +146,9 @@ impl<'a> Known<'a> {
         Self { records: known }
     }
 
-    /// The owner's key slot, by a record signed with `owner`: of several that name one, the one with the lowest id.
-    fn owners_slot(&self, owner: &PublicKey) -> Option<KeySlotHash> {
-        let signed = self.records.values().filter(|record| record.signer == *owner);
+    /// The first owner's key slot, by a record signed with their key `founder`: of several that name one, the one with the lowest id.
+    fn founders_slot(&self, founder: &PublicKey) -> Option<KeySlotHash> {
+        let signed = self.records.values().filter(|record| record.signer == *founder);
         signed.into_iter().find_map(|record| match record.change {
             PeopleChange::KeySlotMade { key_slot } => Some(key_slot),
             PeopleChange::Founded { .. } => None,

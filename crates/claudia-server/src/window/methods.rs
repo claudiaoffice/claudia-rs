@@ -132,7 +132,7 @@ pub(super) async fn branches(socket: &mut WebSocket, window: &mut AttachedWindow
     Ok(result(&host_to_protocol::branches(&known, &window.author_name())))
 }
 
-/// `roster`: the users of the document, the owner first, as its people records have them (D3197).
+/// `roster`: the users of the document, the first owner before the others, as its people records have them (D3197).
 pub(super) async fn roster(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
     let users = window.users();
     let Some(users) = awaiting(socket, window, users).await? else {

@@ -56,12 +56,12 @@ pub struct PeopleRecord {
 /// keeps it and passes it on, and it changes nothing there. Inviting comes so with Taiga #1214.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PeopleChange {
-    /// The document has an owner: its first record, signed by them. Only this one names the document; every other names
+    /// The document has its first owner: its first record, signed by them. Only this one names the document; every other names
     /// it by its hash.
     Founded {
         /// The document, by its creating step.
         document: Dot,
-        /// The owner's id: the author id of what they write. It is made from their signing key, so that nobody can take
+        /// The first owner's id: the author id of what they write. It is made from their signing key, so that nobody can take
         /// another's (D3205).
         user: AuthorId,
         /// What they are called.
@@ -69,7 +69,7 @@ pub enum PeopleChange {
         /// Their keys.
         keys: PublicKeys,
     },
-    /// The owner's key slot. Their first record can't name it, as the slot holds that record's hash.
+    /// The first owner's key slot. Their first record can't name it, as the slot holds that record's hash.
     KeySlotMade {
         /// The slot.
         key_slot: KeySlotHash,

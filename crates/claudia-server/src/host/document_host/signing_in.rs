@@ -152,7 +152,7 @@ where
         self.signed_in.as_ref().map(|signed_in| &signed_in.people)
     }
 
-    /// What each user of the document is called and may do, the owner first; none while it is locked. Never log it.
+    /// What each user of the document is called and may do, the first owner before the others; none while it is locked. Never log it.
     #[must_use]
     pub fn users(&self) -> Vec<(String, Role)> {
         let users = self.people().into_iter().flat_map(People::users);

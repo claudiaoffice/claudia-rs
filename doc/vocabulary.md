@@ -338,7 +338,7 @@ A people record or a key slot as the store keeps it and peers exchange it (`Seal
 and their hash. The store and the kernel read neither (D3203).
 
 **Founder**
-Who made a document: the owner its first people record names (`Founder`, `People::founder`, D3205).
+Who made a document: its first owner, whom its first people record names (`Founder`, `People::founder`, D3205).
 
 **Slot holder**
 Who a key slot that opened says somebody is: their id, and the document's first people record (`SlotHolder`, D3206).
