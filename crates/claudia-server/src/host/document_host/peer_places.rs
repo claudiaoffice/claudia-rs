@@ -175,7 +175,6 @@ where
         let mut output = HostOutput::default();
         if news {
             output.connections = self.place_to_subscribed(place, Some(connection));
-            self.name_others(&mut output);
         }
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
@@ -191,17 +190,6 @@ where
         });
         self.forget_peer_window_ids();
         self.finish(HostOutput::default(), now, ShownTextChange::OnlyByWhatIsMade)
-    }
-
-    /// The name of `author` as the presence of one of their openings gives it; `None` when none here names them.
-    #[must_use]
-    pub fn peer_author_name(&self, author: claudia_core::replication::AuthorId) -> Option<String> {
-        self.places
-            .presences
-            .values()
-            .filter_map(|presence| presence.read.as_ref())
-            .find(|read| read.author == author && !read.name.is_empty())
-            .map(|read| read.name.clone())
     }
 
     /// The last step of the finishing step (D3094): sends the connections subscribed this device's presence when it

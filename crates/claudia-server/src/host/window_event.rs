@@ -1,5 +1,6 @@
 //! What a document host sends its windows, and the token by which a window names its request.
 
+use claudia_core::people::WhyOut;
 use claudia_core::replication::{Dot, VersionVector};
 
 use super::{HeldWords, HistoryLine, PeerPerson, ProvisionalName, ShownTextOperation, WindowPlace};
@@ -42,6 +43,12 @@ pub enum WindowEvent {
         /// The result's id.
         step: Dot,
     },
+    /// Who is on the document's list, or how they stand, changed: the Share window asks for it anew. Protocol 4's
+    /// `people_listed`.
+    PeopleListed,
+    /// Who is signed in is out of the document (D3195): what is shown stays, to be copied, and no edit is taken any more.
+    /// Protocol 4's `out`.
+    Out(WhyOut),
     /// Where the device's other windows are, every one that shows a caret or a selection, as a whole: what the window
     /// is shown from now on (D3107). Protocol 4's `people`.
     People(Vec<WindowPlace>),

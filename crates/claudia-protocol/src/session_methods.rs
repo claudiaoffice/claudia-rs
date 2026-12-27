@@ -173,6 +173,22 @@ pub struct Regions {
     pub regions: Vec<Region>,
 }
 
+/// How somebody on the list of `roster` stands (D3195).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RosterState {
+    /// A user of the document.
+    User,
+    /// A user of the document, whose one-time code somebody else used after them, who was not let in.
+    UserCodeTriedAgain,
+    /// Invited, and has not opened the document yet.
+    Invited,
+    /// Came in with their code, and waits for a device of the owner to confirm them.
+    Unconfirmed,
+    /// Invited; the code was used on two devices, and nobody was let in.
+    CodeUsedTwice,
+}
+
 /// One person of `roster`'s answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -181,6 +197,34 @@ pub struct RosterEntry {
     pub user: User,
     /// What they may do.
     pub role: Role,
+    /// How they stand.
+    pub state: RosterState,
+}
+
+/// `add_user`: whom an owner invites (D3195).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddUser {
+    /// What they will be called, for good.
+    pub user: User,
+    /// What they may do: `editor` or `viewer`.
+    pub role: Role,
+}
+
+/// `new_code`: who gets a new one-time code. The older ones stop working.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewCode {
+    /// Who, as `roster` calls them: somebody invited who is no user yet.
+    pub user: User,
+}
+
+/// `add_user`'s and `new_code`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CodeMade {
+    /// The one-time code, as it is shown. The core keeps it nowhere: it is told this once.
+    pub code: String,
 }
 
 #[cfg(test)]

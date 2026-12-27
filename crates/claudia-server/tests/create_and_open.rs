@@ -15,9 +15,7 @@ use claudia_crypto::PasswordCost;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use claudia_composes::{Paragraph, TextChunk};
-use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica,
-};
+use claudia_core::replication::{AllowAll, Branch, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::MemoryStore;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
@@ -63,13 +61,14 @@ fn store_of(scratch: &Scratch, id: DocumentId) -> JsonLinesStore {
     JsonLinesStore::open(folder.file(), folder.session()).unwrap()
 }
 
-/// Types `text` after the first paragraph break of the document `id`, as another opening, while no program has it
+/// Types `text` after the first paragraph break of the document `id`, as another opening of who created it, while no program has it
 /// open: what a peer's step would leave in the file. Returns that opening.
 fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> OpeningId {
     let store = store_of(scratch, id);
     let opening = OpeningId::from_random(0x5eed);
     let mut replica = Replica::open(opening, store, &AllowAll).unwrap();
     let creating = &replica.history().steps()[0];
+    let author = creating.author;
     assert_eq!(creating.id, id.creating_step());
     assert_eq!(creating.time, CREATED);
     let typing = Primitives(vec![Primitive::Insert {
@@ -77,7 +76,7 @@ fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> Opening
         after: Some(id.creating_step()),
         text: text.to_owned(),
     }]);
-    replica.make(AuthorId(0x5eed), 0, typing, &AllowAll).unwrap();
+    replica.make(author, 0, typing, &AllowAll).unwrap();
     opening
 }
 
@@ -162,16 +161,14 @@ async fn a_window_is_told_the_locks_on_the_text() {
     let store = store_of(&scratch, id);
     let mut replica = Replica::open(OpeningId::from_random(0xc1a1), store, &AllowAll).unwrap();
     let held = vec![DotRange::of(id.creating_step())];
-    let claim = replica
-        .claim(AuthorId(0xc1a1), 0, &Branch::Main, held.clone())
-        .unwrap()
-        .id;
+    let author = replica.history().steps()[0].author;
+    let claim = replica.claim(author, 0, &Branch::Main, held.clone()).unwrap().id;
     drop(replica);
     let documents = documents(&scratch);
     let window = signed_in::window(&documents, id).await.unwrap();
     let lock = TextLock {
         claim,
-        author: AuthorId(0xc1a1),
+        author,
         ranges: held,
     };
     assert_eq!(window.welcome().locks, [lock]);

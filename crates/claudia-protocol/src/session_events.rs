@@ -87,6 +87,26 @@ pub struct ConnectedEvent {
     pub apart: bool,
 }
 
+/// Why somebody who came in with a one-time code is no user of the document, or no more (D3195).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyOut {
+    /// The code was used on two devices, and nobody can tell whose it was.
+    CodeUsedTwice,
+    /// Somebody else had come in with the code.
+    CodeUsedByAnother,
+    /// The owner made a new code meanwhile.
+    CodeReplaced,
+}
+
+/// The person is out of the document: what the window shows stays, to be copied, and it takes no edit any more (D3195).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OutEvent {
+    /// Why.
+    pub why: WhyOut,
+}
+
 /// A note for the window of the person whose claim won a race (the design skeleton's §2.5): another person's step
 /// waited behind their words, and was let through at their release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

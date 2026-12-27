@@ -140,7 +140,7 @@ where
     /// the branch somebody wrote on in a copy of it. A crash before it is kept as done releases nothing twice.
     pub(super) fn settle_what_was_met(&mut self, output: &mut HostOutput, now: HostNow) {
         let met = self.met.clone();
-        if met.to_let_go.is_empty() && met.also_wrote.is_none() {
+        if (met.to_let_go.is_empty() && met.also_wrote.is_none()) || !self.counts_everywhere() {
             return;
         }
         self.release_claims(met.to_let_go.clone(), output, now);
@@ -245,11 +245,10 @@ where
         if on_main && Some(branch) == self.replica.history().creating_step() {
             return None;
         }
-        let named = self.name_of(author).map(str::to_owned);
         let other = OtherBranch {
             branch,
             author: Some(author),
-            author_name: named.or_else(|| self.peer_author_name(author)),
+            author_name: self.name_of(author).map(str::to_owned),
         };
         if !place.others.iter().any(|noted| noted.branch == branch) {
             place.others.push(other.clone());
@@ -275,37 +274,15 @@ where
     /// (Q7, D3130); `None` when none came.
     fn branch_of_the_first(&self, came: impl Fn(Dot) -> bool) -> Option<(Dot, AuthorId)> {
         let main = self.replica.history().creating_step();
-        let steps = self.replica.history().steps().iter();
-        let branches: Vec<_> = steps
-            .filter(|step| came(step.id))
+        let history = self.replica.history();
+        let branches: Vec<_> = history
+            .steps()
+            .iter()
+            .filter(|step| came(step.id) && !history.is_refused(step.id))
             .map(|step| (step.branch, step.author))
             .collect();
         let off_main = branches.iter().find(|(branch, _)| Some(*branch) != main);
         off_main.or(branches.first()).copied()
-    }
-
-    /// Names the other branches noted without a name once a presence names their authors (D3162), and tells the
-    /// windows each note again, now with the name.
-    pub(super) fn name_others(&mut self, output: &mut HostOutput) {
-        let Some(mut place) = self.place().cloned() else {
-            return;
-        };
-        let mut named = Vec::new();
-        for other in &mut place.others {
-            if other.author_name.is_none()
-                && let Some(name) = other.author.and_then(|author| self.peer_author_name(author))
-            {
-                other.author_name = Some(name);
-                named.push(other.clone());
-            }
-        }
-        if named.is_empty() || !self.keep_place(place) {
-            return;
-        }
-        for other in &named {
-            let told = WindowEvent::OtherWroteApart(self.other_wrote(other));
-            self.tell_windows(output, &told);
-        }
     }
 
     /// What `branches` lists (Taiga #1063): the author's own branch, and the branches others wrote while apart, as the
@@ -491,7 +468,7 @@ where
     }
 
     /// `event` for each window attached.
-    fn tell_windows(&self, output: &mut HostOutput, event: &WindowEvent) {
+    pub(super) fn tell_windows(&self, output: &mut HostOutput, event: &WindowEvent) {
         output
             .windows
             .extend(self.windows.iter().map(|&window| (window, event.clone())));

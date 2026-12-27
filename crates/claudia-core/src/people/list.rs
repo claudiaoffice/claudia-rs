@@ -130,6 +130,14 @@ impl People {
         self.came_in.open_slots.contains(&slot) || self.users.values().any(|user| user.key_slot == Some(slot))
     }
 
+    /// How many key slots the records ever named, and how many of them are still of use.
+    #[must_use]
+    pub fn slots_named(&self) -> (usize, usize) {
+        let own = self.users.values().filter(|user| user.key_slot.is_some()).count();
+        let of_use = own + self.came_in.out.len() + self.came_in.open_slots.len();
+        (of_use + self.came_in.spent_slots.len(), of_use)
+    }
+
     /// The slots of invitations that let nobody in any more, to be dropped for good (D3203). Only ever an invitation's, which an
     /// owner's own record names: so nobody can have the slot of somebody else dropped.
     #[must_use]

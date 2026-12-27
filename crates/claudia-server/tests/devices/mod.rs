@@ -85,14 +85,20 @@ impl Author {
         Self::of(&creating_step(), opening)
     }
 
-    /// An author of the document `creating` creates, whose steps are named by `opening`.
+    /// An author of the document `creating` creates, whose steps are named by `opening`: who created it, as on one more device of
+    /// theirs, since only a user's steps count.
     pub(crate) fn of(creating: &SealedStep, opening: u64) -> Self {
         let mut replica = Replica::new(OpeningId::from_random(opening));
-        replica.receive(creating.clone().unseal().unwrap(), &AllowAll).unwrap();
-        Self {
-            replica,
-            author: AuthorId(opening),
-        }
+        let creating = creating.unseal().unwrap();
+        let author = creating.author;
+        replica.receive(creating, &AllowAll).unwrap();
+        Self { replica, author }
+    }
+
+    /// This author, whose steps say `author` made them, as only a changed claudia would.
+    pub(crate) fn by(mut self, author: AuthorId) -> Self {
+        self.author = author;
+        self
     }
 
     /// `count` steps that each type `text`, sealed.
@@ -420,6 +426,11 @@ impl Device {
     /// The people records and key slots in the file of the device's document.
     fn kept_people(&self) -> KeptPeople {
         claudia_document_file::read(&self.file()).unwrap().people().unwrap()
+    }
+
+    /// How many people records the file of the device's document has.
+    pub(crate) fn kept_records(&self) -> usize {
+        self.kept_people().records.len()
     }
 
     /// Completes once the device's document holds just the records and slots of `people`, in whatever order they came.

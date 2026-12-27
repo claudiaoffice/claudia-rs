@@ -76,8 +76,20 @@ pub enum Error {
     SignedInAsAnother(UserName),
     /// The password chosen for a new user is too easy to guess.
     WeakPassword,
-    /// A document was to be created by somebody who gave no name.
+    /// Somebody was to be a user of a document without a name, or with one too long.
     NoUserName,
+    /// The name and the one-time code are nobody's.
+    CodeWrong,
+    /// Somebody came in with the one-time code already (D3195).
+    CodeUsed,
+    /// A newer one-time code took the place of this one.
+    CodeReplaced,
+    /// Who is signed in may not do this.
+    NotAllowed,
+    /// Somebody is called so in the document, or invited under that name.
+    NameTaken,
+    /// Nobody waits under that name to come in.
+    NobodyInvited,
     /// An older version of claudia made the document: nobody is a user of it.
     MadeByOlderVersion,
     /// A write to the document's store failed in this run: the document stays closed until the program restarts
@@ -135,6 +147,12 @@ impl std::fmt::Display for Error {
             Self::Serve(source) => write!(f, "serving failed: {source}"),
             Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
             Self::WrongNameOrPassword => write!(f, "the name or the password is not right"),
+            Self::CodeWrong => write!(f, "the name and the code are nobody's"),
+            Self::CodeUsed => write!(f, "the code has been used"),
+            Self::CodeReplaced => write!(f, "a newer code took the place of this one"),
+            Self::NotAllowed => write!(f, "who is signed in may not do this"),
+            Self::NameTaken => write!(f, "somebody is called so in the document"),
+            Self::NobodyInvited => write!(f, "nobody is invited under that name"),
             Self::SignedInAsAnother(_) => write!(
                 f,
                 "somebody else has opened the document on this computer; start claudia again to open it"
@@ -175,6 +193,12 @@ impl std::error::Error for Error {
             | Self::UnfinishedDocument
             | Self::StoreFailed
             | Self::WrongNameOrPassword
+            | Self::CodeWrong
+            | Self::CodeUsed
+            | Self::CodeReplaced
+            | Self::NotAllowed
+            | Self::NameTaken
+            | Self::NobodyInvited
             | Self::SignedInAsAnother(_)
             | Self::WeakPassword
             | Self::NoUserName

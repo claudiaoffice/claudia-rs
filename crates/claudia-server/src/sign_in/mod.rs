@@ -1,10 +1,12 @@
 //! Signing in (Taiga #1215, D3194, D3206): a name and a password open a key slot of the document, and the slot says who they
 //! are; the document's host then lets them in as that user. One user is signed in to a document until the program stops.
 
+pub(crate) mod invitations;
 mod new_user;
+mod one_time_code;
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
@@ -17,6 +19,7 @@ use crate::people_records;
 use crate::program::DocumentId;
 
 pub use new_user::{Founder, may_be_chosen, salt_of};
+pub use one_time_code::OneTimeCode;
 
 /// Who is signed in to which document in this run of the program, and how a new user's password is kept.
 #[derive(Debug)]
@@ -53,7 +56,9 @@ impl Default for SignIns {
 impl SignIns {
     /// Who is signed in to `document`; `None` when nobody is.
     pub(crate) fn of(&self, document: DocumentId) -> Option<SlotHolder> {
-        self.signed_in().get(&document).map(|signed_in| signed_in.holder)
+        self.signed_in()
+            .get(&document)
+            .map(|signed_in| signed_in.holder.clone())
     }
 
     fn recognised(&self, name: &str, password: &str) -> Result<Recognised, Error> {
@@ -70,7 +75,16 @@ impl SignIns {
         let signed_in = self.signed_in();
         let before = signed_in.get(&document)?;
         let slot_is_here = people.key_slots.iter().any(|slot| slot.hash == before.slot);
-        (before.recognised == recognised && slot_is_here).then_some(before.holder)
+        (before.recognised == recognised && slot_is_here).then(|| before.holder.clone())
+    }
+
+    /// Forgets who is signed in to `document` when they are out of it by `people` and `who` is somebody else, who takes their
+    /// place (D3195).
+    fn make_way(&self, document: DocumentId, who: &SlotHolder, people: &KeptPeople) {
+        let before = self.of(document).filter(|before| before != who);
+        if before.is_some_and(|before| is_out(&before, people)) {
+            self.signed_in().remove(&document);
+        }
     }
 
     fn remember(&self, document: DocumentId, signed_in: SignedIn) {
@@ -130,11 +144,11 @@ where
             let KeySlotTry::Opened { slot, content, .. } = tried.map_err(Error::Cryptography)? else {
                 return Err(Error::WrongNameOrPassword);
             };
-            let holder = holder_of(&content, &people).ok_or(Error::WrongNameOrPassword)?;
+            let holder = holder_of(*content, &people).ok_or(Error::WrongNameOrPassword)?;
             Ok((holder, people.key_slots[slot].hash))
         })
         .await?;
-        let window = self.attach(id, holder, true).await?;
+        let window = self.attach_first(id, &holder).await?;
         self.sign_ins.remember(
             id,
             SignedIn {
@@ -144,6 +158,13 @@ where
             },
         );
         Ok(window)
+    }
+
+    /// Attaches the first window of `holder` to the document `id`, in place of who is signed in to it, if they are out (D3195).
+    async fn attach_first(&self, id: DocumentId, holder: &SlotHolder) -> Result<AttachedWindow, Error> {
+        let people = self.kept_people(id).await?;
+        self.sign_ins.make_way(id, holder, &people);
+        self.attach(id, holder.clone(), true).await
     }
 
     /// Makes the first user of the new document `id`, called `name`, who opens it with `password`, and signs them in: see
@@ -166,16 +187,25 @@ where
     }
 }
 
-/// Who holds the slot that holds `content`, when they are a user by `people`; `None` when the records don't know them or name
-/// other keys for them, as anybody can add a slot.
-fn holder_of(content: &KeySlotContent, people: &KeptPeople) -> Option<SlotHolder> {
+/// Who holds the slot that holds `content`, when they are a user by `people`, or came in with a code and are out, which they
+/// are told; `None` when the records don't know them or name other keys for them, as anybody can add a slot.
+fn holder_of(content: KeySlotContent, people: &KeptPeople) -> Option<SlotHolder> {
     let holder = SlotHolder {
         user: AuthorId(content.user),
         first_people_record: PeopleRecordId(content.first_people_record),
+        signing: Arc::new(content.signing),
     };
     let people = people_records::people_of(holder.first_people_record, &people.records)?;
-    let user = people.user(holder.user)?;
-    (user.keys.signing.0 == content.signing.public().0).then_some(holder)
+    let out = people.out(holder.user).map(|(user, _)| user);
+    let user = people.user(holder.user).or(out)?;
+    let same_key = user.keys.signing.0 == holder.signing.public().0;
+    same_key.then_some(holder)
+}
+
+/// Whether `who` came in with a code and is out by `people`.
+fn is_out(who: &SlotHolder, people: &KeptPeople) -> bool {
+    let people = people_records::people_of(who.first_people_record, &people.records);
+    people.is_some_and(|people| people.out(who.user).is_some())
 }
 
 #[cfg(test)]
@@ -211,11 +241,12 @@ mod tests {
         let holder = SlotHolder {
             user: AuthorId(7),
             first_people_record: PeopleRecordId([1; 32]),
+            signing: Arc::new(claudia_crypto::SigningKeyPair::draw().unwrap()),
         };
         let ana = typed("Ana", "Thesis-2027");
         assert_eq!(sign_ins.again(document(1), ana, &slots(&[2])), None);
         let signed_in = SignedIn {
-            holder,
+            holder: holder.clone(),
             slot: KeySlotHash([2; 32]),
             recognised: ana,
         };

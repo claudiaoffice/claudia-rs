@@ -1,0 +1,374 @@
+//! Inviting with a one-time code between devices, headless (Taiga #1214, D3195; the scenarios of "I invite someone with a
+//! one-time code" and "What someone may do is what I chose" in `doc/specs/e18-14/sharing.feature`). Ana's laptop is `a`.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
+use std::time::Duration;
+
+use claudia_core::people::{InvitationState, Role, WhyOut};
+use claudia_server::host::{
+    AttachedWindow, EditRefusal, Invitee, ListedPerson, RequestToken, ShownText, TextEdit, WindowCharId, WindowEvent,
+};
+use claudia_server::{Error, UserName};
+
+use crate::devices::{DOCUMENT, Device};
+use crate::signed_in::PASSWORD;
+
+/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
+const WITHIN: Duration = Duration::from_secs(20);
+
+/// The password Ben chooses.
+const BENS: &str = "Garden-2028";
+
+fn ben(role: Role) -> Invitee {
+    Invitee::New {
+        name: "Ben".to_owned(),
+        role,
+    }
+}
+
+/// The code Ana gets for `invitee` in her window, as she is shown it.
+async fn code_for(ana: &Device, window: &AttachedWindow, invitee: Invitee) -> String {
+    let code = ana.documents().invite(window.people_requests(), invitee).await;
+    code.unwrap().shown().to_string()
+}
+
+/// Ben's window on `device`, which he opens with `code`, choosing his password. The code comes to his device in its own time.
+async fn comes_in(device: &Device, code: &str) -> Result<AttachedWindow, Error> {
+    comes_in_as("ben", device, code).await
+}
+
+/// As [`comes_in`], for who is called `name`.
+async fn comes_in_as(name: &str, device: &Device, code: &str) -> Result<AttachedWindow, Error> {
+    let coming = async {
+        loop {
+            match device.documents().open_with_code(DOCUMENT, name, code, BENS).await {
+                Err(Error::CodeWrong) => tokio::time::sleep(Duration::from_millis(20)).await,
+                came => return came,
+            }
+        }
+    };
+    tokio::time::timeout(WITHIN, coming).await.unwrap()
+}
+
+/// Ben's window on `device`, which he opens with his password.
+async fn opens(device: &Device) -> Result<AttachedWindow, Error> {
+    device.documents().open_as(DOCUMENT, "Ben", BENS).await
+}
+
+/// The text `window` shows.
+async fn text(window: &AttachedWindow) -> String {
+    let ShownText { paragraphs } = window.shown_text().await.unwrap();
+    let chunks = paragraphs.into_iter().flat_map(|paragraph| paragraph.chunks);
+    chunks.map(|chunk| chunk.text).collect()
+}
+
+/// `window` types `typed` at the head of the first paragraph.
+async fn types(window: &AttachedWindow, typed: &str) -> Result<(), EditRefusal> {
+    let edit = TextEdit {
+        after: Some(WindowCharId::Real(DOCUMENT.creating_step())),
+        remove: None,
+        text: typed.to_owned(),
+    };
+    let done = window.replace_text(RequestToken("1".to_owned()), edit).await;
+    // Reading the text ends the lock session, so that what was typed is a step.
+    text(window).await;
+    done.map(|_| ())
+}
+
+/// Completes once `window` shows `wanted`.
+async fn reads(window: &AttachedWindow, wanted: &str) {
+    let reading = async {
+        while text(window).await != wanted {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let read = tokio::time::timeout(WITHIN, reading).await;
+    assert!(read.is_ok(), "{:?}, not {wanted:?}", text(window).await);
+}
+
+/// Completes once the Share window over `window` lists Ana, then `others`.
+async fn lists(window: &AttachedWindow, others: &[ListedPerson]) {
+    let ana = person("Ana", Role::Owner, None);
+    let wanted = [&[ana], others].concat();
+    let waiting = async {
+        while window.listed_people().await.unwrap() != wanted {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let listed = tokio::time::timeout(WITHIN, waiting).await;
+    assert!(listed.is_ok(), "{:?}, not {wanted:?}", window.listed_people().await);
+}
+
+fn person(name: &str, role: Role, invited: Option<InvitationState>) -> ListedPerson {
+    ListedPerson {
+        name: name.to_owned(),
+        role,
+        invited,
+        code_tried_again: false,
+    }
+}
+
+/// Why who has `window` is out, once they are told.
+async fn told_out(window: &mut AttachedWindow) -> WhyOut {
+    let waiting = async {
+        loop {
+            if let WindowEvent::Out(why) = window.next_event().await.unwrap() {
+                return why;
+            }
+        }
+    };
+    tokio::time::timeout(WITHIN, waiting).await.unwrap()
+}
+
+/// Must not break: E18.14. The key risk of inviting: Ben can't come in with his code, can't come back with his password, or
+/// what he writes never reaches Ana.
+#[tokio::test]
+async fn must_not_break_ben_comes_in_with_his_code_and_chooses_his_own_password() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    types(&anas, "Hello world").await.unwrap();
+    let code = code_for(&a, &anas, ben(Role::Editor)).await;
+    lists(&anas, &[person("Ben", Role::Editor, Some(InvitationState::Open))]).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let bens = comes_in(&b, &code).await.unwrap();
+    assert_eq!(
+        (bens.welcome().author_name.as_str(), bens.welcome().role),
+        ("Ben", Role::Editor)
+    );
+    reads(&bens, "Hello world").await;
+    lists(&anas, &[person("Ben", Role::Editor, None)]).await;
+    types(&bens, "Hello Ana. ").await.unwrap();
+    reads(&anas, "Hello Ana. Hello world").await;
+    types(&anas, "Hello Ben. ").await.unwrap();
+    reads(&bens, "Hello Ben. Hello Ana. Hello world").await;
+    drop(bens);
+    let b = Device::start_again(b.stopped().await, &[]).await;
+    let refused = b.documents().open_as(DOCUMENT, "Ben", PASSWORD).await;
+    assert!(
+        matches!(refused, Err(Error::WrongNameOrPassword)),
+        "Ana's password isn't his"
+    );
+    reads(&opens(&b).await.unwrap(), "Hello Ben. Hello Ana. Hello world").await;
+}
+
+#[tokio::test]
+async fn a_code_works_once() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    let code = code_for(&a, &anas, ben(Role::Editor)).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let _bens = comes_in(&b, &code).await.unwrap();
+    lists(&anas, &[person("Ben", Role::Editor, None)]).await;
+    // Ana's laptop knows it, and drops the slot; so does another that hears of it from there.
+    let c = Device::start("c", &[], &[a.address()]).await;
+    let refused = comes_in(&c, &code).await;
+    assert!(matches!(refused, Err(Error::CodeUsed)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn a_lost_code_is_replaced() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    let lost = code_for(&a, &anas, ben(Role::Viewer)).await;
+    let new = code_for(&a, &anas, Invitee::Again("Ben".to_owned())).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let refused = comes_in(&b, &lost).await;
+    assert!(matches!(refused, Err(Error::CodeReplaced)), "{refused:?}");
+    let bens = comes_in(&b, &new).await.unwrap();
+    assert_eq!(bens.welcome().role, Role::Viewer, "as Ana chose at first");
+    lists(&anas, &[person("Ben", Role::Viewer, None)]).await;
+    let requests = anas.people_requests();
+    let no_code = a.documents().invite(requests, Invitee::Again("Ben".to_owned())).await;
+    assert!(matches!(no_code, Err(Error::NobodyInvited)), "he is there");
+}
+
+#[tokio::test]
+async fn a_name_is_taken_only_once_and_only_an_owner_invites() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    let code = code_for(&a, &anas, ben(Role::Editor)).await;
+    let invites = async |device: &Device, window: &AttachedWindow, name: &str, role| {
+        let invitee = Invitee::New {
+            name: name.to_owned(),
+            role,
+        };
+        let made = device.documents().invite(window.people_requests(), invitee).await;
+        made.map(drop).unwrap_err()
+    };
+    for name in ["Ben", " ben ", "BEN", "ana"] {
+        let refused = invites(&a, &anas, name, Role::Editor).await;
+        assert!(matches!(refused, Error::NameTaken), "{name}: {refused:?}");
+    }
+    for name in ["", "  ", &"n".repeat(201)] {
+        assert!(matches!(
+            invites(&a, &anas, name, Role::Editor).await,
+            Error::NoUserName
+        ));
+    }
+    assert!(matches!(
+        invites(&a, &anas, "Carol", Role::Owner).await,
+        Error::NotAllowed
+    ));
+    lists(&anas, &[person("Ben", Role::Editor, Some(InvitationState::Open))]).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let bens = comes_in(&b, &code).await.unwrap();
+    assert!(matches!(
+        invites(&b, &bens, "Carol", Role::Editor).await,
+        Error::NotAllowed
+    ));
+}
+
+/// Nobody can tell which of the two was Ben. Neither is a user, each is told and keeps their text to copy; and Ben comes in
+/// with a new code on the same laptop, without starting claudia again.
+#[tokio::test]
+async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_in() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    let code = code_for(&a, &anas, ben(Role::Editor)).await;
+    let mut b = Device::start("b", &[], &[a.address()]).await;
+    let mut c = Device::start("c", &[], &[a.address()]).await;
+    // Both have the invitation, then Ana's laptop is off.
+    for device in [&b, &c] {
+        let has_it = async {
+            while device.kept_records() < 3 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(WITHIN, has_it).await.unwrap();
+    }
+    b.disconnect();
+    c.disconnect();
+    drop(anas);
+    let anas_data = a.stopped().await;
+    let mut bens = comes_in(&b, &code).await.unwrap();
+    let mut strangers = comes_in(&c, &code).await.unwrap();
+    types(&bens, "From Ben. ").await.unwrap();
+    types(&strangers, "From a stranger. ").await.unwrap();
+
+    let a = Device::start_again(anas_data, &[]).await;
+    b.connect(&[a.address()]).await;
+    c.connect(&[a.address()]).await;
+    // Both had come before Ana opened it: her laptop says nothing while it is locked.
+    let has_both = async {
+        while a.kept_records() < 5 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, has_both).await.unwrap();
+    let anas = a.window().await;
+    lists(&anas, &[person("Ben", Role::Editor, Some(InvitationState::UsedTwice))]).await;
+    assert_eq!(text(&anas).await, "");
+    for (window, own) in [(&mut bens, "From Ben. "), (&mut strangers, "From a stranger. ")] {
+        assert_eq!(told_out(window).await, WhyOut::UsedTwice);
+        assert_eq!(text(window).await, own, "to be copied");
+        assert_eq!(types(window, "More").await, Err(EditRefusal::NotAllowed));
+    }
+    // With his password he still gets at his text, and is told why.
+    let again = opens(&b).await.unwrap();
+    assert_eq!(
+        (again.welcome().out, again.welcome().role),
+        (Some(WhyOut::UsedTwice), Role::Editor)
+    );
+
+    let new = code_for(&a, &anas, Invitee::Again("Ben".to_owned())).await;
+    let bens = comes_in(&b, &new).await.unwrap();
+    assert_eq!(bens.welcome().out, None);
+    lists(&anas, &[person("Ben", Role::Editor, None)]).await;
+    types(&bens, "Hello Ana").await.unwrap();
+    reads(&anas, "Hello Ana").await;
+    assert_eq!(text(&bens).await, "Hello Ana");
+}
+
+#[tokio::test]
+async fn what_ben_writes_counts_once_anas_laptop_has_confirmed_him() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    let code = code_for(&a, &anas, ben(Role::Editor)).await;
+    let carol = Invitee::New {
+        name: "Carol".to_owned(),
+        role: Role::Editor,
+    };
+    let carols_code = code_for(&a, &anas, carol).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let c = Device::start("c", &[], &[a.address(), b.address()]).await;
+    let carols = comes_in_as("Carol", &c, &carols_code).await.unwrap();
+    lists(
+        &anas,
+        &[
+            person("Carol", Role::Editor, None),
+            person("Ben", Role::Editor, Some(InvitationState::Open)),
+        ],
+    )
+    .await;
+    drop(anas);
+    let anas_data = a.stopped().await;
+    let bens = comes_in(&b, &code).await.unwrap();
+    types(&bens, "Hello Ana").await.unwrap();
+    // Carol's laptop has it, and shows it to nobody yet.
+    let unconfirmed = person("Ben", Role::Editor, Some(InvitationState::Unconfirmed));
+    lists(&carols, &[person("Carol", Role::Editor, None), unconfirmed]).await;
+    assert_eq!(text(&carols).await, "");
+    let a = Device::start_again(anas_data, &[b.address(), c.address()]).await;
+    let anas = a.window().await;
+    reads(&anas, "Hello Ana").await;
+    reads(&carols, "Hello Ana").await;
+}
+
+/// The device refuses it, whatever the window asks, and no other device takes a step of his.
+#[tokio::test]
+async fn ben_may_only_look() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    types(&anas, "Hello world").await.unwrap();
+    let code = code_for(&a, &anas, ben(Role::Viewer)).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let mut bens = comes_in(&b, &code).await.unwrap();
+    reads(&bens, "Hello world").await;
+    assert_eq!(types(&bens, "No").await, Err(EditRefusal::NotAllowed));
+    types(&anas, "Oh. ").await.unwrap();
+    reads(&bens, "Oh. Hello world").await;
+    while let Some(event) = bens.event_now() {
+        assert!(!matches!(event, WindowEvent::StepsListed { .. }), "no history");
+    }
+    // A changed claudia could make a step for him all the same.
+    lists(&anas, &[person("Ben", Role::Viewer, None)]).await;
+    let forged = crate::devices::Author::new(90)
+        .by(bens.welcome().present[0].author)
+        .types("No", 1);
+    a.types(&forged).await;
+    let has_it = async {
+        while !anas.version_vector_now().await.unwrap().contains(forged[0].id) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, has_it).await.unwrap();
+    assert_eq!(text(&anas).await, "Oh. Hello world");
+}
+
+/// Ana has the document open on the laptop Ben wants to come in on: he is told so, and his code is not used up.
+#[tokio::test]
+async fn two_people_on_one_computer() {
+    let a = Device::start("a", &[], &[]).await;
+    let anas = a.window().await;
+    let code = code_for(&a, &anas, ben(Role::Editor)).await;
+    let refused = comes_in(&a, &code).await;
+    assert!(
+        matches!(&refused, Err(Error::SignedInAsAnother(UserName(name))) if name == "Ana"),
+        "{refused:?}"
+    );
+    let weak = a.documents().open_with_code(DOCUMENT, "Ben", &code, "garden").await;
+    assert!(matches!(weak, Err(Error::WeakPassword)), "{weak:?}");
+    drop(anas);
+    let a = Device::start_again(a.stopped().await, &[]).await;
+    drop(comes_in(&a, &code).await.unwrap());
+    let refused = a.documents().open_as(DOCUMENT, "Ana", PASSWORD).await;
+    assert!(matches!(refused, Err(Error::SignedInAsAnother(_))), "{refused:?}");
+    let a = Device::start_again(a.stopped().await, &[]).await;
+    drop(a.window().await);
+    let a = Device::start_again(a.stopped().await, &[]).await;
+    drop(opens(&a).await.unwrap());
+}

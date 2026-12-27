@@ -10,6 +10,7 @@ mod handshake;
 mod history_to_protocol;
 pub(crate) mod host_to_protocol;
 mod methods;
+mod people_methods;
 mod welcome;
 
 use std::sync::Arc;
@@ -140,7 +141,7 @@ where
                     Some(event) => dispatch::event(socket, &window.author_name(), event).await,
                     None => return Some(Close::of(window.why_gone().await)),
                 },
-                message = socket.recv() => dispatch::message(socket, window, message).await,
+                message = socket.recv() => dispatch::message(socket, window, &self.documents, message).await,
             };
             if served.is_err() {
                 return None;
@@ -179,7 +180,13 @@ where
             self.documents.create(wanted).await
         } else {
             match id.parse::<DocumentId>() {
-                Ok(id) => self.documents.open_as(id, &hello.user.0, &hello.password).await,
+                Ok(id) => match &hello.one_time_code {
+                    Some(code) => {
+                        let (name, password) = (&hello.user.0, &hello.password);
+                        self.documents.open_with_code(id, name, code, password).await
+                    }
+                    None => self.documents.open_as(id, &hello.user.0, &hello.password).await,
+                },
                 Err(not_a_document_id) => Err(not_a_document_id),
             }
         };

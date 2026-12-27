@@ -11,10 +11,8 @@ use super::close::Close;
 use super::dispatch::error;
 use super::frames;
 use crate::documents::DocumentToCreate;
+use crate::people_records::LONGEST_NAME;
 use crate::{Error, UserName};
-
-/// The most characters a name given as a document is created may have (D3097).
-const LONGEST_NAME: usize = 200;
 
 /// A hello refused: the answer to it, and how the window closes then.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +93,9 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
         Error::WrongNameOrPassword => (ErrorCode::Unauthorized, Close::NotSignedIn),
         Error::SignedInAsAnother(_) => (ErrorCode::SignedInAsAnother, Close::NotSignedIn),
         Error::WeakPassword => (ErrorCode::WeakPassword, Close::NotSignedIn),
+        Error::CodeWrong => (ErrorCode::CodeWrong, Close::NotSignedIn),
+        Error::CodeUsed => (ErrorCode::CodeUsed, Close::NotSignedIn),
+        Error::CodeReplaced => (ErrorCode::CodeReplaced, Close::NotSignedIn),
         Error::MadeByOlderVersion => (ErrorCode::MadeByOlderVersion, Close::NotSignedIn),
         // A failed store or a document that cannot be opened: closed until the program restarts (D3093). Whatever
         // else could fail as a document is created or opened is the same to the window.
@@ -111,6 +112,9 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
         | Error::WrongNameOrPassword
         | Error::SignedInAsAnother(_)
         | Error::WeakPassword
+        | Error::CodeWrong
+        | Error::CodeUsed
+        | Error::CodeReplaced
         | Error::NoUserName
         | Error::MadeByOlderVersion
         | Error::StoreFailed => failed.to_string(),
@@ -188,6 +192,9 @@ mod tests {
             (Error::Stopping, ErrorCode::Unavailable, Close::GoingAway),
             (Error::WrongNameOrPassword, ErrorCode::Unauthorized, Close::NotSignedIn),
             (Error::WeakPassword, ErrorCode::WeakPassword, Close::NotSignedIn),
+            (Error::CodeWrong, ErrorCode::CodeWrong, Close::NotSignedIn),
+            (Error::CodeUsed, ErrorCode::CodeUsed, Close::NotSignedIn),
+            (Error::CodeReplaced, ErrorCode::CodeReplaced, Close::NotSignedIn),
             (Error::NoUserName, ErrorCode::BadRequest, Close::BadHello),
             (
                 Error::MadeByOlderVersion,

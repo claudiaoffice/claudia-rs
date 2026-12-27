@@ -5,9 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
-use claudia_core::replication::AuthorId;
+use claudia_core::replication::{AuthorId, Dot};
 use claudia_core::storage::{PeopleRecordId, SealedPeopleRecord};
-use claudia_crypto::{ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, VerifyingKey, sha256};
+use claudia_crypto::{PUBLIC_KEY, ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, VerifyingKey, sha256};
 
 /// The bytes of `record`, signed with `signer`: the signature, then what it signs. The record's `signer` is the public half
 /// of that pair, or nobody will take it.
@@ -28,11 +28,51 @@ pub fn read(bytes: &[u8]) -> Option<PeopleRecord> {
     let (signature, body) = bytes.split_at_checked(SIGNATURE)?;
     let record = PeopleRecord::of_bytes(body)?;
     let signer = VerifyingKey(record.signer.0.as_slice().try_into().ok()?);
-    let ids_are_the_keys = match &record.change {
-        PeopleChange::Founded { user, keys, .. } => *user == user_of(&keys.signing),
-        PeopleChange::KeySlotMade { .. } => true,
-    };
-    (ids_are_the_keys && signer.verifies(SignedKind::PeopleRecord, body, signature)).then_some(record)
+    (is_sound(&record.change) && signer.verifies(SignedKind::PeopleRecord, body, signature)).then_some(record)
+}
+
+/// Whether what `change` says can be: names and keys of a length they have, a user whose id is that of their key, and one who
+/// came in with a code holding that key.
+fn is_sound(change: &PeopleChange) -> bool {
+    match change {
+        PeopleChange::Founded { user, name, keys, .. } => {
+            *user == user_of(&keys.signing) && are_keys(keys) && is_a_name(name)
+        }
+        PeopleChange::Invited {
+            name,
+            compared_name,
+            keys,
+            ..
+        } => are_keys(keys) && is_a_name(name) && *compared_name == claudia_crypto::compared_name(name),
+        PeopleChange::Accepted {
+            invitation,
+            user,
+            keys,
+            proof,
+            ..
+        } => {
+            let holds_the_key =
+                |key: [u8; PUBLIC_KEY]| VerifyingKey(key).verifies(SignedKind::Acceptance, &invitation.0, proof);
+            let key = keys.signing.0.as_slice().try_into();
+            *user == user_of(&keys.signing) && are_keys(keys) && key.is_ok_and(holds_the_key)
+        }
+        PeopleChange::KeySlotMade { .. } | PeopleChange::Confirmed { .. } | PeopleChange::Voided { .. } => true,
+    }
+}
+
+/// The most characters the name of a user has.
+pub const LONGEST_NAME: usize = 200;
+
+/// Whether somebody can be called `name` in a document.
+#[must_use]
+pub fn is_a_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= LONGEST_NAME
+}
+
+fn are_keys(keys: &PublicKeys) -> bool {
+    [&keys.signing, &keys.receiving]
+        .iter()
+        .all(|key| key.0.len() == PUBLIC_KEY)
 }
 
 /// The author id of the user whose first signing key is `signing`: the first 8 bytes of its hash. An id anybody could choose
@@ -95,6 +135,24 @@ pub fn people_of(first: PeopleRecordId, kept: &[SealedPeopleRecord]) -> Option<P
     checked.people(first)
 }
 
+/// The people the records `kept` make of the document `document`, once for each first record of it: only one of them was made by
+/// who created the document, but which is not known here.
+#[must_use]
+pub fn founded_in(document: Dot, kept: &[SealedPeopleRecord]) -> Vec<People> {
+    let mut checked = CheckedRecords::default();
+    checked.take_in(kept);
+    let founds =
+        |change: &PeopleChange| matches!(change, PeopleChange::Founded { document: of, .. } if *of == document);
+    let first = checked.records.iter().filter(|(_, record)| founds(&record.change));
+    first.filter_map(|(&first, _)| checked.people(first)).collect()
+}
+
+/// The public half of `signing`, as records name it.
+#[must_use]
+pub fn public_key(signing: &SigningKeyPair) -> PublicKey {
+    PublicKey(signing.public().0.to_vec())
+}
+
 /// The public halves of a user's two pairs, as records name them.
 ///
 /// # Errors
@@ -105,14 +163,14 @@ pub fn public_keys(
     receiving: &ReceivingKeyPair,
 ) -> Result<PublicKeys, claudia_crypto::Error> {
     Ok(PublicKeys {
-        signing: PublicKey(signing.public().0.to_vec()),
+        signing: public_key(signing),
         receiving: PublicKey(receiving.public()?.0.to_vec()),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use claudia_core::replication::{Dot, OpeningId};
+    use claudia_core::replication::OpeningId;
 
     use super::*;
 

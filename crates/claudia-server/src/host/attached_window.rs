@@ -1,14 +1,15 @@
 //! What a window asks of its document host beside its edits and its text (Taiga #1042): the version now, its
 //! selection and caret, its events without waiting and why it was let go; and the channels a window is attached with.
 
-use claudia_core::people::Role;
 use claudia_core::replication::VersionVector;
+use claudia_core::storage::PeopleRecordId;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{
-    Attached, AttachedWindow, HistoryLine, KnownBranches, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone,
-    WindowRequest,
+    Attached, AttachedWindow, HistoryLine, Invitee, KnownBranches, ListedPerson, MadeInvitation, WINDOW_EVENTS,
+    WindowCharId, WindowEvent, WindowGone, WindowRequest,
 };
+use crate::Error;
 use crate::program::DocumentId;
 
 /// The document host's ends of a window's channels: its events, and why it was let go.
@@ -50,12 +51,21 @@ impl AttachedWindow {
         async move { answered.await.ok() }
     }
 
-    /// The users of the document, the first owner before the others: what each is called and may do (protocol 4's `roster`); `None` when the
+    /// The users of the document, the first owner before the others, then who is invited (protocol 4's `roster`); `None` when the
     /// document host has ended. Sent at once, the answer borrowing nothing.
-    pub fn users(&self) -> impl Future<Output = Option<Vec<(String, Role)>>> + Send + use<> {
+    pub fn listed_people(&self) -> impl Future<Output = Option<Vec<ListedPerson>>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
-        let _ = self.requests.send(WindowRequest::Users { answer });
+        let _ = self.requests.send(WindowRequest::ListedPeople { answer });
         async move { answered.await.ok() }
+    }
+
+    /// The window's way to invite somebody.
+    #[must_use]
+    pub fn people_requests(&self) -> PeopleRequests {
+        PeopleRequests {
+            document: self.document,
+            requests: self.requests.clone(),
+        }
     }
 
     /// The newest `limit` lines of the history, oldest first (protocol 4's `log`, D3119); `None` when the document host
@@ -101,6 +111,40 @@ impl AttachedWindow {
             window: self.window,
             at,
         });
+    }
+}
+
+/// A window's way to ask its document host about who is invited. It borrows nothing of the window, which reads its events while
+/// a code is made.
+#[derive(Debug, Clone)]
+pub struct PeopleRequests {
+    document: DocumentId,
+    requests: mpsc::UnboundedSender<WindowRequest>,
+}
+
+impl PeopleRequests {
+    pub(crate) fn document(&self) -> DocumentId {
+        self.document
+    }
+
+    /// Whether `invitee` can be invited now: see [`DocumentHost::may_invite`](super::DocumentHost::may_invite).
+    pub(crate) async fn may_invite(&self, invitee: Invitee) -> Result<(String, PeopleRecordId), Error> {
+        self.ask(|answer| WindowRequest::MayInvite { invitee, answer }).await
+    }
+
+    /// Invites `invitee` with what was `made` for them: see [`DocumentHost::invite`](super::DocumentHost::invite).
+    pub(crate) async fn invite(&self, invitee: Invitee, made: MadeInvitation) -> Result<(), Error> {
+        self.ask(|answer| WindowRequest::Invite { invitee, made, answer }).await
+    }
+
+    async fn ask<T>(
+        &self,
+        request: impl FnOnce(oneshot::Sender<Result<T, Error>>) -> WindowRequest,
+    ) -> Result<T, Error> {
+        let (answer, answered) = oneshot::channel();
+        // A document host that has ended has dropped the request, and with it the answer's sender.
+        let _ = self.requests.send(request(answer));
+        answered.await.unwrap_or(Err(Error::DocumentHostEnded))
     }
 }
 

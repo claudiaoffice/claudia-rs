@@ -27,6 +27,14 @@ pub enum ErrorCode {
     /// The password chosen is too easy to guess: it needs at least 8 characters, with a capital letter, a small letter and a
     /// digit.
     WeakPassword,
+    /// The name and the one-time code are nobody's (D3195).
+    CodeWrong,
+    /// Somebody came in with the one-time code already.
+    CodeUsed,
+    /// A newer one-time code took the place of this one.
+    CodeReplaced,
+    /// Somebody is called so in the document, or invited under that name.
+    NameTaken,
     /// An older version of the core made the document, which this one can't open.
     MadeByOlderVersion,
     /// No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).

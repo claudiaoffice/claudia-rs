@@ -233,8 +233,6 @@ fn anothers_presence_is_shown_with_their_name_and_passed_on_to_the_other_connect
         [],
         "the same one, come another way, is no news"
     );
-    assert_eq!(host.peer_author_name(AuthorId(20)), Some("Ben".to_owned()));
-    assert_eq!(host.peer_author_name(AuthorId(21)), None);
 }
 
 #[test]

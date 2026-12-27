@@ -11,12 +11,12 @@ use crate::presence_events::{HeldEvent, PeopleEvent};
 use crate::previews::PreviewsEvent;
 use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
 use crate::session_events::{
-    ConnectedEvent, EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, OtherWaitedEvent, ReleasedEvent,
-    SwitchedEvent, WaitingEvent,
+    ConnectedEvent, EphemeralEvent, HistoryEvent, LeftEvent, OfflineBranchEvent, OtherWaitedEvent, OutEvent,
+    ReleasedEvent, SwitchedEvent, WaitingEvent,
 };
 use crate::session_methods::{
-    Chat, ChatLimit, Discarded, Locale, LogLimit, PeekBranch, PeekRevision, Regions, Revision, RosterEntry,
-    SaveCheckpoint, Saved, Snapshot, Undone, Where,
+    AddUser, Chat, ChatLimit, CodeMade, Discarded, Locale, LogLimit, NewCode, PeekBranch, PeekRevision, Regions,
+    Revision, RosterEntry, SaveCheckpoint, Saved, Snapshot, Undone, Where,
 };
 use crate::text_events::{LanguageEvent, NamedEvent, PageEvent, ProposalsEvent, TextEventBatch};
 use crate::text_methods::{
@@ -107,6 +107,9 @@ protocol_table! {
         lock(Regions) -> Empty, Shared;
         unlock(Empty) -> Empty, Shared;
         roster(Empty) -> Vec<RosterEntry>, Read;
+        // Inviting (Taiga #1214)
+        add_user(AddUser) -> CodeMade, People;
+        new_code(NewCode) -> CodeMade, People;
         // M3: composes' text (part 3f)
         paragraphs(Empty) -> Paragraphs, View;
         proposals(Empty) -> Vec<Proposal>, View;
@@ -158,6 +161,9 @@ protocol_table! {
         people: PeopleEvent;
         // The previews of lock sessions, as one set (D3133)
         previews: PreviewsEvent;
+        // Who may work on the document (Taiga #1214): ask for `roster` anew; and the person is out
+        roster_changed: Empty;
+        out: OutEvent;
     }
 }
 

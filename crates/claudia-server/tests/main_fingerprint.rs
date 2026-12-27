@@ -10,9 +10,7 @@ mod common;
 mod empty_document;
 mod signed_in;
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
-};
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
 use claudia_crypto::PasswordCost;
 use claudia_server::Error;
@@ -56,7 +54,10 @@ fn typed_by_a_peer(text: &str) -> (SealedStep, MainFingerprint) {
     let mut peer = Replica::new(OpeningId::from_random(78));
     peer.receive(creating.unwrap().clone(), &AllowAll).unwrap();
     let typing = insert(Some(LETTER.creating_step()), text.to_owned());
-    let step = SealedStep::seal(peer.make(AuthorId(8), 0, typing, &AllowAll).unwrap());
+    let step = SealedStep::seal(
+        peer.make(signed_in::founding_author(LETTER), 0, typing, &AllowAll)
+            .unwrap(),
+    );
     (step, MainFingerprint::of(&peer))
 }
 

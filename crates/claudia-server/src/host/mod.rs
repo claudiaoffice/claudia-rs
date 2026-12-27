@@ -16,9 +16,8 @@ mod presence_outbox;
 mod wall_clock;
 mod window_event;
 
-use claudia_core::people::Role;
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::{KeptPeople, Store};
+use claudia_core::storage::{KeptPeople, PeopleRecordId, Store};
 use claudia_document_file::FileState;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -29,10 +28,10 @@ pub use connections::{
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
     AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
-    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, MadeHere, PRESENCE_KEPT,
-    PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson, PeerWindow, PlaceWindow, PresentAuthor,
-    ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText, ShownTextOperation, SlotHolder, TextEdit,
-    TextLock, Welcome, WindowCharId, WindowPlace,
+    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, Invitee, ListedPerson, MadeHere,
+    MadeInvitation, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson, PeerWindow,
+    PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
+    ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };
 pub use first_replica::FIRST_REPLICA_WITHIN;
 pub(crate) use first_replica::serve_first_replica;
@@ -50,6 +49,7 @@ pub use window_event::{
     KnownBranches, OtherWrote, PreviewId, RequestToken, TypingPreview, Typist, WindowEvent, WindowGone,
 };
 
+pub use attached_window::PeopleRequests;
 pub(crate) use attached_window::{WindowChannels, attached_window, window_channels};
 pub(crate) use document_host::read_overview;
 
@@ -144,10 +144,35 @@ pub(crate) enum WindowRequest {
         /// Where they go.
         answer: oneshot::Sender<KnownBranches>,
     },
-    /// The users of the document, for the Share window (protocol 4's `roster`).
-    Users {
-        /// Where they go: what each is called and may do, the first owner before the others.
-        answer: oneshot::Sender<Vec<(String, Role)>>,
+    /// The users of the document and who is invited, for the Share window (protocol 4's `roster`).
+    ListedPeople {
+        /// Where they go.
+        answer: oneshot::Sender<Vec<ListedPerson>>,
+    },
+    /// Whether an owner may invite somebody now, before a code is made for them (D3195).
+    MayInvite {
+        /// Whom.
+        invitee: Invitee,
+        /// Where the answer goes: the name their code goes with and the document's first people record.
+        answer: oneshot::Sender<Result<(String, PeopleRecordId), Error>>,
+    },
+    /// Invite somebody: answered once it is stored.
+    Invite {
+        /// Whom.
+        invitee: Invitee,
+        /// What the invitation is made of.
+        made: MadeInvitation,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<(), Error>>,
+    },
+    /// Not a window's: somebody came in with a one-time code. Answered once it is stored.
+    CameIn {
+        /// Their key slot.
+        key_slot: Vec<u8>,
+        /// The people record that says so.
+        record: Vec<u8>,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<(), Error>>,
     },
     /// The newest lines of the history (protocol 4's `log`, D3119).
     HistoryLines {
@@ -387,7 +412,7 @@ where
 {
     // A store that failed while recovering closes the document before anything is served (D3093).
     let mut grace = Grace::default();
-    while !task.host.store_failed() && task.file_left.is_none() {
+    while !task.host.store_failed() && task.file_left.is_none() && !task.makes_way {
         let deadline = task.host.deadline();
         grace.keep(task.host.waits_to_go_apart());
         tokio::select! {
@@ -433,6 +458,7 @@ where
         connections,
         clock,
         file_left,
+        makes_way,
         ..
     } = task;
     let closed = host.close(clock.now());
@@ -448,6 +474,7 @@ where
         // Gone, or only renamed: a look finds out, and the windows ask again until then.
         (FileState::Changed, None) if closed.store_failed => (HostEnd::FileChanged, WindowGone::HostEnded),
         _ if closed.store_failed => (HostEnd::StoreFailed, WindowGone::Refused),
+        _ if makes_way => (HostEnd::Closed, WindowGone::HostEnded),
         _ => (HostEnd::Closed, WindowGone::Stopping),
     };
     let_windows_go(windows, why);
@@ -476,6 +503,8 @@ struct HostTask<S> {
     waiting: Option<first_replica::WaitingWindows>,
     /// Set once the document's file is no longer the one opened, with what the windows are told: the document host ends.
     file_left: Option<WindowGone>,
+    /// Set once the document host ends for another that is somebody else's, as who is signed in is out (D3195).
+    makes_way: bool,
     /// The wall clock the core is told the time from.
     clock: WallClock,
 }
@@ -492,6 +521,7 @@ where
             connections: ConnectionChannels::reading(clock),
             waiting: None,
             file_left: None,
+            makes_way: false,
             clock,
         }
     }
@@ -538,9 +568,33 @@ where
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.branches());
             }
-            WindowRequest::Users { answer } => {
+            WindowRequest::ListedPeople { answer } => {
                 // A window that stopped waiting is gone: its detach follows.
-                let _ = answer.send(self.host.users());
+                let _ = answer.send(self.host.listed_people());
+            }
+            WindowRequest::MayInvite { invitee, answer } => {
+                // As above.
+                let _ = answer.send(self.host.may_invite(&invitee));
+            }
+            WindowRequest::Invite { invitee, made, answer } => {
+                let invited = self.host.invite(&invitee, made, self.clock.now());
+                // As above. An invitation whose window is gone stands, and gets a new code.
+                let _ = answer.send(invited.map(|output| self.send(output)));
+            }
+            WindowRequest::CameIn {
+                key_slot,
+                record,
+                answer,
+            } => {
+                let output = self.host.take_slot_then_record(key_slot, record, self.clock.now());
+                self.send(output);
+                let stored = if self.host.store_failed() {
+                    Err(Error::StoreFailed)
+                } else {
+                    Ok(())
+                };
+                // Whoever asked stopped waiting: they come in with their password.
+                let _ = answer.send(stored);
             }
             WindowRequest::HistoryLines { limit, answer } => {
                 // A window that stopped waiting is gone: its detach follows.
@@ -586,6 +640,11 @@ where
     /// Attaches the window of `channels`, whose user `user` is signed in first if nobody is.
     fn attach(&mut self, user: SlotHolder, channels: WindowChannels, answer: oneshot::Sender<Result<Attached, Error>>) {
         let now = self.clock.now();
+        if self.host.makes_way_for(&user) {
+            // Dropping the answer has it asked again, of the next document host.
+            self.makes_way = true;
+            return;
+        }
         match self.host.sign_in(user, now) {
             Ok(output) => self.send(output),
             Err(refused) => {

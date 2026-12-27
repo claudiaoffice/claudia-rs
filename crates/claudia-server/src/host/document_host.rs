@@ -253,6 +253,9 @@ where
         edit: TextEdit,
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
+        if self.user().is_some() && !self.may_type() {
+            return (Err(EditRefusal::NotAllowed), HostOutput::default());
+        }
         let Some((sessions, mut parts)) = self.parts() else {
             return (Err(EditRefusal::DocumentClosing), HostOutput::default());
         };
@@ -447,6 +450,7 @@ const LIST_NOT_WRITTEN: &str = "the list of a document's openings could not be w
 mod acknowledgements;
 mod apart;
 mod buffer_shares;
+mod came_in;
 mod connections;
 mod creating;
 mod file_in_time;
@@ -458,12 +462,14 @@ mod signing_in;
 #[cfg(test)]
 mod tests;
 mod welcome;
+mod who_writes;
 
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
+pub use came_in::{Invitee, MadeInvitation};
 pub use connections::AttachedConnections;
 pub(super) use creating::name_given_in;
 pub use overview::DocumentOverview;
 pub(crate) use overview::read_overview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
-pub use signing_in::SlotHolder;
+pub use signing_in::{ListedPerson, SlotHolder};
 pub use welcome::{PresentAuthor, TextLock, Welcome};

@@ -37,6 +37,7 @@ pub(super) fn welcome(window: &AttachedWindow, locale: Option<String>, created: 
         supported: vec![PROTOCOL],
         user,
         role: role(host.role),
+        out: host.out.map(super::people_methods::why_out),
         doc: window.document().to_string(),
         name: host.document_name.clone().unwrap_or_default(),
         app: App::Composes,

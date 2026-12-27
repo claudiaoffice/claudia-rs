@@ -109,9 +109,10 @@ where
         self.release_claims(self.dead_claims(), output, now);
     }
 
-    /// Releases `claims`, one after the other; one released already is passed over.
+    /// Releases `claims`, one after the other; one released already is passed over. None by who may not write, whose releases
+    /// count nowhere, nor before they are confirmed (D3209): asked again then.
     pub(super) fn release_claims(&mut self, claims: Vec<Dot>, output: &mut HostOutput, now: HostNow) {
-        let Some(user) = self.user() else {
+        let Some(user) = self.user().filter(|_| self.counts_everywhere()) else {
             return;
         };
         for claim in claims {

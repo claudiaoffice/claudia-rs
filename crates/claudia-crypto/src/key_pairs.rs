@@ -29,6 +29,8 @@ pub type PrivateKeyBytes = Zeroizing<[u8; PRIVATE_KEY]>;
 pub enum SignedKind {
     /// A people record (D3197).
     PeopleRecord,
+    /// The id of an invitation, by whom it let in (D3208).
+    Acceptance,
 }
 
 impl SignedKind {
@@ -36,6 +38,7 @@ impl SignedKind {
     fn label(self) -> &'static [u8] {
         match self {
             Self::PeopleRecord => b"claudia 1 people record\0",
+            Self::Acceptance => b"claudia 1 acceptance\0",
         }
     }
 }

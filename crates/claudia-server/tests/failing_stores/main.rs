@@ -140,9 +140,10 @@ fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(Wi
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
-    signed_in::open_host("Ana", scratch.folder(), &Settings::default(), NOW, |_| Ok(store))
-        .unwrap()
-        .0
+    let mut host = DocumentHost::open(scratch.folder(), &Settings::default(), |_| Ok(store)).unwrap();
+    let people = signed_in::founders_people(LETTER).unwrap();
+    host.unlock(signed_in::founding_author(LETTER), people, NOW).unwrap();
+    host
 }
 
 /// `store`, which holds the people of the document in `folder` and its creating step: what a person can sign in to. What it

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::ids::{BranchId, ConnectionId, Role, User, Version};
 use crate::session::{Checkpoint, Person, Presence};
+use crate::session_events::WhyOut;
 
 /// The version of the protocol these types describe (D3006).
 pub const PROTOCOL: u32 = 4;
@@ -57,8 +58,11 @@ pub struct Hello {
     pub protocol: ProtocolVersion,
     /// Who.
     pub user: User,
-    /// Their password.
+    /// Their password; with `one_time_code`, the one they choose.
     pub password: String,
+    /// The one-time code of somebody invited, who opens the document for the first time (D3195).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_time_code: Option<String>,
     /// Make the document if there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub create: Option<bool>,
@@ -108,6 +112,9 @@ pub struct Welcome {
     pub user: User,
     /// What they may do.
     pub role: Role,
+    /// Why they are out of the document, whose text they can only copy now; none when they are its user (D3195).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<WhyOut>,
     /// The document's id.
     pub doc: String,
     /// What the document is called; empty when it has no name (D3097).

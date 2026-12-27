@@ -11,9 +11,7 @@ mod common;
 mod empty_document;
 mod signed_in;
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
-};
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::SealedStep;
 use claudia_crypto::PasswordCost;
 use claudia_server::Error;
@@ -62,7 +60,7 @@ fn steps_in(id: DocumentId, more: usize) -> Vec<SealedStep> {
     peer.receive(creating.unwrap().clone(), &AllowAll).unwrap();
     let mut step = || {
         let typing = insert(Some(id.creating_step()), "a".to_owned());
-        SealedStep::seal(peer.make(AuthorId(8), 0, typing, &AllowAll).unwrap())
+        SealedStep::seal(peer.make(signed_in::founding_author(id), 0, typing, &AllowAll).unwrap())
     };
     (0..=more).map(|_| step()).collect()
 }

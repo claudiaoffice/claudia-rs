@@ -1,10 +1,10 @@
 //! How the tests get past signing in without a hello (E18.14): a document host unlocked for somebody, and documents that have
 //! a first user with a password. The tests inside the crate use this file too.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
+use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role};
 use claudia_core::replication::{AuthorId, Dot, OpeningId};
 use claudia_core::storage::{KeySlotHash, MemoryStore, PeopleRecordId, SealedKeySlot, SealedPeopleRecord, Store};
 use claudia_crypto::{PasswordCost, sha256};
@@ -19,7 +19,15 @@ pub(crate) const PASSWORD: &str = "Thesis-2027";
 
 /// Each test file that shares this uses a part of it: the rest is named here, so that it doesn't count as dead.
 const _: () = {
-    let _ = (author_called, only, founder, founding_author, PASSWORD);
+    let _ = (
+        author_called,
+        people_of,
+        only,
+        founders_people,
+        founder,
+        founding_author,
+        PASSWORD,
+    );
     let _ = add_people::<MemoryStore>;
     let _ = window::<MemoryStore>;
     let _ = open_host::<MemoryStore, fn(&DocumentFolder) -> Result<MemoryStore, Error>>;
@@ -31,31 +39,101 @@ pub(crate) fn author_called(name: &str) -> AuthorId {
     AuthorId(hash.iter().take(4).fold(1, |id, &byte| id << 8 | u64::from(byte)))
 }
 
-/// The people of a document whose one user is called `name`.
+/// The people of a document that `name` made, in which everybody the tests let write is an editor: Ana, Ben and Cleo, and those
+/// under the low numbers the tests give to authors that need no name.
+pub(crate) fn people_of(name: &str) -> People {
+    let named = ["Ana", "Ben", "Cleo"].map(|name| (author_called(name), name.to_owned()));
+    let numbered = (0..32).map(|number| (AuthorId(number), format!("Writer {number}")));
+    let others = named.into_iter().chain(numbered).filter(|(_, other)| other != name);
+    people_with(name, others)
+}
+
+/// The people of a document that `name` made and shares with nobody.
 pub(crate) fn only(name: &str) -> People {
-    let key = PublicKey(name.as_bytes().to_vec());
-    let first = PeopleRecordId([1; 32]);
-    let change = PeopleChange::Founded {
+    people_with(name, std::iter::empty())
+}
+
+/// The people of a document that `name` made, in which each of `others` is an editor.
+fn people_with(name: &str, others: impl Iterator<Item = (AuthorId, String)>) -> People {
+    let mut records = Records {
+        first: PeopleRecordId([1; 32]),
+        all: BTreeMap::new(),
+    };
+    let founded = PeopleChange::Founded {
         document: Dot {
             opening: OpeningId::from_random(1),
             counter: 1,
         },
         user: author_called(name),
         name: name.to_owned(),
-        keys: PublicKeys {
-            signing: key.clone(),
-            receiving: key.clone(),
-        },
+        keys: keys(name),
     };
-    let record = PeopleRecord {
-        signer: key,
-        knew: [].into(),
-        change,
-    };
-    People::of(first, &BTreeMap::from([(first, record)])).unwrap_or_else(|| unreachable!("the record makes an owner"))
+    records.add(1, name, founded);
+    for (number, (user, other)) in (0..).zip(others) {
+        records.add_editor(name, 10 + 3 * number, user, &other);
+    }
+    People::of(records.first, &records.all).unwrap_or_else(|| unreachable!("the first record makes an owner"))
 }
 
-/// Opens a document host as the program does, and unlocks it at once for its only user, called `name`: with it, what
+/// Keys that are no real ones, called `whose`.
+fn keys(whose: &str) -> PublicKeys {
+    let key = PublicKey(whose.as_bytes().to_vec());
+    PublicKeys {
+        signing: key.clone(),
+        receiving: key,
+    }
+}
+
+/// People records under the ids of their numbers.
+struct Records {
+    first: PeopleRecordId,
+    all: BTreeMap<PeopleRecordId, PeopleRecord>,
+}
+
+impl Records {
+    fn add(&mut self, number: u8, signer: &str, change: PeopleChange) -> PeopleRecordId {
+        let id = PeopleRecordId([number; 32]);
+        let record = PeopleRecord {
+            signer: keys(signer).signing,
+            knew: self.all.keys().next().copied().into_iter().collect(),
+            change,
+        };
+        self.all.insert(id, record);
+        id
+    }
+
+    /// `owner` invites `name`, who comes in as `user` and is confirmed, by the records from `number` on.
+    fn add_editor(&mut self, owner: &str, number: u8, user: AuthorId, name: &str) {
+        let code = format!("the code of {name}");
+        let invited = PeopleChange::Invited {
+            name: name.to_owned(),
+            compared_name: name.to_lowercase(),
+            role: Role::Editor,
+            user: None,
+            keys: keys(&code),
+            key_slot: KeySlotHash([number; 32]),
+            locator: [number; 32],
+            replaces: BTreeSet::new(),
+        };
+        let invitation = self.add(number, owner, invited);
+        let accepted = PeopleChange::Accepted {
+            invitation,
+            user,
+            keys: keys(name),
+            key_slot: KeySlotHash([number + 1; 32]),
+            proof: Vec::new(),
+        };
+        let acceptance = self.add(number + 1, &code, accepted);
+        let confirmed = PeopleChange::Confirmed {
+            invitation,
+            acceptance,
+            locks_until: BTreeMap::new(),
+        };
+        self.add(number + 2, owner, confirmed);
+    }
+}
+
+/// Opens a document host as the program does, and unlocks it at once for the user called `name`, who made it: with it, what
 /// unlocking it made. For tests of what a signed in user does, not of who may.
 pub(crate) fn open_host<S: Store, F>(
     name: &str,
@@ -69,7 +147,7 @@ where
     F: FnOnce(&DocumentFolder) -> Result<S, Error>,
 {
     let mut host = DocumentHost::open(folder, settings, open_store)?;
-    let made = host.unlock(author_called(name), only(name), now)?;
+    let made = host.unlock(author_called(name), people_of(name), now)?;
     Ok((host, made))
 }
 
@@ -82,6 +160,17 @@ pub(crate) fn founder(document: DocumentId) -> Arc<Founder> {
             .unwrap_or_else(|error| unreachable!("the system gives keys: {error}"))
     };
     Arc::clone(founders.entry(document).or_insert_with(|| Arc::new(ana())))
+}
+
+/// The people of `document`, whose one user its [`founder`] is.
+pub(crate) fn founders_people(document: DocumentId) -> Option<People> {
+    let founder = founder(document);
+    let records = founder.people.records.iter().map(|bytes| SealedPeopleRecord {
+        id: PeopleRecordId(sha256(bytes)),
+        bytes: bytes.clone(),
+    });
+    let records: Vec<_> = records.collect();
+    claudia_server::people_records::people_of(founder.holder().first_people_record, &records)
 }
 
 /// The author id of the [`founder`] of `document`, who makes its creating step.

@@ -242,7 +242,10 @@ impl Awaiting {
             | WindowRequest::VersionVectorNow { .. }
             | WindowRequest::Select { .. }
             | WindowRequest::Branches { .. }
-            | WindowRequest::Users { .. }
+            | WindowRequest::ListedPeople { .. }
+            | WindowRequest::MayInvite { .. }
+            | WindowRequest::Invite { .. }
+            | WindowRequest::CameIn { .. }
             | WindowRequest::HistoryLines { .. }
             | WindowRequest::Overview { .. }
             | WindowRequest::CheckFile { .. }
