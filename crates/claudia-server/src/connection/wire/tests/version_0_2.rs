@@ -1,7 +1,7 @@
 //! The kinds that came with version 0.2 (D3202): their bytes, pinned, their limits, and that they come back as they went.
 
 use claudia_core::storage::{KeySlotHash, PeopleRecordId};
-use claudia_crypto::AccessKey;
+use claudia_encrypt::AccessKey;
 use proptest::collection::vec;
 use proptest::prelude::*;
 

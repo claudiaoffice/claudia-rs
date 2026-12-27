@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
 use claudia_core::replication::{AuthorId, Dot, OpeningId};
 use claudia_core::storage::{KeySlotHash, MemoryStore, PeopleRecordId, SealedKeySlot, SealedPeopleRecord, Store};
-use claudia_crypto::{PasswordCost, sha256};
+use claudia_encrypt::{PasswordCost, sha256};
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::host::{AttachedWindow, DocumentHost, HostNow, HostOutput};

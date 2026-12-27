@@ -1,6 +1,7 @@
-//! A device's lasting id (D3200): the SHA-256 of its public key (D3187), so that TLS can prove it from E18.9 on.
+//! A device's lasting id (D3200): the SHA-256 of its public key (D3187), so that TLS can prove it.
 
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::hash::sha256_of;
 use crate::{Error, PRIVATE_KEY, PrivateKeyBytes, SigningKeyPair, sha256};
@@ -41,6 +42,16 @@ impl DeviceKey {
         self.0.private()
     }
 
+    /// The key in the form TLS reads it in (RFC 5915).
+    pub(crate) fn der(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        self.0.der()
+    }
+
+    /// The public half.
+    pub(crate) fn public(&self) -> crate::VerifyingKey {
+        self.0.public()
+    }
+
     /// The device's id.
     #[must_use]
     pub fn id(&self) -> DeviceId {
@@ -60,16 +71,28 @@ pub enum ConnectionEnd {
     Listener,
 }
 
-/// What two ends of one connection share, and no other connection has: made from the random bytes of both. TLS's exported
-/// secret takes its place with E18.9 (D3187); until then whoever listens in knows it too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What two ends of one connection share, and no other connection has: TLS's exported secret (D3187). Until the
+/// server connects by TLS (Taiga #1229), it is made from the random bytes of both, and whoever listens in knows it too.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ConnectionSecret([u8; 32]);
+
+impl std::fmt::Debug for ConnectionSecret {
+    /// Leaves the secret out, so that it reaches no log (coding standards §6).
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("ConnectionSecret").finish_non_exhaustive()
+    }
+}
 
 impl ConnectionSecret {
     /// Of the connection whose dialler sent `dialler` and whose listener sent `listener`.
     #[must_use]
     pub fn of(dialler: &[u8; CONNECTION_RANDOM], listener: &[u8; CONNECTION_RANDOM]) -> Self {
         Self(sha256_of(&[b"claudia 1 connection\0", dialler, listener]))
+    }
+
+    /// The one TLS exported.
+    pub(crate) fn exported(secret: [u8; 32]) -> Self {
+        Self(secret)
     }
 }
 
@@ -127,6 +150,13 @@ mod tests {
         assert_eq!(again.id(), key.id());
         assert_ne!(DeviceKey::draw().unwrap().id(), key.id());
         assert_eq!(DeviceKey::of_private(&[0; PRIVATE_KEY]).unwrap_err(), Error::NoKey);
+    }
+
+    /// With it and an access key, a log would tell which documents were named.
+    #[test]
+    fn a_connections_secret_is_never_shown() {
+        let secret = ConnectionSecret::of(&[1; 32], &[2; 32]);
+        assert_eq!(format!("{secret:?}"), "ConnectionSecret { .. }");
     }
 
     /// The key of RFC 6979, A.2.6; the id was worked out apart from this code, in Python.

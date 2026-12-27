@@ -11,7 +11,7 @@ superseded-by: []
 
 # D3201 · A key slot is 241 bytes with its cost in the clear; the salt comes from the document's id; a signature has one form
 
-How `claudia-crypto` reads D3192 and D3194 where they leave the bytes open.
+How `claudia-encrypt` reads D3192 and D3194 where they leave the bytes open.
 
 **Into Argon2id** goes the length of the name in bytes (`u64`, big-endian), the name, and the password or one-time code. The
 name is trimmed, brought to NFC, and its case taken out by lower, upper and lower case again, character by character. The

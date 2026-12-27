@@ -94,6 +94,10 @@ exclude_re = [
     # 1 s; neither shows on loopback without the wall clock in a test (coding standards §2). See
     # doc/implementation-notes/e18-9-listener-caps.md.
     "replace > with (==|<|>=) in refuse",
+    # Five bits joined one by one never overlap: `|` and `^` give the same value there.
+    "replace \\| with \\^ in RecoveryKey::to_text",
+    # Another empty list is still an empty list.
+    "root_hint_subjects -> &\\[DistinguishedName\\] with Vec::leak\\(Vec::new\\(\\)\\)",
     # These make a part or a text of an office file never end: the tests notice them, but only after they took all the
     # memory there is, which killed the CI runner (pull request 115) and programs on a developer's machine. Tried under a
     # cap of 6 GB on 2026-12-27, none survived. Goes away if mutants run under a memory cap. See

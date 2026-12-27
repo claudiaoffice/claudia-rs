@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{PeopleRecordId, SealedPeopleRecord};
-use claudia_crypto::{ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, VerifyingKey, sha256};
+use claudia_encrypt::{ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, VerifyingKey, sha256};
 
 /// The bytes of `record`, signed with `signer`: the signature, then what it signs. The record's `signer` is the public half
 /// of that pair, or nobody will take it.
@@ -15,7 +15,7 @@ use claudia_crypto::{ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, Ve
 /// # Errors
 ///
 /// When the system gives no random numbers.
-pub fn signed(record: &PeopleRecord, signer: &SigningKeyPair) -> Result<Vec<u8>, claudia_crypto::Error> {
+pub fn signed(record: &PeopleRecord, signer: &SigningKeyPair) -> Result<Vec<u8>, claudia_encrypt::Error> {
     let body = record.to_bytes();
     let signature = signer.sign(SignedKind::PeopleRecord, &body)?;
     Ok([&signature[..], &body].concat())
@@ -103,7 +103,7 @@ pub fn people_of(first: PeopleRecordId, kept: &[SealedPeopleRecord]) -> Option<P
 pub fn public_keys(
     signing: &SigningKeyPair,
     receiving: &ReceivingKeyPair,
-) -> Result<PublicKeys, claudia_crypto::Error> {
+) -> Result<PublicKeys, claudia_encrypt::Error> {
     Ok(PublicKeys {
         signing: PublicKey(signing.public().0.to_vec()),
         receiving: PublicKey(receiving.public()?.0.to_vec()),

@@ -1,6 +1,6 @@
 //! Creating a document whose store fails or panics (D3112, Taiga #1046).
 
-use claudia_crypto::PasswordCost;
+use claudia_encrypt::PasswordCost;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::program::{DataFolder, DocumentFolder};
