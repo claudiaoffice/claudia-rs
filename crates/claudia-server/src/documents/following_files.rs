@@ -1,6 +1,7 @@
 //! The documents follow the files in the working folder while the program runs (D3225): one that comes is opened, and one
 //! that somebody changed, renamed or took away is closed, and opened again from what is there.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,10 +9,10 @@ use claudia_core::storage::Store;
 use tokio::sync::{oneshot, watch};
 
 use super::first_replica::NotHere;
-use super::{Documents, HostState, blocking, wait_for_the_end};
+use super::{Documents, HostState, StartedHost, blocking, wait_for_the_end};
 use crate::Error;
 use crate::host::WindowRequest;
-use crate::program::{DocumentId, FileNow};
+use crate::program::{DocumentId, FileInFolder, FileNow};
 
 /// How often the working folder is looked at.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -28,6 +29,42 @@ struct Asked {
     /// Where it answers; `None` when it was told to leave its file.
     answered: Option<oneshot::Receiver<()>>,
     state: watch::Receiver<HostState>,
+}
+
+/// What is done about a document after a look at the working folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AfterALook {
+    /// Nothing, until a later look or a window asks for more.
+    LeaveAlone,
+    /// A document host is started for it.
+    Open,
+    /// Its document host is asked whether this file is as it left it, or, when there is none, whether its file is gone.
+    Ask(Option<FileNow>),
+    /// Its document host is told to leave its file.
+    End,
+}
+
+/// What is done about a document whose file stands as `file` says and whose last document host, if it had one, as `host` says
+/// (D3225, D3229).
+fn after_a_look(file: FileInFolder, host: Option<&HostState>) -> AfterALook {
+    match host {
+        Some(HostState::Running) => match file {
+            // Also when the file looks as it did: a copy that keeps its time can look like the file before this document host
+            // wrote to it.
+            FileInFolder::Ready(file) | FileInFolder::Changing(Some(file)) => AfterALook::Ask(Some(file)),
+            FileInFolder::JustGone | FileInFolder::Gone => AfterALook::Ask(None),
+            FileInFolder::Undecided => AfterALook::End,
+            // In the middle of a rename, maybe: the next look asks, or finds it gone. Or a first replica waits for its document.
+            FileInFolder::Changing(None) | FileInFolder::NotHere => AfterALook::LeaveAlone,
+        },
+        None | Some(HostState::FileChanged) if matches!(file, FileInFolder::Ready(_)) => AfterALook::Open,
+        // Another file than the one that could not be opened.
+        Some(HostState::OpenFailed(_)) if matches!(&file, FileInFolder::Ready(file) if !file.vouched) => {
+            AfterALook::Open
+        }
+        // One that ended by itself, as after a panic, waits for a window (D3081).
+        None | Some(_) => AfterALook::LeaveAlone,
+    }
 }
 
 impl<S: Store + Send + 'static> Documents<S>
@@ -97,55 +134,33 @@ where
         let mut to_open = Vec::new();
         {
             let documents = self.documents();
-            let host_of = |id: DocumentId| documents.get(&id).and_then(|document| document.host.as_ref());
-            for id in working.ids() {
-                let Some(file) = working.file_now(id) else {
-                    continue;
-                };
-                match host_of(id).map(|host| (host, host.state())) {
-                    // In the middle of a rename, maybe: the next look asks, or finds it gone.
-                    Some((_, HostState::Running)) if file.missed => {}
-                    // Also when the file looks as it did: a copy that keeps its time can look like the file before this
-                    // document host wrote to it.
-                    Some((host, HostState::Running)) => {
-                        let (answer, answered) = oneshot::channel();
-                        let path = Some(file.path.clone());
-                        // One that ended meanwhile drops the answer.
-                        let _ = host.windows.send(WindowRequest::CheckFile { file: path, answer });
-                        asked.push(Asked {
-                            id,
-                            file: Some(file),
-                            answered: Some(answered),
-                            state: host.state.clone(),
-                        });
+            let ids: BTreeSet<DocumentId> = working.ids().into_iter().chain(documents.keys().copied()).collect();
+            for id in ids {
+                let host = documents.get(&id).and_then(|document| document.host.as_ref());
+                let state = host.map(StartedHost::state);
+                let (request, file, answered) = match after_a_look(working.file_in_folder(id), state.as_ref()) {
+                    AfterALook::LeaveAlone => continue,
+                    AfterALook::Open => {
+                        to_open.push(id);
+                        continue;
                     }
-                    // One that ended by itself, as after a panic, waits for a window (D3081).
-                    Some((_, HostState::Ended | HostState::StoreFailed)) => {}
-                    Some((_, HostState::OpenFailed(_))) if file.vouched => {}
-                    None | Some((_, HostState::FileChanged | HostState::OpenFailed(_))) => to_open.push(id),
-                }
-            }
-            for (&id, document) in documents.iter() {
-                let undecided = working.is_undecided(id);
-                if !undecided && !working.is_gone(id) {
-                    continue;
-                }
-                if let Some(host) = document.host.as_ref().filter(|host| host.state() == HostState::Running) {
-                    let answered = if undecided {
-                        let _ = host.windows.send(WindowRequest::LeaveFile { goes_on_with: None });
-                        None
-                    } else {
+                    AfterALook::Ask(file) => {
                         let (answer, answered) = oneshot::channel();
-                        let _ = host.windows.send(WindowRequest::CheckFile { file: None, answer });
-                        Some(answered)
-                    };
-                    asked.push(Asked {
-                        id,
-                        file: None,
-                        answered,
-                        state: host.state.clone(),
-                    });
-                }
+                        let path = file.as_ref().map(|file| file.path.clone());
+                        (WindowRequest::CheckFile { file: path, answer }, file, Some(answered))
+                    }
+                    AfterALook::End => (WindowRequest::LeaveFile { goes_on_with: None }, None, None),
+                };
+                // Only one that runs is asked or told.
+                let Some(host) = host else { continue };
+                // One that ended meanwhile drops the answer.
+                let _ = host.windows.send(request);
+                asked.push(Asked {
+                    id,
+                    file,
+                    answered,
+                    state: host.state.clone(),
+                });
             }
         }
         for id in to_open {
@@ -153,11 +168,6 @@ where
             let _ = self.windows_channel(id, NotHere::Refuse);
         }
         asked
-    }
-
-    /// Whether the document `id`, which could not be opened, has another file than the one that could not.
-    pub(super) fn has_another_file(&self, id: DocumentId) -> bool {
-        self.data.working().file_now(id).is_some_and(|file| !file.vouched)
     }
 
     /// Completes once a document host of `id` runs that did not run as this was asked: at once never, also when one runs
@@ -184,6 +194,57 @@ mod tests {
     use super::*;
     use crate::host::{NewDocumentNames, WindowGone};
     use crate::program::DataFolder;
+
+    /// Every way a document's file can stand, after a look, with every way its document host can (D3225, D3229).
+    #[test]
+    fn what_follows_a_look_for_every_file_and_every_document_host() {
+        let file = |vouched| FileNow {
+            path: "Thesis.claudia".into(),
+            vouched,
+            stamp: None,
+        };
+        let files = [
+            FileInFolder::Ready(file(true)),
+            FileInFolder::Ready(file(false)),
+            FileInFolder::Changing(Some(file(false))),
+            FileInFolder::Changing(None),
+            FileInFolder::Undecided,
+            FileInFolder::JustGone,
+            FileInFolder::Gone,
+            FileInFolder::NotHere,
+        ];
+        let nothing = || [(); 8].map(|()| AfterALook::LeaveAlone);
+        let opens = |which: &[usize]| {
+            let mut all = nothing();
+            for &at in which {
+                all[at] = AfterALook::Open;
+            }
+            all
+        };
+        let running = [
+            AfterALook::Ask(Some(file(true))),
+            AfterALook::Ask(Some(file(false))),
+            AfterALook::Ask(Some(file(false))),
+            AfterALook::LeaveAlone,
+            AfterALook::End,
+            AfterALook::Ask(None),
+            AfterALook::Ask(None),
+            AfterALook::LeaveAlone,
+        ];
+        for (host, expected) in [
+            (None, opens(&[0, 1])),
+            (Some(HostState::Running), running),
+            (Some(HostState::Ended), nothing()),
+            (Some(HostState::StoreFailed), nothing()),
+            (Some(HostState::FileChanged), opens(&[0, 1])),
+            (Some(HostState::OpenFailed("damaged".into())), opens(&[1])),
+        ] {
+            for (stands, expected) in files.iter().zip(expected) {
+                let follows = after_a_look(stands.clone(), host.as_ref());
+                assert_eq!(follows, expected, "{stands:?}, {host:?}");
+            }
+        }
+    }
 
     /// A document host told that its file is gone, though it is there: as when a look found it gone just before a first
     /// replica made it. It goes on, instead of telling its windows for good that there is no such document.

@@ -70,7 +70,7 @@ impl HostOpening {
             Self::Existing => {
                 DocumentHost::open(data.open_document(id)?, data.settings(), now, open_store).map_err(|error| {
                     // Moved since it was found: that is no document that cannot be opened.
-                    let is_there = data.working().file_now(id).is_none_or(|file| file.is_there());
+                    let is_there = data.working().file_of(id).is_none_or(|file| file.exists());
                     if is_there { error } else { Error::FileChanging }
                 })
             }
