@@ -33,7 +33,7 @@ struct Person {
     /// What the page was told last.
     shown: Value,
     thesis: Option<String>,
-    _stop: oneshot::Sender<()>,
+    stop: oneshot::Sender<()>,
 }
 
 impl Person {
@@ -66,7 +66,7 @@ impl Person {
             events,
             shown: Value::Null,
             thesis,
-            _stop: stop,
+            stop,
         };
         person.is_shown(|shown| shown["device"]["address"].is_string()).await;
         person
@@ -245,4 +245,23 @@ async fn a_page_of_another_site_is_refused() {
         .headers_mut()
         .insert("origin", "http://example.com".parse().unwrap());
     assert!(connect_async(request).await.is_err());
+}
+
+/// A page that closes, or says something, is let go; and every page is as the program stops.
+#[tokio::test]
+async fn the_events_end_with_the_page_and_with_the_program() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let mut ana = Person::starts("events-end", "Ana's laptop", false).await;
+    let address = format!("ws://{}/api/device/events", ana.web);
+    let (mut talks, _) = connect_async(&address).await.unwrap();
+    talks.send(Message::Ping("still there?".into())).await.unwrap();
+    talks.send(Message::Text("hello".into())).await.unwrap();
+    let ends = async |socket: &mut WebSocketStream<MaybeTlsStream<TcpStream>>| {
+        let ended = async { while let Some(Ok(_)) = socket.next().await {} };
+        tokio::time::timeout(PATIENCE, ended).await.unwrap();
+    };
+    ends(&mut talks).await;
+    drop(std::mem::replace(&mut ana.stop, oneshot::channel().0));
+    ends(&mut ana.events).await;
 }

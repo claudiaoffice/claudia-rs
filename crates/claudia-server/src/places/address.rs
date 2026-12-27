@@ -187,6 +187,16 @@ mod tests {
         assert_eq!(mapped.shown(), "192.168.1.5:9000");
     }
 
+    /// Whatever network the tests run on: the address is one that can be told to somebody, or there is none.
+    #[test]
+    fn this_computers_address_is_one_that_others_can_use() {
+        let usable = |ip: IpAddr| ip.is_ipv4() && !ip.is_loopback() && !ip.is_unspecified();
+        for ip in [network_ip(), way_out(), first_of_its_own()].into_iter().flatten() {
+            assert!(usable(ip), "{ip}");
+        }
+        assert_eq!(network_ip().is_some(), way_out().or_else(first_of_its_own).is_some());
+    }
+
     #[test]
     fn a_computer_is_reached_at_no_loopback_and_no_link_local_address() {
         let ips = ["127.0.0.1", "169.254.3.4", "fe80::1", "192.168.56.11", "10.0.2.15"];

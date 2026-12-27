@@ -371,3 +371,15 @@ async fn nobody_there_and_ones_own_address_are_told_apart() {
     let nowhere = SendTo::Place(DeviceId([1; 32]));
     assert_eq!(ana.places.send(document(1), &file("Thesis"), &nowhere).unwrap(), None);
 }
+
+/// The names of devices and documents reach no log through what is printed for debugging (coding standards §6).
+#[tokio::test]
+async fn no_name_is_in_what_debug_prints() {
+    let (ana, ben, _, _joined) = thesis_sent().await;
+    for side in [&ana, &ben] {
+        let shown = side.places.shown().borrow().clone();
+        let printed = format!("{:?} {shown:?} {:?}", side.places, file("Thesis"));
+        assert!(printed.contains("Places") && printed.contains("DeviceShown") && printed.contains("240000"));
+        assert!(!printed.contains("laptop") && !printed.contains("Thesis"), "{printed}");
+    }
+}
