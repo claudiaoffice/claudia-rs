@@ -38,10 +38,10 @@ fn must_not_break_each_holder_gets_the_keys_of_their_role_and_nobody_else_any() 
     let entries = epoch_entries(
         &EPOCH,
         &[
-            (EpochHolder::Own(&ana.own), &keys),
-            (EpochHolder::Receiving(&ben.receiving.public().unwrap()), &keys),
+            (KeyHolder::Own(&ana.own), &keys),
+            (KeyHolder::Receiving(&ben.receiving.public().unwrap()), &keys),
             (
-                EpochHolder::Receiving(&carla.receiving.public().unwrap()),
+                KeyHolder::Receiving(&carla.receiving.public().unwrap()),
                 &keys.for_viewer(),
             ),
         ],
@@ -64,8 +64,8 @@ fn of_two_entries_the_one_with_more_keys_counts_in_any_order() {
     let hashes = keys.hashes().unwrap();
     let carla = holder();
     let public = carla.receiving.public().unwrap();
-    for holder in [EpochHolder::Own(&carla.own), EpochHolder::Receiving(&public)] {
-        let viewers = epoch_entries(&EPOCH, &[(EpochHolder::Own(&carla.own), &keys.for_viewer())]).unwrap();
+    for holder in [KeyHolder::Own(&carla.own), KeyHolder::Receiving(&public)] {
+        let viewers = epoch_entries(&EPOCH, &[(KeyHolder::Own(&carla.own), &keys.for_viewer())]).unwrap();
         let editors = epoch_entries(&EPOCH, &[(holder, &keys)]).unwrap();
         for entries in [[viewers.clone(), editors.clone()].concat(), [editors, viewers].concat()] {
             assert_eq!(opened(&entries, &EPOCH, &hashes, &carla), Some(keys.clone()));
@@ -80,7 +80,7 @@ fn entries_look_alike_and_come_in_eights() {
     let of = |count: usize| {
         let holders: Vec<_> = people[..count]
             .iter()
-            .map(|one| (EpochHolder::Own(&one.own), &keys))
+            .map(|one| (KeyHolder::Own(&one.own), &keys))
             .collect();
         epoch_entries(&EPOCH, &holders).unwrap()
     };
@@ -97,7 +97,7 @@ fn entries_look_alike_and_come_in_eights() {
         }
     }
     let public = people[0].receiving.public().unwrap();
-    let received = epoch_entries(&EPOCH, &[(EpochHolder::Receiving(&public), &keys.for_viewer())]).unwrap();
+    let received = epoch_entries(&EPOCH, &[(KeyHolder::Receiving(&public), &keys.for_viewer())]).unwrap();
     assert!(received.iter().all(|entry| entry.len() == EPOCH_ENTRY));
 }
 
@@ -107,8 +107,8 @@ fn a_holder_whose_key_is_none_gets_nothing_and_holds_up_nobody() {
     let keys = EpochKeys::draw().unwrap();
     let ana = holder();
     let holders = [
-        (EpochHolder::Receiving(&ReceivingPublicKey([9; PUBLIC_KEY])), &keys),
-        (EpochHolder::Own(&ana.own), &keys),
+        (KeyHolder::Receiving(&ReceivingPublicKey([9; PUBLIC_KEY])), &keys),
+        (KeyHolder::Own(&ana.own), &keys),
     ];
     let entries = epoch_entries(&EPOCH, &holders).unwrap();
     assert_eq!(entries.len(), 8);
@@ -121,7 +121,7 @@ fn keys_that_do_not_fit_the_epochs_hashes_are_passed_over() {
     let (keys, junk) = (EpochKeys::draw().unwrap(), EpochKeys::draw().unwrap());
     let ben = holder();
     let public = ben.receiving.public().unwrap();
-    let sealed = |keys: &EpochKeys| epoch_entries(&EPOCH, &[(EpochHolder::Receiving(&public), keys)]).unwrap();
+    let sealed = |keys: &EpochKeys| epoch_entries(&EPOCH, &[(KeyHolder::Receiving(&public), keys)]).unwrap();
     let hashes = keys.hashes().unwrap();
     assert_eq!(opened(&sealed(&junk), &EPOCH, &hashes, &ben), None);
     let both = [sealed(&junk), sealed(&keys)].concat();

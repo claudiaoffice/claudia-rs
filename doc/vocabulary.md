@@ -703,3 +703,24 @@ A user's two key pairs in a document: one to sign with, one to receive keys with
 
 **Compared name**
 A name as two are compared: without space around it, case, or how it was typed (`compared_name`, D3192).
+
+**Epoch**
+The keys of a document's four parts from one people record on, which begins it (`EpochKeys`, D3193). `EpochId` is that record's id.
+
+**Key holder**
+Whoever the keys of an epoch are sealed for: a user, an open invitation or the recovery key (`KeyHolder`, D3193).
+_not_: holder (glossary), what an object is at.
+
+**Epoch entry**
+What gives one key holder the keys of an epoch (D3263). All look alike, and unused ones stand among them.
+
+**Object key**
+The key that seals objects of one kind in one opening, or one record; derived from a part's key, which seals nothing itself (`ObjectKey`,
+D3192).
+_not_: a thing's key among registers, nor an object (glossary) on a page.
+
+**Opening key**
+The key pair of one opening, from which its id is made, and which signs what the opening makes; only ever in memory (`OpeningKey`, D3196).
+
+**Secure connection**
+A connection to a device that has proved its id by TLS (`SecureConnection`, D3187).

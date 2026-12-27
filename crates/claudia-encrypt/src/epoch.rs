@@ -215,7 +215,7 @@ fn hash_of(part: &[u8], key: &Secret) -> [u8; 32] {
 
 /// How an entry reaches its holder.
 #[derive(Debug, Clone, Copy)]
-pub enum EpochHolder<'a> {
+pub enum KeyHolder<'a> {
     /// By the secret in the holder's own key slot, for whoever has it: no public key is needed, which a quantum computer
     /// could break one day.
     Own(&'a Secret),
@@ -239,17 +239,17 @@ const ENTRIES_TOGETHER: usize = 8;
 /// # Errors
 ///
 /// When the system gives no random numbers.
-pub fn epoch_entries(epoch: &EpochId, holders: &[(EpochHolder<'_>, &EpochKeys)]) -> Result<Vec<Vec<u8>>, Error> {
+pub fn epoch_entries(epoch: &EpochId, holders: &[(KeyHolder<'_>, &EpochKeys)]) -> Result<Vec<Vec<u8>>, Error> {
     let mut entries = Vec::with_capacity(holders.len().next_multiple_of(ENTRIES_TOGETHER));
     for (holder, keys) in holders {
         entries.push(match holder {
-            EpochHolder::Own(secret) => own_entry(epoch, secret, keys)?,
-            EpochHolder::Receiving(key) if is_key(key) => {
+            KeyHolder::Own(secret) => own_entry(epoch, secret, keys)?,
+            KeyHolder::Receiving(key) if is_key(key) => {
                 // As long as an own entry, which has a nonce.
                 let padded = Zeroizing::new([&held(keys)[..], &[0; NONCE]].concat());
                 hpke::seal(key, ENTRY, epoch, &padded)?
             }
-            EpochHolder::Receiving(_) => unused_entry()?,
+            KeyHolder::Receiving(_) => unused_entry()?,
         });
     }
     while !entries.len().is_multiple_of(ENTRIES_TOGETHER) {
