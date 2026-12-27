@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use claudia_core::replication::VersionVector;
+use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{SealedLock, SealedStep, Store};
 use tokio::sync::{mpsc, oneshot};
 
@@ -65,6 +65,13 @@ pub struct FirstHaves {
     pub ours: Have,
     /// The other end's first.
     pub theirs: Have,
+}
+
+impl FirstHaves {
+    /// Whether the other end had `step` and this one lacked it.
+    pub(super) fn brought(&self, step: Dot) -> bool {
+        self.theirs.steps.contains(step) && !self.ours.steps.contains(step)
+    }
 }
 
 /// A part of catch-up (D3162): at most [`PART_BYTES`] or [`PART_STEPS`], or one larger step alone.

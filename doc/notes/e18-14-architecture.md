@@ -161,7 +161,8 @@ sequenceDiagram
 ## The front page and the windows
 
 A window on a document has its WebSocket; the front page has only HTTP. Offers must show in both, and an answer in one must
-clear it in all. So the device gets one stream of server-sent events, `/api/device/events`, which every claudia page reads:
+clear it in all. So the device gets one `WebSocket`, `/api/device/events`, which every claudia page reads (D3214; not server-sent events: a
+browser opens at most six connections to one address, counted over all tabs, and a `WebSocket` is not one of them):
 its own name and address, the places and their state, the offers, and the answers to what was sent. Actions are HTTP routes
 beside it. The check for the program's own address (Taiga #1195) covers them all.
 

@@ -69,6 +69,17 @@ pub enum Error {
     Serve(std::io::Error),
     /// A document's store or replica could not be opened: its file failed, or what it holds cannot be read.
     Document(Box<dyn std::error::Error + Send + Sync>),
+    /// The name and the password open nobody's key slot, or one of somebody who is no user: which of them is wrong, or whether
+    /// there is somebody of that name, is never said (D3194).
+    WrongNameOrPassword,
+    /// Somebody else is signed in to the document on this device: one user for each document and run of claudia (D3188).
+    SignedInAsAnother(UserName),
+    /// The password chosen for a new user is too easy to guess.
+    WeakPassword,
+    /// A document was to be created by somebody who gave no name.
+    NoUserName,
+    /// An older version of claudia made the document: nobody is a user of it.
+    MadeByOlderVersion,
     /// A write to the document's store failed in this run: the document stays closed until the program restarts
     /// (D3093).
     StoreFailed,
@@ -76,6 +87,17 @@ pub enum Error {
     DocumentHostEnded,
     /// The program is stopping: no document is opened any more.
     Stopping,
+}
+
+/// The name of a user, for the window that is told it. Never log it: what is printed for debugging leaves it out (coding
+/// standards §6).
+#[derive(Clone, PartialEq, Eq)]
+pub struct UserName(pub String);
+
+impl std::fmt::Debug for UserName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserName").finish_non_exhaustive()
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -112,6 +134,17 @@ impl std::fmt::Display for Error {
             Self::Bind { address, source } => write!(f, "cannot serve at {address}: {source}"),
             Self::Serve(source) => write!(f, "serving failed: {source}"),
             Self::Document(source) => write!(f, "the document cannot be opened: {source}"),
+            Self::WrongNameOrPassword => write!(f, "the name or the password is not right"),
+            Self::SignedInAsAnother(_) => write!(
+                f,
+                "somebody else has opened the document on this computer; start claudia again to open it"
+            ),
+            Self::WeakPassword => write!(
+                f,
+                "a password has at least 8 characters, with a capital letter, a small letter and a digit"
+            ),
+            Self::NoUserName => write!(f, "whoever creates a document needs a name"),
+            Self::MadeByOlderVersion => write!(f, "an older version of claudia made the document"),
             Self::DocumentHostEnded => write!(f, "the document could not be opened; try again"),
             Self::Stopping => write!(f, "claudia is stopping"),
             Self::StoreFailed => write!(
@@ -141,6 +174,11 @@ impl std::error::Error for Error {
             | Self::OtherDocument
             | Self::UnfinishedDocument
             | Self::StoreFailed
+            | Self::WrongNameOrPassword
+            | Self::SignedInAsAnother(_)
+            | Self::WeakPassword
+            | Self::NoUserName
+            | Self::MadeByOlderVersion
             | Self::DocumentHostEnded
             | Self::Stopping => None,
         }
@@ -257,6 +295,37 @@ mod tests {
             assert_eq!(error.to_string(), said);
             assert_eq!(error.source().is_some(), has_source, "{said}");
         }
+    }
+
+    #[test]
+    fn who_is_not_signed_in_is_told_why() {
+        let cases = [
+            (Error::WrongNameOrPassword, "the name or the password is not right"),
+            (
+                Error::SignedInAsAnother(UserName("Ana".to_owned())),
+                "somebody else has opened the document on this computer; start claudia again to open it",
+            ),
+            (
+                Error::WeakPassword,
+                "a password has at least 8 characters, with a capital letter, a small letter and a digit",
+            ),
+            (Error::NoUserName, "whoever creates a document needs a name"),
+            (
+                Error::MadeByOlderVersion,
+                "an older version of claudia made the document",
+            ),
+        ];
+        for (error, said) in cases {
+            assert_eq!(error.to_string(), said);
+            assert!(error.source().is_none(), "{said}");
+        }
+    }
+
+    #[test]
+    fn no_users_name_is_in_what_an_error_prints() {
+        let error = Error::SignedInAsAnother(UserName("Ana".to_owned()));
+        let printed = format!("{error:?} {error}");
+        assert!(printed.contains("UserName") && !printed.contains("Ana"), "{printed}");
     }
 
     #[test]

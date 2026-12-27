@@ -1,6 +1,6 @@
 //! A store in memory for the tests, which fails or panics where a test wants it to.
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
 };
@@ -22,6 +22,11 @@ pub(crate) struct FailingStore {
     /// Whether people records fail to be written.
     pub(crate) people_fail: bool,
 }
+
+/// Each test file that shares this uses a part of it: the rest is named here, so that it doesn't count as dead.
+const _: () = {
+    let _ = (FailingStore::holding, FailingStore::fails_after);
+};
 
 /// What the appends of a [`FailingStore`] do once it fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +50,19 @@ impl std::fmt::Display for Failed {
 impl std::error::Error for Failed {}
 
 impl FailingStore {
+    /// A store that never fails, and holds what is in `store`, which counts for nothing.
+    pub(crate) fn holding(store: MemoryStore) -> Self {
+        Self {
+            store,
+            ..Self::default()
+        }
+    }
+
+    /// Lets the next `succeed` appends succeed, and those after them do `then`.
+    pub(crate) fn fails_after(&mut self, succeed: usize, then: Then) {
+        self.from = Some((succeed, then));
+    }
+
     /// A store whose first `succeed` appends succeed, and the next ones do `then`.
     pub(crate) fn after(succeed: usize, then: Then) -> Self {
         Self {
@@ -128,6 +146,10 @@ impl Store for FailingStore {
     }
     fn people(&self) -> Result<KeptPeople, Failed> {
         Ok(kept(self.store.people()))
+    }
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Failed> {
+        kept(self.store.use_session_of(author));
+        Ok(())
     }
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {
         count(&mut self.saved, self.saves_from)?;

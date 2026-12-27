@@ -23,7 +23,8 @@ this one acceptance, deletes the invitation's slot and begins a new epoch. Other
 - **Once one is confirmed**, every other acceptance is refused, whenever it comes and whatever it names, and Ana is told.
 - **Two owner's devices that confirm different acceptances** make the invitation void. A void record also beats a
   confirmation that didn't know of it.
-- **A new code** withdraws the invitation before it and begins a new epoch.
+- **A new code** withdraws the invitation before it and begins a new epoch. The most recent code always counts: it also beats a
+  confirmation of the older one that didn't know of it. Whoever came in with the older code is out again and can copy their text.
 - **A new epoch** is sealed for open invitations too.
 
 **Notes.** "The first one counts" can't be told apart on devices that haven't met, and "the lower id counts" could be
@@ -31,3 +32,6 @@ forced by whoever caught the code (Fable). Only owners' devices decide: otherwis
 later could take a confirmed Ben and all his work out again (Fable). An old copy of the file keeps the old slot: with it
 and the code, everything written until the confirmation can be read. Trying all codes would take one strong graphics
 card a hundred years or more (Fable's estimate, not measured). Agreed with the owner on 2026-12-26.
+
+Amended 2026-12-27 with the owner's agreement (Taiga #1204): what counts when a new code on one of Ana's devices crosses the
+confirmation of the older one on another. The owner: "always the most recent one counts".

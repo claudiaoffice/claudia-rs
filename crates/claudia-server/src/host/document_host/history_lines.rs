@@ -15,8 +15,8 @@ use crate::host::{RequestToken, WindowEvent, WindowId};
 pub struct HistoryLine {
     /// The step.
     pub step: Dot,
-    /// The name of its author: the device's author's own (D3098), maybe empty; another's as their presence gives it,
-    /// `None` when not known here (D3130).
+    /// The name of its author, as the document's people records have it (D3197), else as their presence gives it; `None` when
+    /// not known here (D3130).
     pub author_name: Option<String>,
     /// When it was made, by its author's clock, in whole seconds since 1970.
     pub time: u64,
@@ -83,7 +83,7 @@ where
 
     /// Gives each step the author's branch shows now its line, with nobody told. Returns how many had one before.
     pub(super) fn list_steps(&mut self) -> usize {
-        let branch = self.sessions.branch().clone();
+        let branch = self.branch().clone();
         let (history, view) = self.replica.history_and_branch(&branch);
         let steps = history.steps();
         self.listed.list(steps.len(), |number| {
@@ -113,7 +113,7 @@ where
     /// The lines from the number `from` on, described as they are told: what a step deleted stays in the text as
     /// tombstones, and its author may be known by now.
     fn lines_from(&mut self, from: usize) -> Vec<HistoryLine> {
-        let branch = self.sessions.branch().clone();
+        let branch = self.branch().clone();
         let (history, view) = self.replica.history_and_branch(&branch);
         let key = creating::text();
         let no_text = Sequence::default();
@@ -142,14 +142,12 @@ where
             .collect()
     }
 
-    /// The name of `author` as it is known here: the device's own, their presence's, or the one noted as they wrote
-    /// apart.
+    /// The name of `author` as it is known here: by the document's people records, which name those who are away too, else by
+    /// their presence, or as noted when they wrote apart.
     fn author_name_of(&self, author: AuthorId) -> Option<String> {
-        if author == self.folder.author() {
-            return Some(self.author_name.clone());
-        }
-        self.peer_author_name(author).or_else(|| {
-            let noted = self.place.others.iter().find(|other| other.author == Some(author))?;
+        let named = self.name_of(author).map(str::to_owned);
+        named.or_else(|| self.peer_author_name(author)).or_else(|| {
+            let noted = self.place()?.others.iter().find(|other| other.author == Some(author))?;
             noted.author_name.clone()
         })
     }

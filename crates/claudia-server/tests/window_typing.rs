@@ -8,10 +8,10 @@
 
 mod claudia_file;
 mod common;
+mod signed_in;
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
-};
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_encrypt::PasswordCost;
 use claudia_server::documents::Documents;
 use claudia_server::host::{EditRefusal, ProvisionalId, RequestToken, TextEdit, WindowCharId, WindowEvent};
 use claudia_server::program::{DataFolder, DocumentId};
@@ -25,7 +25,9 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
 
 /// The documents of a data folder holding "letter", which reads "Hi", and the id of its "i"; sessions idle for an hour.
 fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
-    let store = claudia_file::open(scratch.path(), &LETTER.to_string()).unwrap();
+    let mut store = claudia_file::open(scratch.path(), &LETTER.to_string()).unwrap();
+    signed_in::add_people(&mut store, LETTER);
+    let author = signed_in::founding_author(LETTER);
     let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
     let insert = |after, text: &str| {
         Primitives(vec![Primitive::Insert {
@@ -35,12 +37,12 @@ fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
         }])
     };
     let created = replica
-        .create(AuthorId(9), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
+        .create(author, 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
         .unwrap()
         .id;
     assert_eq!(DocumentId::of_creating_step(created), LETTER);
     let hi = replica
-        .make(AuthorId(9), 0, insert(Some(created), "Hi"), &AllowAll)
+        .make(author, 0, insert(Some(created), "Hi"), &AllowAll)
         .unwrap()
         .id;
     let i = claudia_core::replication::Dot {
@@ -55,7 +57,7 @@ fn documents(scratch: &Scratch) -> (Documents, WindowCharId) {
     )
     .unwrap();
     (
-        Documents::new(DataFolder::lock(scratch.path()).unwrap()),
+        Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_password_cost(PasswordCost::cheap()),
         WindowCharId::Real(i),
     )
 }
@@ -69,7 +71,7 @@ async fn text(documents: &Documents) -> String {
 async fn a_window_types_and_its_session_ends_when_it_closes() {
     let scratch = Scratch::new("window-typing-closes");
     let (documents, i) = documents(&scratch);
-    let window = documents.attach_window(LETTER).await.unwrap();
+    let window = signed_in::window(&documents, LETTER).await.unwrap();
     let edit = TextEdit {
         after: Some(i),
         remove: None,
@@ -94,7 +96,7 @@ async fn a_window_types_and_its_session_ends_when_it_closes() {
 async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
     let scratch = Scratch::new("window-typing-look");
     let (documents, i) = documents(&scratch);
-    let mut window = documents.attach_window(LETTER).await.unwrap();
+    let mut window = signed_in::window(&documents, LETTER).await.unwrap();
     let edit = TextEdit {
         after: Some(i),
         remove: None,
@@ -129,7 +131,7 @@ async fn a_look_out_of_the_session_ends_it_and_the_window_is_told_the_names() {
 async fn the_text_shown_now_ends_the_windows_session_and_names_real_ids_only() {
     let scratch = Scratch::new("window-typing-shown-text");
     let (documents, i) = documents(&scratch);
-    let mut window = documents.attach_window(LETTER).await.unwrap();
+    let mut window = signed_in::window(&documents, LETTER).await.unwrap();
     let edit = TextEdit {
         after: Some(i),
         remove: None,

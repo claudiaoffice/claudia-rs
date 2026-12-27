@@ -2,12 +2,12 @@
 // as the fixture `two` sets it up, and what the scenarios read of both at once.
 //
 // Ana creates the document "cut" on her device and writes the two paragraphs; Ben's device has it too because her
-// device's file is copied to his while both are stopped, as a person copies a claudia file, since a device dials other
-// devices only for the documents it has when it starts. Ben's device dials Ana's through the relay of `network.ts`,
-// so that a test can break the network between them and bring it back.
+// device's file is copied to his while both are stopped, as a person copies a claudia file. Then he sends it to her, through
+// the relay of `network.ts`, so that a test can break the network between them and bring it back.
 import { expect, test as base } from './fixtures.js'
 import type { HarnessDevice } from './devices.js'
 import { Network } from './network.js'
+import { USER } from './signing-in.js'
 import { ComposesWindow, IDLE_PASSED_MS, POLL, SHOW_MS, keptParagraphs, makeScenarioDevice } from './composes-window.js'
 
 /** The background's two paragraphs. */
@@ -49,9 +49,9 @@ export const test = base.extend<{ two: TwoDevices }>({
     const network = new Network(ana.peerAddress ?? '')
     try {
       await network.up()
-      ben.connectTo(network.address)
       await ana.start()
       await ben.start()
+      await ben.connectTo(ana, first.doc, network.address)
       // Both say so once the connection has met (D3161); the windows' indicator says it once the device tells them.
       const met = new RegExp(`connected to another device document=${first.doc}\\b`)
       await Promise.all([ana.says(met), ben.says(met)])
@@ -101,13 +101,11 @@ export async function seeEachOther({ anaWindow, benWindow }: TwoDevices): Promis
   await anaWindow.caretAfter('lazy')
   await benWindow.caretAfter('Far')
   await expect.poll(() => benWindow.showsCaretAfter('Ana', 'lazy'), { message: "Ben's window draws Ana's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
-  await expect.poll(() => anaWindow.showsCaretAfter('Ben', 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
+  await expect.poll(() => anaWindow.showsCaretAfter(USER, 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
 }
 
-/** The note that `name` also wrote while the devices were apart (Q7). The scenarios say "his" or "her"; the window says
- *  "their" while the owner has not said how a name tells which (`web/app/lib/protocol-4/window-words.ts`). */
-export function alsoWroteBy(name: string): string {
-  return `${name} also wrote while you were apart, merging their work from their branch into yours becomes possible later`
-}
+/** The note that one also wrote on another device while the devices were apart: Ana is signed in on both, until others can be
+ *  invited (Taiga #1214), and the note names Ben again. */
+export const ALSO_WROTE_ELSEWHERE = 'You also wrote on another device while you were apart, merging that work from its branch into yours becomes possible later'
 
 export { expect }

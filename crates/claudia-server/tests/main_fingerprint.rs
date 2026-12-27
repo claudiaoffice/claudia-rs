@@ -8,11 +8,13 @@
 
 mod common;
 mod empty_document;
+mod signed_in;
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_core::storage::SealedStep;
+use claudia_encrypt::PasswordCost;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::host::{MainFingerprint, ShownChunk, ShownTextOperation, WindowCharId, WindowEvent};
@@ -31,7 +33,7 @@ const MEMO: DocumentId = DocumentId::of_creating_step(Dot {
 });
 
 fn documents(scratch: &Scratch) -> Documents {
-    Documents::new(DataFolder::lock(scratch.path()).unwrap())
+    Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_password_cost(PasswordCost::cheap())
 }
 
 /// A step of another device's that types `text` in LETTER, and that device's main fingerprint after it.
@@ -45,7 +47,12 @@ fn typed_by_a_peer(text: &str) -> (SealedStep, MainFingerprint) {
         }])
     };
     // As `empty_document::make` makes it.
-    let creating = maker.create(AuthorId(7), 0, insert(None, PARAGRAPH_BREAK.to_string()), &AllowAll);
+    let creating = maker.create(
+        signed_in::founding_author(LETTER),
+        0,
+        insert(None, PARAGRAPH_BREAK.to_string()),
+        &AllowAll,
+    );
     let mut peer = Replica::new(OpeningId::from_random(78));
     peer.receive(creating.unwrap().clone(), &AllowAll).unwrap();
     let typing = insert(Some(LETTER.creating_step()), text.to_owned());
@@ -58,7 +65,7 @@ async fn main_fingerprint_is_read_from_the_document_host() {
     let scratch = Scratch::new("fingerprint");
     empty_document::make(scratch.path(), LETTER);
     let documents = documents(&scratch);
-    let mut window = documents.attach_window(LETTER).await.unwrap();
+    let mut window = signed_in::window(&documents, LETTER).await.unwrap();
     let empty = documents.debug_fingerprint(LETTER).await.unwrap();
     assert_eq!(empty.heads.len(), 1, "its creating step");
     let (step, peers) = typed_by_a_peer("hello");
@@ -88,7 +95,7 @@ async fn a_document_without_a_running_document_host_has_no_fingerprint_and_gets_
     drop(documents);
     empty_document::make(scratch.path(), MEMO);
     let documents = self::documents(&scratch);
-    drop(documents.attach_window(MEMO).await.unwrap());
+    drop(signed_in::window(&documents, MEMO).await.unwrap());
     documents.stop().await;
     assert!(documents.debug_fingerprint(MEMO).await.is_none());
 }
@@ -100,10 +107,10 @@ async fn a_document_that_could_not_be_opened_has_no_fingerprint_and_its_window_i
     let scratch = Scratch::new("fingerprint-refused");
     let folder = scratch.path().join("documents").join(LETTER.to_string());
     empty_document::make(scratch.path(), LETTER);
-    std::fs::write(folder.join("author.toml"), "format = 1\nauthor = \"12\"\n").unwrap();
+    std::fs::write(folder.join("replica.toml"), "format = 1\nreplica = \"12\"\n").unwrap();
     let documents = documents(&scratch);
     documents.open_all().unwrap();
     assert!(documents.debug_fingerprint(LETTER).await.is_none());
-    let refused = documents.attach_window(LETTER).await;
+    let refused = signed_in::window(&documents, LETTER).await;
     assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
 }

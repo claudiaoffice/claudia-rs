@@ -63,6 +63,11 @@ where
         }
     }
 
+    /// Set as the program stops.
+    pub(crate) fn stopping(&self) -> watch::Receiver<bool> {
+        self.stopping.clone()
+    }
+
     /// These windows, given `wait` to send their hello, as for tests.
     #[cfg(test)]
     fn with_hello_wait(mut self, wait: Duration) -> Self {
@@ -143,7 +148,7 @@ where
         }
     }
 
-    /// Waits for the hello, then opens its document: creates one for `create`, else attaches to the document `id`,
+    /// Waits for the hello, then opens its document as the user it names: creates one for `create`, else opens the document `id`,
     /// which is parsed here only, so that a URL that names no document in its one form, capitals included, is refused
     /// (D3110, D3114). Answers with the welcome.
     async fn hello(&self, socket: &mut WebSocket, id: &str) -> Result<AttachedWindow, NotOpened> {
@@ -170,11 +175,11 @@ where
         let (request, hello) = handshake::read(frame.as_str()).map_err(NotOpened::Refused)?;
         let created = hello.create == Some(true);
         let attached = if created {
-            let names = handshake::new_document_names(&request, &hello).map_err(NotOpened::Refused)?;
-            self.documents.create(names).await
+            let wanted = handshake::document_to_create(&request, &hello).map_err(NotOpened::Refused)?;
+            self.documents.create(wanted).await
         } else {
             match id.parse::<DocumentId>() {
-                Ok(id) => self.documents.attach_window(id).await,
+                Ok(id) => self.documents.open_as(id, &hello.user.0, &hello.password).await,
                 Err(not_a_document_id) => Err(not_a_document_id),
             }
         };

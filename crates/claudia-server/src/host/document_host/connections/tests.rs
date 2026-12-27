@@ -25,7 +25,7 @@ impl Scratch {
     fn host(&self) -> DocumentHost<MemoryStore> {
         let folder = DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap();
         let now = HostNow { wall_seconds: 0 };
-        DocumentHost::open(folder, &Settings::default(), now, |_| Ok(MemoryStore::default()))
+        crate::signed_in::open_host("Ana", folder, &Settings::default(), now, |_| Ok(MemoryStore::default()))
             .unwrap()
             .0
     }

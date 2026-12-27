@@ -71,7 +71,7 @@ defineExpose({ focusDocument, showStartNew })
       {{ t('The recovery key was shown to the owner when the document was made (or when they made a new one). With it you choose a new password; you keep what you were allowed to do.') }}
     </p>
     <template v-else>
-      <p class="hint"><button class="link" type="button" @click="form.recovering = true">{{ t('I forgot my password') }}</button></p>
+      <p v-if="form.canRecover" class="hint"><button class="link" type="button" @click="form.recovering = true">{{ t('I forgot my password') }}</button></p>
       <fieldset v-if="form.docApp && collections.collections.length" class="in-collections">
         <legend>{{ t('In collections') }}</legend>
         <label v-for="c in collections.collections" :key="c.name" class="check">

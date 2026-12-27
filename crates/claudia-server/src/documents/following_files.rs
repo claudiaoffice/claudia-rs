@@ -52,7 +52,7 @@ fn after_a_look(file: FileInFolder, host: Option<&HostState>) -> AfterALook {
             // Also when the file looks as it did: a copy that keeps its time can look like the file before this document host
             // wrote to it.
             FileInFolder::Ready(file) | FileInFolder::Changing(Some(file)) => AfterALook::Ask(Some(file)),
-            FileInFolder::JustGone | FileInFolder::Gone => AfterALook::Ask(None),
+            FileInFolder::Gone => AfterALook::Ask(None),
             FileInFolder::Undecided => AfterALook::End,
             // In the middle of a rename, maybe: the next look asks, or finds it gone. Or a first replica waits for its document.
             FileInFolder::Changing(None) | FileInFolder::NotHere => AfterALook::LeaveAlone,
@@ -169,30 +169,16 @@ where
         }
         asked
     }
-
-    /// Completes once a document host of `id` runs that did not run as this was asked: at once never, also when one runs
-    /// all along. For a dialler that waits, as the document was not here (D3164).
-    pub(crate) async fn opened_again(&self, id: DocumentId) {
-        let mut starts = self.starts.subscribe();
-        if self.connection(id).is_some() {
-            return std::future::pending().await;
-        }
-        // Fails only once these documents are gone.
-        while starts.changed().await.is_ok() {
-            if self.connection(id).is_some() {
-                return;
-            }
-        }
-        std::future::pending::<()>().await;
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use claudia_document_file::FileState;
+    use claudia_encrypt::PasswordCost;
 
     use super::*;
-    use crate::host::{NewDocumentNames, WindowGone};
+    use crate::host::WindowGone;
+    use crate::new_document::new_document;
     use crate::program::DataFolder;
 
     /// Every way a document's file can stand, after a look, with every way its document host can (D3225, D3229).
@@ -209,11 +195,10 @@ mod tests {
             FileInFolder::Changing(Some(file(false))),
             FileInFolder::Changing(None),
             FileInFolder::Undecided,
-            FileInFolder::JustGone,
             FileInFolder::Gone,
             FileInFolder::NotHere,
         ];
-        let nothing = || [(); 8].map(|()| AfterALook::LeaveAlone);
+        let nothing = || [(); 7].map(|()| AfterALook::LeaveAlone);
         let opens = |which: &[usize]| {
             let mut all = nothing();
             for &at in which {
@@ -227,7 +212,6 @@ mod tests {
             AfterALook::Ask(Some(file(false))),
             AfterALook::LeaveAlone,
             AfterALook::End,
-            AfterALook::Ask(None),
             AfterALook::Ask(None),
             AfterALook::LeaveAlone,
         ];
@@ -252,8 +236,8 @@ mod tests {
     async fn a_document_host_whose_file_is_there_after_all_goes_on() {
         let folder = std::env::temp_dir().join(format!("claudia-server-not-gone-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
-        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap()).with_password_cost(PasswordCost::cheap());
+        let window = documents.create(new_document("Ana", "")).await.unwrap();
         let (windows, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
         let ask = || {
             let (answer, answered) = oneshot::channel();
@@ -270,14 +254,41 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// The document opens anew, as when its file was changed from outside: Ana signed in to it in this run of the program, so
+    /// it is unlocked for her at once, before a window of hers comes (D3188).
+    #[tokio::test]
+    async fn a_document_that_opens_anew_is_still_unlocked_for_who_signed_in() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-unlocked-anew-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap()).with_password_cost(PasswordCost::cheap());
+        let id = documents.create(new_document("Ana", "")).await.unwrap().document();
+        let (windows, state) = documents.windows_channel(id, NotHere::Refuse).unwrap();
+        windows.send(WindowRequest::LeaveFile { goes_on_with: None }).unwrap();
+        assert_eq!(wait_for_the_end(state).await, HostState::FileChanged);
+        // The file counts again once a second look finds it as the first did.
+        let windows = loop {
+            documents.data().look().unwrap();
+            if let Ok((windows, _)) = documents.windows_channel(id, NotHere::Refuse) {
+                break windows;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        let (answer, answered) = oneshot::channel();
+        windows.send(WindowRequest::Users { answer }).unwrap();
+        let users: Vec<_> = answered.await.unwrap().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(users, ["Ana"]);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     /// The file goes right after a look found it in its place, as in the middle of a rename: the window comes again by itself, and
     /// is not told for good that the file is gone.
     #[tokio::test]
     async fn a_file_that_goes_right_after_a_look_is_not_called_gone_yet() {
         let folder = std::env::temp_dir().join(format!("claudia-server-goes-after-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
-        let mut window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap()).with_password_cost(PasswordCost::cheap());
+        let mut window = documents.create(new_document("Ana", "")).await.unwrap();
         let (windows, _) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
         let file = documents.data().working().file_of(window.document()).unwrap();
         std::fs::remove_file(&file).unwrap();
@@ -302,8 +313,9 @@ mod tests {
             let name = format!("claudia-server-leaves-{deleted}-{}", std::process::id());
             let folder = std::env::temp_dir().join(name);
             let _ = std::fs::remove_dir_all(&folder);
-            let documents = Documents::new(DataFolder::lock(&folder).unwrap());
-            let mut window = documents.create(NewDocumentNames::default()).await.unwrap();
+            let documents =
+                Documents::new(DataFolder::lock(&folder).unwrap()).with_password_cost(PasswordCost::cheap());
+            let mut window = documents.create(new_document("Ana", "")).await.unwrap();
             let (windows, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
             if deleted {
                 std::fs::remove_file(documents.data().working().file_of(window.document()).unwrap()).unwrap();
@@ -323,8 +335,8 @@ mod tests {
     async fn a_document_host_is_not_asked_about_a_file_out_of_sight_for_a_moment() {
         let folder = std::env::temp_dir().join(format!("claudia-server-out-of-sight-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
-        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap()).with_password_cost(PasswordCost::cheap());
+        let window = documents.create(new_document("Ana", "")).await.unwrap();
         let (_, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
         // It is found written to, and nobody asked the document host yet.
         documents.data().look().unwrap();
@@ -342,15 +354,47 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// The log says that a document has two files once, as long as it has them, and again when another comes later.
+    #[tokio::test]
+    async fn a_document_with_two_files_is_said_once_and_not_at_every_look() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        let window = documents.create(new_document("Ana", "")).await.unwrap();
+        assert!(window.shown_text().await.is_some());
+        let file = documents.data().working().file_of(window.document()).unwrap();
+        let copy = file.with_file_name("Copy.claudia");
+        let log = crate::logged::Logged::from_now_on();
+        let said_after = |looks: usize| {
+            for _ in 0..looks {
+                documents.data().look().unwrap();
+            }
+            log.lines()
+                .iter()
+                .filter(|line| line.contains("two claudia files"))
+                .count()
+        };
+        assert_eq!(said_after(2), 0);
+        std::fs::copy(&file, &copy).unwrap();
+        assert_eq!(said_after(3), 1);
+        std::fs::remove_file(&copy).unwrap();
+        assert_eq!(said_after(1), 1);
+        std::fs::copy(&file, &copy).unwrap();
+        assert_eq!(said_after(2), 2);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     /// A flush that failed closes the document until the program restarts, also when its file was moved too: what the system
     /// still holds of the failed line is not known (D3093, D3225).
     #[tokio::test]
     async fn a_failed_flush_closes_the_document_for_good_whatever_else_happened_to_its_file() {
         let folder = std::env::temp_dir().join(format!("claudia-server-failed-moved-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let mut documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        let mut documents =
+            Documents::new(DataFolder::lock(&folder).unwrap()).with_password_cost(PasswordCost::cheap());
         documents.file_state = |_| FileState::Failed;
-        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        let window = documents.create(new_document("Ana", "")).await.unwrap();
         let (windows, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
         let (answer, _answered) = oneshot::channel();
         let file = Some(folder.join("elsewhere"));

@@ -9,6 +9,7 @@
 
 mod claudia_file;
 mod common;
+mod signed_in;
 #[expect(dead_code, reason = "the tests of the list type nothing")]
 mod window_client;
 
@@ -94,13 +95,31 @@ async fn a_document_that_cannot_be_opened_is_left_out_and_the_others_are_listed(
     }
 }
 
+/// The front page says so to who types the name of one (Taiga #1215).
+#[tokio::test]
+async fn a_file_an_older_version_made_is_named_apart() {
+    let scratch = Scratch::new("list-older");
+    seed(scratch.path());
+    let working = scratch.path().join("Claudia");
+    std::fs::write(
+        working.join("Thesis.claudia"),
+        "{\"claudia\":2,\"kind\":\"document-store\"}\n",
+    )
+    .unwrap();
+    std::fs::write(working.join("No store.claudia"), "not a store\n").unwrap();
+    let (address, _stop) = serve(scratch.path()).await;
+    let listed = list(&address).await;
+    assert_eq!(listed["made_by_older_version"], json!(["Thesis"]));
+    assert_eq!(listed["documents"].as_array().unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn an_empty_device_lists_nothing_and_still_says_its_app() {
     let scratch = Scratch::new("list-empty");
     let (address, _stop) = serve(scratch.path()).await;
     assert_eq!(
         list(&address).await,
-        json!({"app": "composes", "apps": ["composes"], "documents": []})
+        json!({"app": "composes", "apps": ["composes"], "documents": [], "made_by_older_version": []})
     );
 }
 

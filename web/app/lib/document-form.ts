@@ -20,6 +20,8 @@ export interface DocumentFormOptions {
   windowApp: Ref<string | null>
   /** The documents the server lists. */
   documents: Ref<Listed[]>
+  /** The names of the documents an older version of claudia made, which nobody can open. */
+  madeByOlderVersion: Ref<string[]>
   /** The first look at the server: what was typed is looked up in it. */
   listed: () => Promise<void>
   /** Whether what is opened here is on the person's own claudia device (Taiga #1048). */
@@ -40,6 +42,28 @@ export interface NewDocumentSource {
   template?: boolean
 }
 
+/** What is said of a document that an older version of claudia made. */
+function olderVersionWords(document: string): string {
+  return t('“{doc}” was made by an older version of claudia. This version can’t open it.', { doc: document })
+}
+
+/** Why the person's claudia didn't let them in to `document`, in the form's words; `null` for any other refusal. Whether it
+ *  was the name or the password is never said, as the device doesn't tell. */
+function refusedWords(code: string | undefined, signedIn: string | null, document: string): string | null {
+  switch (code) {
+    case 'unauthorized':
+      return t('The name or password is not right.')
+    case 'signed_in_as_another':
+      return t('{user} has opened “{doc}” on this computer. To open it as someone else, start claudia again.', { user: signedIn ?? '', doc: document })
+    case 'weak_password':
+      return t('Choose a password of at least 8 characters, with a capital letter, a small letter and a digit.')
+    case 'made_by_older_version':
+      return olderVersionWords(document)
+    default:
+      return null
+  }
+}
+
 export function useDocumentForm(options: DocumentFormOptions) {
   const { server, origin, windowApp, documents } = options
   const doc = ref(new URLSearchParams(location.search).get('doc') ?? '')
@@ -55,6 +79,8 @@ export function useDocumentForm(options: DocumentFormOptions) {
   /** "I forgot my password": the form that comes in with the recovery key. */
   const recovering = ref(false)
   const recoveryKey = ref('')
+  /** Whether there is a way back in for who forgot their password: not on a claudia device before E18.9. */
+  const canRecover = computed(() => !options.onDevice())
   /** The app of the document chosen from a list (its address names the app, D431); '' for a name typed by hand. */
   const docApp = ref('')
   /** The kind of a new document: asked every time on a server of several apps (sheet 10), unless the address names an app (D1681). */
@@ -171,6 +197,10 @@ export function useDocumentForm(options: DocumentFormOptions) {
     }
     // A new document is called what was typed; any other is the one that means (a claudia device's ids are not names).
     const target = how === 'create' ? { id: doc.value.trim() } : meant.value
+    if (how === 'open' && 'id' in target && !documents.value.some((d) => d.id === target.id) && options.madeByOlderVersion.value.includes(doc.value.trim())) {
+      error.value = olderVersionWords(doc.value.trim())
+      return
+    }
     if ('error' in target) {
       error.value = target.error
       return
@@ -221,12 +251,15 @@ export function useDocumentForm(options: DocumentFormOptions) {
       if (key) fresh.value = { session, key, announce }
       else await enter(session, announce)
     } catch (e) {
-      const failure = e as { code?: string; message?: string; retryAfter?: number } | null // a ProtocolError, or whatever a link threw
+      const failure = e as { code?: string; message?: string; retryAfter?: number; signedIn?: string | null } | null // a ProtocolError, or whatever a link threw
+      const refused = how !== 'recover' && options.onDevice() ? refusedWords(failure?.code, failure?.signedIn ?? null, doc.value.trim()) : null
       if (failure?.code === 'too_many_tries' && failure.retryAfter) wait.begin(failure.retryAfter)
       else wait.clear()
       error.value =
         failure?.code === 'too_many_tries'
           ? ''
+          : refused !== null
+          ? refused
           : failure?.code === 'unauthorized'
           ? how === 'create'
             ? t('That document exists already — or the name or password is not acceptable. Try Open.')
@@ -241,7 +274,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
   }
 
   return {
-    doc, user, password, error, wait, busy, fresh, recovering, recoveryKey, docApp, newApp, startingNew, meantId,
+    doc, user, password, error, wait, busy, fresh, canRecover, recovering, recoveryKey, docApp, newApp, startingNew, meantId,
     templateChoice, templateError, choose, create, createFromTemplate, proceed, go,
   }
 }

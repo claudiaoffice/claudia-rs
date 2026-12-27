@@ -21,7 +21,7 @@ const listed = (id: string, name: string, app = 'composes') => ({ id, name, app 
 const THESIS = listed('a-1', 'Thesis')
 
 /** The form on a device that lists `documents`, filled in as Ana with "Thesis". */
-function formOn(documents: Listed[] = [THESIS], more: { windowApp?: string; onDevice?: boolean; asks?: boolean } = {}) {
+function formOn(documents: Listed[] = [THESIS], more: { windowApp?: string; onDevice?: boolean; asks?: boolean; older?: string[] } = {}) {
   const opened = vi.fn<(session: AnySession) => void>()
   const keepOpened = vi.fn<(app: string, id: string) => void>()
   const asksWhichFile = vi.fn(async () => more.asks ?? false)
@@ -30,6 +30,7 @@ function formOn(documents: Listed[] = [THESIS], more: { windowApp?: string; onDe
     origin: ref('http://d'),
     windowApp: ref(more.windowApp ?? null),
     documents: ref(documents),
+    madeByOlderVersion: ref(more.older ?? []),
     listed: async () => {},
     onDevice: () => more.onDevice ?? true,
     asksWhichFile,
@@ -115,8 +116,7 @@ describe('signing in', () => {
       await form.go(how)
       return form.error.value
     }
-    expect(await refusedWith('open', { code: 'unauthorized' })).toBe('The name or password is not right (or there is no such document).')
-    expect(await refusedWith('create', { code: 'unauthorized' })).toContain('That document exists already')
+    expect(await refusedWith('open', { code: 'unauthorized' })).toBe('The name or password is not right.')
     expect(await refusedWith('open', { code: 'held', message: 'An older version made it.' })).toBe('An older version made it.')
     expect(await refusedWith('open', null)).toBe('Could not connect.')
   })
@@ -217,5 +217,47 @@ describe('changing a listed document', () => {
     expect(documents.value.map((d) => d.id)).toEqual(['b-1'])
     expect(forget).toHaveBeenCalledWith('composes', 'a-1')
     expect(notice.value).toBe('a-1 is deleted from the server.')
+  })
+})
+
+describe('who is not let in', () => {
+  /** What the form says once the device refused with `code`. */
+  async function said(code: string, more: object = {}, how: 'open' | 'create' = 'open') {
+    openOnDevice.mockRejectedValue(Object.assign(new Error('in the device’s words'), { code, ...more }))
+    const { form, opened } = formOn()
+    await form.go(how)
+    expect(opened).not.toHaveBeenCalled()
+    return form.error.value
+  }
+
+  it('is told that the name or the password is not right, never which', async () => {
+    expect(await said('unauthorized')).toBe('The name or password is not right.')
+  })
+
+  it('is told who has opened the document on this computer', async () => {
+    expect(await said('signed_in_as_another', { signedIn: 'Ben' })).toBe('Ben has opened “Thesis” on this computer. To open it as someone else, start claudia again.')
+  })
+
+  it('is told what a password needs, and that an older version made the document', async () => {
+    expect(await said('weak_password', {}, 'create')).toBe('Choose a password of at least 8 characters, with a capital letter, a small letter and a digit.')
+    expect(await said('made_by_older_version')).toBe('“Thesis” was made by an older version of claudia. This version can’t open it.')
+    expect(await said('held')).toBe('in the device’s words')
+  })
+
+  it('learns of an older document by its name, without asking the device, unless a new one has the name too', async () => {
+    const { form } = formOn([], { older: ['Thesis'] })
+    await form.go('open')
+    expect(form.error.value).toBe('“Thesis” was made by an older version of claudia. This version can’t open it.')
+    expect(openOnDevice).not.toHaveBeenCalled()
+    const both = formOn([THESIS], { older: ['Thesis'] })
+    await both.form.go('open')
+    expect(both.opened).toHaveBeenCalled()
+    await form.go('create')
+    expect(openOnDevice).toHaveBeenCalledTimes(2)
+  })
+
+  it('has no way back in on a claudia device yet', () => {
+    expect(formOn().form.canRecover.value).toBe(false)
+    expect(formOn([THESIS], { onDevice: false }).form.canRecover.value).toBe(true)
   })
 })

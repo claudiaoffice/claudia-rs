@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch, watchEffect } from 'vue'
 import { openedFromDocument } from '~/lib/switch-session'
-import { isSlides, isText, type AnySession } from '~/lib/open'
+import { isSlides, isText, type AnySession, type LeaveOptions } from '~/lib/open'
 import { setPageLanguage } from '~/lib/i18n'
 import { labelOf } from '~/lib/document-choice'
 import { tabTitle } from '~/lib/shell-bridge'
@@ -25,11 +25,14 @@ const shownCount = ref(0)
 watch(session, () => shownCount.value++, { flush: 'sync' })
 /** File ▸ New asks to land on a blank document name, not the one just closed (File ▸ Open / Close document do not). */
 const startFresh = ref(false)
+/** The document the front page has chosen from the start, by its id. */
+const choose = ref('')
 
-function leave(opts?: { startFresh?: boolean }) {
+function leave(opts?: LeaveOptions) {
   session.value?.close()
   session.value = null
   startFresh.value = !!opts?.startFresh
+  choose.value = opts?.choose ?? ''
 }
 
 // File ▸ Open… inside a document opened another one: this window shows it now, and the one before is closed.
@@ -57,5 +60,5 @@ watchEffect(() => {
   <TextWorkspace v-else-if="session && isText(session)" :key="shownCount" :session="session as ComposesWindowSession" @leave="leave" />
   <SlideWorkspace v-else-if="session && isSlides(session)" :key="shownCount" :session="session as SlideSession" @leave="leave" />
   <SheetWorkspace v-else-if="session" :key="shownCount" :session="session as Session" @leave="leave" />
-  <OpenDialog v-else :start-fresh="startFresh" @opened="(s: AnySession) => (session = s)" />
+  <OpenDialog v-else :start-fresh="startFresh" :choose="choose" @opened="(s: AnySession) => (session = s)" />
 </template>

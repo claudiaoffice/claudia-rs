@@ -19,8 +19,10 @@ export function lostDeviceBar(): string {
 }
 
 /** The note that someone else also wrote while the devices were apart (Q7). The scenarios say "his" or "her"; a name
- *  does not tell which, so the window says "their" (an open question for the owner). */
+ *  does not tell which, so the window says "their" (an open question for the owner). Somebody who wrote on another
+ *  device of their own is told so (the owner, 2026-12-27). */
 export function alsoWroteNote(note: AlsoWrote): string {
+  if (note.own) return t('You also wrote on another device while you were apart, merging that work from its branch into yours becomes possible later')
   return t('{name} also wrote while you were apart, merging their work from their branch into yours becomes possible later', { name: note.name })
 }
 

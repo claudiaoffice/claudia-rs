@@ -32,7 +32,7 @@ pub use key_pairs::{
 pub use key_slot::{
     DocumentSalt, KEY_SLOT, KeySlotContent, KeySlotKey, KeySlotTry, Secret, open_key_slot, unused_key_slots,
 };
-pub use name_and_secret::compared_name;
+pub use name_and_secret::{Recognised, Recogniser, compared_name};
 pub use opening::{OPENING_ID, OpeningKey, opening_id};
 pub use password_hash::PasswordCost;
 pub use recovery_key::RecoveryKey;

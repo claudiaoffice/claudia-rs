@@ -18,6 +18,7 @@ import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './devi
 import { emptyHistoryLog, HistoryLog, type HistoryLogState } from './history-log'
 import { emptyTextView, TextView, type TextViewState } from './text-view'
 import { emptyPendingSteps, PendingSteps, type PendingStepsState } from './pending-steps'
+import { Refused } from './framing'
 import { WindowClosed, type WindowSocket } from './window-socket'
 
 /** A part of the window that keeps what it needs from each welcome and listens on each new socket: people, other
@@ -250,12 +251,23 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
     return this.state.styles[id]
   }
 
+  /** What is built of the people of a document: who they are. */
   private noAccountYet(): AccountActions {
     const no = () => {
       this.notBuilt()
       return Promise.resolve(false as const)
     }
-    return { addUser: no, changeRole: no, removePerson: no, roster: no, leave: no, proposeOwner: no, acceptOwner: no, changePassword: () => no().then(() => t('This is not in this build yet.')) }
+    return { addUser: no, changeRole: no, removePerson: no, roster: () => this.roster(), leave: no, proposeOwner: no, acceptOwner: no, changePassword: () => no().then(() => t('This is not in this build yet.')) }
+  }
+
+  /** The users of the document with what each may do; `false`, and the person is told, when the device doesn't answer. */
+  private async roster(): Promise<{ user: string; role: Role }[] | false> {
+    try {
+      return await this.needOpenSocket().request('roster', {})
+    } catch (error) {
+      this.notice(error instanceof Refused ? error.message : t('The connection to your device was lost.'), 'warning')
+      return false
+    }
   }
 
   private welcome(welcome: Welcome, socket: WindowSocket) {

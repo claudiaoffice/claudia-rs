@@ -8,18 +8,20 @@ mod document_folder;
 mod document_id;
 mod durable;
 mod file_names;
+mod met;
+mod open_files;
+mod openings;
 mod place;
 pub(crate) mod random;
 mod settings;
-mod versioned;
+pub(crate) mod versioned;
 mod working_folder;
 
 use std::future::Future;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use claudia_encrypt::DeviceKey;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -30,6 +32,7 @@ pub use document_folder::DocumentFolder;
 pub(crate) use document_folder::LastEntries;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
+pub use met::Met;
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 pub use settings::Settings;
 pub(crate) use working_folder::{FileInFolder, FileNow, FileOfDocument, LastHost, NotToOpen, SET_ASIDE};
@@ -38,19 +41,24 @@ use crate::Error;
 use crate::connection::Connections;
 use crate::documents::Documents;
 use crate::host::WallClock;
+use crate::places::{DEVICE_PORT, Places};
 use crate::window::Windows;
+
+/// Where a program listens for other devices when nobody says otherwise (D3212): at every IPv4 address of the computer. Not
+/// IPv6, whose addresses are often reached from the whole internet, as long as no device proves who it is.
+const LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEVICE_PORT);
 
 /// A started program: its data folder locked, its settings read.
 #[derive(Debug)]
 pub struct Program {
     documents: Arc<Documents>,
-    author_name: String,
-    /// This device's key, whose id its hellos say. Drawn anew at every start until Taiga #1216 keeps it on the disk.
-    device: DeviceKey,
-    devices: Vec<String>,
-    listen: SocketAddr,
+    places: Arc<Places>,
+    /// Where other devices are to reach this one; `None` when they are not.
+    listen: Option<SocketAddr>,
     web: Option<PathBuf>,
     debug: bool,
+    /// How many files and connections it may have open; `None` when that is not known, or has no limit.
+    open_files: Option<usize>,
 }
 
 impl Program {
@@ -63,32 +71,23 @@ impl Program {
     /// [`Error::NoDataFolder`] when the line gives no data folder and the system has no place for one; otherwise as
     /// [`DataFolder::lock`].
     pub fn start(line: CommandLine) -> Result<Self, Error> {
-        let mut data = match line.data {
+        let data = match line.data {
             Some(folder) => DataFolder::lock(folder)?,
             None => DataFolder::lock_with(
                 defaults::data_folder().ok_or(Error::NoDataFolder)?,
                 defaults::working_folder(),
             )?,
         };
-        // The name the command line gives goes to every document that has none of its own (D3098), whose presence
-        // carries it to other devices (D3161).
-        if let Some(name) = line.author_name {
-            data.name_the_author(name);
-        }
-        let author_name = data.settings().author_name().to_owned();
-        let mut documents = Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset));
-        // A window's hello for a document not here fetches it from the devices dialled (the design skeleton's Q6).
-        if !line.devices.is_empty() {
-            documents = documents.with_first_replicas(crate::host::FIRST_REPLICA_WITHIN);
-        }
+        let places = Places::open(data.path())?;
+        let by_itself = data.settings().listen().then_some(LISTEN);
+        let documents = Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset));
         Ok(Self {
-            device: DeviceKey::draw().map_err(Error::Cryptography)?,
+            places: Arc::new(places),
             documents: Arc::new(documents),
-            author_name,
-            devices: line.devices,
-            listen: line.listen,
+            listen: line.listen.or(by_itself),
             web: line.web,
             debug: line.debug,
+            open_files: None,
         })
     }
 
@@ -104,27 +103,22 @@ impl Program {
         &self.documents
     }
 
-    /// The author's name: the command line's, else the settings file's. Never log it (coding standards §6).
+    /// The places this device knows, and the offers.
     #[must_use]
-    pub fn author_name(&self) -> &str {
-        &self.author_name
+    pub fn places(&self) -> &Arc<Places> {
+        &self.places
     }
 
-    /// The addresses of the other devices to connect to, as the command line gave them (Taiga #1059).
+    /// The address other devices are to connect to: the command line's, else every address of this computer, unless the
+    /// settings file turns it off (D3212).
     #[must_use]
-    pub fn devices(&self) -> &[String] {
-        &self.devices
-    }
-
-    /// The address other devices connect to, as the command line gave it (D3160).
-    #[must_use]
-    pub fn listen(&self) -> SocketAddr {
+    pub fn listen(&self) -> Option<SocketAddr> {
         self.listen
     }
 
     /// Opens every document of the data folder (D3091), then serves the web build and the documents' `WebSocket`s on
-    /// `listener` until `shutdown` completes, and then stops every document host, each closing its store cleanly. No
-    /// document connects to other devices.
+    /// `listener` until `shutdown` completes, and then stops every document host, each closing its store cleanly. No other
+    /// device is connected.
     ///
     /// # Errors
     ///
@@ -134,11 +128,11 @@ impl Program {
         listener: TcpListener,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
-        self.serve_connected(listener, None, shutdown).await
+        self.serve_connected(listener, OtherDevices::None, shutdown).await
     }
 
-    /// As [`serve`](Self::serve), and connects every document to the other devices (Taiga #1059): takes the
-    /// connections they open on `devices`, and dials the addresses the command line gave.
+    /// As [`serve`](Self::serve), and connects this device to its places (D3212): dials them, and takes the connections
+    /// others open on `devices`, if it is given.
     ///
     /// # Errors
     ///
@@ -146,16 +140,17 @@ impl Program {
     pub async fn serve_with_devices(
         self,
         listener: TcpListener,
-        devices: TcpListener,
+        devices: Option<TcpListener>,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
-        self.serve_connected(listener, Some(devices), shutdown).await
+        self.serve_connected(listener, OtherDevices::Connected(devices), shutdown)
+            .await
     }
 
     async fn serve_connected(
         self,
         listener: TcpListener,
-        devices: Option<TcpListener>,
+        devices: OtherDevices,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Error> {
         let debug = self.debug.then(|| Arc::clone(&self.documents));
@@ -164,24 +159,21 @@ impl Program {
         let (stopping, stopped) = watch::channel(false);
         let windows = Windows::new(Arc::clone(&self.documents), stopped);
         let port = listener.local_addr().map_err(Error::Serve)?.port();
-        let router = crate::web::router(self.web.as_deref(), Arc::clone(&self.documents), windows, debug, port);
+        let (documents, places) = (Arc::clone(&self.documents), Arc::clone(&self.places));
+        let router = crate::web::router(self.web.as_deref(), documents, places, windows, debug, port);
         let shutdown = async move {
             shutdown.await;
             stopping.send_replace(true);
         };
-        let started = self.documents.open_all().and_then(|()| {
-            devices
-                .map(|devices| {
-                    let caps = self.documents.data().settings().listener_caps();
-                    Connections::start(
-                        Arc::clone(&self.documents),
-                        devices,
-                        caps,
-                        self.device.id(),
-                        &self.devices,
-                    )
-                })
-                .transpose()
+        let started = self.documents.open_all().and_then(|()| match devices {
+            OtherDevices::None => Ok(None),
+            OtherDevices::Connected(devices) => {
+                let caps = self.documents.data().settings().listener_caps();
+                // Half is for the documents, the windows and what this device dials.
+                let caps = self.open_files.map_or(caps, |files| caps.within(files / 2));
+                let (documents, places) = (Arc::clone(&self.documents), Arc::clone(&self.places));
+                Connections::start(documents, places, devices, caps).map(Some)
+            }
         });
         let (served, connections) = match started {
             Ok(connections) => {
@@ -201,6 +193,14 @@ impl Program {
         drop(connections);
         served
     }
+}
+
+/// Whether a program connects to other devices.
+enum OtherDevices {
+    /// To none, and none connects to it.
+    None,
+    /// To its places, and others open connections on this listener, if there is one.
+    Connected(Option<TcpListener>),
 }
 
 /// Runs the program `line` describes until it is interrupted (Ctrl-C): starts it, logs to the standard error, and
@@ -223,7 +223,8 @@ pub fn run(mut line: CommandLine) -> Result<(), Error> {
 /// program says it listens, so that a stop from then on ends it cleanly.
 fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Result<(), Error> {
     let port = line.port;
-    let program = Program::start(line)?;
+    let mut program = Program::start(line)?;
+    program.open_files = open_files::raise();
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Serve)?;
     runtime.block_on(async move {
         let shutdown = shutdown().map_err(Error::Serve)?;
@@ -233,7 +234,12 @@ fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Resu
             .map_err(|source| Error::Bind { address, source })?;
         let address = listener.local_addr().map_err(Error::Serve)?;
         tracing::info!(%address, "listening");
-        let devices = bind_for_devices(program.listen()).await?;
+        let devices = if let Some(address) = program.listen() {
+            Some(bind_for_devices(address).await?)
+        } else {
+            tracing::info!("not listening for devices: the settings file turns it off");
+            None
+        };
         tracing::info!(folder = %program.data().working_folder().display(), "keeping the documents");
         tracing::info!(folder = %program.data().path().display(), "keeping what belongs to this device");
         if let Some(web) = &program.web {
@@ -257,12 +263,12 @@ async fn bind_for_devices(address: SocketAddr) -> Result<TcpListener, Error> {
     Ok(listener)
 }
 
-/// Warns in the log when other machines can reach `address`, as no device proves who it is yet (D3160); says whether
-/// it warned. The warning stops nothing.
+/// Warns in the log when other machines can reach `address`, as nothing is encrypted and no device proves who it is until
+/// E18.9 (D3160, D3212); says whether it warned. The warning stops nothing.
 fn warn_when_others_reach(address: SocketAddr) -> bool {
     let reached = !address.ip().is_loopback();
     if reached {
-        tracing::warn!(%address, "others who reach it can read and change the documents: none proves who it is yet");
+        tracing::warn!(%address, "others on the network can reach this device; what is sent between devices is not encrypted yet");
     }
     reached
 }
@@ -350,9 +356,7 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
-            devices: Vec::new(),
-            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+            listen: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             web: None,
             debug: false,
             debug_clock_offset: 0,
@@ -363,30 +367,27 @@ mod tests {
         assert!(stopped.is_ok());
     }
 
-    /// The author's name on the command line is the one each document's presence carries, not the settings' name.
+    /// `listen = false` in the settings file: the pages are served, and no other device reaches this one (D3212).
     #[test]
-    fn the_author_named_on_the_command_line_is_the_documents_author_too() {
-        let data = std::env::temp_dir().join(format!("claudia-server-name-{}", std::process::id()));
+    fn a_program_that_does_not_listen_serves_its_pages_all_the_same() {
+        let data = std::env::temp_dir().join(format!("claudia-server-quiet-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
-        let line = CommandLine {
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("settings.toml"), "format = 1\nlisten = false\n").unwrap();
+        let line = || CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: Some("Ana".to_owned()),
-            devices: Vec::new(),
-            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-            web: None,
+            listen: None,
+            web: Some(data.clone()),
             debug: false,
             debug_clock_offset: 0,
             until_input_closes: false,
         };
-        let program = Program::start(line).unwrap();
-        let named = (
-            program.author_name().to_owned(),
-            program.data().settings().author_name().to_owned(),
-        );
-        drop(program);
+        // Checked before anything listens, so that no test opens a port to the network.
+        assert_eq!(Program::start(line()).unwrap().listen(), None);
+        let stopped = run_until(line(), || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
-        assert_eq!(named, ("Ana".to_owned(), "Ana".to_owned()));
+        assert!(stopped.is_ok(), "{stopped:?}");
     }
 
     /// The handler of Ctrl-C can be put in place, on every system. It stays in this test's process, which nextest
@@ -451,9 +452,7 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
-            devices: Vec::new(),
-            listen: taken.local_addr().unwrap(),
+            listen: taken.local_addr().ok(),
             web: None,
             debug: false,
             debug_clock_offset: 0,
@@ -471,9 +470,7 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
-            devices: Vec::new(),
-            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+            listen: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             web: None,
             debug: false,
             debug_clock_offset: 0,

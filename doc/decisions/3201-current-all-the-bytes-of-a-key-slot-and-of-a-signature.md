@@ -1,7 +1,7 @@
 ---
 id: D3201
 title: "A key slot is 241 bytes with its cost in the clear; the salt comes from the document's id; a signature has one form"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-26
 round: "E18.14 Devices find each other, documents can be shared: the base for both tracks (Taiga #1204)"
@@ -43,8 +43,9 @@ made with it. A debug build uses version 1's cost too, unless a test asks for th
 forms of s counts.
 
 **Notes.** *The cost, passed over:* D3192 says that a file asking for more is refused. But any connected device can add slots, and
-one of them could then close the document for everybody. The owner has to agree. *A lower cost is refused* too, or somebody
+one of them could then close the document for everybody. *A lower cost is refused* too, or somebody
 could change a copy so that the next password in it is easy to try. *The salt:* stored, it would have to travel, and others
 could change it. The id has 64 random bits, enough to be another in every document. *One form of a signature:* from r and s
 anybody can make a second signature that counts, and so give Ana's record a second id (Fable). *Case:* the tables are those of
-Rust's standard library; characters that Unicode has not assigned yet could change with a new one. Second opinion: Fable.
+Rust's standard library; characters that Unicode has not assigned yet could change with a new one. Second opinion: Fable. Agreed with the owner on
+2026-12-27.

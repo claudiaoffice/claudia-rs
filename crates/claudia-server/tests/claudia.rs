@@ -2,9 +2,13 @@
 
 mod common;
 
+#[cfg(unix)]
+use std::io::Read;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 
+use claudia_server::connection::wire::DeviceId;
+use claudia_server::places::Places;
 use common::Scratch;
 
 /// `claudia` on the data folder `data`, at `port`.
@@ -114,17 +118,28 @@ fn said(lines: &std::sync::mpsc::Receiver<String>, text: &str) -> Option<String>
     None
 }
 
-/// Taiga #1059: when two devices keep a connection, each says so, with the document and the other's address.
+/// Taiga #1059: when two places keep a connection, each says so, with the document and the other's address.
 #[test]
 fn two_claudias_say_when_they_connect() {
     let (ana, ben) = (Scratch::new("claudia-ana"), Scratch::new("claudia-ben"));
     seed_greeting(ana.path());
     seed_greeting(ben.path());
+    let id_of = |data: &Scratch| Places::open(data.path()).unwrap().this_device().id;
+    let (anas, bens) = (id_of(&ana), id_of(&ben));
+    let knows = |data: &Scratch, id: DeviceId, address: &str| {
+        let device =
+            id.0.iter()
+                .fold(String::new(), |digits, byte| format!("{digits}{byte:02x}"));
+        let place = format!("format = 1\n[[places]]\ndevice = \"{device}\"\nname = \"\"\n{address}");
+        std::fs::write(data.path().join("places.toml"), place).unwrap();
+    };
+    knows(&ana, bens, "");
     let mut listening = Running(claudia(ana.path(), "0").spawn().unwrap());
     let ana_says = log_lines(&mut listening);
     let for_devices = said(&ana_says, "listening for devices").unwrap();
     let address = for_devices.rsplit("address=").next().unwrap().trim().to_owned();
-    let mut dialling = Running(claudia(ben.path(), "0").args(["--device", &address]).spawn().unwrap());
+    knows(&ben, anas, &format!("address = \"{address}\"\n"));
+    let mut dialling = Running(claudia(ben.path(), "0").spawn().unwrap());
     let ben_says = log_lines(&mut dialling);
     let dialled = said(&ben_says, "connected to another device").expect("the dialler says it connected");
     assert!(dialled.contains(&format!("address={address}")), "{dialled}");
@@ -215,4 +230,84 @@ fn claudia_stops_cleanly_once_its_input_closes() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     assert!(ended.success(), "{ended}");
+}
+
+/// `claudia` on `data`, started with the limits on open files the shell sets with `limits`.
+#[cfg(unix)]
+fn claudia_with_files(data: &std::path::Path, limits: &str) -> Command {
+    let program = claudia(data, "0");
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(format!("{limits}; exec \"$0\" \"$@\""));
+    command.arg(program.get_program()).args(program.get_args());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// macOS often starts a program with 256: claudia asks for more, and then takes all the connections it is set to.
+#[cfg(unix)]
+#[test]
+fn claudia_started_with_few_open_files_asks_for_more() {
+    let scratch = Scratch::new("claudia-files");
+    let mut running = Running(
+        claudia_with_files(scratch.path(), "ulimit -n 1024; ulimit -Sn 256")
+            .spawn()
+            .unwrap(),
+    );
+    let lines = log_lines(&mut running);
+    let devices = said(&lines, "listening for devices").unwrap();
+    let mut device = std::net::TcpStream::connect(devices.rsplit("address=").next().unwrap().trim()).unwrap();
+    // Once it answers, it has said how many connections it takes.
+    device.read_exact(&mut [0; 4]).unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        let limits = std::fs::read_to_string(format!("/proc/{}/limits", running.0.id())).unwrap();
+        let files = limits.lines().find(|line| line.starts_with("Max open files")).unwrap();
+        let soft: u64 = files.split_whitespace().nth(3).unwrap().parse().unwrap();
+        assert!(soft > 256, "{files}");
+    }
+    let says: Vec<_> = lines.try_iter().collect();
+    assert!(!says.iter().any(|line| line.contains("few open files")), "{says:?}");
+}
+
+/// Must not break: E18.14. The key risk of a limit on open files: once it is reached, claudia never takes a connection again,
+/// or fills the log.
+#[cfg(unix)]
+#[test]
+fn must_not_break_claudia_takes_connections_again_after_it_had_no_open_file_left() {
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let scratch = Scratch::new("claudia-no-files");
+    let mut running = Running(claudia_with_files(scratch.path(), "ulimit -n 64").spawn().unwrap());
+    let says = log_lines(&mut running);
+    let address = |line: String| line.rsplit("address=").next().unwrap().trim().to_owned();
+    let pages = address(said(&says, "listening").unwrap());
+    let devices = address(said(&says, "listening for devices").unwrap());
+    let fewer = said(&says, "few open files").unwrap();
+    assert!(fewer.contains("open=32"), "half of them: {fewer}");
+    let answers = || {
+        let mut device = TcpStream::connect(&devices).unwrap();
+        device.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        device.read_exact(&mut [0; 4]).is_ok()
+    };
+    assert!(answers());
+    let open: Vec<_> = (0..80).map(|_| TcpStream::connect(&pages).unwrap()).collect();
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while answers() {
+        assert!(std::time::Instant::now() < until, "there are files left");
+    }
+    assert!(said(&says, "could not be taken").is_some());
+    std::thread::sleep(Duration::from_millis(2_500));
+    drop(open);
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !answers() {
+        assert!(std::time::Instant::now() < until, "it never takes one again");
+    }
+    let more = says
+        .try_iter()
+        .filter(|line| line.contains("could not be taken"))
+        .count();
+    assert_eq!(more, 0, "said once a minute");
 }

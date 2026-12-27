@@ -1,6 +1,7 @@
 //! What a window asks of its document host beside its edits and its text (Taiga #1042): the version now, its
 //! selection and caret, its events without waiting and why it was let go; and the channels a window is attached with.
 
+use claudia_core::people::Role;
 use claudia_core::replication::VersionVector;
 use tokio::sync::{mpsc, oneshot};
 
@@ -46,6 +47,14 @@ impl AttachedWindow {
     pub fn branches(&self) -> impl Future<Output = Option<KnownBranches>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
         let _ = self.requests.send(WindowRequest::Branches { answer });
+        async move { answered.await.ok() }
+    }
+
+    /// The users of the document, the first owner before the others: what each is called and may do (protocol 4's `roster`); `None` when the
+    /// document host has ended. Sent at once, the answer borrowing nothing.
+    pub fn users(&self) -> impl Future<Output = Option<Vec<(String, Role)>>> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let _ = self.requests.send(WindowRequest::Users { answer });
         async move { answered.await.ok() }
     }
 

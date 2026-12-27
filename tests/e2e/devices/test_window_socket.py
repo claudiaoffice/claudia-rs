@@ -22,7 +22,7 @@ PASSWORD = "Thesis-2027"
 
 def hello(**more: Any) -> dict[str, Any]:
     """Protocol 4's hello, request 1: how every test in Python signs in (E18.14)."""
-    return {"id": 1, "method": "hello", "params": {"protocol": 4, "user": "someone", "password": PASSWORD, **more}}
+    return {"id": 1, "method": "hello", "params": {"protocol": 4, "user": "Ana", "password": PASSWORD, **more}}
 
 
 def answer(frames: list[dict[str, Any]], request: int) -> dict[str, Any]:
@@ -41,7 +41,7 @@ def test_a_browser_window_creates_a_document_types_in_it_and_its_text_stays(
     welcome = answer(frames, 1)["result"]
     assert (welcome["app"], welcome["created"]) == ("composes", True), window.said()
     # The names typed creating it (D3097, D3098), not the device's.
-    assert (welcome["user"], welcome["name"]) == ("someone", "Letter")
+    assert (welcome["user"], welcome["name"]) == ("Ana", "Letter")
     document = welcome["doc"]
     (paragraph,) = answer(frames, 2)["result"]["paragraphs"]
     assert paragraph["chunks"] == []

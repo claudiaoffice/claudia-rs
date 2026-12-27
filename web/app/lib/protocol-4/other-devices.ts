@@ -3,7 +3,7 @@
 // note that someone else also wrote while the devices were apart (the owner's Q7, 2026-12-18: protocol 4's
 // `offline_branch` about the other's branch), and `branches` after each welcome so that it survives a reload (Taiga
 // #1063).
-import type { Branch, BranchId, Welcome } from '../protocol-4.generated'
+import type { Branch, BranchId, User, Welcome } from '../protocol-4.generated'
 import type { WindowSocket } from './window-socket'
 
 /** Someone else's branch, written while apart, that main does not have (#1099): the note names them by its label. */
@@ -11,6 +11,8 @@ export interface AlsoWrote {
   branch: BranchId
   /** Their name, from their presence, or the device's words for "another device" when none was known. */
   name: string
+  /** Whether it is this window's own person, who wrote on another device of theirs (D3207): a name is one user's in a document. */
+  own: boolean
 }
 
 /** The part of a window's state this module keeps. */
@@ -50,16 +52,16 @@ export class OtherDevices {
       this.state.connected = connected
       this.state.apart = apart
     })
-    socket.on('offline_branch', ({ branch }) => this.otherBranch(branch, welcome.branch))
-    void this.listBranches(socket, welcome.branch)
+    socket.on('offline_branch', ({ branch }) => this.otherBranch(branch, welcome))
+    void this.listBranches(socket, welcome)
   }
 
   /** The branches the device lists, each a note unless it is the window's own; a refusal, as from a device of an
    *  older build, leaves the notes as they are. */
-  private async listBranches(socket: WindowSocket, own: BranchId) {
+  private async listBranches(socket: WindowSocket, welcome: Welcome) {
     try {
       const branches = await socket.request('branches', {})
-      for (const branch of branches) this.otherBranch(branch, own)
+      for (const branch of branches) this.otherBranch(branch, welcome)
     } catch {
       // Nothing to note: the window shows what `offline_branch` told it.
     }
@@ -67,13 +69,14 @@ export class OtherDevices {
 
   /** Notes someone else's branch, written while apart: an offline one, or main when they wrote on main, which then
    *  comes by its own id, never as the window's main (the owner, 2026-12-20). */
-  private otherBranch(branch: Branch, own: BranchId) {
+  private otherBranch(branch: Branch, { branch: ownBranch, user }: { branch: BranchId; user: User }) {
     // This window's own lines are not someone else's work; neither is a restore or a removal.
-    if (branch.active || branch.id === own) return
+    if (branch.active || branch.id === ownBranch) return
     if (branch.kind !== 'offline' && branch.kind !== 'main') return
     // A note told again names its author once their presence has come (Taiga #1063).
     const noted = this.state.alsoWrote.find((note) => note.branch === branch.id)
-    if (noted) noted.name = branch.label
-    else this.state.alsoWrote.push({ branch: branch.id, name: branch.label })
+    const who = { name: branch.label, own: branch.label === user }
+    if (noted) Object.assign(noted, who)
+    else this.state.alsoWrote.push({ branch: branch.id, ...who })
   }
 }

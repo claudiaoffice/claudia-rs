@@ -13,7 +13,8 @@ fn host(test: &str) -> DocumentHost<MemoryStore> {
     let _ = std::fs::remove_dir_all(&folder);
     let opened = DocumentFolder::open(&folder, folder.join("Letter.claudia")).unwrap();
     let now = HostNow { wall_seconds: 0 };
-    let (host, _) = DocumentHost::open(opened, &Settings::default(), now, |_| Ok(MemoryStore::default())).unwrap();
+    let (host, _) =
+        crate::signed_in::open_host("Ana", opened, &Settings::default(), now, |_| Ok(MemoryStore::default())).unwrap();
     std::fs::remove_dir_all(&folder).unwrap();
     host
 }
@@ -124,4 +125,61 @@ fn large_news_goes_out_in_parts() {
     let events = host.take_people(None, records(&[&large[0], &large[1]])).unwrap();
     let expected = large.map(|record| (connection, ConnectionEvent::People(records(&[&record]))));
     assert_eq!(events, expected);
+}
+
+/// Whoever is connected can send records too; those a user of the document signed, and the slots these name, come in all the
+/// same, or somebody could keep an invitation from ever reaching Ana's other device.
+#[test]
+fn what_a_user_signed_is_kept_whatever_else_somebody_sent() {
+    let document = crate::program::DocumentId::of_creating_step(claudia_core::replication::Dot {
+        opening: claudia_core::replication::OpeningId::from_random(1),
+        counter: 1,
+    });
+    let founder = crate::signed_in::founder(document);
+    let people = founder.people.clone();
+    let mut host = host("too-many-records");
+    let connection = subscribed(&mut host);
+    let first = PeopleBytes {
+        records: vec![people.records[0].clone()],
+        key_slots: Vec::new(),
+    };
+    let signed_in = host.found(founder.holder(), first, HostNow { wall_seconds: 0 });
+    assert!(signed_in.is_ok(), "{signed_in:?}");
+    let junk: Vec<[u8; 4]> = (0..5000_u32).map(u32::to_be_bytes).collect();
+    let junk: Vec<&[u8]> = junk.iter().map(<[u8; 4]>::as_slice).collect();
+    host.take_people(Some(connection), records(&junk)).unwrap();
+    host.take_people(Some(connection), slots(&junk[..2000])).unwrap();
+    let have = host.people_have().unwrap();
+    assert_eq!(
+        (have.records.len(), have.key_slots.len()),
+        (PEOPLE_RECORDS_LIMIT, KEY_SLOTS_LIMIT)
+    );
+    host.take_people(Some(connection), people).unwrap();
+    let have = host.people_have().unwrap();
+    assert_eq!(
+        (have.records.len(), have.key_slots.len()),
+        (PEOPLE_RECORDS_LIMIT + 1, KEY_SLOTS_LIMIT + 1)
+    );
+    assert!(have.key_slots.contains(&founder.key_slot));
+}
+
+/// One user for each document and run of claudia (D3188).
+#[test]
+fn nobody_signs_in_beside_somebody_else() {
+    let mut host = host("another");
+    let ana = crate::host::SlotHolder {
+        user: crate::signed_in::author_called("Ana"),
+        first_people_record: claudia_core::storage::PeopleRecordId([1; 32]),
+    };
+    let now = HostNow { wall_seconds: 0 };
+    assert!(host.sign_in(ana, now).is_ok(), "in another window");
+    let ben = crate::host::SlotHolder {
+        user: crate::signed_in::author_called("Ben"),
+        ..ana
+    };
+    let refused = host.sign_in(ben, now);
+    assert!(
+        matches!(&refused, Err(crate::Error::SignedInAsAnother(crate::UserName(name))) if name == "Ana"),
+        "{refused:?}"
+    );
 }

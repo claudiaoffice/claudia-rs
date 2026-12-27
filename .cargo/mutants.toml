@@ -2,9 +2,10 @@
 # its reason.
 
 exclude_re = [
-    # The meeting ends the live session before it moves the typing (`apart.rs`, Taiga #1063): `come_back` then ends no
-    # session and makes nothing, so dropping what it gave changes nothing. Goes away if `come_back` makes anything.
-    "replace absorb with \\(\\)",
+    # A place is taken in, as somebody signs in and at a meeting, only when no session is live (`signing_in.rs`, `apart.rs`,
+    # Taiga #1063, #1215): moving the typing then ends none and makes nothing, so dropping what it gave changes nothing.
+    # Goes away if `come_back` or `go_apart` makes anything there.
+    "replace HostOutput::extend with \\(\\)",
     # A character stands once in what a window holds, so no two shared characters have one place there: `<` and `<=`
     # in the search for the longest run in the same order (`compare.rs`, Taiga #1053) never differ.
     "replace < with <= in kept",
@@ -35,8 +36,8 @@ exclude_re = [
     # Goes away if mutants also run on Windows. See doc/implementation-notes/e18-2-one-file-store.md.
     "in platform::windows_(read_exact_at|write_all_at)",
     "replace platform::windows_(read_exact_at|write_all_at)",
-    # Base64 joins bits that never overlap: `|` and `^` give the same value there.
-    "replace \\| with \\^ in (encode|decode)",
+    # Base64 and hexadecimal join bits that never overlap: `|` and `^` give the same value there.
+    "replace \\| with \\^ in (encode|decode|of_hex)",
     # Cutting the file to the length it has already changes nothing: `>=` in place of `>` before the cut.
     "replace > with >= in JsonLinesStore::write",
     # The program's Ctrl-C handler on Windows is not compiled where mutants run (Linux), so no test can tell it apart;
@@ -97,6 +98,13 @@ exclude_re = [
     "replace \\| with \\^ in RecoveryKey::to_text",
     # Another empty list is still an empty list.
     "root_hint_subjects -> &\\[DistinguishedName\\] with Vec::leak\\(Vec::new\\(\\)\\)",
+    # The computer's addresses are those of the network the tests happen to run on, and its name is what its owner gave it.
+    # Which address counts (`first_reachable`) and what is shown for no name (`name_or_nameless`) are tested. See
+    # doc/implementation-notes/e18-14-sending.md.
+    "replace (way_out|first_of_its_own) -> Option<IpAddr> with None",
+    "replace computers_name -> String with",
+    # Rights that are not only the owner's are set to it either way: these only set again what is set already.
+    "replace & with (\\^|\\|) in close_to_others",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

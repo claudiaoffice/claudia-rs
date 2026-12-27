@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
 };
@@ -22,6 +22,9 @@ use crate::{Error, compact, durable, io_error, session};
 #[derive(Debug)]
 pub struct JsonLinesStore {
     path: PathBuf,
+    /// Where the saved session is kept before anyone signed in; that of an author has their id after it (D3188).
+    sessions: PathBuf,
+    /// Where the saved session in use is.
     session: PathBuf,
     file: File,
     /// That this store has the file open: no other store in this program opens it until this one is dropped.
@@ -100,7 +103,7 @@ impl JsonLinesStore {
         let store = Self::open_as_it_is(path, session.into(), guard)?;
         if compact::is_worth_it(&store.index, store.length) && compact::compact(&store.path, &store.file, &store.index)?
         {
-            return Self::open_as_it_is(store.path, store.session, store.guard);
+            return Self::open_as_it_is(store.path, store.sessions, store.guard);
         }
         Ok(store)
     }
@@ -122,6 +125,7 @@ impl JsonLinesStore {
         let ending = durable::read_at(&file, scanned.length - known, known).map_err(io_error(&path))?;
         Ok(Self {
             path,
+            sessions: session.clone(),
             session,
             file,
             guard,
@@ -386,6 +390,13 @@ impl Store for JsonLinesStore {
             key_slots: key_slots.collect::<Result<_, _>>()?,
             dropped_key_slots: self.index.dropped_key_slots.clone(),
         })
+    }
+
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Error> {
+        let session = session::path_of(&self.sessions, author);
+        durable::remove_temporary(&session)?;
+        self.session = session;
+        Ok(())
     }
 
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Error> {

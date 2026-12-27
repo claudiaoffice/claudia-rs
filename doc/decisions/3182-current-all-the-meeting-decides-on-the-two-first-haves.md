@@ -32,3 +32,8 @@ first haves both reach the same verdict, whichever `caught up` comes first; the 
 scenarios. Limit: with three devices each connection has its own first haves; #1064 tests that. Rejected: deciding at
 `caught up` with a reconnecting device typing on main, which narrows the race but does not remove it. Amends D3120's
 test for "both wrote" (its "Offline branches" list), which stands otherwise. Taiga #1063.
+
+Superseded in part, 2026-12-27, by D3207: point 2 is gone, that both wrote when each of the two first haves holds a step the other lacks. A
+device now keeps the last step it had as it went apart, and others wrote if a step of another device came after it. So the branch
+named in point 4 is that of the first of those steps. When the meeting comes while the document is locked, the user who signs in
+decides it. What stands: the rest.

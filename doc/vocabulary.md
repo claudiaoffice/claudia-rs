@@ -20,6 +20,10 @@ dot of its first change; each character it inserts takes a dot of its own (D3024
 One time a replica is opened, until it is closed or the program stops, a crash included. Undo reaches back to the
 start of the opening (D3074).
 
+**Locked**, **unlocked**
+How a document host stands before and after a user signs in: locked, it stores and passes on, and makes nothing (D3188, D3206).
+_not_: lock (glossary), which holds words while somebody types.
+
 **Opening id**
 The random number that names one opening of a replica, drawn anew every time it is opened and never used again; part
 of every dot (D3074).
@@ -333,6 +337,12 @@ document's users can read them (glossary: sealed).
 A people record or a key slot as the store keeps it and peers exchange it (`SealedPeopleRecord`, `SealedKeySlot`): its bytes
 and their hash. The store and the kernel read neither (D3203).
 
+**Founder**
+Who made a document: its first owner, whom its first people record names (`Founder`, `People::founder`, D3205).
+
+**Slot holder**
+Who a key slot that opened says somebody is: their id, and the document's first people record (`SlotHolder`, D3206).
+
 **Dropped key slot**
 A key slot the store forgot for good, as a people record deleted it: its hash stays, so that no device brings it back (D3203).
 
@@ -356,7 +366,7 @@ always says "document host", never "host" alone, for the task.
 
 **File in folder** (`FileInFolder`)
 How a document's claudia file stands in the working folder, as last looked at, always exactly one of: ready, changing, undecided,
-just gone, gone, or not here (D3225, D3229).
+gone, or not here (D3225, D3229).
 
 **Vouch**
 A document host vouches for a file as it is when it opened it so, tried to, or wrote it so. A file nobody vouches for was changed,
@@ -609,6 +619,18 @@ A connection between two devices that carries no document: it says who is there,
 One device's question to another whether its person wants a document: its name, app and size, under a random number of its own
 (`Offer`, `OfferId`, D3202).
 
+**Place link**
+The place connection to a device that counts, of the two there may be when both dialled, as the places keep it (`PlaceLink`,
+D3212).
+_not_: device link, a window's link to its own device.
+
+**Stranger**
+A device that is no place of this one. It may offer a document, and learns nothing but this device's name and id (D3213).
+
+**Made, taken back, given up**
+An offer is *made* when it is sent on a connection, for the first time or again; *taken back* by the person who made it; and
+*given up* when the two devices had no connection for ten seconds (D3212).
+
 **Device hello**
 The first frame of a place connection: the device's id, name and port (`DeviceHello`, D3202).
 
@@ -675,16 +697,18 @@ or replica, answers connections as a replica that holds nothing, and lets its wi
 D3190).
 
 **Dialler**
-The task that keeps a connection for one document to one device address open, dialling again when it closes (D3164).
+The task that keeps one connection open, dialling again when it closes (D3164): the place connection to one place, the
+connection to the device of one offer, or the one that carries a document a connected place has too (D3212).
 
 **Listener for devices**
-The listener other devices connect to, on an address of its own, `127.0.0.1:8766` unless the command line names one
-with `--listen` (D3160).
+The listener other devices connect to, at port 8766 of every IPv4 address of the computer, unless the settings file turns it
+off or the command line names an address with `--listen` (D3212).
 _not_: the browser's port, where windows connect.
 
 **Caps on the listener for devices**
 How many connections the listener for devices holds at once: open, and of those still **in their hello**, from being
-taken until the hellos are done (`ListenerCaps`, D3186). A connection over either is refused "limit". Each connection
+taken until the hellos are done (`ListenerCaps`, D3186). One over the first is refused "limit"; one over the second takes the
+place of the one longest in its hello (D3213). Each connection
 takes a unit of **room** under each cap, which it gives back as it leaves its hello and as it closes (`Admissions`).
 
 ## Keys
@@ -700,6 +724,9 @@ What makes one name and password give other keys in every document; worked out f
 
 **Signing key pair**, **receiving key pair**
 A user's two key pairs in a document: one to sign with, one to receive keys with (`SigningKeyPair`, `ReceivingKeyPair`, D3194).
+
+**Recogniser**
+What knows a name and a password again that opened a slot in this run of the program, without Argon2id (`Recogniser`, D3206).
 
 **Compared name**
 A name as two are compared: without space around it, case, or how it was typed (`compared_name`, D3192).
