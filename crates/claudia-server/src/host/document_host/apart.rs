@@ -173,16 +173,13 @@ where
     /// of a session not yet ended are in no step, so a have taken before would miss them (Taiga #1063).
     pub(super) fn end_live_while_apart(&mut self, now: HostNow) -> HostOutput {
         let mut output = HostOutput::default();
-        if !self.is_apart() {
-            return output;
+        if self.is_apart()
+            && let Some((sessions, mut parts)) = self.parts()
+            && sessions.end_live(&mut parts, &mut output, now)
+        {
+            return self.finish(output, now, ShownTextChange::Any { cause: None });
         }
-        let Some((sessions, mut parts)) = self.parts() else {
-            return output;
-        };
-        if !sessions.end_live(&mut parts, &mut output, now) {
-            return output;
-        }
-        self.finish(output, now, ShownTextChange::Any { cause: None })
+        output
     }
 
     /// Decides the meeting that came while the document was locked, if a connection is still caught up, now that who signs in
@@ -205,13 +202,10 @@ where
     /// the offline branch had started, `before` being the steps from before the meeting, or the other end lacked something,
     /// as what was written in the grace.
     fn meet(&mut self, first: &FirstHaves, before: &VersionVector, now: HostNow, output: &mut HostOutput) {
-        let Some((sessions, mut parts)) = self.parts() else {
-            return;
-        };
-        if !sessions.end_live(&mut parts, output, now) {
-            return;
-        }
-        let Some(mut place) = self.place().cloned() else {
+        let ended = self
+            .parts()
+            .is_some_and(|(sessions, mut parts)| sessions.end_live(&mut parts, output, now));
+        let Some(mut place) = self.place().cloned().filter(|_| ended) else {
             return;
         };
         if let Some(ApartBranch::FromMain { after, .. }) = place.apart.take() {

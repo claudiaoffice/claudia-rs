@@ -207,11 +207,7 @@ mod tests {
             dropped_key_slots: std::collections::BTreeSet::new(),
         };
         let sign_ins = SignIns::default();
-        let typed = |name, password| {
-            sign_ins
-                .recognised(name, password)
-                .unwrap_or_else(|error| panic!("{error}"))
-        };
+        let typed = |name, password| sign_ins.recognised(name, password).unwrap();
         let holder = SlotHolder {
             user: AuthorId(7),
             first_people_record: PeopleRecordId([1; 32]),
