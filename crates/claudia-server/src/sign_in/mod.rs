@@ -124,22 +124,22 @@ where
             return Err(Error::MadeByOlderVersion);
         }
         let (typed_name, typed_password) = (name.to_owned(), password.to_owned());
-        let (people, tried) = blocking(move || {
+        let (holder, slot) = blocking(move || {
             let slots: Vec<&[u8]> = people.key_slots.iter().map(|slot| slot.bytes.as_slice()).collect();
             let tried = open_key_slot(&slots, salt_of(id), &typed_name, &typed_password);
-            (people, tried)
+            let KeySlotTry::Opened { slot, content, .. } = tried.map_err(Error::Cryptography)? else {
+                return Err(Error::WrongNameOrPassword);
+            };
+            let holder = holder_of(&content, &people).ok_or(Error::WrongNameOrPassword)?;
+            Ok((holder, people.key_slots[slot].hash))
         })
-        .await;
-        let KeySlotTry::Opened { slot, content, .. } = tried.map_err(Error::Cryptography)? else {
-            return Err(Error::WrongNameOrPassword);
-        };
-        let holder = holder_of(&content, &people).ok_or(Error::WrongNameOrPassword)?;
+        .await?;
         let window = self.attach(id, holder, true).await?;
         self.sign_ins.remember(
             id,
             SignedIn {
                 holder,
-                slot: people.key_slots[slot].hash,
+                slot,
                 recognised,
             },
         );

@@ -587,6 +587,7 @@ mod tests {
             from_the_start: false,
             document: Some(id),
             unreadable: false,
+            older: false,
         };
         let followed = |identity, before: &[&PathBuf]| {
             let known = Here {

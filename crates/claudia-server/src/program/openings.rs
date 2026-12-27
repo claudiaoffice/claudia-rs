@@ -50,6 +50,10 @@ pub(super) struct Openings {
 struct OpeningsFile {
     #[serde(default)]
     openings: Vec<OpeningFile>,
+    /// What the list was before a document had users (D3206): passed over, as nobody can sign in to such a document, which is
+    /// for the document host to say.
+    #[serde(default, rename = "not_closed_cleanly", skip_serializing)]
+    _of_an_older_version: Vec<String>,
 }
 
 /// One opening in the file.
@@ -203,7 +207,11 @@ impl Openings {
                 state: made.state,
             })
             .collect();
-        versioned::write(&self.path, &OpeningsFile { openings })?;
+        let file = OpeningsFile {
+            openings,
+            _of_an_older_version: Vec::new(),
+        };
+        versioned::write(&self.path, &file)?;
         self.list = list;
         Ok(())
     }

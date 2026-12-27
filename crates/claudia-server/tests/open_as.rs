@@ -129,10 +129,15 @@ async fn the_people_of_another_document_are_not_this_ones() {
     documents.stop().await;
 }
 
+/// Its file may already be of today's format: that version kept a list of openings beside it as this one keeps none.
 #[tokio::test]
 async fn a_document_without_people_is_said_to_be_an_older_versions() {
     let scratch = Scratch::new("open-as-older");
     anas_thesis(&scratch, |_| {});
+    let folder = scratch.path().join("documents").join(THESIS.to_string());
+    std::fs::create_dir_all(&folder).unwrap();
+    let list = "format = 1\nnot_closed_cleanly = [\"0000000000000009\"]\n";
+    std::fs::write(folder.join("openings.toml"), list).unwrap();
     let documents = started(&scratch);
     let refused = signed_in::window(&documents, THESIS).await;
     assert!(matches!(refused, Err(Error::MadeByOlderVersion)), "{refused:?}");

@@ -2,7 +2,7 @@
 //! records make. What the records say and which of them count is the kernel's (`claudia_core::people`), which knows no
 //! cryptography.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
 use claudia_core::replication::AuthorId;
@@ -49,15 +49,49 @@ pub fn id_of(bytes: &[u8]) -> PeopleRecordId {
     PeopleRecordId(sha256(bytes))
 }
 
-/// The people the records `kept` make of the document whose first record is `first`; `None` when that one is not here. A
-/// record that is not signed as it should be is passed over, as any device could have added it.
+/// The people records of a document that were checked: each once, as checking a signature takes long and a connected device
+/// can send thousands.
+#[derive(Debug, Default)]
+pub struct CheckedRecords {
+    records: BTreeMap<PeopleRecordId, PeopleRecord>,
+    /// Those that are not signed as they should be: passed over, as any device could have added them.
+    passed_over: BTreeSet<PeopleRecordId>,
+}
+
+impl CheckedRecords {
+    /// Checks those of `kept` that were not checked before, and returns how many these were.
+    pub fn take_in(&mut self, kept: &[SealedPeopleRecord]) -> usize {
+        let before = self.records.len() + self.passed_over.len();
+        for sealed in kept {
+            if self.records.contains_key(&sealed.id) || self.passed_over.contains(&sealed.id) {
+                continue;
+            }
+            match read(&sealed.bytes) {
+                Some(record) => {
+                    self.records.insert(sealed.id, record);
+                }
+                None => {
+                    self.passed_over.insert(sealed.id);
+                }
+            }
+        }
+        self.records.len() + self.passed_over.len() - before
+    }
+
+    /// The people they make of the document whose first record is `first`; `None` when that one is not among them.
+    #[must_use]
+    pub fn people(&self, first: PeopleRecordId) -> Option<People> {
+        People::of(first, &self.records)
+    }
+}
+
+/// The people the records `kept` make of the document whose first record is `first`; `None` when that one is not here. As slow
+/// as checking each of them.
 #[must_use]
 pub fn people_of(first: PeopleRecordId, kept: &[SealedPeopleRecord]) -> Option<People> {
-    let records: BTreeMap<_, _> = kept
-        .iter()
-        .filter_map(|record| Some((record.id, read(&record.bytes)?)))
-        .collect();
-    People::of(first, &records)
+    let mut checked = CheckedRecords::default();
+    checked.take_in(kept);
+    checked.people(first)
 }
 
 /// The public halves of a user's two pairs, as records name them.
@@ -121,6 +155,22 @@ mod tests {
         }
         assert_eq!(read(&record.bytes[..SIGNATURE]), None);
         assert_eq!(read(&[]), None);
+    }
+
+    /// A connected device can send thousands, one at a time: each is checked as it comes, never again with the next.
+    #[test]
+    fn a_record_is_checked_once() {
+        let ana = SigningKeyPair::draw().unwrap();
+        let record = founding(&ana, &ana);
+        let bad = SealedPeopleRecord {
+            id: PeopleRecordId([7; 32]),
+            bytes: Vec::new(),
+        };
+        let mut checked = CheckedRecords::default();
+        assert_eq!(checked.take_in(&[record.clone(), bad.clone()]), 2);
+        assert_eq!(checked.take_in(&[record.clone(), bad]), 0);
+        assert!(checked.people(record.id).is_some());
+        assert_eq!(checked.people(PeopleRecordId([7; 32])), None);
     }
 
     #[test]

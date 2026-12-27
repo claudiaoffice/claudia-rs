@@ -120,20 +120,29 @@ impl<'a> Known<'a> {
         records: &'a BTreeMap<PeopleRecordId, PeopleRecord>,
     ) -> Self {
         let mut known = BTreeMap::from([(first, founding)]);
-        loop {
-            let builds_on_known = |record: &PeopleRecord| {
-                !record.knew.is_empty() && record.knew.iter().all(|knew| known.contains_key(knew))
-            };
-            let ready: Vec<_> = records
-                .iter()
-                .filter(|(id, record)| !known.contains_key(id) && builds_on_known(record))
-                .map(|(&id, record)| (id, record))
-                .collect();
-            if ready.is_empty() {
-                return Self { records: known };
+        // Each record is looked at once for each it builds on, so that a long chain of them holds nothing up.
+        let mut builds_on: BTreeMap<PeopleRecordId, Vec<PeopleRecordId>> = BTreeMap::new();
+        let mut lacks: BTreeMap<PeopleRecordId, usize> = BTreeMap::new();
+        for (&id, record) in records.iter().filter(|(id, _)| **id != first) {
+            lacks.insert(id, record.knew.len());
+            for &knew in &record.knew {
+                builds_on.entry(knew).or_default().push(id);
             }
-            known.extend(ready);
         }
+        let mut next = vec![first];
+        while let Some(found) = next.pop() {
+            for id in builds_on.remove(&found).unwrap_or_default() {
+                let Some(lacking) = lacks.get_mut(&id) else { continue };
+                *lacking -= 1;
+                if *lacking == 0
+                    && let Some(record) = records.get(&id)
+                {
+                    known.insert(id, record);
+                    next.push(id);
+                }
+            }
+        }
+        Self { records: known }
     }
 
     /// The owner's key slot, by a record signed with `owner`: of several that name one, the one with the lowest id.

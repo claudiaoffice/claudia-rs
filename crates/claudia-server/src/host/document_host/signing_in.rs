@@ -7,10 +7,10 @@ use claudia_core::storage::{PeopleRecordId, Store};
 
 use super::sessions::{LiveText, Sessions};
 use super::{DocumentHost, HostNow, HostOutput, HostParts, ShownTextChange, creating};
+use crate::Error;
 use crate::error::UserName;
 use crate::host::PeopleBytes;
 use crate::program::AuthorPlace;
-use crate::{Error, people_records};
 
 /// Somebody whose name and password opened a key slot: who they are, by what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,10 +113,11 @@ where
     }
 
     /// The people the records here make, when `first` is the document's first one; `None` when it is not here.
-    pub(super) fn people_since(&self, first: PeopleRecordId) -> Result<Option<People>, Error> {
+    pub(super) fn people_since(&mut self, first: PeopleRecordId) -> Result<Option<People>, Error> {
         let kept = self.replica.store().people();
         let kept = kept.map_err(|error| Error::Document(Box::new(error)))?;
-        Ok(people_records::people_of(first, &kept.records))
+        self.checked_records.take_in(&kept.records);
+        Ok(self.checked_records.people(first))
     }
 
     /// Whether who `people` say founded the document made its creating step. Anybody could add another first record, and a slot

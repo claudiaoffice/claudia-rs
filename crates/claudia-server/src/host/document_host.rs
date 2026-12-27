@@ -11,6 +11,7 @@ use claudia_document_file::{FileAt, FileState};
 
 use super::{Attached, MainFingerprint, RequestToken, WindowGone, WindowId};
 use crate::Error;
+use crate::people_records::CheckedRecords;
 use crate::program::{DocumentFolder, Met, Settings};
 
 mod history_lines;
@@ -83,6 +84,8 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// Who signed in, and what is theirs; `None` while the document is locked (D3188).
     signed_in: Option<signing_in::SignedIn>,
+    /// The people records of the document as they were checked, each once.
+    checked_records: CheckedRecords,
     /// How many words on each side of the caret a lock session holds, by the settings.
     radius: usize,
     /// Where each window is, and what each is shown of the others (D3107).
@@ -151,6 +154,7 @@ where
             next_window: 0,
             write_failed: false,
             signed_in: None,
+            checked_records: CheckedRecords::default(),
             radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
             presences: Presences::default(),
             shown: WindowsShown::default(),

@@ -191,3 +191,30 @@ proptest! {
         }
     }
 }
+
+/// Any connected device can add records that build on one another, as many as a device keeps (D3205): they are worked
+/// through once each, not once for each of them.
+#[test]
+fn a_long_chain_of_records_holds_nothing_up() {
+    let long = |number: u32| {
+        let mut id = [0; 32];
+        id[..4].copy_from_slice(&number.to_be_bytes());
+        PeopleRecordId(id)
+    };
+    let mut records = Records::of_anas_document();
+    let link = |knew| PeopleRecord {
+        signer: keys("stranger").signing,
+        knew: [knew].into(),
+        change: slot_made(9),
+    };
+    records.0.insert(long(20_000), link(id(1)));
+    // Each under a lower id than the one it builds on, so that no pass through them in order finds two at once.
+    for number in (1..20_000).rev() {
+        records.0.insert(long(number), link(long(number + 1)));
+    }
+    // Ana's own record at the end of it still counts.
+    records.0.remove(&id(2));
+    records.add(3, "Ana", &[1], slot_made(3));
+    records.0.get_mut(&id(3)).unwrap().knew = [long(1)].into();
+    assert_eq!(records.anas_slot(), Some(slot(3)));
+}
