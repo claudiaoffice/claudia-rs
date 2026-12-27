@@ -169,7 +169,10 @@ async fn a_stranger_whose_offer_waits_stays_and_goes_once_it_is_declined() {
         accepted: false,
     };
     assert_eq!(other.hears().await, Message::OfferAnswer(answer));
-    other.stays(8).await;
+    // It may offer another document meanwhile.
+    other.stays(4).await;
+    assert!(!other.ended.is_finished());
+    other.stays(4).await;
     assert_eq!(other.hears().await, Message::Closing(ClosingReason::NoPlace));
 }
 

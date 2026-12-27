@@ -109,7 +109,8 @@ where
 {
     async fn run<R: AsyncRead + Unpin>(mut self, mut incoming: Incoming<R>, mut in_hello: Option<InHello>) -> Ended {
         let mut opened = self.this.documents.starts();
-        let mut look_at = Instant::now() + LOOK_EVERY;
+        let next_look = || Instant::now() + LOOK_EVERY;
+        let mut look_at = next_look();
         // When a connection that nothing holds is closed.
         let mut idle_until = Instant::now() + HELLO_WITHIN;
         loop {
@@ -130,7 +131,7 @@ where
                 received = incoming.next_within(limit) => received.and_then(|received| self.take(received)),
                 _ = opened.changed() => self.look_at_documents().await,
                 () = sleep_until(look_at) => {
-                    look_at = Instant::now() + LOOK_EVERY;
+                    look_at = next_look();
                     self.look_at_documents().await
                 }
             };

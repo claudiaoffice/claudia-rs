@@ -474,3 +474,25 @@ async fn only_offers_that_ended_long_ago_are_forgotten() {
         "what comes, what is asked, and the newest that ended"
     );
 }
+
+/// Two devices go away one after the other: what each was asked is given up ten seconds after it went, not both at once.
+#[tokio::test(start_paused = true)]
+async fn each_device_has_its_own_ten_seconds() {
+    let ben = Side::new("Ben's laptop", 2);
+    let places = Arc::clone(&ben.places);
+    let clock = tokio::spawn(async move { places.give_up_after_a_break().await });
+    let links = [1, 2].map(|number| {
+        let link = strangers::stranger(&ben, number, [10, 0, 0, number + 10]);
+        link.came(strangers::offer(number)).unwrap();
+        link
+    });
+    for link in links {
+        drop(link);
+        tokio::time::sleep(Duration::from_secs(6)).await;
+    }
+    let state = |number: u8, state| (format!("Offer {number}"), state);
+    assert_eq!(ben.received(), [state(1, "withdrawn"), state(2, "asked")]);
+    tokio::time::sleep(Duration::from_millis(4_010)).await;
+    assert_eq!(ben.received(), [state(1, "withdrawn"), state(2, "withdrawn")]);
+    clock.abort();
+}

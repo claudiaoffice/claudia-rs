@@ -79,6 +79,16 @@ owner. The list of other places, renaming, Connect, removing, and a different de
   before.
 - Not tried with a screen reader.
 
+## Mutants that survive
+
+`cargo mutants` on the changed files leaves these; those that `.cargo/mutants.toml` names have their reason there:
+
+- `way_out`, `first_of_its_own`, `computers_name`: what the computer's network and its owner give, which no test can know.
+- `close_to_others`: it sets the rights again that are set already.
+- `of_hex`: the bits it joins never overlap.
+- `PlaceConnection::run`: the first look at the documents comes at once instead of after a while.
+- `WorkingFolder::look`: whether the log says that a document has two files (see `e18-13-put-in-folder.md`).
+
 ## New dependencies
 
 - `if-addrs` 0.16 (MIT or BSD-3-Clause): the computer's addresses, on a network that leads nowhere else. The standard library can't list them.

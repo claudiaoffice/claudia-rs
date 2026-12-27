@@ -669,6 +669,20 @@ async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_fo
     ben.stop().await;
 }
 
+/// Its file is put into the folder, and no look has found it settled: fetching the document looks, and finds it here.
+#[tokio::test(start_paused = true)]
+async fn a_document_fetched_whose_file_just_settled_is_here() {
+    let scratch = Scratch::new("follow-fetched");
+    let (ana, id) = anas(&scratch, "Hello world").await;
+    let ben = started(&scratch.path().join("ben"));
+    std::fs::copy(thesis(&ana), thesis(&scratch.path().join("ben"))).unwrap();
+    assert_eq!(ben.fetch(id).await, FetchEnded::LookAgain, "it may be half a copy");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let fetched = tokio::time::timeout(Duration::from_secs(5), ben.fetch(id)).await;
+    assert_eq!(fetched.unwrap(), FetchEnded::Here);
+    ben.stop().await;
+}
+
 /// Without anyone asking for the list, a file that comes is noticed; and following ends with the program.
 #[tokio::test(start_paused = true)]
 async fn files_are_followed_by_themselves_until_the_program_stops() {
