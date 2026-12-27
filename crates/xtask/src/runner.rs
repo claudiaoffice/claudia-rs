@@ -8,6 +8,7 @@ use crate::coverage;
 use crate::decisions;
 use crate::gate::{COVERAGE_SUMMARY, HINTS_ARGS, HINTS_CONFIG, Outcome, Runner, Step};
 use crate::layering;
+use crate::mappings;
 use crate::npm_audit;
 
 /// Runs steps in the checkout at its root.
@@ -38,6 +39,7 @@ impl Runner for ProcessRunner {
             Step::CoverageFloors => coverage_floors(&self.root),
             Step::DecisionLog => decision_log(&self.root),
             Step::Layering => layering(&self.root),
+            Step::Mappings => mappings(&self.root),
             Step::NpmAudit => npm_audit(&self.root),
         }
     }
@@ -130,6 +132,13 @@ fn layering(root: &Path) -> Outcome {
             String::from_utf8_lossy(&output.stderr).trim()
         )),
         Err(error) => Outcome::Failed(format!("cannot start cargo: {error}")),
+    }
+}
+
+fn mappings(root: &Path) -> Outcome {
+    match mappings::breaches(root) {
+        Ok(breaches) => failed_if_any(&breaches),
+        Err(error) => Outcome::Failed(format!("cannot read the mapping crates: {error}")),
     }
 }
 
@@ -391,6 +400,29 @@ mod tests {
             panic!("a workspace cargo cannot read was not checked");
         };
         assert!(reason.starts_with("cargo metadata ended with"), "{reason}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn checks_the_mapping_crates_and_says_what_they_pass_over() {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert_eq!(ProcessRunner::new(checkout).run(&Step::Mappings), Outcome::Passed);
+        let root = scratch("mappings");
+        let sources = root.join("crates/claudia-composes-office/src");
+        fs::create_dir_all(&sources).unwrap();
+        fs::write(sources.join("a.rs"), "fn f() { let _ = a; }").unwrap();
+        let Outcome::Failed(reason) = ProcessRunner::new(&root).run(&Step::Mappings) else {
+            panic!("a value was thrown away");
+        };
+        assert!(
+            reason.contains("crates/claudia-composes-office/src/a.rs:1: "),
+            "{reason}"
+        );
+        fs::write(sources.join("a.rs"), [0xff]).unwrap();
+        let Outcome::Failed(reason) = ProcessRunner::new(&root).run(&Step::Mappings) else {
+            panic!("a file that cannot be read was not checked");
+        };
+        assert!(reason.starts_with("cannot read the mapping crates"), "{reason}");
         let _ = fs::remove_dir_all(root);
     }
 

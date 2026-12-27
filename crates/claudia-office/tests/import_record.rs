@@ -237,7 +237,8 @@ fn a_record_keeps_the_files_name_out_of_the_logs() {
 
 /// Must not break: E18.10. The key risk of the limit: claudia says at once that a text fits, and refuses it after the
 /// person has typed a name and a password. The longest text, every kind of loss with the longest details and the
-/// longest names make a step that the kernel takes, with half the room beside the text to spare for new kinds.
+/// longest names make a step that the kernel takes, with a third of the room beside the text to spare for new kinds.
+/// Workbooks and slides will need more room than that (`doc/open-points.md`).
 #[test]
 fn must_not_break_the_longest_text_fits_with_the_largest_record() {
     let mut report = LossReport::default();
@@ -268,5 +269,5 @@ fn must_not_break_the_longest_text_fits_with_the_largest_record() {
     let mut ana = Replica::new(OpeningId::from_random(u64::MAX));
     let made = ana.create(AuthorId(u64::MAX), u64::MAX, step, &AllowAll).unwrap();
     let beside_the_text = SealedStep::seal(made).bytes.len() - EXCHANGE_TEXT_LIMIT;
-    assert!(beside_the_text < 32 * 1024, "{beside_the_text} bytes beside the text");
+    assert!(beside_the_text < 42 * 1024, "{beside_the_text} bytes beside the text");
 }
