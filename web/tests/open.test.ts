@@ -46,6 +46,14 @@ function links(hello: Welcome, create: boolean) {
   return { made, factory: () => (made.push(connection(hello, create && made.length === 0)), made.at(-1)!) }
 }
 
+describe('what an older version of claudia made', () => {
+  it('is named as the device says it', async () => {
+    const answer = { app: 'composes', documents: [], made_by_older_version: ['Thesis', 7] }
+    const listing = await fetchDocsListing('http://d', (async () => new Response(JSON.stringify(answer))) as typeof fetch)
+    expect(listing).toMatchObject({ madeByOlderVersion: ['Thesis'] })
+  })
+})
+
 describe('openSession', () => {
   it('opens a presentation in a slide session', async () => {
     const { made, factory } = links(welcome('creates'), true)
@@ -149,12 +157,12 @@ describe('fetchDocsListing', () => {
       'http://example.test',
       fakeFetch(200, { app: 'creates', documents: [{ id: 'd1', app: 'creates', modified: '2026-11-09T00:00:00Z', online: 1 }] }),
     )
-    expect(listing).toEqual({ app: 'creates', apps: ['creates'], documents: [{ id: 'd1', app: 'creates', modified: '2026-11-09T00:00:00Z', online: 1 }] })
+    expect(listing).toEqual({ app: 'creates', apps: ['creates'], documents: [{ id: 'd1', app: 'creates', modified: '2026-11-09T00:00:00Z', online: 1 }], madeByOlderVersion: [] })
   })
 
   it('treats a missing app as blank, not a crash, same as appOfServer falls back for it', async () => {
     const listing = await fetchDocsListing('http://example.test', fakeFetch(200, { documents: [] }))
-    expect(listing).toEqual({ app: '', apps: [], documents: [] })
+    expect(listing).toEqual({ app: '', apps: [], documents: [], madeByOlderVersion: [] })
   })
 
   // UX-12: this used to be the one status this function's caller special-cased; every other answer, including a
@@ -359,6 +367,7 @@ describe('fetchDocsListing of a claudia device', () => {
       app: 'composes',
       apps: ['composes'],
       documents: [{ id: 'a-1', app: 'composes', name: 'Thesis', modified: '2026-12-23T04:26:40.000Z', online: 0 }],
+      madeByOlderVersion: [],
     })
   })
 

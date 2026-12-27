@@ -130,6 +130,8 @@ struct Seen {
     document: Option<DocumentId>,
     /// Whether it cannot be read: it is tried again at each look.
     unreadable: bool,
+    /// Whether that is because an older version of claudia made it.
+    older: bool,
 }
 
 impl FileNow {
@@ -349,7 +351,9 @@ impl WorkingFolder {
                 Err(_) if same.is_none() => tracing::warn!("a claudia file that cannot be read is passed over"),
                 _ => {}
             }
+            let older = matches!(step, Err(claudia_document_file::Error::OlderFormat { .. }));
             let file = Seen {
+                older,
                 stamp,
                 since: same.map_or_else(Instant::now, |file| file.since),
                 from_the_start: first || same.is_some_and(|file| file.from_the_start),
@@ -359,6 +363,15 @@ impl WorkingFolder {
             seen.insert(path, file);
         }
         Ok(seen)
+    }
+
+    /// What the files are called that an older version of claudia made, without the ending, in order: nobody can open them.
+    pub(crate) fn made_by_older_versions(&self) -> Vec<String> {
+        let files = self.files();
+        let older = files.seen.iter().filter(|(_, file)| file.older);
+        older
+            .filter_map(|(path, _)| Some(path.file_stem()?.to_string_lossy().into_owned()))
+            .collect()
     }
 
     /// The documents known to be here, in the order of their ids.

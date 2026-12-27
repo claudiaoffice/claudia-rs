@@ -461,6 +461,9 @@ export type ErrorCode =
   | 'command_error'
   | 'forbidden'
   | 'unauthorized'
+  | 'signed_in_as_another'
+  | 'weak_password'
+  | 'made_by_older_version'
   | 'not_found'
   | 'unavailable'
   | 'sealed'
@@ -2644,6 +2647,10 @@ export interface ProtocolError {
    * "you, in another window" by this alone, never by `held_by` being left out, as for `held` and `previews`.
    */
   own_window?: boolean | null
+  /**
+   * With `signed_in_as_another`: who has opened the document.
+   */
+  signed_in?: User | null
   /**
    * With `too_many_tries`: the whole seconds to wait.
    */

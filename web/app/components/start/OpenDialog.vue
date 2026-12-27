@@ -60,6 +60,8 @@ const imports = reactive(useFileImport({ origin, windowApp }))
 const several = reactive(useSeveralFiles({ origin, open: () => form.go('open') }))
 
 const documents = ref<Listed[]>([])
+/** What an older version of claudia made, which nobody can open: said to who types its name. */
+const madeByOlderVersion = ref<string[]>([])
 const listError = ref('')
 /** The first look at the server (its apps among it): Create waits for it, so that a person — or a script — quick
  * enough to press Create before the list is there is not asked for a kind on a server of one app. */
@@ -69,6 +71,7 @@ const signingIn = useDocumentForm({
   origin,
   windowApp,
   documents,
+  madeByOlderVersion,
   listed: () => listed,
   // The dialog inside a protocol 3 document stays on that document's server (Taiga #1048).
   onDevice: () => !props.modal || !!props.onDevice,
@@ -144,6 +147,7 @@ async function loadServer() {
   if ('error' in listing) listError.value = listing.error
   else {
     documents.value = listing.documents
+    madeByOlderVersion.value = listing.madeByOlderVersion
     // The address and the last visit name a document by its id: the field says what it is called.
     const named = listing.documents.find((d) => d.id === form.doc.trim())
     if (named) form.choose(named.id, named.app)
@@ -174,6 +178,7 @@ async function refreshList() {
   // Nor one that was changed here meanwhile, as by deleting a document or choosing another server: it is older than that.
   if ('error' in listing || origin.value !== from || documents.value !== before) return
   listError.value = ''
+  madeByOlderVersion.value = listing.madeByOlderVersion
   // Only a list that changed, so that nothing the person is about to press is drawn anew.
   if (JSON.stringify(listing.documents) !== JSON.stringify(documents.value)) documents.value = listing.documents
 }

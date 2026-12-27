@@ -213,6 +213,7 @@ export const BUILT_ACTIONS: ReadonlySet<string> = new Set([
   'file.new',
   'file.open',
   'file.close',
+  'file.manage.share',
   'edit.copy',
   'edit.cut',
   'edit.paste',

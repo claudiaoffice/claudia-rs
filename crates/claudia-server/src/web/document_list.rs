@@ -37,6 +37,8 @@ struct List {
     /// Every app it serves.
     apps: [&'static str; 1],
     documents: Vec<Listed>,
+    /// What the files are called that an older version of claudia made, which this one can't open.
+    made_by_older_version: Vec<String>,
 }
 
 /// A document of the list.
@@ -59,6 +61,7 @@ where
     // What a person just did in the working folder shows at once. When the folder cannot be read, or slowly, the list is
     // what is known.
     let _ = tokio::time::timeout(WITHIN, documents.look_again()).await;
+    let made_by_older_version = documents.data().working().made_by_older_versions();
     let documents = documents
         .overviews(WITHIN)
         .await
@@ -75,6 +78,7 @@ where
         app: APP,
         apps: [APP],
         documents,
+        made_by_older_version,
     };
     // Fails only for a map whose keys are not strings, which the list has none of.
     let body = serde_json::to_string(&list).unwrap_or_default();
