@@ -18,7 +18,7 @@ use crate::host::{
     MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, PresenceRequest,
     StepRefusal, WallClock, WindowRequest,
 };
-use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
+use crate::program::{DataFolder, DocumentFolder, DocumentId, LastHost, NotToOpen, random};
 
 mod creating;
 mod first_replica;
@@ -328,16 +328,16 @@ where
     /// host that ended, as after a panic, is started again. Names are in it: never log it (coding standards §6).
     pub async fn overviews(&self, within: Duration) -> Vec<(DocumentId, Option<DocumentOverview>)> {
         let deadline = tokio::time::Instant::now() + within;
+        let mut by_their_files = self.data.working().undecided();
         let ids: Vec<_> = {
             let documents = self.documents();
             let opened = documents.iter().filter(|(_, document)| document.host.is_some());
-            let decided = opened.filter(|(id, _)| !self.data.working().is_undecided(**id));
+            let decided = opened.filter(|(id, _)| !by_their_files.contains(id));
             decided.map(|(&id, _)| id).collect()
         };
         // Every document is asked before the first answer is waited for.
         let mut asked = Vec::with_capacity(ids.len());
         let mut changing = Vec::new();
-        let mut by_their_files = self.data.working().undecided();
         for id in ids {
             match self.ask_overview(id).await {
                 Ok(answered) => asked.push((id, answered)),
@@ -440,48 +440,36 @@ where
         if *self.stopping.borrow() {
             return Err(Error::Stopping);
         }
-        let started = documents.get(&id).and_then(|document| document.host.as_ref());
-        let mut changed = false;
-        if let Some(host) = started {
-            match host.state() {
+        let mut last = LastHost::SaidNothing;
+        let mut refusal = None;
+        if let Some(host) = documents.get(&id).and_then(|document| document.host.as_ref()) {
+            let state = host.state();
+            last = match state {
                 HostState::Running => return Ok((host.windows.clone(), host.state.clone())),
-                HostState::Ended => {}
-                HostState::FileChanged => changed = true,
-                // What could not be opened was another file.
-                HostState::OpenFailed(_) if self.has_another_file(id) => {}
-                refused => return Err(refused.refusal().unwrap_or(Error::DocumentHostEnded)),
-            }
+                HostState::StoreFailed => return Err(Error::StoreFailed),
+                HostState::Ended => LastHost::SaidNothing,
+                HostState::FileChanged => LastHost::FoundItChanged,
+                HostState::OpenFailed(_) => LastHost::CouldNotOpenIt,
+            };
+            refusal = state.refusal();
         }
-        if self.data.working().is_undecided(id) {
-            return Err(Error::SeveralFiles);
-        }
-        // Its file is there and does not count yet, while it is fetched: fetching it further would drop what is kept of it
-        // here, which fits its file, and a window that waited for it comes again.
         let fetched = documents.get(&id).is_some_and(|document| document.fetched);
-        if (fetched || matches!(not_here, NotHere::FirstReplica))
-            && !self.data.has_document(id)
-            && self.data.working().is_coming(id)
-        {
-            return Err(Error::FileChanging);
-        }
-        if let Some(file) = self.data.working().file_now(id) {
-            // Also while the whole working folder is away: opening it would fail, and be taken for a file that cannot be
-            // opened, though it comes back as it was.
-            // A document host can also find that its file changed before a look does: what is there then may be half a copy.
-            let may_be_opened = file.settled && file.is_there() && (!changed || file.is_as_seen());
-            if !may_be_opened {
+        // Before anything is made: opening the folder of an id with no document would make one.
+        let start = match (self.data.working().take_to_open(id, last), not_here) {
+            (Ok(()), _) => HostStart::Opening(HostOpening::Existing),
+            (Err(NotToOpen::NoOther), _) => return Err(refusal.unwrap_or(Error::DocumentHostEnded)),
+            (Err(NotToOpen::Several), _) => return Err(Error::SeveralFiles),
+            (Err(NotToOpen::Changing), _) => return Err(Error::FileChanging),
+            // Fetching one that comes would drop what is kept of it here, which fits its file; a window that waited for it
+            // comes again.
+            (Err(NotToOpen::Coming), _) if fetched || matches!(not_here, NotHere::FirstReplica) => {
                 return Err(Error::FileChanging);
             }
-            self.data.working().vouch(id, &file);
-        }
-        let opening = match (self.data.has_document(id), not_here) {
-            (true, _) => HostStart::Opening(HostOpening::Existing),
-            (false, NotHere::FirstReplica) => HostStart::FirstReplica,
-            (false, NotHere::Refuse) => return Err(Error::NoSuchDocument),
+            (Err(NotToOpen::NotHere), NotHere::FirstReplica) => HostStart::FirstReplica,
+            (Err(NotToOpen::Coming | NotToOpen::NotHere), _) => return Err(Error::NoSuchDocument),
         };
-        let fetched = matches!(opening, HostStart::FirstReplica);
-        documents.entry(id).or_default().fetched = fetched;
-        let host = self.start(&mut documents, id, opening);
+        documents.entry(id).or_default().fetched = matches!(start, HostStart::FirstReplica);
+        let host = self.start(&mut documents, id, start);
         Ok((host.windows.clone(), host.state.clone()))
     }
 
