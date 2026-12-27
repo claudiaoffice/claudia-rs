@@ -1,7 +1,7 @@
 # E18.10 · Word files and the text of a compose
 
 Slice D of `doc/notes/e18-10-build-plan.md` (Taiga #1233, #1236, #1237), over the package (`e18-10-package.md`), the exchange values
-(`e18-10-exchange.md`) and the Word library (`e18-10-word.md`). The decisions are D3252, with the whole table of losses, and D3253.
+(`e18-10-exchange.md`) and the Word library (`e18-10-word.md`). The decisions are D3252, with the whole table of losses, and D3253, both agreed by the owner on 2026-12-27.
 
 | Where | What |
 | --- | --- |
@@ -126,3 +126,11 @@ password, 1 nested too deep, 1 no Word file.
 The alternative was to search the text of the files, which cannot tell `..` in a pattern from a range.
 
 No code comes from the Python core.
+
+## Mutants
+
+`cargo mutants` on the slice's code: 372 mutants, 32 of which do not build. None survives: those that did have a test now, or showed code
+that did nothing and is gone. Five run into the time limit, loops that never end, which is how the tests notice them.
+
+A memory cap needs a `TMPDIR` on a disk and outside the repository. Where `/tmp` is in memory, what is built there counts against the
+cap, builds are killed, and `cargo mutants` calls such a mutant "unviable": look for `SIGKILL` in `mutants.out/log`.

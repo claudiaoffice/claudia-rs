@@ -123,7 +123,7 @@ fn notes_follow_the_text_in_the_order_it_refers_to_them() {
         paragraph(&(run("One") + &refer("footnote", 2) + &refer("endnote", 1))),
         paragraph(&(run("Two") + &refer("footnote", 1) + &refer("footnote", 2))),
         paragraph(&format!("<w:del>{}</w:del>", refer("footnote", 3))),
-        paragraph(&refer("footnote", 9)),
+        paragraph(&(refer("footnote", 9) + &refer("footnote", 4))),
     ]
     .concat();
     let footnotes = [
@@ -251,6 +251,28 @@ fn signs_read_as_what_they_show_or_as_something_missing() {
         .unwrap();
     assert_eq!((symbols.count().get(), symbols.effect()), (5, Changed));
     assert_eq!(symbols.details().collect::<Vec<_>>(), ["Webdings", "Wingdings"]);
+}
+
+#[test]
+fn a_symbol_is_a_sign_by_its_number_or_by_its_font() {
+    let symbol = |code: &str| format!("<w:r><w:sym w:font='Arial' w:char='{code}'/></w:r>");
+    let body = paragraph(&[symbol("0041"), symbol("F04A"), symbol("none")].concat());
+    assert_eq!(lines_of(&body), ["A\u{fffd}\u{fffd}"]);
+    assert_eq!(told_of(&body), [(Changed, LossKind::Symbol, 2)]);
+}
+
+#[test]
+fn a_text_box_in_something_unknown_follows_its_paragraph_too() {
+    let inside = format!("<w:txbxContent>{}</w:txbxContent>", paragraph(&run("box")));
+    let body = paragraph(&(run("a") + &format!("<x:y>{inside}</x:y>") + &run("b")));
+    assert_eq!(lines_of(&body), ["ab", "box"]);
+    assert_eq!(
+        told_of(&body),
+        [
+            (Changed, LossKind::TextBox, 1),
+            (Changed, LossKind::SomethingUnknown, 1)
+        ]
+    );
 }
 
 #[test]

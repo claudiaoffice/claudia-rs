@@ -53,11 +53,6 @@ fn keep_first<T: Ord>(examples: &mut BTreeSet<T>) {
 }
 
 impl TextDraft {
-    /// Begins a paragraph, or goes on in the one at hand.
-    pub(crate) fn begin_paragraph(&mut self) {
-        self.open.get_or_insert_default();
-    }
-
     /// Adds `words` to the paragraph at hand, and begins one if there is none.
     pub(crate) fn say(&mut self, words: &str) {
         let line = self.open.get_or_insert_default();

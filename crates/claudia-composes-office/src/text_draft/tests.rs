@@ -46,6 +46,13 @@ fn a_loss_tells_of_its_first_three_spots_and_details_and_counts_all() {
         into.end_paragraph().unwrap();
     }
     draft.append(other).unwrap();
+    for tally in draft.losses.values() {
+        assert_eq!(
+            (tally.spots.len(), tally.details.len()),
+            (3, 3),
+            "a file with millions fills no memory"
+        );
+    }
     let (_, report) = draft.finish().unwrap();
     let loss = report.losses().next().unwrap();
     assert_eq!(loss.count().get(), 5);

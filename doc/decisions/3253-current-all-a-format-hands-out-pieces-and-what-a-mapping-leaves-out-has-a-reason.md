@@ -1,7 +1,7 @@
 ---
 id: D3253
 title: "A format hands out pieces and never without its report, and what a mapping leaves out has a reason"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: the mapping of Word files (Taiga #1233)"
@@ -41,3 +41,5 @@ check cannot see such a field whose neighbours are forgotten, a value that a met
 silent about the other variants, or a pattern inside a macro other than `matches!`. The review looks for these. `syn` 3 reads the
 code; it was in the build already. Second opinion (Fable): agreed with the reader that is taken, asked for the writer to take
 pieces, and for the closed list of reasons.
+
+Agreed by the owner on 2026-12-27.

@@ -58,7 +58,7 @@ pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, Lo
                 text.lose_beside(LossKind::Comment, LossEffect::Gone, count);
             }
             WordPart::Header(part) | WordPart::Footer(part) => {
-                if shows_something(&part, &context.rules)? {
+                if shows_something(&part)? {
                     text.lose_beside(LossKind::HeaderOrFooter, LossEffect::Gone, 1);
                 }
             }
@@ -176,12 +176,10 @@ fn count_comments(part: &PartToRead<'_, Comments>, text: &mut TextDraft) -> Resu
 }
 
 /// Whether a person sees anything in a header or footer. Word writes empty ones too, which are no loss.
-fn shows_something(part: &PartToRead<'_, HeaderOrFooter>, rules: &StyleRules) -> Result<bool, ReadError> {
+fn shows_something(part: &PartToRead<'_, HeaderOrFooter>) -> Result<bool, ReadError> {
     let mut margin = part.read()?;
-    let mut context = FileContext {
-        rules: rules.clone(),
-        ..FileContext::default()
-    };
+    // Which words look special does not matter, so it needs no styles.
+    let mut context = FileContext::default();
     let mut text = WordText::new(margin.shown_words(), &mut context);
     while let Some(block) = margin.next_item()? {
         text.block(block)?;

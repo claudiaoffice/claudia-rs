@@ -152,9 +152,9 @@ fn must_not_break_the_deepest_file_fits_the_stack_of_a_thread() {
     ];
     for (begin, end, elements) in shapes {
         let file = nested(begin, end, (128 - 5) / elements);
-        let reader = std::thread::Builder::new().stack_size(2 << 20).spawn(move || {
-            crate::import(&file).map(|imported| lines(&imported).join(""))
-        });
+        let reader = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || crate::import(&file).map(|imported| lines(&imported).join("")));
         assert_eq!(reader.unwrap().join().unwrap().as_deref(), Ok("deep"), "{begin}");
     }
 }
