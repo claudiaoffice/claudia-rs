@@ -394,10 +394,9 @@ mod tests {
         assert!(stranger(nobody).await.is_err());
     }
 
-    fn assert_bad_signature(error: &io::Error) {
-        let why = error.get_ref().and_then(|error| error.downcast_ref::<rustls::Error>());
-        let expected = rustls::Error::InvalidCertificate(CertificateError::BadSignature);
-        assert_eq!(why, Some(&expected), "{error}");
+    fn assert_refused_for(error: &io::Error, why: CertificateError) {
+        let found = error.get_ref().and_then(|error| error.downcast_ref::<rustls::Error>());
+        assert_eq!(found, Some(&rustls::Error::InvalidCertificate(why)), "{error}");
     }
 
     /// The device `key` says it is `shown`: it shows that one's public key and signs with its own.
@@ -416,14 +415,59 @@ mod tests {
         let refused = stranger(|config| {
             config.client_auth_cert_resolver = Arc::new(AlwaysResolvesClientRawPublicKeys::new(as_ben.clone()));
         });
-        assert_bad_signature(&refused.await.unwrap_err());
+        assert_refused_for(&refused.await.unwrap_err(), CertificateError::BadSignature);
 
         let mut config = server_config(&mallory).unwrap();
         config.cert_resolver = Arc::new(AlwaysResolvesServerRawPublicKeys::new(as_ben));
         let (one, other) = duplex(64 * 1024);
         let listen = tokio::spawn(async move { TlsAcceptor::from(Arc::new(config)).accept(other).await.is_ok() });
-        assert_bad_signature(&dial_securely(one, &ana).await.unwrap_err());
+        assert_refused_for(
+            &dial_securely(one, &ana).await.unwrap_err(),
+            CertificateError::BadSignature,
+        );
         assert!(!listen.await.unwrap());
+    }
+
+    /// D3192: one set of methods, and nothing is negotiated, however well known the others are.
+    #[tokio::test]
+    async fn a_dialler_with_another_cipher_or_curve_is_refused() {
+        let ours = provider();
+        let other_cipher = CryptoProvider {
+            cipher_suites: vec![methods::cipher_suite::TLS13_AES_128_GCM_SHA256],
+            ..(*ours).clone()
+        };
+        let other_curve = CryptoProvider {
+            kx_groups: vec![methods::kx_group::X25519],
+            ..(*ours).clone()
+        };
+        for (methods, taken) in [((*ours).clone(), true), (other_cipher, false), (other_curve, false)] {
+            let key = certified(&DeviceKey::draw().unwrap()).unwrap();
+            let listened = stranger(|config| {
+                *config = ClientConfig::builder_with_provider(Arc::new(methods))
+                    .with_protocol_versions(&[&TLS13])
+                    .unwrap()
+                    .dangerous()
+                    .with_custom_certificate_verifier(Arc::new(HasTheKey(ours.clone())))
+                    .with_client_cert_resolver(Arc::new(AlwaysResolvesClientRawPublicKeys::new(key)));
+                config.alpn_protocols = vec![PROTOCOL.to_vec()];
+            });
+            assert_eq!(listened.await.is_ok(), taken);
+        }
+    }
+
+    /// Must not break: E18.9. The key risk of a device id: one key gives two ids, as its point can be written in the hybrid
+    /// form too, whose first byte is 6 or 7.
+    #[tokio::test]
+    async fn must_not_break_a_key_shown_in_another_form_is_refused() {
+        let ben = DeviceKey::draw().unwrap();
+        let mut hybrid = certified(&ben).unwrap().cert[0].to_vec();
+        hybrid[KEY_FORM.len()] = 6 + (hybrid[hybrid.len() - 1] & 1);
+        let mut shown = Arc::unwrap_or_clone(certified(&ben).unwrap());
+        shown.cert = vec![CertificateDer::from(hybrid)];
+        let refused = stranger(|config| {
+            config.client_auth_cert_resolver = Arc::new(AlwaysResolvesClientRawPublicKeys::new(Arc::new(shown)));
+        });
+        assert_refused_for(&refused.await.unwrap_err(), CertificateError::BadEncoding);
     }
 
     #[test]

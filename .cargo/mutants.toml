@@ -93,6 +93,10 @@ exclude_re = [
     # 1 s; neither shows on loopback without the wall clock in a test (coding standards §2). See
     # doc/implementation-notes/e18-9-listener-caps.md.
     "replace > with (==|<|>=) in refuse",
+    # Five bits joined one by one never overlap: `|` and `^` give the same value there.
+    "replace \\| with \\^ in RecoveryKey::to_text",
+    # Another empty list is still an empty list.
+    "root_hint_subjects -> &\\[DistinguishedName\\] with Vec::leak\\(Vec::new\\(\\)\\)",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

@@ -53,3 +53,8 @@ note. The hashes and derived keys of D3263 were worked out apart from the code, 
 
 - Whoever types a recovery key may leave the dashes out and use small letters.
 - `claudia` as the name in TLS stays the same in later versions; the versions of the protocol are told apart after it.
+
+## Mutants that survive
+
+None. `.cargo/mutants.toml` excludes two that no test can tell apart, each with its reason: `|` and `^` for bits that never overlap, and
+an empty list in place of an empty list.
