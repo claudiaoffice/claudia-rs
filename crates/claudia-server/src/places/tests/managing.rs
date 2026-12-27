@@ -230,7 +230,7 @@ async fn a_document_is_dialled_where_the_place_is() {
     ana.places.change(|state| {
         state
             .known
-            .change(ben.id(), |place| place.address = Some(address("bens-laptop")))
+            .change(ben.id(), |place| place.address = Some(address("bens-laptop")));
     });
     assert_eq!(dialled().await, Some(address("bens-laptop")));
     drop(joined);
