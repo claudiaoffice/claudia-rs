@@ -122,6 +122,24 @@ Pages:
   when it can't be reached or a different device answers, and one's own place without a network.
 - **Components**: the button, the app icons, the line icons and the wordmark that the mocks use.
 
+### Encrypted documents: sealed.penpot
+
+`sealed.penpot` holds what a person sees of encrypted documents (E18.9, Taiga story 994), made of the same tokens and text
+styles as `claudia.penpot`. The mocks are drawn in `doc/notes/mockups/e18-9/mocks.mjs`; the file is built from them, from
+`generator/`, by `CHROME_PATH=<a Chromium> node build-sealed.mjs out/sealed.penpot`, after `npm ci` there and in `web/`; it
+needs no running web app. This file is not hand-corrected yet, so it can simply be built again.
+
+Pages:
+
+- **Mock 1 · The recovery key**: shown once, Share once files are encrypted, making a new one.
+- **Mock 2 · Unlock once, and Lock**: the menu, the front page unlocked and locked, someone else has unlocked it, a document
+  from before.
+- **Mock 3 · Changing and forgetting a password**: changing it, with and without the owner online, the recovery key, a new
+  code, another device still open with the old password, changed twice.
+- **Mock 4 · Changing what Ben may do, and removing him**: Share, the two questions, and what Ben sees.
+- **Mock 5 · Only the current text**: reading along, nobody there to send the text, no text yet, a wrong text.
+- **Components**: the button, the app icons, the line icons and the wordmark that the mocks use.
+
 ### Import and export: import-export.penpot
 
 `import-export.penpot` holds what claudia says when something does not come along on import or export (E18.10, Taiga

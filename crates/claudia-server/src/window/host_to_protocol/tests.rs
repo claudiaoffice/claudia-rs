@@ -412,13 +412,22 @@ fn another_devices_window_preview_and_held_words_are_named_apart_from_the_device
             id: 0x8000_0001,
             name: None,
         }),
-        ..place.clone()
+        caret: Some(TextAnchor::Start),
+        selection: None,
     };
     let people = people_event(&[place, unnamed], "Ana");
     assert_eq!(people.items[0].id, "2147483648", "the number the device names it by");
     assert_eq!(people.items[0].user, Some(User("Ben".to_owned())));
     assert!(!people.items[0].own_window);
     assert_eq!(people.items[1].user, None, "another device, not named");
+    let after = people
+        .items
+        .iter()
+        .map(|item| item.caret.as_ref().map(|caret| caret.after.is_some()));
+    assert!(
+        after.eq([Some(true), Some(false)]),
+        "at the start of the text it is after nothing"
+    );
     let preview = TypingPreview {
         id: PreviewId::Claim(dot(9)),
         typist: Typist::OtherDevice(Some("Ben".to_owned())),

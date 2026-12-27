@@ -155,6 +155,7 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     let anas = ana.types("a", 4);
     let bens = ben.types("b", 3);
     let a = Device::start("a", &[anas.clone(), bens.clone()].concat(), &[]).await;
+    let _window = a.window().await;
     let mut rejoining = Scripted::dial(a.address(), DOCUMENT).await;
     assert!(rejoining.hears_hello_for(DOCUMENT).await);
     rejoining.people_have().await;
@@ -166,7 +167,7 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
             locks: VersionVector::default(),
         }))
         .await;
-    // The device's author's presence goes before catch-up (D3162).
+    // The presence of who is signed in goes before catch-up (D3162).
     assert!(matches!(rejoining.message().await, Message::Presence { .. }));
     let Message::Steps(lacked) = rejoining.message().await else {
         panic!("the steps it lacks");
@@ -182,8 +183,10 @@ async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
         opening: claudia_core::replication::OpeningId::from_random(2),
         counter: 1,
     });
-    let mut stranger = Scripted::dial(a.address(), elsewhere).await;
-    assert_eq!(stranger.message().await, Message::Closing(ClosingReason::NotHere));
+    // A place, once its own document was accepted.
+    drop(Scripted::dial(a.address(), DOCUMENT).await);
+    let mut place = Scripted::dial_as_known(a.address(), elsewhere).await;
+    assert_eq!(place.message().await, Message::Closing(ClosingReason::NotHere));
 }
 
 /// Must not break: E18.9. The key risk of diallers for documents opened while the program runs: a document created on

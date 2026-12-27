@@ -4,6 +4,9 @@
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
+use crate::hash::hmac_sha256;
+use crate::{Error, Secret, random};
+
 /// `name` as names are compared: without the space around it, in the Unicode form NFC, and without regard to case. Two
 /// names are one person's in a document exactly when this gives the same for both.
 ///
@@ -25,6 +28,32 @@ pub(crate) fn joined(name: &str, secret: &str) -> Zeroizing<Vec<u8>> {
     joined.extend_from_slice(name.as_bytes());
     joined.extend_from_slice(secret.as_bytes());
     joined
+}
+
+/// What recognises a name and a password that opened a slot before, without Argon2id's wait: under a key drawn for one run of
+/// the program and kept only in memory, so that what is remembered of a password is of use to nobody.
+#[derive(Debug)]
+pub struct Recogniser(Secret);
+
+/// What a [`Recogniser`] remembers of a name and a password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Recognised([u8; 32]);
+
+impl Recogniser {
+    /// A new one, that recognises nothing another remembered.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn draw() -> Result<Self, Error> {
+        Ok(Self(Secret::new(random::bytes()?)))
+    }
+
+    /// What it remembers of `name` and `secret`: the same however they are typed (D3192).
+    #[must_use]
+    pub fn of(&self, name: &str, secret: &str) -> Recognised {
+        Recognised(hmac_sha256(self.0.bytes(), &joined(name, secret)))
+    }
 }
 
 #[cfg(test)]
@@ -56,6 +85,17 @@ mod tests {
         assert_ne!(joined("Ana", "secret "), joined("Ana", "secret"));
         assert_ne!(joined("ab", "c"), joined("a", "bc"));
         assert_eq!(*joined("A", "b"), [0, 0, 0, 0, 0, 0, 0, 1, b'a', b'b']);
+    }
+
+    #[test]
+    fn a_name_and_a_password_are_recognised_as_they_opened_the_slot_and_only_in_one_run() {
+        let run = Recogniser::draw().unwrap();
+        let ana = run.of("Ana", "Thesis-2027");
+        assert_eq!(run.of(" ana", "Thesis-2027"), ana);
+        assert_ne!(run.of("Ana", "thesis-2027"), ana);
+        assert_ne!(run.of("Ben", "Thesis-2027"), ana);
+        assert_ne!(Recogniser::draw().unwrap().of("Ana", "Thesis-2027"), ana);
+        assert!(!format!("{run:?}").contains(&format!("{:?}", run.0.bytes())));
     }
 
     proptest! {

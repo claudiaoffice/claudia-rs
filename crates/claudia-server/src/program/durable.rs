@@ -11,11 +11,33 @@ use crate::error::io_error;
 
 /// Writes `bytes` to `path` atomically and durably, making its folder if it is missing.
 pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    write_with(File::options().write(true).create(true).truncate(true), path, bytes)
+}
+
+/// As [`write`], the file readable by its owner only, as one that holds a key: from the moment it is made. On Windows it
+/// is as the folder it is in, and a person's own folders are closed to others there.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    // One left by a crash keeps the rights it was made with. If it can't be removed, making it anew fails.
+    let _ = std::fs::remove_file(temporary(path));
+    write_with(only_the_owners().create_new(true), path, bytes)
+}
+
+/// How a file is made that its owner alone may read and write.
+fn only_the_owners() -> std::fs::OpenOptions {
+    let mut options = File::options();
+    options.write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
+/// Writes `bytes` to `path` atomically and durably, its temporary file opened with `options`.
+fn write_with(options: &std::fs::OpenOptions, path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let path = &std::path::absolute(path).map_err(io_error(path))?;
     let folder = path.parent().unwrap_or(path);
     make_folder(folder)?;
     let temporary = temporary(path);
-    let mut file = File::create(&temporary).map_err(io_error(&temporary))?;
+    let mut file = options.open(&temporary).map_err(io_error(&temporary))?;
     file.write_all(bytes).map_err(io_error(&temporary))?;
     file.sync_all().map_err(io_error(&temporary))?;
     drop(file);

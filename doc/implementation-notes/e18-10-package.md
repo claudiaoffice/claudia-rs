@@ -68,5 +68,8 @@ None outside this crate. The review of it found five, all fixed with a test.
 
 ## Mutants
 
-`cargo mutants` on the crate: 405 mutants, 74 of which do not build. None survives. Nine run into the time limit: they read or
-write without end, which is how the tests notice them.
+`cargo mutants` on the crate: 405 mutants, 74 of which do not build. None survives. Nine never end, which is how the tests
+notice them. Six of these also take memory without end; they killed the CI runner, so `.cargo/mutants.toml` leaves them out.
+To try them, cap the memory of the whole run:
+
+`systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 -p OOMPolicy=continue cargo mutants -j 1 …`

@@ -18,7 +18,7 @@ pub use people::{KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedP
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 
-use crate::replication::{Dot, VersionVector};
+use crate::replication::{AuthorId, Dot, VersionVector};
 
 /// Where a replica keeps its document. A step is appended before anyone is told of it: when `append` returns, the
 /// step is durable. Steps come back in the order they were appended, which is an order in which each step follows its
@@ -127,6 +127,14 @@ pub trait Store {
     ///
     /// When the store could not be read.
     fn people(&self) -> Result<KeptPeople, Self::Error>;
+
+    /// From now on the saved session is that of `author`: each author who signs in on a device has one of their own, so that
+    /// what one left unfinished never becomes another's (D3188). The other authors' stay as they are.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Self::Error>;
 
     /// Keeps `sealed`, the device's lock session sealed, in place of the one kept before (D3028).
     ///

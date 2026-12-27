@@ -12,6 +12,7 @@ import { pictureOf, useObjectClipboard } from '~/lib/object-clipboard'
 import { NEW_OBJECT_WRAP, wrapAnnouncement, wrapLabel, wrapOf } from '~/lib/wrap'
 import { toMarkdown } from '~/lib/markdown'
 import { textStyleHost } from '~/lib/text-style-host'
+import type { LeaveOptions } from '~/lib/open'
 import type { ComposesWindowSession } from '~/lib/window-session'
 import { looksOf, type ContentsHost } from '~/lib/contents'
 import { usePageNumbers } from '~/lib/print/page-numbers'
@@ -54,7 +55,7 @@ import { printAssets } from '~/lib/print/assets'
 import GlossPopover from '~/components/text/GlossPopover.vue'
 
 const props = defineProps<{ session: ComposesWindowSession }>()
-const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
+const emit = defineEmits<{ leave: [opts?: LeaveOptions] }>()
 
 const session = props.session
 const state = session.state

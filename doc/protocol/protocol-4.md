@@ -469,6 +469,9 @@ type Welcome = {
 }
 ```
 
+A hello's `user` and `password` open the document for that user, and nobody else (D3206): `unauthorized` says that they are
+not right, never which of them, and the window closes with 4401. A hello that creates makes `user` the owner.
+
 An answer that failed carries an error (D3005): the codes of protocol 3 stay, but `stale` (D3012), and
 `not_in_this_build` is new (D3128), for a method of the table above that this build of the core does not serve yet.
 The error is open: a client reads the fields it knows and passes over the rest.
@@ -479,11 +482,15 @@ type ErrorCode =
   | 'not_found'                      // also a character not here, such as a provisional id the core cannot resolve (D3120)
   | 'unavailable' | 'sealed' | 'locked' | 'conflict' | 'too_many_tries' | 'too_many' | 'internal' | 'busy'
   | 'unsupported_protocol' | 'not_saved' | 'restarted' | 'held'
+  | 'signed_in_as_another'           // somebody else opened the document on this device since the core started (D3206)
+  | 'weak_password'                  // to a hello that creates
+  | 'made_by_older_version'
 type ProtocolError = {
   code: ErrorCode; message: string
   held_by?: User                     // with locked: who holds it, the author's name for their own other window;
                                      // left out where the holder cannot be named here (D3177)
   own_window?: boolean               // with locked: the device's author holds it in another window (D3177)
+  signed_in?: User                   // with signed_in_as_another: who
   retry_after?: number               // with too_many_tries: whole seconds
 }
 ```

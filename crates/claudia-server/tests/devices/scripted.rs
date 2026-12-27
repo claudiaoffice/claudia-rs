@@ -8,14 +8,54 @@
 )]
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use claudia_server::connection::wire::{
-    ConnectionEnd, DeviceId, DocumentNaming, FrameReader, Hello, Message, Received, encode, preamble,
+    ConnectionEnd, DeviceHello, DeviceId, DocumentNaming, FrameReader, Hello, Message, Offer, OfferAnswer, OfferId,
+    OfferedApp, OfferedDocument, Received, encode, preamble,
 };
 use claudia_server::host::PeopleHave;
+use claudia_server::places::Places;
 use claudia_server::program::DocumentId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::task::JoinSet;
+
+/// The id a scripted device says.
+const SCRIPTED: DeviceId = DeviceId([5; 32]);
+
+/// The offer a scripted device makes.
+const OFFER: OfferId = OfferId([6; 16]);
+
+/// Accepts every offer the device of `places` is made, as a person who trusts everybody, until the set returned is dropped.
+pub(crate) fn accepting_everything(places: &Arc<Places>) -> JoinSet<()> {
+    let places = Arc::clone(places);
+    let mut accepting = JoinSet::new();
+    accepting.spawn(async move {
+        let mut shown = places.shown();
+        loop {
+            let asked: Vec<String> = {
+                let shown = shown.borrow_and_update();
+                let asked = shown.received.iter().filter(|received| received.state == "asked");
+                asked.map(|received| received.offer.clone()).collect()
+            };
+            for offer in asked {
+                // It may have been taken back meanwhile.
+                let _ = places.answer(offer_of(&offer), true);
+            }
+            if shown.changed().await.is_err() {
+                return;
+            }
+        }
+    });
+    accepting
+}
+
+/// The offer whose number is `digits`, in hexadecimal.
+fn offer_of(digits: &str) -> OfferId {
+    let byte = |at: usize| u8::from_str_radix(&digits[at..at + 2], 16).unwrap();
+    OfferId(std::array::from_fn(|index| byte(index * 2)))
+}
 
 /// The random bytes a scripted end sends.
 const RANDOM: [u8; 32] = [7; 32];
@@ -25,7 +65,7 @@ pub(crate) struct Scripted {
     pub(crate) stream: TcpStream,
     frames: FrameReader,
     /// How it names documents on this connection.
-    naming: DocumentNaming,
+    pub(crate) naming: DocumentNaming,
 }
 
 impl Scripted {
@@ -46,18 +86,57 @@ impl Scripted {
         }
     }
 
-    /// Dials the device at `address` and says a hello for `document`.
+    /// Becomes a place of the device at `address`, whose person accepts, dials it and says a hello for `document`.
     pub(crate) async fn dial(address: SocketAddr, document: DocumentId) -> Self {
+        Self::offer(address, 0, document).await;
+        Self::dial_as_known(address, document).await
+    }
+
+    /// Dials the device at `address` and says a hello for `document`: as a stranger, unless it is a place already.
+    pub(crate) async fn dial_as_known(address: SocketAddr, document: DocumentId) -> Self {
         let stream = TcpStream::connect(address).await.unwrap();
         let mut scripted = Self::meet(stream, ConnectionEnd::Dialler).await;
         scripted.say_hello(document).await;
         scripted
     }
 
+    /// Offers `document` to the device at `address`, whose person accepts, and names it: the place connection.
+    pub(crate) async fn offer(address: SocketAddr, port: u16, document: DocumentId) -> Self {
+        let stream = TcpStream::connect(address).await.unwrap();
+        let mut scripted = Self::meet(stream, ConnectionEnd::Dialler).await;
+        let hello = DeviceHello {
+            device: SCRIPTED,
+            name: "Scripted".to_owned(),
+            port,
+        };
+        scripted.send(&Message::DeviceHello(hello)).await;
+        assert!(matches!(scripted.message().await, Message::DeviceHello(_)));
+        let offer = Offer {
+            offer: OFFER,
+            name: String::new(),
+            app: OfferedApp::Composes,
+            size: 0,
+        };
+        scripted.send(&Message::Offer(offer)).await;
+        let accepted = OfferAnswer {
+            offer: OFFER,
+            accepted: true,
+        };
+        while scripted.message().await != Message::OfferAnswer(accepted) {}
+        let offered = OfferedDocument {
+            offer: OFFER,
+            document: document.creating_step(),
+            access_key: document.access_key(),
+        };
+        scripted.send(&Message::OfferedDocument(offered)).await;
+        while !matches!(scripted.message().await, Message::Tags(_)) {}
+        scripted
+    }
+
     /// Says a hello for `document`.
     pub(crate) async fn say_hello(&mut self, document: DocumentId) {
         let hello = Hello {
-            device: DeviceId([5; 32]),
+            device: SCRIPTED,
             document: self.naming.ours(document),
             program_run: [9; 8],
             step_formats: vec![1],

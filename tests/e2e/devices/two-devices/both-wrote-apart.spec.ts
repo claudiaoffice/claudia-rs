@@ -2,7 +2,7 @@
 // other's" (doc/specs/p2p-cut/two-devices.feature, Taiga #1065, #1099): two real devices, the network between them
 // broken and brought back by the harness's relay.
 import { POLL } from '../harness/composes-window.js'
-import { FAR_AWAY, FOX, WITHIN_5_SECONDS, WITHIN_A_SECOND, alsoWroteBy, breakNetwork, drawWithin, expect, test } from '../harness/two-devices.js'
+import { ALSO_WROTE_ELSEWHERE, FAR_AWAY, FOX, WITHIN_5_SECONDS, WITHIN_A_SECOND, breakNetwork, drawWithin, expect, test } from '../harness/two-devices.js'
 
 const RED_FOX = 'The quick brown red fox jumps over the lazy dog'
 
@@ -20,8 +20,8 @@ test('Both write while apart, and once the connection is back each keeps their o
   }
   await drawWithin([anaWindow], [RED_FOX, FAR_AWAY], 0)
   await drawWithin([benWindow], [FOX, `${FAR_AWAY}!`], 0)
-  await expect.poll(() => anaWindow.alsoWrote(), { message: "Ana's notes", timeout: WITHIN_5_SECONDS, intervals: POLL }).toEqual([alsoWroteBy('Ben')])
-  await expect.poll(() => benWindow.alsoWrote(), { message: "Ben's notes", timeout: WITHIN_5_SECONDS, intervals: POLL }).toEqual([alsoWroteBy('Ana')])
+  await expect.poll(() => anaWindow.alsoWrote(), { message: "Ana's notes", timeout: WITHIN_5_SECONDS, intervals: POLL }).toEqual([ALSO_WROTE_ELSEWHERE])
+  await expect.poll(() => benWindow.alsoWrote(), { message: "Ben's notes", timeout: WITHIN_5_SECONDS, intervals: POLL }).toEqual([ALSO_WROTE_ELSEWHERE])
   for (const window of [anaWindow, benWindow]) expect(await window.peerCarets(), `${window.name} draws the other's caret`).toEqual([])
 
   await anaWindow.caretAfter('dog')

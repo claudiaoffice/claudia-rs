@@ -18,6 +18,9 @@ here. What the owner agreed in the refinement is in the story's comments.
 | D3198 | What someone who may only look gets | #1230 |
 | D3187 | Connections between devices | #1229 |
 | D3188 | A locked document, and what lies beside the file | #1227 |
+| D3260 | When an epoch is usable, and who begins one when none is | #1226 |
+| D3261 | The file of an editor who may only look from now on | #1230, #1231 |
+| D3262 | A new code for a user who forgot their password | #1228 |
 
 ## Who can read what
 
@@ -51,10 +54,10 @@ here. What the owner agreed in the refinement is in the story's comments.
 
 ## Not checked yet
 
-- Whether test vectors exist for HPKE with P-384, and whether the HPKE in `rustls` suits this use (before #1226).
+HPKE with P-384 in `rustls` is checked and can be used: `e18-9-architecture.md`, "The HPKE check".
+
 - Building `aws-lc-rs` on Windows and macOS.
 - How long Argon2id takes with 256 MiB on a slow laptop.
-
 - Whether the kernel can count a refused step as inserted and deleted at once, also for tables and pictures (before #1231).
 
 Second opinion: Fable, three times. It found four grave gaps, then 16 points, then eight smaller ones in the revised text.

@@ -227,6 +227,7 @@ pub(crate) fn protocol_error(refusal: &EditRefusal, author: &str) -> ProtocolErr
         message: message.to_owned(),
         held_by,
         own_window,
+        signed_in: None,
         retry_after: None,
     }
 }

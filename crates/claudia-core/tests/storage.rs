@@ -243,3 +243,17 @@ fn a_claim_whose_store_failed_did_not_happen_and_never_comes_back() {
     assert_eq!(ana.lock_entries(), [&made]);
     assert_eq!(ana.locks_buffered(), 0);
 }
+
+/// What Ana left unfinished on a device is there for her alone, also when Ben signs in on it after her (D3188).
+#[test]
+fn each_author_has_a_saved_session_of_their_own() {
+    let mut store = MemoryStore::default();
+    let Ok(()) = store.use_session_of(AuthorId(7));
+    let Ok(()) = store.save_session(b"Ana's");
+    let mut replica = Replica::open(OpeningId::from_random(1), store, &AllowAll).unwrap();
+    let Ok(()) = replica.use_session_of(AuthorId(8));
+    assert_eq!(replica.store().session(), Ok(None));
+    let Ok(()) = replica.forget_saved_session();
+    let Ok(()) = replica.use_session_of(AuthorId(7));
+    assert_eq!(replica.store().session(), Ok(Some(b"Ana's".to_vec())));
+}
