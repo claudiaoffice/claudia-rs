@@ -42,6 +42,8 @@ async fn the_files_are_named_and_one_is_gone_on_with() {
     seed(scratch.path());
     let working = scratch.path().join("Claudia");
     let letter = format!("{LETTER}.claudia");
+    // The device has worked on neither file: it goes on with none of them by itself.
+    std::fs::remove_file(scratch.path().join("documents").join(LETTER).join("file.toml")).unwrap();
     std::fs::copy(working.join(&letter), working.join("Copy.claudia")).unwrap();
     let (address, _stop) = serve(scratch.path()).await;
     let (status, files) = asked(&address, "GET", LETTER, "", "").await;
