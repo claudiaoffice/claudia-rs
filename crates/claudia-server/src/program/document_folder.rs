@@ -595,5 +595,9 @@ mod tests {
         std::fs::remove_dir_all(&path).unwrap();
         assert!(had && !has && replica);
         assert!(!has_session(&path), "no folder, no session");
+        std::fs::write(&path, "in the way of the folder").unwrap();
+        let cannot_be_told = has_session(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert!(cannot_be_told);
     }
 }
