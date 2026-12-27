@@ -220,6 +220,7 @@ pub(crate) fn relationships_part_of(source: &str) -> String {
 
 /// The part whose relationships the part `name` holds, if it holds any.
 pub(crate) fn source_of(name: &str) -> Option<String> {
+    let name = name.replace('\\', "/");
     let (folder, file) = name.rsplit_once('/')?;
     let source = file.strip_suffix(".rels")?;
     let folder = folder.strip_suffix("_rels")?;
@@ -229,6 +230,7 @@ pub(crate) fn source_of(name: &str) -> Option<String> {
 /// The name of the part that `target` means in the part `source`: relative to the folder of `source`, or to the package
 /// when it begins with a slash. What comes after `#` names something within a part.
 fn part_name(source: &str, target: &str) -> String {
+    let source = source.replace('\\', "/");
     let target = target.split('#').next().unwrap_or_default().replace('\\', "/");
     let mut folders: Vec<&str> = if target.starts_with('/') {
         Vec::new()
@@ -309,6 +311,7 @@ mod tests {
             ("word/document.xml", "./a.xml", "word/a.xml"),
             ("word/document.xml", "/docProps/app.xml", "docProps/app.xml"),
             ("word/document.xml", "media\\a.png", "word/media/a.png"),
+            ("word\\document.xml", "a.xml", "word/a.xml"),
             ("word/document.xml", "../../../a.xml", "a.xml"),
             ("xl/worksheets/sheet1.xml", "a.xml#A1", "xl/worksheets/a.xml"),
         ] {
@@ -325,6 +328,7 @@ mod tests {
         ] {
             assert_eq!(relationships_part_of(source), part);
             assert_eq!(source_of(part).as_deref(), Some(source));
+            assert_eq!(source_of(&part.replace('/', "\\")).as_deref(), Some(source));
         }
         for other in ["a.rels", "word/a.rels", "my_rels/a.rels", "_rels/a.xml"] {
             assert_eq!(source_of(other), None, "{other}");

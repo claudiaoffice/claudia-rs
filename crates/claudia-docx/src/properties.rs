@@ -1,5 +1,5 @@
 //! What Word says about a paragraph or a run beside its words. How it looks comes in with styles (E18.4): until then, a
-//! look is `unread` here, and [`Styles`](crate::Styles) says whether there is one.
+//! look is `unread` here, and [`StyleRules`](crate::StyleRules) says whether there is one.
 
 use claudia_office_package::{Error, Unread, XmlReader, xml_type, xml_value};
 use claudia_ooxml::OnOff;
@@ -76,7 +76,7 @@ xml_type! {
         child fonts: Fonts = W "rFonts",
         /// Whether its spelling is left alone.
         child no_proofing: Toggle = W "noProof",
-        /// Whether its words are hidden. See [`Styles::hides`](crate::Styles::hides).
+        /// Whether its words are hidden. See [`StyleRules::hides`](crate::StyleRules::hides).
         child hidden: Toggle = W "vanish",
         /// Its languages.
         child languages: Languages = W "lang",
@@ -161,14 +161,12 @@ impl ParagraphProperties {
     /// As [`RunProperties::has_look`]. The look of the mark at the paragraph's end does not count, as no words have it.
     #[must_use]
     pub fn has_look(&self) -> bool {
-        let is_set = self.alignment.as_ref().is_some_and(|alignment| {
-            !matches!(alignment.value, Some(Alignment::Start | Alignment::Left)) || self.is_right_to_left()
-        });
-        is_set || self.is_right_to_left() || self.unread.iter().any(says_something)
-    }
-
-    fn is_right_to_left(&self) -> bool {
-        self.right_to_left.as_ref().is_some_and(Toggle::is_on)
+        let begins_elsewhere = self
+            .alignment
+            .as_ref()
+            .is_some_and(|alignment| !matches!(alignment.value, Some(Alignment::Start | Alignment::Left)));
+        let is_right_to_left = self.right_to_left.as_ref().is_some_and(Toggle::is_on);
+        begins_elsewhere || is_right_to_left || self.unread.iter().any(says_something)
     }
 
     /// Whether the paragraph ends no more once all tracked changes are accepted, so that the next one continues it.

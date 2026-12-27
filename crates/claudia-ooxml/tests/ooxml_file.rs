@@ -101,6 +101,55 @@ fn a_part_named_with_backslashes_is_found() {
     assert_eq!(open(&bytes).main_part(), Some("word\\a.xml"));
 }
 
+#[test]
+fn a_file_whose_names_all_have_backslashes_is_read() {
+    let of_main = relationships(&[("n", &format!("{OFFICE}/notes"), "notes.xml", "")]);
+    let bytes = package(&[
+        ("_rels\\.rels", &to_main("word/a.xml")),
+        ("word\\_rels\\a.xml.rels", &of_main),
+        ("word\\a.xml", "<a/>"),
+        ("word\\notes.xml", "<a/>"),
+    ]);
+    let file = open(&bytes);
+    assert_eq!(file.follow(file.main_part().unwrap(), NOTES), ["word\\notes.xml"]);
+}
+
+/// Must not break: E18.10. The key risk of a part that two relationships lead to: its words come in twice.
+#[test]
+fn must_not_break_a_part_with_two_relationships_is_followed_once() {
+    let twice = relationships(&[
+        ("a", &format!("{OFFICE}/notes"), "notes.xml", ""),
+        ("b", &format!("{STRICT}/notes"), "/notes.xml", ""),
+    ]);
+    let bytes = package(&[("_rels/.rels", &twice), ("notes.xml", "<a/>")]);
+    let file = open(&bytes);
+    assert_eq!(file.follow("", NOTES), ["notes.xml"]);
+    assert_eq!(unread(&file), [part("notes.xml")], "neither relationship is left over");
+}
+
+/// An imported file is untrusted: many links must not take the square of their number.
+#[test]
+fn many_relationships_are_followed_quickly() {
+    const MANY: usize = 30_000;
+    let kind = format!("{OFFICE}/hyperlink");
+    let ids: Vec<String> = (0..MANY).map(|n| format!("r{n}")).collect();
+    let all: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            (
+                id.as_str(),
+                kind.as_str(),
+                "https://example.invalid/",
+                "TargetMode='External'",
+            )
+        })
+        .collect();
+    let bytes = package(&[("_rels/.rels", &relationships(&all))]);
+    let file = open(&bytes);
+    assert!(ids.iter().all(|id| file.follow_id("", id).is_some()));
+    assert_eq!(file.unread(), []);
+}
+
 /// A file with a main part, from which relationships of every kind start.
 fn example() -> Vec<u8> {
     let of_main = relationships(&[
@@ -254,6 +303,13 @@ fn what_an_unread_element_names_can_be_followed_with_it() {
     assert_eq!(ids, ["g", "l"]);
     let found = unread(&file);
     assert!(!found.contains(&relationship("image", "gone.png")));
+    let drawing = xml.replace("r:embed='g'", "r:id='c'");
+    let mut reader = XmlReader::from_bytes(drawing.as_bytes(), main, &ReadLimits::default());
+    let root = reader.root().unwrap();
+    assert_eq!(file.follow_all_in(&reader.capture(root).unwrap()).unwrap().len(), 2);
+    for gone in ["chart1.xml", "sheet.xlsx"] {
+        assert!(!unread(&file).contains(&part(gone)), "{gone} belongs to what names it");
+    }
     assert!(found.contains(&relationship("notes", "word/notes1.xml")));
     for other in file.unread() {
         assert!(

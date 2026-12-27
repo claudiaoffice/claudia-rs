@@ -121,8 +121,10 @@ fn find_in_alternatives(
     Ok(())
 }
 
-/// Whether nobody sees words in this element: a tracked change took them out, or it says how something looked before.
+/// Whether nobody sees words in this element of Word's: a tracked change took them out, or it holds properties, such as the
+/// tab stops of a paragraph, which have the name of a tab.
 fn has_no_shown_words(name: &XmlName) -> bool {
-    let is_changed_look = name.local.ends_with("PrChange") && name.is(&W, &name.local);
-    is_changed_look || ["del", "moveFrom"].iter().any(|removed| name.is(&W, removed))
+    let local = name.local.as_str();
+    let holds_properties = local.ends_with("Pr") || local.ends_with("PrChange");
+    (holds_properties || matches!(local, "del" | "moveFrom" | "tabs")) && name.is(&W, local)
 }

@@ -73,12 +73,12 @@ fn a_text_within_another_keeps_its_rule_for_spaces_but_not_its_fields() {
 fn signs_are_words() {
     assert_eq!(
         shown(
-            "<w:tab/><w:ptab/><w:br/><w:br w:type='textWrapping'/><w:cr/><w:noBreakHyphen/><w:softHyphen/>\
+            "<w:tab/><w:ptab/><w:br/><w:br w:type='textWrapping'/><w:br w:type='page'/><w:br w:type='column'/><w:cr/><w:noBreakHyphen/><w:softHyphen/>\
              <w:sym w:font='Arial' w:char='20AC'/>"
         ),
-        ["\t", "\t", "\n", "\n", "\n", "\u{2011}", "\u{AD}", "€"]
+        ["\t", "\t", "\n", "\n", "\n", "\n", "\n", "\u{2011}", "\u{AD}", "€"]
     );
-    let none = "<w:br w:type='page'/><w:br w:type='column'/><w:sym w:font='A'/><w:sym w:char='zz'/><w:sym w:char='0001'/>\
+    let none = "<w:sym w:font='A'/><w:sym w:char='zz'/><w:sym w:char='0001'/>\
          <w:delText>a</w:delText><w:instrText>b</w:instrText><w:footnoteReference w:id='1'/>";
     assert_eq!(shown(none), Vec::<String>::new());
 }
@@ -153,4 +153,24 @@ fn the_chosen_entry_of_a_list_is_shown_once() {
         (Vec::new(), vec!["green".to_owned()]),
         "in the code of another field"
     );
+}
+
+/// An imported file is untrusted: fields that never end must not take the square of their number.
+#[test]
+fn many_fields_without_an_end_are_read_quickly() {
+    const MANY: usize = 200_000;
+    let mut read = ShownWords::default();
+    let (begin, text) = (items(BEGIN), items(&words("a")));
+    for _ in 0..MANY {
+        read.of(&begin[0]);
+        read.of(&text[0]);
+    }
+    assert_eq!(read.open_fields(), MANY);
+}
+
+#[test]
+fn words_of_a_field_in_the_result_of_a_list_count_for_the_list() {
+    let inner = format!("{BEGIN}{SEPARATE}{}{END}", words("green"));
+    let list = format!("{}{SEPARATE}{inner}{END}", drop_down("<w:result w:val='1'/>"));
+    assert_eq!(shown(&list), ["green"]);
 }

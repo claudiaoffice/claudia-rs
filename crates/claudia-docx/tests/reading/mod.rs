@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use claudia_docx::{
     Block, BlockContentControl, Cell, CommentsItem, FoundInside, NotesItem, Paragraph, ParagraphItem, Row, RowItem,
-    Run, RunItem, Shown, ShownWords, Styles, TableItem, WordFile, WordPart, inside,
+    Run, RunItem, Shown, ShownWords, StyleRules, TableItem, WordFile, WordPart, inside,
 };
 use claudia_office_package::{Error, ReadLimits, Unread};
 use claudia_ooxml::AlternateContent;
@@ -45,7 +45,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Read, claudia_docx::OpenError> {
 
 fn read_parts(file: &WordFile<'_>) -> Result<Read, Error> {
     let mut read = Read::default();
-    let styles = file.styles()?;
+    let styles = file.styles()?.rules();
     for part in file.parts() {
         match part {
             WordPart::Body(part) => {
@@ -103,7 +103,7 @@ fn read_parts(file: &WordFile<'_>) -> Result<Read, Error> {
     Ok(read)
 }
 
-fn text_of(blocks: Vec<Block>, words: ShownWords, styles: &Styles, read: &mut Read) -> Result<Vec<String>, Error> {
+fn text_of(blocks: Vec<Block>, words: ShownWords, styles: &StyleRules, read: &mut Read) -> Result<Vec<String>, Error> {
     let mut text = Text::new(words, styles, read);
     text.blocks(blocks)?;
     Ok(text.finish())
@@ -112,7 +112,7 @@ fn text_of(blocks: Vec<Block>, words: ShownWords, styles: &Styles, read: &mut Re
 /// One text while it is read: the body, a note, a text box.
 struct Text<'r> {
     words: ShownWords,
-    styles: &'r Styles,
+    styles: &'r StyleRules,
     read: &'r mut Read,
     lines: Vec<String>,
     /// The words of the paragraph at hand.
@@ -120,7 +120,7 @@ struct Text<'r> {
 }
 
 impl<'r> Text<'r> {
-    fn new(words: ShownWords, styles: &'r Styles, read: &'r mut Read) -> Self {
+    fn new(words: ShownWords, styles: &'r StyleRules, read: &'r mut Read) -> Self {
         Self {
             words,
             styles,

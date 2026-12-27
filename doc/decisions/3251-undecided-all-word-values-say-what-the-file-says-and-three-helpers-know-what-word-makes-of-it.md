@@ -24,7 +24,7 @@ of Word:
   picture. What a tracked change took out is not found.
 - **Shapes stay `Unread`.** Only the frame of a drawing is declared, so its kind is known: a picture, a chart, a shape. A text
   box is found by `inside`, as shapes nest in many ways.
-- **`Styles` says whether something looks special.** Until E18.4, everything unknown in the properties of a run or a paragraph is
+- **`StyleRules` says whether something looks special,** and whether it is hidden, worked out once for all styles. Until E18.4, everything unknown in the properties of a run or a paragraph is
   its look. A property that only says that something is not so is none, nor is the default style: LibreOffice gives both to every
   plain paragraph.
 - **Accepting tracked changes is the mapping's,** which has to count them. The library says what is gone: `is_removed` for rows and

@@ -10,8 +10,8 @@
 use std::io::Cursor;
 
 use claudia_docx::{
-    Block, Body, CheckBox, Document, FoundInside, NAMESPACES, OpenError, Paragraph, ParagraphItem, Run, RunItem, Shown,
-    ShownWords, Styles, W, WordFile, WordPart, inside, write_word_file,
+    Block, Body, Cell, CheckBox, Document, FoundInside, NAMESPACES, OpenError, Paragraph, ParagraphItem, Row, Run,
+    RunItem, Shown, ShownWords, StyleRules, Styles, W, WordFile, WordPart, inside, write_word_file,
 };
 use claudia_office_package::{
     Error, PackageWriter, ReadLimits, Unread, UnreadKind, XmlReader, XmlType, conservation, xml_type,
@@ -40,7 +40,7 @@ fn run(properties: &str) -> Run {
 
 #[test]
 fn a_property_that_says_nothing_is_no_look() {
-    let none = Styles::default();
+    let none = StyleRules::default();
     assert!(!none.run_has_look(&read("r", "")) && !none.has_look(&read("p", "")));
     for nothing in [
         "",
@@ -70,7 +70,7 @@ fn a_property_that_says_nothing_is_no_look() {
 
 #[test]
 fn a_paragraph_that_begins_where_lines_begin_has_no_look() {
-    let none = Styles::default();
+    let none = StyleRules::default();
     for nothing in [
         "<w:bidi w:val='0'/><w:jc w:val='start'/><w:rPr><w:b/></w:rPr>",
         "<w:jc w:val='left'/>",
@@ -112,7 +112,8 @@ fn a_style_is_a_look_unless_it_is_the_default() {
             + "<w:style w:styleId='N'><w:name w:val='Normal'/></w:style>"
             + &heading),
     );
-    let of = |styles: &Styles, id: &str| styles.has_look(&paragraph(&format!("<w:pStyle w:val='{id}'/>")));
+    let (marked, named) = (marked.rules(), named.rules());
+    let of = |styles: &StyleRules, id: &str| styles.has_look(&paragraph(&format!("<w:pStyle w:val='{id}'/>")));
     assert!(of(&marked, "H1") && of(&marked, "N") && !of(&marked, "A"));
     assert!(of(&named, "H1") && !of(&named, "N"), "as LibreOffice writes it");
     assert!(!of(&named, "T"), "a style for tables is none for paragraphs");
@@ -142,7 +143,7 @@ fn words_are_hidden_by_themselves_or_by_their_styles() {
     );
     let hides = |of_paragraph: &str, of_run: &str| {
         let paragraph = paragraph(&format!("<w:pStyle w:val='{of_paragraph}'/>"));
-        styles.hides(paragraph.properties.as_deref(), &run(of_run))
+        styles.rules().hides(paragraph.properties.as_deref(), &run(of_run))
     };
     let secret = "<w:rStyle w:val='Secret'/>";
     for (of_paragraph, of_run, expected) in [
@@ -158,9 +159,9 @@ fn words_are_hidden_by_themselves_or_by_their_styles() {
     ] {
         assert_eq!(hides(of_paragraph, of_run), expected, "{of_paragraph} {of_run}");
     }
-    assert!(!styles.hides(None, &read("r", "")));
+    assert!(!styles.rules().hides(None, &read("r", "")));
     let all: Styles = read("styles", &style("paragraph", "All", "w:default='on'", vanish));
-    assert!(all.hides(None, &read("r", "")), "the default style hides");
+    assert!(all.rules().hides(None, &read("r", "")), "the default style hides");
 }
 
 #[test]
@@ -187,6 +188,14 @@ fn a_paragraph_whose_mark_is_gone_joins_the_next() {
 xml_type! {
     /// A type that knows nothing.
     pub struct Nothing {}
+}
+
+#[test]
+fn a_cell_or_row_that_a_tracked_change_took_out_is_gone() {
+    let cell = |change: &str| read::<Cell>("tc", &format!("<w:tcPr>{change}</w:tcPr>")).is_removed();
+    assert!(cell("<w:cellDel/>") && !cell("<w:cellIns/>") && !read::<Cell>("tc", "").is_removed());
+    let row = |change: &str| read::<Row>("tr", &format!("<w:trPr>{change}</w:trPr>")).is_removed();
+    assert!(row("<w:del/>") && !row("<w:ins/>") && !read::<Row>("tr", "").is_removed());
 }
 
 /// What is found inside each child of something unknown, shown as words. Marks of tests: `[box]`, `|` for the end of a
@@ -251,6 +260,40 @@ fn what_nobody_sees_is_not_found() {
     assert_eq!(found_in(&nobody), Vec::<String>::new());
     let others = format!("<x:del>{RUN}</x:del><x:rPrChange>{RUN}</x:rPrChange>");
     assert_eq!(found_in(&others), ["r:a", "r:a"], "of others nobody knows that");
+}
+
+#[test]
+fn properties_have_no_words() {
+    let stops = "<w:tabs><w:tab w:val='left' w:pos='720'/></w:tabs>";
+    let properties = format!("{stops}<w:pPr>{stops}</w:pPr><w:rPr>{RUN}</w:rPr><w:tblPr>{RUN}</w:tblPr>");
+    assert_eq!(found_in(&properties), Vec::<String>::new());
+    assert_eq!(
+        found_in(&format!("<x:tabs>{RUN}</x:tabs><x:aPr>{RUN}</x:aPr>")),
+        ["r:a", "r:a"]
+    );
+}
+
+/// An imported file is untrusted: a long chain of styles must not be walked again for every run.
+#[test]
+fn a_long_chain_of_styles_is_walked_once() {
+    const MANY: usize = 20_000;
+    let chain: String = (0..MANY)
+        .map(|n| {
+            style(
+                "paragraph",
+                &format!("s{n}"),
+                "",
+                &format!("<w:basedOn w:val='s{}'/>", n + 1),
+            )
+        })
+        .collect();
+    let last = style("paragraph", &format!("s{MANY}"), "", "<w:rPr><w:vanish/></w:rPr>");
+    let rules = read::<Styles>("styles", &(chain + &last)).rules();
+    let first = paragraph("<w:pStyle w:val='s0'/>");
+    let run = read("r", "");
+    for _ in 0..MANY {
+        assert!(rules.hides(first.properties.as_deref(), &run));
+    }
 }
 
 #[test]

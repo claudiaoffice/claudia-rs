@@ -209,7 +209,7 @@ fn special_characters_are_words_too() {
     assert_eq!(
         read.lines,
         [
-            "no\u{2011}break, soft\u{AD}hyphen,\ttab,\nline,\nreturn,\u{F04A}€",
+            "no\u{2011}break, soft\u{AD}hyphen,\ttab,\nline,\nreturn,\n\u{F04A}€",
             "[not kept kept ]",
             "To a link."
         ]

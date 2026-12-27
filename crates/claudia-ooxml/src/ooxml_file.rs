@@ -19,11 +19,20 @@ use crate::{ContentTypes, Relationship, RelationshipType};
 pub struct OoxmlFile<'a> {
     package: Package<'a>,
     content_types: ContentTypes,
-    relationships: Vec<Relationship>,
+    /// By the part they start from.
+    relationships: BTreeMap<String, FromOnePart>,
     /// What the parts with the relationships have that this crate does not know.
     unread: Vec<Unread>,
     /// The parts somebody answers for without reading them.
     answered_for: Mutex<BTreeSet<String>>,
+}
+
+/// The relationships that start from one part, in the order they are written.
+#[derive(Debug, Default)]
+struct FromOnePart {
+    all: Vec<Relationship>,
+    /// Where in `all` each is, by its id.
+    by_id: BTreeMap<String, usize>,
 }
 
 impl<'a> OoxmlFile<'a> {
@@ -40,16 +49,20 @@ impl<'a> OoxmlFile<'a> {
             Some(name) => XmlReader::new(package.part(&name)?).read_root(&CONTENT_TYPES, "Types")?,
             None => ContentTypes::default(),
         };
-        let mut relationships = Vec::new();
+        let mut relationships: BTreeMap<String, FromOnePart> = BTreeMap::new();
         let mut unread = Vec::new();
         for (name, source) in package.part_names().filter_map(|name| Some((name, source_of(name)?))) {
             let xml = XmlReader::new(package.part(name)?);
             let part: RelationshipsPart = xml.read_root(&PACKAGE_RELATIONSHIPS, "Relationships")?;
             let source = names.find(&source).unwrap_or(source);
             unread.extend(part.unread);
+            let of_source = relationships.entry(source.clone()).or_default();
             for mut written in part.relationships {
                 unread.append(&mut written.unread);
-                relationships.push(Relationship::new(&source, written, |target| names.find(target)));
+                let relationship = Relationship::new(&source, written, |target| names.find(target));
+                let index = of_source.all.len();
+                of_source.by_id.entry(relationship.id.clone()).or_insert(index);
+                of_source.all.push(relationship);
             }
         }
         unread.extend(unread_of(&content_types));
@@ -70,24 +83,27 @@ impl<'a> OoxmlFile<'a> {
     }
 
     /// Follows the relationships of a type from the part `source` to other parts, and gives the names of these in the order
-    /// they are written. One that leads out of the package, or to a part that is not there, stays unread.
+    /// they are written, each once. One that leads out of the package, or to a part that is not there, stays unread.
     pub fn follow(&self, source: &str, relationship_type: RelationshipType) -> Vec<&str> {
+        let mut given = BTreeSet::new();
         self.of(source)
             .filter(|relationship| relationship_type.is(&relationship.relationship_type))
             .filter_map(|relationship| relationship.target.part().inspect(|_| relationship.follow()))
+            .filter(|part| given.insert(*part))
             .collect()
     }
 
     /// Follows the relationship `id` that starts from the part `source`.
     #[must_use]
     pub fn follow_id(&self, source: &str, id: &str) -> Option<&Relationship> {
-        self.of(source)
-            .find(|relationship| relationship.id == id)
-            .inspect(|relationship| relationship.follow())
+        let of_source = self.relationships.get(source)?;
+        let relationship = of_source.all.get(*of_source.by_id.get(id)?)?;
+        relationship.follow();
+        Some(relationship)
     }
 
     /// Follows all relationships that are named somewhere inside `unread`, such as the picture of a drawing that nobody
-    /// knows. Whoever calls it answers for the drawing and the picture as one thing.
+    /// knows. Whoever calls it answers for the drawing and the picture as one thing, so the parts are no longer unread.
     ///
     /// # Errors
     ///
@@ -101,7 +117,11 @@ impl<'a> OoxmlFile<'a> {
         let root = xml.root()?;
         relationship_ids(&root, &mut xml, &mut ids)?;
         let source = &unread.position.part;
-        Ok(ids.iter().filter_map(|id| self.follow_id(source, id)).collect())
+        let followed: Vec<_> = ids.iter().filter_map(|id| self.follow_id(source, id)).collect();
+        for part in followed.iter().filter_map(|relationship| relationship.target.part()) {
+            self.answer_for(part);
+        }
+        Ok(followed)
     }
 
     /// The part `name`, to be read.
@@ -137,14 +157,13 @@ impl<'a> OoxmlFile<'a> {
     pub fn unread(&self) -> Vec<Unread> {
         let answered_for = self.answered_for.lock().unwrap_or_else(PoisonError::into_inner);
         let followed: BTreeSet<&str> = self
-            .relationships
-            .iter()
+            .all_relationships()
             .filter(|relationship| relationship.was_followed())
             .filter_map(|relationship| relationship.target.part())
             .collect();
         let is_open = |source: &str| source.is_empty() || (followed.contains(source) && !answered_for.contains(source));
         let (mut unread, mut leads_from) = (self.unread.clone(), Vec::new());
-        for relationship in &self.relationships {
+        for relationship in self.all_relationships() {
             if is_open(&relationship.source) && !relationship.was_followed() {
                 unread.push(relationship.as_unread());
                 leads_from.extend(relationship.target.part());
@@ -161,9 +180,11 @@ impl<'a> OoxmlFile<'a> {
     }
 
     fn of(&self, source: &str) -> impl Iterator<Item = &Relationship> {
-        self.relationships
-            .iter()
-            .filter(move |relationship| relationship.source == source)
+        self.relationships.get(source).into_iter().flat_map(|from| &from.all)
+    }
+
+    fn all_relationships(&self) -> impl Iterator<Item = &Relationship> {
+        self.relationships.values().flat_map(|from| &from.all)
     }
 
     /// `parts`, and all parts that relationships lead to from them.

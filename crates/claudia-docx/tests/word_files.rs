@@ -126,11 +126,13 @@ fn of_the_repository() -> Vec<PathBuf> {
     let mut files = word_files(&folder("tests/golden/docx"));
     assert_eq!(files.len(), 20);
     let cannot_be_read = ["Holiday", "damaged", "password", "unpacks-to-very-much"];
+    // It has 150,000 lines like the first. `scenarios.rs` reads it to its end.
+    let is_long = "too-much-text";
     let made = word_files(&folder("tests/office/docx"));
     assert!(made.len() >= 27, "{}", made.len());
     files.extend(made.into_iter().filter(|path| {
         let name = path.file_stem().unwrap().to_str().unwrap();
-        !cannot_be_read.contains(&name)
+        !cannot_be_read.contains(&name) && name != is_long
     }));
     files
 }
@@ -140,10 +142,6 @@ fn of_the_repository() -> Vec<PathBuf> {
 #[test]
 fn must_not_break_nothing_is_lost_of_any_part_of_a_word_file() {
     for path in of_the_repository() {
-        // Reading it takes long and shows nothing that one line of it does not.
-        if path.ends_with("too-much-text.docx") {
-            continue;
-        }
         let lost = lost(&std::fs::read(&path).unwrap());
         assert!(lost.is_empty(), "{}: {lost:#?}", path.display());
     }

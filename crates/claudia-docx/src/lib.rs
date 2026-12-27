@@ -6,7 +6,7 @@
 //!
 //! - [`ShownWords`] says which words a person sees, across fields;
 //! - [`inside`] finds the words in something this library does not know, text boxes among them;
-//! - [`Styles`] says whether words look special, and whether they are hidden.
+//! - [`StyleRules`] says whether words look special, and whether they are hidden.
 //!
 //! Whatever is not declared is [`Unread`](claudia_office_package::Unread) in the value it was found in, or in
 //! [`WordFile::unread`] for whole parts and relationships. Nothing else is left out.
@@ -73,6 +73,6 @@ pub use run::{
     NoteReference, Number, Ruby, RubyWords, Run, RunItem, Sign, Symbol, Text, TextInput,
 };
 pub use shown_words::{Shown, ShownWords};
-pub use styles::{Style, StyleKind, Styles};
+pub use styles::{Style, StyleKind, StyleRules, Styles};
 pub use word_file::{BodyEnd, BodyPart, BodyReader, PartReader, PartToRead, WordFile, WordPart};
 pub use writer::write_word_file;

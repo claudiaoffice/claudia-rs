@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::run::{BreakKind, FieldCharacterKind, RunItem, Text};
+use crate::run::{FieldCharacterKind, RunItem, Text};
 
 /// Finds the words that a person sees among the items of runs. It takes every item of a text in order, across runs and
 /// paragraphs, since a field can begin in one and end in another.
@@ -13,12 +13,14 @@ use crate::run::{BreakKind, FieldCharacterKind, RunItem, Text};
 pub struct ShownWords {
     keeps_spaces: bool,
     open_fields: Vec<OpenField>,
+    /// How many of the open fields are still in their code.
+    in_code: usize,
 }
 
 /// What a person sees of an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shown<'i> {
-    /// These words, with `\t` for a tab and `\n` for the end of a line.
+    /// These words, with `\t` for a tab and `\n` for the end of a line. The end of a page or a column ends a line too.
     Words(Cow<'i, str>),
     /// Nothing, as these words are the result of a field that stands in the code of another. The other one uses them.
     UsedByField(Cow<'i, str>),
@@ -41,7 +43,7 @@ impl ShownWords {
     pub fn new(keeps_spaces: bool) -> Self {
         Self {
             keeps_spaces,
-            open_fields: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -56,8 +58,7 @@ impl ShownWords {
         match item {
             RunItem::Text(text) => self.show(self.words(text)),
             RunItem::Tab(_) | RunItem::PositionedTab(_) => self.show("\t".into()),
-            RunItem::CarriageReturn(_) => self.show("\n".into()),
-            RunItem::Break(end) if matches!(end.kind, None | Some(BreakKind::Line)) => self.show("\n".into()),
+            RunItem::CarriageReturn(_) | RunItem::Break(_) => self.show("\n".into()),
             RunItem::NoBreakHyphen(_) => self.show("\u{2011}".into()),
             RunItem::SoftHyphen(_) => self.show("\u{AD}".into()),
             RunItem::Symbol(symbol) => match symbol.character() {
@@ -72,7 +73,6 @@ impl ShownWords {
             RunItem::DeletedText(_)
             | RunItem::FieldCode(_)
             | RunItem::DeletedFieldCode(_)
-            | RunItem::Break(_)
             | RunItem::FootnoteReference(_)
             | RunItem::EndnoteReference(_)
             | RunItem::CommentReference(_)
@@ -95,51 +95,65 @@ impl ShownWords {
 
     fn divide_field<'i>(&mut self, kind: Option<FieldCharacterKind>, chosen: Option<&str>) -> Shown<'i> {
         match kind {
-            Some(FieldCharacterKind::Begin) => self.open_fields.push(OpenField {
-                is_in_result: false,
-                has_shown_words: false,
-                chosen: chosen.map(str::to_owned),
-            }),
+            Some(FieldCharacterKind::Begin) => {
+                self.in_code += 1;
+                self.open_fields.push(OpenField {
+                    is_in_result: false,
+                    has_shown_words: false,
+                    chosen: chosen.map(str::to_owned),
+                });
+            }
             Some(FieldCharacterKind::Separate) => {
-                if let Some(field) = self.open_fields.last_mut() {
+                if let Some(field) = self.open_fields.last_mut().filter(|field| !field.is_in_result) {
                     field.is_in_result = true;
+                    self.in_code -= 1;
                 }
             }
-            Some(FieldCharacterKind::End) => {
-                let ended = self.open_fields.pop().filter(|field| !field.has_shown_words);
-                if let Some(chosen) = ended.and_then(|field| field.chosen) {
-                    return self.show_in(chosen.into(), self.stands_in_code());
-                }
-            }
+            Some(FieldCharacterKind::End) => return self.end_field(),
             None => {}
         }
         Shown::NoWords
     }
 
+    fn end_field<'i>(&mut self) -> Shown<'i> {
+        let Some(ended) = self.open_fields.pop() else {
+            return Shown::NoWords;
+        };
+        self.in_code -= usize::from(!ended.is_in_result);
+        if ended.has_shown_words {
+            // They are words of the field around it too.
+            self.note_words();
+            return Shown::NoWords;
+        }
+        match ended.chosen {
+            Some(chosen) => self.show_in(chosen.into(), self.in_code > 0),
+            None => Shown::NoWords,
+        }
+    }
+
     fn show<'i>(&mut self, words: Cow<'i, str>) -> Shown<'i> {
         // Words that stand right in a field's code have no business there, so they are shown: a field without its end would
         // else swallow the rest of the text.
-        let around = self.open_fields.len().saturating_sub(1);
-        let is_used = self.open_fields[..around].iter().any(|field| !field.is_in_result);
+        let is_right_in_code = self.open_fields.last().is_some_and(|field| !field.is_in_result);
+        let is_used = self.in_code > usize::from(is_right_in_code);
         self.show_in(words, is_used)
-    }
-
-    /// Whether what ends here is the result of a field in the code of another.
-    fn stands_in_code(&self) -> bool {
-        self.open_fields.iter().any(|field| !field.is_in_result)
     }
 
     fn show_in<'i>(&mut self, words: Cow<'i, str>, is_used: bool) -> Shown<'i> {
         if words.is_empty() {
             return Shown::NoWords;
         }
-        for field in &mut self.open_fields {
-            field.has_shown_words = true;
-        }
+        self.note_words();
         if is_used {
             Shown::UsedByField(words)
         } else {
             Shown::Words(words)
+        }
+    }
+
+    fn note_words(&mut self) {
+        if let Some(field) = self.open_fields.last_mut() {
+            field.has_shown_words = true;
         }
     }
 
