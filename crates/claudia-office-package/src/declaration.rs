@@ -13,7 +13,8 @@ pub use streaming::Streaming;
 pub use value::XmlValue;
 
 use crate::{
-    Error, Namespace, OpenElement, Unread, UnreadKind, XmlAttribute, XmlChild, XmlReader, XmlWriter, xml::is_blank,
+    Error, Namespace, OpenElement, Unread, UnreadKind, XmlAttribute, XmlChild, XmlName, XmlReader, XmlWriter,
+    xml::is_blank,
 };
 
 /// The attributes and children of an element as a value, declared with [`xml_type!`](crate::xml_type). The element's
@@ -38,6 +39,9 @@ pub trait XmlType: Sized {
 /// One of the children of different kinds in a list that keeps their order, declared with
 /// [`xml_choice!`](crate::xml_choice).
 pub trait XmlChoice: Sized {
+    /// Whether an element of this name is one of the kinds.
+    fn knows(name: &XmlName) -> bool;
+
     /// Reads `element`, just handed out by `xml`: as the kind its name says, or as [`Unread`].
     ///
     /// # Errors
@@ -84,6 +88,9 @@ pub trait StreamedXmlType: XmlFields {
 /// The fields of a declared type, one after the other. Only the macros implement it.
 #[doc(hidden)]
 pub trait XmlFields: Default {
+    /// Whether a type that streams has children that come before its items.
+    const HAS_CHILDREN_BEFORE_ITEMS: bool;
+
     fn take_attribute(&mut self, attribute: XmlAttribute, xml: &mut XmlReader<'_>);
     fn take_element(&mut self, element: OpenElement, xml: &mut XmlReader<'_>) -> Result<Option<OpenElement>, Error>;
     fn take_element_after_items(

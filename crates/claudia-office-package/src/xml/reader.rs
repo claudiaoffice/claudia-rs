@@ -1,5 +1,6 @@
 //! Reading XML: one child after the other, so that a part of any length needs little memory.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::io::BufRead;
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
 use quick_xml::name::{Namespace as Uri, PrefixDeclaration, QName, ResolveResult};
 use quick_xml::{NsReader, XmlVersion};
 
-use super::is_blank;
+use super::{is_blank, is_xml_character};
 use crate::unread::NamespaceScope;
 use crate::{Error, FilePosition, Limit, Namespace, PackagePart, PathStep, ReadLimits, Unread, UnreadKind, XmlName};
 
@@ -354,9 +355,9 @@ impl<'a> XmlReader<'a> {
                     names.start(&start)?
                 }
                 Event::End(_) => Token::End,
-                Event::Text(text) => Token::Text(text.xml10_content().into_owned()),
-                Event::CData(text) => Token::Text(text.xml10_content().into_owned()),
-                Event::GeneralRef(reference) => Token::Text(referenced(&reference, &self.part)?),
+                Event::Text(text) => Token::Text(checked(text.xml10_content(), &self.part)?),
+                Event::CData(text) => Token::Text(checked(text.xml10_content(), &self.part)?),
+                Event::GeneralRef(reference) => Token::Text(checked(referenced(&reference, &self.part)?, &self.part)?),
                 Event::Eof => Token::EndOfPart,
                 Event::Decl(declaration) => {
                     check_encoding(&declaration, &self.part)?;
@@ -424,7 +425,7 @@ impl Names<'_, '_> {
                 .map_err(|error| reading_error(self.part, error))?;
             attributes.push(XmlAttribute {
                 name: self.name(&uri, attribute.key, local.as_ref())?,
-                value: value.into_owned(),
+                value: checked(value, self.part)?,
             });
         }
         Ok(Token::Start(name, attributes))
@@ -463,6 +464,18 @@ fn reading_error(part: &str, error: quick_xml::Error) -> Error {
     match error {
         quick_xml::Error::Io(error) => Error::from_reading(part, &error),
         other => Error::damaged(part, other),
+    }
+}
+
+/// The characters `text`, all of which XML has to know: a program that took others could never write them again.
+fn checked<'t>(text: impl Into<Cow<'t, str>>, part: &str) -> Result<String, Error> {
+    let text = text.into();
+    match text.chars().find(|c| !is_xml_character(*c)) {
+        None => Ok(text.into_owned()),
+        Some(c) => Err(Error::damaged(
+            part,
+            format!("XML has no character U+{:04X}", u32::from(c)),
+        )),
     }
 }
 

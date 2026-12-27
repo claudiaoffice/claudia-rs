@@ -77,6 +77,27 @@ fn a_default_namespace_names_elements_only() {
 }
 
 #[test]
+fn a_prefix_two_namespaces_prefer_is_declared_once_on_the_root() {
+    let table = [
+        DEFAULT,
+        Namespace::new("", "urn:second"),
+        Namespace::NONE,
+        Namespace::XML,
+        A,
+    ];
+    let text = written(&table, |xml| {
+        xml.start(&DEFAULT, "d")?;
+        xml.start(&table[1], "e")?;
+        xml.end()?;
+        xml.end()
+    });
+    assert_eq!(
+        text.as_deref(),
+        Ok(r#"<d xmlns="urn:default" xmlns:a="urn:a"><ns1:e xmlns:ns1="urn:second"/></d>"#)
+    );
+}
+
+#[test]
 fn prefixes_made_up_are_all_different() {
     let text = written(&[A], |xml| {
         xml.start(&OTHER_A, "d")?;

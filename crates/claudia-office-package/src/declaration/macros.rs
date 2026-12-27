@@ -84,18 +84,19 @@
 /// ```
 ///
 /// It is read with [`Streaming`](crate::Streaming). A child for the first braces that comes after the first item is an
-/// unknown item, as whoever took that item relied on what came before it.
+/// unknown item, as whoever took that item relied on what came before it. An unknown child before the first item is in
+/// `unread`, if the first braces declare children.
 #[macro_export]
 macro_rules! xml_type {
     ($(#[$meta:meta])* $vis:vis struct $name:ident { $($fields:tt)* }) => {
         $crate::__xml_fields! { $(#[$meta])* $vis struct $name { $($fields)* } {} }
 
         impl $crate::XmlType for $name {
-            fn read(element: $crate::OpenElement, xml: &mut $crate::XmlReader<'_>) -> Result<Self, $crate::Error> {
+            fn read(element: $crate::OpenElement, xml: &mut $crate::XmlReader<'_>) -> ::std::result::Result<Self, $crate::Error> {
                 $crate::declaration::read_fields(element, xml)
             }
 
-            fn write_content(&self, xml: &mut $crate::XmlWriter<'_>) -> Result<(), $crate::Error> {
+            fn write_content(&self, xml: &mut $crate::XmlWriter<'_>) -> ::std::result::Result<(), $crate::Error> {
                 $crate::declaration::XmlFields::write_before_items(self, xml)
             }
         }
@@ -148,13 +149,19 @@ macro_rules! xml_choice {
         }
 
         impl $crate::XmlChoice for $name {
-            fn read(element: $crate::OpenElement, xml: &mut $crate::XmlReader<'_>) -> Result<Self, $crate::Error> {
+            fn knows(name: &$crate::XmlName) -> bool {
+                let _ = name;
+                $($crate::__xml_item_knows!($kind [$($($namespace)? $local)?], name);)*
+                false
+            }
+
+            fn read(element: $crate::OpenElement, xml: &mut $crate::XmlReader<'_>) -> ::std::result::Result<Self, $crate::Error> {
                 $($crate::__xml_item_read!($kind $type, [$($($namespace)? $local)?], $name::$variant, element, xml);)*
                 $crate::declaration::steps::read_unknown(element, xml)
             }
 
-            fn from_text(text: String) -> Result<Self, String> {
-                let item = Err(text);
+            fn from_text(text: ::std::string::String) -> ::std::result::Result<Self, ::std::string::String> {
+                let item = ::std::result::Result::Err(text);
                 $(let item = $crate::__xml_item_from_text!($kind $name::$variant, item);)*
                 item
             }
@@ -163,24 +170,24 @@ macro_rules! xml_choice {
                 Self::Unread(unread)
             }
 
-            fn write(&self, xml: &mut $crate::XmlWriter<'_>) -> Result<(), $crate::Error> {
+            fn write(&self, xml: &mut $crate::XmlWriter<'_>) -> ::std::result::Result<(), $crate::Error> {
                 match self {
                     $(Self::$variant(item) => $crate::__xml_item_write!($kind [$($($namespace)? $local)?], item, xml),)*
                     Self::Unread(unread) => $crate::declaration::steps::write_unread_item(unread, xml),
                 }
             }
 
-            fn write_end(&self, xml: &mut $crate::XmlWriter<'_>) -> Result<(), $crate::Error> {
+            fn write_end(&self, xml: &mut $crate::XmlWriter<'_>) -> ::std::result::Result<(), $crate::Error> {
                 let _ = &xml;
                 $($crate::__xml_item_write_end!($kind $name::$variant, self, xml);)*
-                Ok(())
+                ::std::result::Result::Ok(())
             }
 
             fn copy(
                 self,
                 from: &mut $crate::XmlReader<'_>,
                 to: &mut $crate::XmlWriter<'_>,
-            ) -> Result<(), $crate::Error> {
+            ) -> ::std::result::Result<(), $crate::Error> {
                 let _ = &from;
                 $($crate::__xml_item_copy!($kind [$($($namespace)? $local)?], $name::$variant, self, from, to);)*
                 self.write(to)
@@ -215,15 +222,15 @@ macro_rules! xml_value {
         }
 
         impl $crate::XmlValue for $name {
-            fn from_xml(written: &str) -> Option<Self> {
+            fn from_xml(written: &str) -> ::std::option::Option<Self> {
                 match written {
-                    $($written $(| $also)* => Some(Self::$variant),)*
-                    _ => None,
+                    $($written $(| $also)* => ::std::option::Option::Some(Self::$variant),)*
+                    _ => ::std::option::Option::None,
                 }
             }
 
-            fn to_xml(&self) -> std::borrow::Cow<'_, str> {
-                std::borrow::Cow::Borrowed(match self {
+            fn to_xml(&self) -> ::std::borrow::Cow<'_, str> {
+                ::std::borrow::Cow::Borrowed(match self {
                     $(Self::$variant => $written,)*
                 })
             }
@@ -249,12 +256,14 @@ macro_rules! __xml_fields {
             $($(#[$field_meta])* pub $field: $crate::__xml_field_type!($kind $type),)*
             $($(#[$after_meta])* pub $after: $crate::__xml_field_type!($after_kind $after_type),)*
             /// What the file has here that no other field holds.
-            pub unread: Vec<$crate::Unread>,
+            pub unread: ::std::vec::Vec<$crate::Unread>,
         }
 
         impl $crate::declaration::XmlFields for $name {
+            const HAS_CHILDREN_BEFORE_ITEMS: bool = false $(|| $crate::__xml_is_child!($kind))*;
+
             fn take_attribute(&mut self, attribute: $crate::XmlAttribute, xml: &mut $crate::XmlReader<'_>) {
-                let attribute = Some(attribute);
+                let attribute = ::std::option::Option::Some(attribute);
                 $(let attribute = $crate::__xml_take_attribute!(
                     $kind [$($($namespace)? $local)?], self.$field, attribute, self.unread, xml);)*
                 $(let attribute = $crate::__xml_take_attribute!(
@@ -266,52 +275,52 @@ macro_rules! __xml_fields {
                 &mut self,
                 element: $crate::OpenElement,
                 xml: &mut $crate::XmlReader<'_>,
-            ) -> Result<Option<$crate::OpenElement>, $crate::Error> {
+            ) -> ::std::result::Result<::std::option::Option<$crate::OpenElement>, $crate::Error> {
                 let _ = &xml;
-                let element = Some(element);
+                let element = ::std::option::Option::Some(element);
                 $(let element = $crate::__xml_take_element!(
                     $kind [$($($namespace)? $local)?], self.$field, element, xml);)*
                 $(let element = $crate::__xml_take_ordered!($kind self.$field, element, xml);)*
-                Ok(element)
+                ::std::result::Result::Ok(element)
             }
 
             fn take_element_after_items(
                 &mut self,
                 element: $crate::OpenElement,
                 xml: &mut $crate::XmlReader<'_>,
-            ) -> Result<Option<$crate::OpenElement>, $crate::Error> {
+            ) -> ::std::result::Result<::std::option::Option<$crate::OpenElement>, $crate::Error> {
                 let _ = &xml;
-                let element = Some(element);
+                let element = ::std::option::Option::Some(element);
                 $(let element = $crate::__xml_take_element!(
                     $after_kind [$($($after_namespace)? $after_local)?], self.$after, element, xml);)*
-                Ok(element)
+                ::std::result::Result::Ok(element)
             }
 
-            fn take_text(&mut self, text: String, xml: &mut $crate::XmlReader<'_>) -> Option<String> {
+            fn take_text(&mut self, text: ::std::string::String, xml: &mut $crate::XmlReader<'_>) -> ::std::option::Option<::std::string::String> {
                 let _ = &xml;
-                let text = Some(text);
+                let text = ::std::option::Option::Some(text);
                 $(let text = $crate::__xml_take_text!($kind self.$field, text, self.unread, xml);)*
                 text
             }
 
-            fn unread(&mut self) -> &mut Vec<$crate::Unread> {
+            fn unread(&mut self) -> &mut ::std::vec::Vec<$crate::Unread> {
                 &mut self.unread
             }
 
-            fn write_before_items(&self, xml: &mut $crate::XmlWriter<'_>) -> Result<(), $crate::Error> {
+            fn write_before_items(&self, xml: &mut $crate::XmlWriter<'_>) -> ::std::result::Result<(), $crate::Error> {
                 $($crate::__xml_write_attribute!($kind [$($($namespace)? $local)?], self.$field, xml);)*
                 $($crate::__xml_write_attribute!(
                     $after_kind [$($($after_namespace)? $after_local)?], self.$after, xml);)*
                 $crate::declaration::steps::write_unread(&self.unread, xml)?;
                 $($crate::__xml_write_children!($kind [$($($namespace)? $local)?], self.$field, xml);)*
-                Ok(())
+                ::std::result::Result::Ok(())
             }
 
-            fn write_after_items(&self, xml: &mut $crate::XmlWriter<'_>) -> Result<(), $crate::Error> {
+            fn write_after_items(&self, xml: &mut $crate::XmlWriter<'_>) -> ::std::result::Result<(), $crate::Error> {
                 let _ = &xml;
                 $($crate::__xml_write_children!(
                     $after_kind [$($($after_namespace)? $after_local)?], self.$after, xml);)*
-                Ok(())
+                ::std::result::Result::Ok(())
             }
         }
     };
@@ -320,13 +329,27 @@ macro_rules! __xml_fields {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __xml_field_type {
-    (attribute $type:ty) => { Option<$type> };
-    (child $type:ty) => { Option<$type> };
-    (children $type:ty) => { Vec<$type> };
-    (ordered $type:ty) => { Vec<$type> };
-    (text $type:ty) => { Option<$type> };
+    (attribute $type:ty) => { ::std::option::Option<$type> };
+    (child $type:ty) => { ::std::option::Option<$type> };
+    (children $type:ty) => { ::std::vec::Vec<$type> };
+    (ordered $type:ty) => { ::std::vec::Vec<$type> };
+    (text $type:ty) => { ::std::option::Option<$type> };
     ($kind:ident $type:ty) => {
         compile_error!(concat!("`", stringify!($kind), "` is no kind of field: attribute, child, children, ordered, text"))
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __xml_is_child {
+    (child) => {
+        true
+    };
+    (children) => {
+        true
+    };
+    ($kind:ident) => {
+        false
     };
 }
 
@@ -441,6 +464,18 @@ macro_rules! __xml_item_type {
 
 #[doc(hidden)]
 #[macro_export]
+macro_rules! __xml_item_knows {
+    (text $name:tt, $element:ident) => {};
+    ($kind:ident $name:tt, $element:ident) => {
+        let (namespace, local) = $crate::__xml_name!($name);
+        if $element.is(namespace, local) {
+            return true;
+        }
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
 macro_rules! __xml_item_read {
     (element $type:ty, $name:tt, $variant:path, $element:ident, $xml:ident) => {
         let (namespace, local) = $crate::__xml_name!($name);
@@ -451,7 +486,7 @@ macro_rules! __xml_item_read {
     (streamed $type:ty, $name:tt, $variant:path, $element:ident, $xml:ident) => {
         let (namespace, local) = $crate::__xml_name!($name);
         if $element.name.is(namespace, local) {
-            return Ok($variant($crate::Streaming::begin($element, $xml)));
+            return ::std::result::Result::Ok($variant($crate::Streaming::begin($element, $xml)));
         }
     };
     (text $type:ty, $name:tt, $variant:path, $element:ident, $xml:ident) => {};
@@ -461,7 +496,7 @@ macro_rules! __xml_item_read {
 #[macro_export]
 macro_rules! __xml_item_from_text {
     (text $variant:path, $item:ident) => {
-        $item.or_else(|text| Ok($variant(text)))
+        $item.or_else(|text| ::std::result::Result::Ok($variant(text)))
     };
     ($kind:ident $variant:path, $item:ident) => {
         $item

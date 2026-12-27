@@ -222,6 +222,20 @@ fn a_part_that_lies_about_its_size_is_damaged() {
 }
 
 #[test]
+fn a_part_that_failed_gives_no_bytes_ever_after() {
+    let bytes = with_size(package(&[("a", b"abcdef")]), 5);
+    let package = open(&bytes).unwrap();
+    let mut part = package.part("a").unwrap();
+    for _ in 0..2 {
+        let error = part.read(&mut [0; 10]).unwrap_err();
+        assert_eq!(
+            Error::from_reading("a", &error),
+            Error::damaged("a", "it is longer than it says")
+        );
+    }
+}
+
+#[test]
 fn a_part_packed_in_another_way_is_damaged() {
     let mut bytes = package(&[("a", b"abcdef")]);
     let entry = position(&bytes, DIRECTORY_ENTRY);

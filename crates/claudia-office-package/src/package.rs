@@ -110,6 +110,7 @@ impl<'a> Package<'a> {
             taken: 0,
             limits: self.limits.clone(),
             was_read: Arc::clone(&part.was_read),
+            failed: None,
         })
     }
 
@@ -220,6 +221,8 @@ pub struct PackagePart<'a> {
     taken: usize,
     limits: ReadLimits,
     was_read: Arc<AtomicBool>,
+    /// What went wrong, after which nothing more is read.
+    failed: Option<Error>,
 }
 
 struct Unpacker<'a>(Box<dyn Read + 'a>);
@@ -280,7 +283,14 @@ impl PackagePart<'_> {
 impl BufRead for PackagePart<'_> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         if self.taken == self.buffer.len() {
-            self.unpack_more()?;
+            if self.failed.is_none() {
+                self.failed = self.unpack_more().err();
+            }
+            if let Some(error) = &self.failed {
+                self.buffer.clear();
+                self.taken = 0;
+                return Err(error.clone().into());
+            }
         }
         Ok(&self.buffer[self.taken..])
     }

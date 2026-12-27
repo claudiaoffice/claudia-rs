@@ -18,6 +18,8 @@ They are not held in the value. Whoever reads asks for the next one, and only th
   asks for a sheet, asks it for its rows, and then for the next sheet. A Word text is the same: document, body, paragraph.
 - **What stands before the items is there with the first of them,** such as the widths of a sheet's columns. If a file
   has it later, it is an unknown item: whoever took the first item relied on it.
+- **An unknown child is an item in its place,** except before the first item: there it is in the value's `unread`, as something
+  known may still follow it, such as a sheet's column widths after an element nobody declared.
 - **Forgetting is an error.** Asking for the next sheet before the last one was read to its end fails, and so does
   finishing before the last item. Nothing is skipped.
 - Writing goes the same way: start, item after item, end.

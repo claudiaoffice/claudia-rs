@@ -228,7 +228,11 @@ impl<'a> XmlWriter<'a> {
         }
         let bindings_outside = self.bindings.len();
         for namespace in std::mem::take(&mut self.declared) {
-            self.bind(namespace.prefix, namespace.uri);
+            // Of two with one prefix, the second is declared where it is needed.
+            let is_free = self.bindings.iter().all(|binding| binding.prefix != namespace.prefix);
+            if is_free && !namespace.uri.is_empty() {
+                self.bind(namespace.prefix, namespace.uri);
+            }
         }
         let prefix = match self.prefix_of(uri, true) {
             Some(prefix) => prefix,

@@ -92,6 +92,27 @@ fn what_is_not_well_formed_is_damaged() {
 }
 
 #[test]
+fn characters_that_xml_does_not_have_are_damage() {
+    for xml in [
+        "<a>&#1;</a>",
+        "<a>\u{1}</a>",
+        "<a><![CDATA[\u{1}]]></a>",
+        "<a v='&#1;'/>",
+        "<a v='\u{1}'/>",
+    ] {
+        assert_eq!(damage(xml), "XML has no character U+0001", "{xml:?}");
+    }
+}
+
+#[test]
+fn a_tag_with_very_many_attributes_is_read_in_a_moment() {
+    let attributes: Vec<_> = (0..200_000).map(|n| format!(" a{n}=''")).collect();
+    let part = format!("<a{}/>", attributes.concat());
+    // Comparing each with every other would take minutes.
+    assert_eq!(reader(&part).root().unwrap().attributes.len(), 200_000);
+}
+
+#[test]
 fn another_encoding_is_refused_and_never_read_wrongly() {
     assert_eq!(
         damage("<?xml version='1.0' encoding='ISO-8859-1'?><a/>"),

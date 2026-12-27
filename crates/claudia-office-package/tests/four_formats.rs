@@ -641,6 +641,28 @@ mod open_document {
     }
 
     #[test]
+    fn something_unknown_before_the_first_table_hides_nothing_that_is_known() {
+        let xml = r#"<table:book xmlns:table="urn:table"><table:new/>loose<table:settings/><table:other/><table:table/><table:new/></table:book>"#;
+        let mut reader = XmlReader::from_bytes(xml.as_bytes(), "c.xml", &ReadLimits::default());
+        let mut book: Streaming<Workbook> = reader.stream_root(&B, "book").unwrap();
+        let Some(WorkbookItem::Table(mut table)) = book.next(&mut reader).unwrap() else {
+            panic!("the first table")
+        };
+        assert!(book.so_far().settings.is_some());
+        let names: Vec<_> = book
+            .so_far()
+            .unread
+            .iter()
+            .map(|unread| unread.name.local.as_str())
+            .collect();
+        assert_eq!(names, ["new", "book", "other"]);
+        assert!(table.next(&mut reader).unwrap().is_none());
+        assert!(matches!(book.next(&mut reader), Ok(Some(WorkbookItem::Unread(_)))));
+        let lost = conservation::check_streamed::<Workbook>(xml.as_bytes(), (&B, "book"), &[B]).unwrap();
+        assert_eq!(lost.into_iter().collect::<Vec<_>>(), Vec::<Finding>::new());
+    }
+
+    #[test]
     fn a_table_that_was_not_read_to_its_end_stops_the_next() {
         let mut xml = XmlReader::from_bytes(WORKBOOK.as_bytes(), "c.xml", &ReadLimits::default());
         let mut book: Streaming<Workbook> = xml.stream_root(&B, "book").unwrap();
@@ -674,5 +696,53 @@ mod open_document {
         assert!(String::from_utf8(written).unwrap().ends_with(
             r#"<table:book xmlns:table="urn:table"><table:table table:name="a"><table:table-row/></table:table><table:table table:name="b"><table:table-row/></table:table><table:names/></table:book>"#
         ));
+    }
+}
+
+/// The macros where names of the standard library mean something else.
+mod names_of_its_own {
+    use claudia_office_package::{Namespace, xml_choice, xml_type, xml_value};
+
+    type Result<T> = std::result::Result<T, ()>;
+    type Option = Result<()>;
+    type Vec = Option;
+    type String = Vec;
+
+    const N: Namespace = Namespace::NONE;
+
+    xml_value! {
+        /// A word.
+        pub enum Word { None = "none", Some = "some" }
+    }
+    use Word::*;
+    xml_type! {
+        /// A type.
+        pub struct Thing {
+            /// A word.
+            attribute word: Word = "word",
+            /// Things.
+            ordered items: ThingItem,
+        }
+    }
+    xml_choice! {
+        /// A choice.
+        pub enum ThingItem {
+            /// Characters.
+            text Text(std::string::String),
+            /// A thing.
+            element Thing(Thing) = N "thing",
+        }
+    }
+
+    #[test]
+    fn the_macros_work_beside_other_things_of_the_same_names() {
+        let thing: Thing = super::read("<thing word='none'>a<thing word='some'/></thing>", (&N, "thing"));
+        assert!(matches!(thing.word, std::option::Option::Some(None)));
+        let ThingItem::Thing(inner) = &thing.items[1] else {
+            panic!("a thing")
+        };
+        assert!(matches!(inner.word, std::option::Option::Some(Some)));
+        let nothing: String = Ok(());
+        assert!(nothing.is_ok());
     }
 }

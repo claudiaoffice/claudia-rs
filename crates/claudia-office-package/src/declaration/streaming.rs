@@ -42,7 +42,8 @@ impl<T: StreamedXmlType> Streaming<T> {
         }
     }
 
-    /// The next item, or `None` after the last. An unknown child is an item too, in its place.
+    /// The next item, or `None` after the last. An unknown child is an item too, in its place. Only one that comes
+    /// before the first item is in the `unread` of the value, if the type declares children that come before the items.
     ///
     /// # Errors
     ///
@@ -64,12 +65,24 @@ impl<T: StreamedXmlType> Streaming<T> {
                     let Some(unknown) = self.value.take_element_after_items(unknown, xml)? else {
                         continue;
                     };
+                    if self.may_come_before_items() && !T::Item::knows(&unknown.name) {
+                        let unread = xml.capture(unknown)?;
+                        self.value.unread().push(unread);
+                        continue;
+                    }
                     T::Item::read(unknown, xml)?
                 }
                 XmlChild::Text(text) => match T::Item::from_text(text) {
                     Ok(item) => item,
                     Err(blank) if is_blank(&blank) => continue,
-                    Err(unknown) => T::Item::from_unread(Unread::text(UnreadKind::Text, unknown, xml)),
+                    Err(unknown) => {
+                        let unread = Unread::text(UnreadKind::Text, unknown, xml);
+                        if self.may_come_before_items() {
+                            self.value.unread().push(unread);
+                            continue;
+                        }
+                        T::Item::from_unread(unread)
+                    }
                 },
             };
             self.has_items = true;
@@ -77,6 +90,11 @@ impl<T: StreamedXmlType> Streaming<T> {
         }
         self.element = None;
         Ok(None)
+    }
+
+    /// Whether something unknown still belongs to what comes before the items, as more that is known may follow it.
+    fn may_come_before_items(&self) -> bool {
+        T::HAS_CHILDREN_BEFORE_ITEMS && !self.has_items
     }
 
     /// The value as read so far: its attributes and, once an item was handed out, what stands before the items.
