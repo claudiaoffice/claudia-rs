@@ -9,7 +9,7 @@ here. What the owner agreed in the refinement is in the story's comments.
 
 | Decision | What | Tasks |
 | --- | --- | --- |
-| D3192 | The methods, their version, the crate `claudia-crypto` | all |
+| D3192 | The methods, their version, the crate `claudia-encrypt` | all |
 | D3193 | The four parts of a document and when their keys change | #1226, #1231 |
 | D3194 | A user's keys, the key slot, password and recovery key | #1226, #1228 |
 | D3195 | The one-time code and who confirms it | #1226 |

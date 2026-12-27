@@ -38,7 +38,7 @@ in their file, with what was deleted; claudia just doesn't show it.
 ```mermaid
 classDiagram
   direction LR
-  class Crypto["claudia-crypto (new crate)"]
+  class Crypto["claudia-encrypt (new crate)"]
   class People["claudia-core: people (new)"]
   class File["claudia-document-file"]
   class SignIn["claudia-server: sign_in (new)"]
@@ -57,7 +57,7 @@ classDiagram
   Web --> Places : places, offers
 ```
 
-- **`claudia-crypto`** is the only crate that depends on cryptography (D3192). Now: Argon2id, HKDF, SHA-256, AES-256-GCM
+- **`claudia-encrypt`** is the only crate that depends on cryptography (D3192). Now: Argon2id, HKDF, SHA-256, AES-256-GCM
   and P-384 signatures, each with its standard's test vectors. HPKE and TLS follow with E18.9.
 - **`claudia-core: people`** works out the list of users from the people records, the same on every device whatever order
   they came in. It is pure: signatures are checked before a record reaches it. It also gives the rights check (D3038) its
@@ -186,7 +186,7 @@ One pull request for each row, at most two sessions at a time.
 
 | Step | Task | What a person can try |
 | --- | --- | --- |
-| 1 | The base for both tracks: `claudia-crypto`; the new lines of the file and the new messages, with people records and slots before the steps; helpers with which the tests create a document with a password and connect two devices | Nothing yet |
+| 1 | The base for both tracks: `claudia-encrypt`; the new lines of the file and the new messages, with people records and slots before the steps; helpers with which the tests create a document with a password and connect two devices | Nothing yet |
 | 2, track A | #1215 Name and password are checked, for the owner first; the locked state | A wrong password doesn't open a document |
 | 2, track B | #1216 Sending a document, with the device's id and the place connection | A document goes from one laptop to another |
 | 3, track A | #1214 The one-time code, with the kernel's part (rights on locks, judging again), and "only look" from #1215 | Ben comes in with his code |

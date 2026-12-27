@@ -29,7 +29,7 @@ pub enum Error {
     /// The system gave no random numbers.
     NoRandomness(getrandom::Error),
     /// The system failed where a key was to be made.
-    Cryptography(claudia_crypto::Error),
+    Cryptography(claudia_encrypt::Error),
     /// No data folder was given, and the system does not say where a program's data goes (D3096).
     NoDataFolder,
     /// Another program holds the data folder (D3084).
@@ -246,7 +246,7 @@ mod tests {
                 false,
             ),
             (
-                Error::Cryptography(claudia_crypto::Error::System),
+                Error::Cryptography(claudia_encrypt::Error::System),
                 "no key could be made: the system gave no random numbers or no memory",
                 true,
             ),

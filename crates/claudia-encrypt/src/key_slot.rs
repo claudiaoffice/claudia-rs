@@ -10,7 +10,7 @@ use crate::hash::{derive_into, derive_key, sha256_of};
 use crate::name_and_secret::joined;
 use crate::password_hash::{self, PasswordCost};
 use crate::sealing::{self, NONCE, TAG};
-use crate::{Error, PRIVATE_KEY, ReceivingKeyPair, SigningKeyPair};
+use crate::{Error, PRIVATE_KEY, ReceivingKeyPair, SigningKeyPair, random};
 
 /// The version of the methods that make a slot (D3192).
 const VERSION: u8 = 1;
@@ -59,10 +59,30 @@ impl Secret {
         Self(Zeroizing::new(bytes))
     }
 
+    /// A new secret of random bytes.
+    pub(crate) fn draw() -> Result<Self, Error> {
+        let mut bytes = Zeroizing::new([0; 32]);
+        random::fill(bytes.as_mut())?;
+        Ok(Self(bytes))
+    }
+
+    /// A copy of `bytes`, which are the caller's to wipe.
+    pub(crate) fn copy_of(bytes: &[u8; 32]) -> Self {
+        let mut copy = Zeroizing::new([0; 32]);
+        copy.copy_from_slice(bytes);
+        Self(copy)
+    }
+
     /// Its bytes. Never log them (coding standards §6).
     #[must_use]
     pub fn bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+impl From<Zeroizing<[u8; 32]>> for Secret {
+    fn from(bytes: Zeroizing<[u8; 32]>) -> Self {
+        Self(bytes)
     }
 }
 
@@ -104,11 +124,30 @@ impl KeySlotKey {
     /// When there is not enough memory.
     pub fn derive(salt: DocumentSalt, name: &str, secret: &str, cost: PasswordCost) -> Result<Self, Error> {
         let hash = password_hash::hash(&joined(name, secret), &salt.0, cost)?;
-        Ok(Self {
+        Ok(Self::of_hash(&hash, cost))
+    }
+
+    /// What a recovery key makes in the document of `salt`. It needs no Argon2id, as nobody can guess it: its slot names no
+    /// cost, at which no name and password is ever tried.
+    pub(crate) fn of_recovery_key(recovery_key: &Secret, salt: DocumentSalt) -> Self {
+        let hash = derive_key(recovery_key.bytes(), &[b"claudia 1 recovery key\0", &salt.0]);
+        Self::of_hash(&hash, PasswordCost::NONE)
+    }
+
+    fn of_hash(hash: &[u8; 32], cost: PasswordCost) -> Self {
+        Self {
             cost,
-            locator: *derive_key(hash.as_ref(), &[b"claudia 1 key slot locator"]),
-            sealing: Secret(derive_key(hash.as_ref(), &[b"claudia 1 key slot sealing"])),
-        })
+            locator: *derive_key(hash, &[b"claudia 1 key slot locator"]),
+            sealing: Secret(derive_key(hash, &[b"claudia 1 key slot sealing"])),
+        }
+    }
+
+    /// The first of `slots` that opens: its place, and what it holds. Several may stand under one locator, as somebody
+    /// could add junk under Ana's (D3194).
+    pub(crate) fn open_one_of(&self, slots: &[impl AsRef<[u8]>]) -> Option<(usize, KeySlotContent)> {
+        (0..)
+            .zip(slots)
+            .find_map(|(at, slot)| Some((at, self.open(slot.as_ref())?)))
     }
 
     /// Where the slot of the name and the secret is: an invitation's people record keeps it, so that a code used or
@@ -192,11 +231,7 @@ pub fn open_key_slot(
     let mut locators = Vec::new();
     for cost in costs_to_try(slots) {
         let key = KeySlotKey::derive(salt, name, secret, cost)?;
-        // Several may stand under one locator, as somebody could add junk under Ana's (D3194).
-        let opened = (0..)
-            .zip(slots)
-            .find_map(|(at, slot)| Some((at, key.open(slot.as_ref())?)));
-        if let Some((slot, content)) = opened {
+        if let Some((slot, content)) = key.open_one_of(slots) {
             return Ok(KeySlotTry::Opened {
                 slot,
                 content: Box::new(content),

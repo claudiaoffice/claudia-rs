@@ -11,7 +11,7 @@ mod common;
 mod new_document;
 mod signed_in;
 
-use claudia_crypto::PasswordCost;
+use claudia_encrypt::PasswordCost;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use claudia_composes::{Paragraph, TextChunk};

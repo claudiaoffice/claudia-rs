@@ -1,7 +1,7 @@
 //! How the two ends of a connection name documents (D3187, D3202): by tags that only a device with the document knows, and
 //! that are others on every connection and from either end.
 
-use claudia_crypto::{AccessKey, CONNECTION_RANDOM, ConnectionEnd, ConnectionSecret, DocumentTag};
+use claudia_encrypt::{AccessKey, CONNECTION_RANDOM, ConnectionEnd, ConnectionSecret, DocumentTag};
 
 use crate::program::DocumentId;
 

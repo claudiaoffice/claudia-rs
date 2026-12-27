@@ -22,7 +22,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 claudia-composes.workspace = true
 claudia-composes-office.workspace = true
 claudia-core.workspace = true
-claudia-crypto.workspace = true
+claudia-encrypt.workspace = true
 claudia-document-file.workspace = true
 claudia-office.workspace = true
 claudia-protocol.workspace = true

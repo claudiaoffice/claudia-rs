@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use claudia_composes_office::WordFormat;
 use claudia_core::replication::{AllowAll, Key, OpeningId, Primitive, Primitives, Replica};
-use claudia_crypto::PasswordCost;
+use claudia_encrypt::PasswordCost;
 use claudia_office::{LossReport, OfficeFile, ReadLimits, StopSignal};
 use claudia_office::{NextPiece, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError};
 use claudia_protocol::handshake::App;
