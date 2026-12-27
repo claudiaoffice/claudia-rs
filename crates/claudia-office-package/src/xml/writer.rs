@@ -149,8 +149,14 @@ impl<'a> XmlWriter<'a> {
         self.target.flush().map_err(cannot_write)
     }
 
-    /// Takes what the value of the element just started did not know. It is left out, unless this writer puts it back.
-    pub(crate) fn unread(&mut self, unread: &[Unread]) -> Result<(), Error> {
+    /// Takes what the value of the element just started did not know. It is left out: what a program does not know has no
+    /// place in a file it makes. Only the writer of [`conservation`](crate::conservation) puts it back, so an
+    /// [`XmlType`](crate::XmlType) written by hand has to give it here, after its attributes and before its children.
+    ///
+    /// # Errors
+    ///
+    /// When the target cannot be written.
+    pub fn unread(&mut self, unread: &[Unread]) -> Result<(), Error> {
         if !self.puts_back_unread {
             return Ok(());
         }
@@ -164,9 +170,12 @@ impl<'a> XmlWriter<'a> {
         Ok(())
     }
 
-    /// Takes what a list of children did not know, at its place in the list. It is left out, unless this writer puts it
-    /// back.
-    pub(crate) fn unread_child(&mut self, unread: &Unread) -> Result<(), Error> {
+    /// Takes what a list of children did not know, at its place in the list. It is left out as in [`XmlWriter::unread`].
+    ///
+    /// # Errors
+    ///
+    /// When the target cannot be written.
+    pub fn unread_child(&mut self, unread: &Unread) -> Result<(), Error> {
         if self.puts_back_unread {
             self.put_back(unread)
         } else {
