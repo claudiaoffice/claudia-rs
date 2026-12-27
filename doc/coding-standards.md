@@ -105,8 +105,8 @@ and items are private unless they must be public.
 - Platform-specific code lives in clearly named modules and never leaks into shared code paths.
 - `unsafe` is forbidden (`#![forbid(unsafe_code)]`) except in crates listed with a reason in the decision log.
 
-**Enforced by.** A check over `cargo metadata` that compares the dependency graph with the layering; for TypeScript an
-equivalent boundary rule in the linter.
+**Enforced by.** `cargo xtask layering`, a step of the gate, which compares the dependency graph of `cargo metadata` with the
+layers in `crates/xtask/src/layering.rs`; for TypeScript an equivalent boundary rule in the linter (not built yet).
 **Status.** follow
 
 ## 4. Versioned interfaces and compatibility

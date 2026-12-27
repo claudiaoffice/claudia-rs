@@ -5,6 +5,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Import (E18.10)
+
+- Document file: the creating step of an imported document may set the registers `import-format`, `import-file` and
+  `import-losses` (D3247). Older files have none.
+
 ### Sharing a document (E18.14)
 
 - A document opens only for its users, by name and password (D3205, D3206, #1215). Who creates it is its owner. The password needs at

@@ -7,6 +7,7 @@ use std::process::Command;
 use crate::coverage;
 use crate::decisions;
 use crate::gate::{COVERAGE_SUMMARY, HINTS_ARGS, HINTS_CONFIG, Outcome, Runner, Step};
+use crate::layering;
 use crate::npm_audit;
 
 /// Runs steps in the checkout at its root.
@@ -36,6 +37,7 @@ impl Runner for ProcessRunner {
             Step::ReadabilityHints => readability_hints(&self.root),
             Step::CoverageFloors => coverage_floors(&self.root),
             Step::DecisionLog => decision_log(&self.root),
+            Step::Layering => layering(&self.root),
             Step::NpmAudit => npm_audit(&self.root),
         }
     }
@@ -109,6 +111,25 @@ fn decision_log(root: &Path) -> Outcome {
     match decisions::repo::check(root) {
         Ok(findings) => failed_if_any(&findings),
         Err(error) => Outcome::Failed(format!("cannot read the decision log: {error}")),
+    }
+}
+
+fn layering(root: &Path) -> Outcome {
+    let output = Command::new("cargo")
+        .args(layering::METADATA_ARGS)
+        .current_dir(root)
+        .output();
+    match output {
+        Ok(output) if output.status.success() => match layering::breaches(&String::from_utf8_lossy(&output.stdout)) {
+            Ok(breaches) => failed_if_any(&breaches),
+            Err(error) => Outcome::Failed(format!("cannot read cargo metadata: {error}")),
+        },
+        Ok(output) => Outcome::Failed(format!(
+            "cargo metadata ended with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
+        Err(error) => Outcome::Failed(format!("cannot start cargo: {error}")),
     }
 }
 
@@ -350,6 +371,26 @@ mod tests {
             reason.starts_with("web: ") || reason.starts_with("cannot start npm"),
             "{reason}"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// Must not break: E18.10. The key risk of the layering check: it says that all is well without having looked.
+    #[test]
+    fn must_not_break_the_layering_of_a_real_workspace_is_checked() {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert_eq!(ProcessRunner::new(checkout).run(&Step::Layering), Outcome::Passed);
+        let root = scratch_crate("layering", "");
+        assert_eq!(
+            ProcessRunner::new(&root).run(&Step::Layering),
+            Outcome::Failed(
+                "1 found\n        probe has no layer: say in crates/xtask/src/layering.rs where it stands".to_owned()
+            )
+        );
+        fs::write(root.join("Cargo.toml"), "[package").unwrap();
+        let Outcome::Failed(reason) = ProcessRunner::new(&root).run(&Step::Layering) else {
+            panic!("a workspace cargo cannot read was not checked");
+        };
+        assert!(reason.starts_with("cargo metadata ended with"), "{reason}");
         let _ = fs::remove_dir_all(root);
     }
 
