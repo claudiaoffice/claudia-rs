@@ -1,7 +1,7 @@
 ---
 id: D3251
 title: "Word values say what the file says, and helpers know what Word makes of it"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: the Word library (Taiga #1233)"
@@ -37,3 +37,5 @@ declaring all shapes, of which there are three families that nest in each other.
 list, as nobody notices one that was forgotten. Second opinion (Fable): asked for the closed list, for finding text boxes at any
 depth, and for the check against what LibreOffice writes. Not taken over from it: reading `w:altChunk`, whose words are a whole
 document of another format; it is named (`Block::EmbeddedDocument`), and its words do not come in.
+
+Agreed by the owner on 2026-12-27.

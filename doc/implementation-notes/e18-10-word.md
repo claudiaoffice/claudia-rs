@@ -1,7 +1,7 @@
 # E18.10 · Word files
 
 Slice C of `doc/notes/e18-10-build-plan.md` (Taiga #1233, #1236, #1237), on `claudia-office-package`. The decisions are D3250
-and D3251, over D3240 to D3246.
+and D3251, both agreed by the owner on 2026-12-27, over D3240 to D3246.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -156,8 +156,8 @@ to its place in whatever order it is given. Tests: `tests/hand_written_type.rs`.
 
 ## Mutants
 
-`cargo mutants` on the changes found eight without a test, which have one now. Two run into the time limit: loops that never
-end, which is how the tests notice them.
+`cargo mutants` on the changes found eight without a test, which have one now. One runs into the time limit: a loop that never
+ends, but takes no more memory. Runs need a cap all the same, as the note of the package crate says.
 
 ## Dependencies
 

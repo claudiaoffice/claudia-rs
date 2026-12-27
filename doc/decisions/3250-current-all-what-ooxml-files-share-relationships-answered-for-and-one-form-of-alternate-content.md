@@ -1,7 +1,7 @@
 ---
 id: D3250
 title: "What OOXML files share: relationships somebody answers for, and one form of alternate content"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: the Word library (Taiga #1233)"
@@ -37,3 +37,5 @@ in twice. It is the first choice whose needed namespaces the format's library un
 always taking the fallback, which has fewer shapes and is missing in some files. Theme, document properties, drawings and charts
 come into this crate with the first story that needs them. Second opinion (Fable): asked for `skipped` apart from `not_taken`,
 for the empty fallback, and for a way to fold a drawing and its picture into one.
+
+Agreed by the owner on 2026-12-27.
