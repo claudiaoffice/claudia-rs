@@ -243,15 +243,3 @@ fn only_an_error_of_the_listener_makes_it_wait() {
         "no file handle left"
     );
 }
-
-#[test]
-fn refusals_are_said_once_a_minute_with_their_number() {
-    let mut refusals = Refusals::default();
-    let start = Instant::now();
-    let after = |seconds| start + Duration::from_secs(seconds);
-    assert_eq!(refusals.one_more(start), Some(1));
-    assert_eq!(refusals.one_more(after(1)), None);
-    assert_eq!(refusals.one_more(after(59)), None);
-    assert_eq!(refusals.one_more(after(60)), Some(3));
-    assert_eq!(refusals.one_more(after(61)), None);
-}

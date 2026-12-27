@@ -394,7 +394,10 @@ impl State {
                 && of_strangers().filter(|received| received.from == from).count() < STRANGERS_WAITING_FROM_ONE
         };
         if !has_room {
-            tracing::info!("an offer was refused: too many wait for an answer");
+            // Not each: a stranger could fill the log.
+            if let Some(count) = self.refused.one_more(Instant::now()) {
+                tracing::info!(count, "offers were refused: too many wait for an answer");
+            }
             return Err(ClosingReason::Limit);
         }
         if !is_place {

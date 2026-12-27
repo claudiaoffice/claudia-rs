@@ -145,3 +145,54 @@ fn a_question_taken_back_goes_with_the_next_of_the_same_device() {
     link.came(offer(3)).unwrap();
     assert_eq!(ben.received(), [second, ("Offer 3".to_owned(), "asked")]);
 }
+
+/// What is logged from info up, as the program logs it.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Must not break: E18.14. The key risk of logging refusals: a stranger connects and offers again and again, and fills the disk.
+#[tokio::test(start_paused = true)]
+async fn must_not_break_a_stranger_that_offers_without_end_is_one_line_a_minute() {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logs = tracing::subscriber::set_default(subscriber);
+    let ben = Side::new("Ben's laptop", 2);
+    let there = [10, 0, 0, 9];
+    let waiting = [1, 2].map(|number| {
+        let link = stranger(&ben, number, there);
+        link.came(offer(number)).unwrap();
+        link
+    });
+    let tries = |times: u8| {
+        for _ in 0..times {
+            assert_eq!(stranger(&ben, 3, there).came(offer(3)), Err(ClosingReason::Limit));
+        }
+    };
+    tries(100);
+    tokio::time::advance(Duration::from_secs(60)).await;
+    tries(1);
+    drop(waiting);
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<_> = logged.lines().collect();
+    assert_eq!(lines.len(), 2, "{logged}");
+    assert!(
+        lines[0].contains("count=1") && lines[1].contains("count=100"),
+        "{logged}"
+    );
+}

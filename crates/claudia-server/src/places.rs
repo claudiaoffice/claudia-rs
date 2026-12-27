@@ -39,6 +39,7 @@ pub(crate) use shown::{device_of_text, offer_of_text, offer_text};
 pub use this_device::ThisDevice;
 
 use crate::Error;
+use crate::connection::refusals::Refusals;
 use crate::connection::wire::OfferId;
 use crate::program::DocumentId;
 
@@ -65,6 +66,8 @@ struct State {
     next_link: u64,
     offers: Offers,
     own_address: OwnAddress,
+    /// The offers of others refused for want of room, for the log.
+    refused: Refusals,
 }
 
 impl std::fmt::Debug for State {
@@ -96,6 +99,7 @@ impl Places {
             next_link: 0,
             offers: Offers::default(),
             own_address: OwnAddress::TurnedOff,
+            refused: Refusals::default(),
         };
         let shown = watch::Sender::new(Arc::new(DeviceShown::of(&this, &state)));
         Ok(Self {

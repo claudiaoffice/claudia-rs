@@ -14,6 +14,7 @@ use tokio::time::{Instant, sleep, timeout};
 use super::caps::{Admissions, ListenerCaps};
 use super::dialling::{DIAL_AGAIN_AFTER, connect};
 use super::exchange::{Side, ThisEnd};
+use super::refusals::Refusals;
 use super::wire::{CONNECTION_RANDOM, ClosingReason, Message, encode, preamble};
 
 /// How many refused connections the listener sends the closing "limit" at once (D3186).
@@ -21,10 +22,6 @@ const REFUSING_AT_ONCE: usize = 8;
 
 /// A refused connection is dropped this long after it was taken, at the latest (D3186).
 const REFUSAL_WITHIN: Duration = Duration::from_secs(1);
-
-/// Refusals, and connections that could not be taken, are said in the log at most this often, so that a flood of connections
-/// does not fill it.
-const SAY_REFUSALS_EVERY: Duration = Duration::from_secs(60);
 
 /// Takes every connection that comes on `listener`, each in a task of its own, until it is dropped; refuses one over
 /// `caps`.
@@ -86,25 +83,6 @@ where
 fn is_of_the_connection(error: &std::io::Error) -> bool {
     use std::io::ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset};
     matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset)
-}
-
-/// The refusals not said yet, and when they were last said.
-#[derive(Debug, Default)]
-struct Refusals {
-    unsaid: u64,
-    said_at: Option<Instant>,
-}
-
-impl Refusals {
-    /// Counts one more, at `now`: how many there were since they were last said, if it is time to say so again.
-    fn one_more(&mut self, now: Instant) -> Option<u64> {
-        self.unsaid += 1;
-        if self.said_at.is_some_and(|at| now < at + SAY_REFUSALS_EVERY) {
-            return None;
-        }
-        self.said_at = Some(now);
-        Some(std::mem::take(&mut self.unsaid))
-    }
 }
 
 /// Refuses the connection on `stream` (D3186): sends the preamble and the closing "limit", so that a dialler waits its
