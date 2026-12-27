@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8ece9ca142f44c6e72b9215ee3d0e0fb19f37fd03763e7cbbdd970f840ffe244 # an offer accepted, a long break before the document was named, and then declined

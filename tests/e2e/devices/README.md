@@ -74,7 +74,7 @@ browsers already there; `--project chromium` runs one browser only.
 ## How a device runs
 
 - **Started** with `--data` (a folder of its own under the test's), `--port 0` and `--listen 127.0.0.1:0` the first
-  time, `--debug`, `--author-name` (Ana, Ben, Cleo, in the order started) and `--device` for each device started
+  time, `--debug` and `--device` for each device started
   before it, so that each pair of devices has one connection, dialled by the later one. It is ready when its log says
   `listening address=127.0.0.1:<port>`, then `listening for devices address=127.0.0.1:<port>`: the harness reads both
   ports from those lines, as the log comes, never after a sleep, and keeps the second as `peer_address`.

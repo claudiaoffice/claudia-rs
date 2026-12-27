@@ -9,11 +9,13 @@
 
 mod common;
 mod empty_document;
+mod signed_in;
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_core::storage::SealedStep;
+use claudia_crypto::PasswordCost;
 use claudia_server::Error;
 use claudia_server::documents::{ConnectionSender, Documents};
 use claudia_server::host::{AttachedWindow, ShownTextOperation, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone};
@@ -35,7 +37,7 @@ const MEMO: DocumentId = DocumentId::of_creating_step(Dot {
 fn documents(scratch: &Scratch) -> Documents {
     empty_document::make(scratch.path(), LETTER);
     empty_document::make(scratch.path(), MEMO);
-    Documents::new(DataFolder::lock(scratch.path()).unwrap())
+    Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_password_cost(PasswordCost::cheap())
 }
 
 /// The steps of another device, sealed as they come over a connection: one, then `more` after it, each of which puts in one
@@ -50,7 +52,12 @@ fn steps_in(id: DocumentId, more: usize) -> Vec<SealedStep> {
     };
     let mut maker = Replica::new(id.creating_step().opening);
     // As `empty_document::make` makes it.
-    let creating = maker.create(AuthorId(7), 0, insert(None, PARAGRAPH_BREAK.to_string()), &AllowAll);
+    let creating = maker.create(
+        signed_in::founding_author(id),
+        0,
+        insert(None, PARAGRAPH_BREAK.to_string()),
+        &AllowAll,
+    );
     let mut peer = Replica::new(OpeningId::from_random(78));
     peer.receive(creating.unwrap().clone(), &AllowAll).unwrap();
     let mut step = || {
@@ -104,8 +111,8 @@ async fn delivered_and_listed(window: &mut AttachedWindow, step: &SealedStep) ->
 async fn must_not_break_a_step_received_reaches_every_window_on_the_document() {
     let scratch = Scratch::new("fan-out");
     let documents = documents(&scratch);
-    let mut ana = documents.attach_window(LETTER).await.unwrap();
-    let mut ben = documents.attach_window(LETTER).await.unwrap();
+    let mut ana = signed_in::window(&documents, LETTER).await.unwrap();
+    let mut ben = signed_in::window(&documents, LETTER).await.unwrap();
     let steps = steps_of_a_peer(1);
     let connection = connection(&documents, LETTER);
     for step in &steps {
@@ -121,12 +128,12 @@ async fn must_not_break_a_step_received_reaches_every_window_on_the_document() {
 async fn a_window_that_attaches_later_is_told_what_is_there_and_sent_only_what_comes_after() {
     let scratch = Scratch::new("later");
     let documents = documents(&scratch);
-    let mut ana = documents.attach_window(LETTER).await.unwrap();
+    let mut ana = signed_in::window(&documents, LETTER).await.unwrap();
     let steps = steps_of_a_peer(1);
     let connection = connection(&documents, LETTER);
     connection.receive(steps[0].clone()).await;
     assert!(delivered(next(&mut ana).await, &steps[0]));
-    let mut ben = documents.attach_window(LETTER).await.unwrap();
+    let mut ben = signed_in::window(&documents, LETTER).await.unwrap();
     assert!(ben.version_vector().contains(steps[0].id));
     connection.receive(steps[1].clone()).await;
     assert!(delivered(next(&mut ben).await, &steps[1]));
@@ -136,8 +143,8 @@ async fn a_window_that_attaches_later_is_told_what_is_there_and_sent_only_what_c
 async fn a_window_that_detaches_is_sent_nothing_more_and_the_others_go_on() {
     let scratch = Scratch::new("detach");
     let documents = documents(&scratch);
-    let ana = documents.attach_window(LETTER).await.unwrap();
-    let mut ben = documents.attach_window(LETTER).await.unwrap();
+    let ana = signed_in::window(&documents, LETTER).await.unwrap();
+    let mut ben = signed_in::window(&documents, LETTER).await.unwrap();
     assert_ne!(ana.id(), ben.id());
     drop(ana);
     let step = steps_of_a_peer(0).remove(0);
@@ -149,9 +156,9 @@ async fn a_window_that_detaches_is_sent_nothing_more_and_the_others_go_on() {
 async fn a_document_host_stays_open_when_its_last_window_leaves() {
     let scratch = Scratch::new("stays");
     let documents = documents(&scratch);
-    drop(documents.attach_window(LETTER).await.unwrap());
+    drop(signed_in::window(&documents, LETTER).await.unwrap());
     // Asked after the detach on the same channel, so answered after it is served: the window had left.
-    let mut window = documents.attach_window(LETTER).await.unwrap();
+    let mut window = signed_in::window(&documents, LETTER).await.unwrap();
     let connection = connection(&documents, LETTER);
     let closed = tokio::select! {
         biased;
@@ -170,9 +177,9 @@ async fn a_document_host_stays_open_when_its_last_window_leaves() {
 async fn must_not_break_every_document_host_closes_cleanly_when_the_program_stops() {
     let scratch = Scratch::new("stop");
     let documents = documents(&scratch);
-    let mut letter = documents.attach_window(LETTER).await.unwrap();
+    let mut letter = signed_in::window(&documents, LETTER).await.unwrap();
     let connection = connection(&documents, LETTER);
-    drop(documents.attach_window(MEMO).await.unwrap());
+    drop(signed_in::window(&documents, MEMO).await.unwrap());
     documents.stop().await;
     connection.closed().await;
     assert_eq!(next(&mut letter).await, None);
@@ -190,10 +197,10 @@ async fn the_documents_of_the_working_folder_are_open_from_the_start_with_what_w
     let step = steps_of_a_peer(0).remove(0);
     {
         let documents = documents(&scratch);
-        let mut window = documents.attach_window(LETTER).await.unwrap();
+        let mut window = signed_in::window(&documents, LETTER).await.unwrap();
         connection(&documents, LETTER).receive(step.clone()).await;
         assert!(delivered(next(&mut window).await, &step));
-        drop(documents.attach_window(MEMO).await.unwrap());
+        drop(signed_in::window(&documents, MEMO).await.unwrap());
         documents.stop().await;
     }
     let documents = documents(&scratch);
@@ -201,7 +208,7 @@ async fn the_documents_of_the_working_folder_are_open_from_the_start_with_what_w
     assert_eq!(documents.data().document_ids().unwrap(), [LETTER, MEMO]);
     assert!(documents.connection(LETTER).is_some());
     assert!(documents.connection(MEMO).is_some());
-    let window = documents.attach_window(LETTER).await.unwrap();
+    let window = signed_in::window(&documents, LETTER).await.unwrap();
     assert!(window.version_vector().contains(step.id));
 }
 
@@ -213,7 +220,7 @@ async fn a_window_on_an_id_with_no_document_is_refused_and_nothing_is_made() {
         opening: OpeningId::from_random(0x4e),
         counter: 1,
     });
-    let refused = documents.attach_window(unknown).await;
+    let refused = signed_in::window(&documents, unknown).await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
     assert!(!scratch.path().join("documents").join("000000000000004e-1").exists());
     assert!(documents.connection(unknown).is_none());
@@ -222,7 +229,7 @@ async fn a_window_on_an_id_with_no_document_is_refused_and_nothing_is_made() {
 #[tokio::test]
 async fn a_data_folder_without_documents_opens_none() {
     let scratch = Scratch::new("empty");
-    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
+    let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_password_cost(PasswordCost::cheap());
     documents.open_all().unwrap();
     documents.stop().await;
 }
@@ -231,8 +238,8 @@ async fn a_data_folder_without_documents_opens_none() {
 async fn a_window_that_falls_behind_is_detached_and_the_others_are_served() {
     let scratch = Scratch::new("behind");
     let documents = documents(&scratch);
-    let mut slow = documents.attach_window(LETTER).await.unwrap();
-    let mut quick = documents.attach_window(LETTER).await.unwrap();
+    let mut slow = signed_in::window(&documents, LETTER).await.unwrap();
+    let mut quick = signed_in::window(&documents, LETTER).await.unwrap();
     let steps = steps_of_a_peer(WINDOW_EVENTS / 2);
     let connection = connection(&documents, LETTER);
     for step in &steps {
@@ -250,8 +257,8 @@ async fn a_window_that_falls_behind_is_detached_and_the_others_are_served() {
 async fn documents_have_document_hosts_of_their_own() {
     let scratch = Scratch::new("two");
     let documents = documents(&scratch);
-    let mut letter = documents.attach_window(LETTER).await.unwrap();
-    let mut memo = documents.attach_window(MEMO).await.unwrap();
+    let mut letter = signed_in::window(&documents, LETTER).await.unwrap();
+    let mut memo = signed_in::window(&documents, MEMO).await.unwrap();
     let step = steps_in(MEMO, 0).remove(0);
     connection(&documents, MEMO).receive(step.clone()).await;
     assert!(delivered(next(&mut memo).await, &step));
@@ -271,8 +278,8 @@ async fn a_documents_program_run_id_stays_the_same_in_a_run_also_across_its_docu
     let scratch = Scratch::new("program-run");
     let documents = documents(&scratch);
     let program_run = documents.program_run_id(LETTER).unwrap();
-    drop(documents.attach_window(LETTER).await.unwrap());
-    let window = documents.attach_window(LETTER).await.unwrap();
+    drop(signed_in::window(&documents, LETTER).await.unwrap());
+    let window = signed_in::window(&documents, LETTER).await.unwrap();
     assert_eq!(documents.program_run_id(LETTER).unwrap(), program_run);
     let memo = documents.program_run_id(MEMO).unwrap();
     assert_ne!(memo, program_run);
@@ -284,11 +291,14 @@ async fn a_documents_program_run_id_stays_the_same_in_a_run_also_across_its_docu
 async fn once_the_program_stops_no_document_is_opened_again() {
     let scratch = Scratch::new("stopped");
     let documents = documents(&scratch);
-    drop(documents.attach_window(LETTER).await.unwrap());
+    drop(signed_in::window(&documents, LETTER).await.unwrap());
     documents.stop().await;
-    let refused = documents.attach_window(LETTER).await;
+    let refused = signed_in::window(&documents, LETTER).await;
     assert!(matches!(refused, Err(Error::Stopping)), "{refused:?}");
-    assert!(matches!(documents.attach_window(MEMO).await, Err(Error::Stopping)));
+    assert!(matches!(
+        signed_in::window(&documents, MEMO).await,
+        Err(Error::Stopping)
+    ));
     documents.open_all().unwrap();
     assert!(documents.connection(LETTER).is_none());
 }

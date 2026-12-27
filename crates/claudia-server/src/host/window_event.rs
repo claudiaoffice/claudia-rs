@@ -104,7 +104,7 @@ pub struct OtherWrote {
 
 /// What protocol 4's `branches` lists (Taiga #1063): the branch the author works on, and the branches others wrote
 /// while apart, whose notes survive a reload as the window asks for them after each welcome (the owner, 2026-12-20).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KnownBranches {
     /// The author's own branch, by the dot that starts it: kept after both wrote, or offline while apart once
     /// started; `None` on main.

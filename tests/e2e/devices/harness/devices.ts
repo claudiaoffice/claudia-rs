@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { once } from 'node:events'
+import { sendAndAccept } from './sending.js'
 
 /** The top of the repository. */
 export const ROOT = resolve(import.meta.dirname, '..', '..', '..', '..')
@@ -17,7 +18,7 @@ const LISTENING_FOR_DEVICES = /\blistening for devices address=127\.0\.0\.1:(\d+
 /** The colours a log may carry, taken out before a line is read. */
 // eslint-disable-next-line no-control-regex -- the escape character is what a colour starts with
 const COLOURS = /\x1b\[[0-9;]*m/g
-/** The authors of the devices, in the order they are made. */
+/** Whose devices they are, in the order they are made: a name for the test only, as who signs in is said in the window. */
 const AUTHORS = ['Ana', 'Ben', 'Cleo']
 
 /** The `claudia` program: `$CLAUDIA_BINARY`, else the workspace's debug build. */
@@ -51,8 +52,8 @@ export class HarnessDevice {
   web: string | null = null
   /** How many seconds its wall clock is set ahead of the system's, or behind for a negative number (D3185). */
   clockOffset = 0
-  /** The addresses of the other devices it dials, at every start. */
-  private readonly dialled: string[] = []
+  /** Whether a test stopped or killed it: its pages then dial it in vain until it is back. */
+  wasStopped = false
   private process: ChildProcess | null = null
   private starts = 0
   /** What its program has said in this start so far, without colours. */
@@ -77,6 +78,14 @@ export class HarnessDevice {
     writeFileSync(join(this.data, 'settings.toml'), settings)
   }
 
+  /** Its computer is called `name`, instead of as this one is: said before a test starts it. */
+  async isCalled(name: string): Promise<void> {
+    await this.start()
+    await this.stop()
+    const file = join(this.data, 'device.toml')
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/^name = .*$/m, `name = ${JSON.stringify(name)}`))
+  }
+
   /** Where the program keeps its documents: in the data folder, as one is named with `--data` (D3222). */
   get workingFolder(): string {
     return join(this.data, 'Claudia')
@@ -90,29 +99,28 @@ export class HarnessDevice {
   /** Copies the file of the document `doc` from `other`'s working folder into its own, as a person copies a claudia file,
    *  before it starts or while it runs: the program makes the rest (D3074, D3220, D3225). */
   copyDocumentFrom(other: HarnessDevice, doc: string): void {
-    // A document's id is its first step's: the opening's 16 hex digits and the counter, in the file's second line (D3110).
+    // A document's id is its first step's: the opening's 16 hex digits and the counter: the first of the file's lines that is a step (D3110).
     const [opening = '', counter = ''] = doc.split('-')
     const first = `"id":{"o":"${opening}","n":${counter}}`
-    const file = other.filesSeen().find((name) => readFileSync(join(other.workingFolder, name), 'utf8').split('\n')[1]?.includes(first))
+    const file = other.filesSeen().find((name) => readFileSync(join(other.workingFolder, name), 'utf8').split('\n').find((line) => line.startsWith('{"t":"step"'))?.includes(first))
     if (!file) throw new Error(`${other.name} has no file of the document ${doc}`)
     mkdirSync(this.workingFolder, { recursive: true })
     copyFileSync(join(other.workingFolder, file), join(this.workingFolder, file))
   }
 
-  /** Connects it, from its next start on, to the device reached at `address`: another's `peerAddress`, or that of a relay
-   *  before it. The one way tests connect two devices (E18.14): today `--device`; once claudia has places, as a person
-   *  does it. */
-  connectTo(address: string | null): void {
+  /** Connects it to `other`, both running, as two people do it: this one sends the document `doc`, which it has, to `other`
+   *  at `address`, its own or that of a relay before it, and `other`'s person accepts. They stay places of each other also
+   *  after a restart. The one way tests connect two devices (E18.14). */
+  async connectTo(other: HarnessDevice, doc: string, address = other.peerAddress): Promise<void> {
     if (!address) throw new Error(`${this.name} cannot reach a device that was never started`)
-    this.dialled.push(address)
+    await sendAndAccept(this, other, address, doc)
   }
 
   /** Starts its program and returns once it says where it listens: on any free ports the first time, the same after. */
   async start(): Promise<void> {
     if (this.process) throw new Error(`${this.name} runs already`)
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
-    line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
-    for (const peer of this.dialled) line.push('--device', peer)
+    line.push('--listen', this.peerAddress ?? '127.0.0.1:0')
     if (this.clockOffset !== 0) line.push('--debug-clock-offset', String(this.clockOffset))
     if (this.web !== null) line.push('--web', this.web)
     this.starts += 1
@@ -135,6 +143,7 @@ export class HarnessDevice {
 
   /** Stops its program as Ctrl-C does, so that every document closes cleanly: its exit code. */
   async stop(): Promise<number | null> {
+    this.wasStopped = true
     const child = this.running()
     const ended = once(child, 'exit')
     child.stdin?.end()
@@ -144,6 +153,7 @@ export class HarnessDevice {
 
   /** Kills its program at once, as a crash does: nothing is closed cleanly. */
   async kill(): Promise<void> {
+    this.wasStopped = true
     const child = this.running()
     const ended = once(child, 'exit')
     child.kill('SIGKILL')

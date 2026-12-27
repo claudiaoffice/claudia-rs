@@ -1,6 +1,6 @@
 # E18.10: import and export of six office formats
 
-Dec 27, 2026 · agreed by the owner · the rules are D3240 to D3243 · how it is built: `e18-10-build-plan.md`
+Dec 27, 2026 · agreed by the owner · the rules are D3240 to D3246 · how it is built: `e18-10-build-plan.md`
 
 It covers all six formats; E18.10 builds docx and odt, and the stories after E18.6 and E18.7 build the others on the
 same parts.
@@ -13,7 +13,7 @@ same parts.
 4. Our own libraries on `zip` and `quick-xml`, usable by others; we learn from `ooxmlsdk` and do not depend on it.
 5. Loss reporting is central, for import and for export.
 6. Printing stays in the window, with the layout library.
-7. The sealed download and the exit record go to E18.9. claudia's open export stays; `export_content` goes.
+7. The sealed download and the exit record go to a story of their own (the owner, 2026-12-27). claudia's open export stays; `export_content` goes.
 8. The six file libraries are licensed "MIT OR Apache-2.0", the rest stays GPL-3.0-or-later. They live in this
    repository and are published once docx and odt have proven themselves. Code ported into them from the GPL predecessor
    needs its copyright holders' consent.
@@ -89,8 +89,12 @@ four, `claudia-ooxml` for `claudia-opc`, and mappings apart from file libraries.
 classDiagram
   class OfficeFormat~Piece~ {
     <<trait>>
-    +read(bytes, limits, sink) Result~LossReport, ReadError~
+    +open(bytes, limits) Result~PieceReader, ReadError~
     +write(source, limits) Result~File, WriteError~
+  }
+  class PieceReader~Piece~ {
+    +next() the next piece or none, or a ReadError
+    +finish() Result~LossReport, ReadError~
   }
   class File { bytes, report: LossReport }
   class LossReport { +losses() Loss[] }
@@ -107,14 +111,16 @@ classDiagram
     name, raw text, path
   }
   OfficeFormat --> File
-  OfficeFormat --> LossReport
+  OfficeFormat --> PieceReader
+  PieceReader --> LossReport
   File --> LossReport
   LossReport o-- Loss
   Loss <.. Unread : the mapping says what it means
 ```
 
-A reader hands out a document in **pieces**, and a writer takes it in pieces. A text is one piece; a workbook is many
-rows, so it is never held twice in memory. Pictures travel as handles with their bytes beside them.
+A document is read in **pieces**, and written in pieces. A text is one piece; a workbook is many rows, so it is never held
+twice in memory. Whoever reads asks for the next piece until there is none (D3245), and then gets the loss report; a writer
+asks its source in the same way. Pictures travel as handles with their bytes beside them.
 
 ## Losses
 
@@ -127,7 +133,7 @@ The rule: **everything in a file is mapped, reported as lost, or named as harmle
 3. **The compiler asks about the rest.** A mapping takes values apart field by field. A new field does not compile until
    it is mapped or reported. `cargo xtask` refuses `..` and ignored fields in mapping crates, and Clippy refuses
    catch-all arms on enums.
-4. **No result without its report.** Reading and writing both return it.
+4. **No result without its report.** Reading ends with it, and writing returns it.
 5. **Words survive.** Text inside something unknown is imported as plain text, and the unknown thing is reported.
 
 Against noise, `LossKind` is a closed list of things a person knows (a table, a footnote, a font size), never XML names.
@@ -157,6 +163,6 @@ mappings both ways. The compiler names every place that is missing.
 - Conversions run off the document host's own task and can be stopped, so a long export blocks nobody.
 - Files are recognised by what is in them, not by their name. Encrypted files are refused with a message. Strict OOXML
   and flat ODF come later; the readers keep namespaces in one table so that they can.
-- The layering check of the coding standards (§3) is not built yet; E18.10 adds it for these crates.
+- The layering check of the coding standards (§3) knows all the crates above, also those not built yet.
 - The golden files hold features composes does not have yet. A case is compared once its features exist; until then the
   report must name what is missing.

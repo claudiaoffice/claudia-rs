@@ -1,17 +1,16 @@
 <script setup lang="ts">
-// The side of the front page: the places a person knows (`ServerList`), and her collections (`CollectionList`).
+// The side of the front page: this place (`ThisPlace`), and the person's collections (`CollectionList`).
 import type { Reactive } from 'vue'
 import type { Collections } from '~/lib/collections'
 import { useI18n } from '~/lib/i18n'
-import type { ServerList as Servers } from '~/lib/server-list'
 
-defineProps<{ servers: Reactive<Servers>; collections: Reactive<Collections>; origin: string }>()
+defineProps<{ collections: Reactive<Collections> }>()
 const { t } = useI18n()
 </script>
 
 <template>
   <nav class="servers" :aria-label="t('My places and collections')">
-    <ServerList :servers="servers" :origin="origin" />
+    <ThisPlace />
     <CollectionList :collections="collections" />
   </nav>
 </template>

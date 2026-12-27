@@ -8,41 +8,76 @@ use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere};
 use crate::Error;
-use crate::program::{ApartBranch, AuthorPlace, LastEntries, PlaceBranch};
+use crate::program::{ApartBranch, AuthorPlace, LastEntries, Met, PlaceBranch};
 
 impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Makes what the document's folder keeps fit the file, as the document opens, and returns the author's place, which
-    /// fits it too. Unfinished typing the file has no claim for, or that is newer than all of it, was typed after the
-    /// backup was made, and is lost. The replica id is drawn anew when the file may lack steps it vouched for: also after
-    /// a crash, when the last step was not kept.
+    /// Makes what the document's folder keeps for the device fit the file, as the document opens. Unfinished typing that is
+    /// newer than all of the file was typed after the backup was made, and is lost, whoever typed it. The replica id is drawn
+    /// anew when the file may lack steps it vouched for: also after a crash, when the last step was not kept.
     ///
     /// # Errors
     ///
     /// When the folder's files cannot be read or written.
-    pub(super) fn fit_to_the_file(&mut self, place: &AuthorPlace) -> Result<AuthorPlace, Error> {
+    pub(super) fn fit_to_the_file(&mut self) -> Result<(), Error> {
         let kept = self.folder.last_entries()?;
         let went_back = kept.is_some_and(|last| !self.has_step(last.step));
-        let opening = self.folder.opening();
-        let crashed = self.folder.not_closed_cleanly().iter().any(|listed| *listed != opening);
+        let crashed = self.folder.is_after_a_crash();
         if went_back || crashed {
             self.folder.draw_replica_anew()?;
         }
-        if went_back || self.saved_session_is_of_another_file() {
-            tracing::info!("unfinished typing the document's file knows nothing of is left out");
-            self.forget_saved_session()?;
+        if went_back {
+            tracing::info!("the document's file went back in time: unfinished typing in it is left out");
+            self.folder.forget_sessions()?;
         }
-        let mut fitting = self.fitting(place.clone());
         // Claims that others released since may be in the file again, or new ones of somebody who typed as it was copied
         // (D3228). A crash leaves what was kept older than the file, which then says nothing.
         let replaced = !crashed && kept.is_some() && kept != self.last_entries();
-        fitting.came_as_a_file |= went_back || replaced;
-        // Not the author's own backup: somebody may go on writing in the file it was copied from (D3226).
-        fitting.has_met |= (went_back || replaced) && self.others_wrote();
-        if fitting != *place {
-            self.folder.keep_place(&fitting)?;
+        let mut met = self.met.clone();
+        met.came_as_a_file |= went_back || replaced;
+        // Not this device's own backup: somebody may go on writing in the file it was copied from (D3226).
+        met.has_met |= (went_back || replaced) && self.others_wrote();
+        self.keep_met(met)?;
+        self.folder.notice_crashes()
+    }
+
+    /// Keeps `met` as what this device knows of the document meeting others.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written; what was kept before stays.
+    pub(super) fn keep_met(&mut self, met: Met) -> Result<(), Error> {
+        if met != self.met {
+            self.folder.keep_met(&met)?;
+            self.met = met;
+        }
+        Ok(())
+    }
+
+    /// The place of `user`, who signs in, made to fit the file, and their unfinished typing left out when the file has no
+    /// claim for it.
+    ///
+    /// # Errors
+    ///
+    /// When the folder's files cannot be read or written.
+    pub(super) fn fit_place_to_the_file(&mut self, user: AuthorId) -> Result<AuthorPlace, Error> {
+        if self.saved_session_is_of_another_file() {
+            tracing::info!("unfinished typing the document's file knows nothing of is left out");
+            self.forget_saved_session()?;
+        }
+        let place = self.folder.place_of(user)?;
+        let fitting = self.fitting(&place);
+        if fitting.branch != place.branch || fitting.apart != place.apart {
+            // Others may have what the file lacks.
+            self.keep_met(Met {
+                has_met: true,
+                ..self.met.clone()
+            })?;
+        }
+        if fitting != place {
+            self.folder.keep_place_of(user, &fitting)?;
         }
         Ok(fitting)
     }
@@ -68,16 +103,19 @@ where
         })
     }
 
-    /// Releases the claims of this device's author that an earlier opening made and nobody released: nobody types in
-    /// them any more. They come back from other devices when the file went back in time (D3227).
+    /// Releases the claims that an earlier opening of who is signed in made here and nobody released: nobody types in
+    /// them any more. Those of the same user on another device are none of them. They come back from other devices when the file went back in time (D3227).
     pub(super) fn release_dead_claims(&mut self, output: &mut HostOutput, now: HostNow) {
         self.release_claims(self.dead_claims(), output, now);
     }
 
     /// Releases `claims`, one after the other; one released already is passed over.
     pub(super) fn release_claims(&mut self, claims: Vec<Dot>, output: &mut HostOutput, now: HostNow) {
+        let Some(user) = self.user() else {
+            return;
+        };
         for claim in claims {
-            match self.replica.release(self.folder.author(), now.wall_seconds, claim) {
+            match self.replica.release(user, now.wall_seconds, claim) {
                 Ok(release) => output.made.push(MadeHere::Lock(release.clone())),
                 Err(MakeError::Store(_)) => {
                     // Not the error, which may name the document's file (coding standards §6).
@@ -91,22 +129,22 @@ where
         }
     }
 
-    /// The openings, not this one, that made a claim of this device's author that has no release here.
+    /// The openings of who is signed in, made here but not this one, that made a claim that has no release here.
     pub(super) fn openings_of_dead_claims(&self) -> BTreeSet<OpeningId> {
         self.dead_claims().into_iter().map(|claim| claim.opening).collect()
     }
 
     fn dead_claims(&self) -> Vec<Dot> {
-        let (author, opening) = (self.folder.author(), self.folder.opening());
-        self.unreleased_claims()
-            .into_iter()
-            .filter(|&(by, claim)| by == author && claim.opening != opening)
-            .map(|(_, claim)| claim)
-            .collect()
+        let Some(user) = self.user() else {
+            return Vec::new();
+        };
+        let earlier =
+            |claim: &Dot| claim.opening != self.folder.opening() && self.folder.made_here_by(claim.opening, user);
+        self.unreleased_claims().into_iter().filter(earlier).collect()
     }
 
-    /// The claims that have no release here, each with its author.
-    pub(super) fn unreleased_claims(&self) -> Vec<(AuthorId, Dot)> {
+    /// The claims that have no release here.
+    pub(super) fn unreleased_claims(&self) -> Vec<Dot> {
         let entries = self.replica.lock_entries();
         let released: BTreeSet<Dot> = entries
             .iter()
@@ -118,17 +156,16 @@ where
         entries
             .iter()
             .filter(|entry| matches!(entry.kind, LockKind::Claim { .. }))
-            .filter(|claim| !released.contains(&claim.id))
-            .map(|claim| (claim.author, claim.id))
+            .map(|claim| claim.id)
+            .filter(|claim| !released.contains(claim))
             .collect()
     }
 
-    /// Whether somebody else than this device's author made a step or a lock entry in the document's file.
+    /// Whether a step or a lock entry in the document's file was made on another device than this one.
     fn others_wrote(&self) -> bool {
-        let author = self.folder.author();
-        let steps = self.replica.history().steps().iter().map(|step| step.author);
-        let locks = self.replica.lock_entries().into_iter().map(|entry| entry.author);
-        steps.chain(locks).any(|by| by != author)
+        let steps = self.replica.history().steps().iter().map(|step| step.id);
+        let locks = self.replica.lock_entries().into_iter().map(|entry| entry.id);
+        steps.chain(locks).any(|made| !self.folder.made_here(made.opening))
     }
 
     /// Whether the saved session holds a claim that is not in the file. One that cannot be read is left as it is.
@@ -149,21 +186,22 @@ where
         self.replica.history().version_vector().contains(id)
     }
 
-    /// `place`, or, when it names a branch the file does not know, main of a document that has met another device: others
-    /// may have what the file lacks.
-    fn fitting(&self, mut place: AuthorPlace) -> AuthorPlace {
+    /// `place`, or, when it names a branch the file does not know, main.
+    fn fitting(&self, place: &AuthorPlace) -> AuthorPlace {
+        let mut place = place.clone();
         let on_known = match place.branch {
             PlaceBranch::Main => true,
             PlaceBranch::Merging { offline: branch } | PlaceBranch::Kept { branch } => self.has_step(branch),
         };
         let apart_known = match &place.apart {
             None | Some(ApartBranch::OnKept) => true,
-            Some(ApartBranch::FromMain { from, started }) => from.iter().chain(started).all(|&id| self.has_step(id)),
+            Some(ApartBranch::FromMain { from, after, started }) => {
+                from.iter().chain([after]).chain(started).all(|&id| self.has_step(id))
+            }
         };
         if !(on_known && apart_known) {
             place.branch = PlaceBranch::Main;
             place.apart = None;
-            place.has_met = true;
         }
         place.others.retain(|other| self.has_step(other.branch));
         place

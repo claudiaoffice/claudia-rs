@@ -7,9 +7,8 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { ROOT } from './devices.js'
+import { sendAndAccept } from './sending.js'
 
 const run = promisify(execFile)
 
@@ -28,7 +27,7 @@ export class VmDevice {
   constructor(
     /** The VM, as Vagrant and `vms.sh` name it. */
     readonly vm: VmName,
-    /** Whose device it is: the VM's claudia says so as its author (`--author-name`), and the start page asks it. */
+    /** Whose device it is, for the test's own words. */
     readonly author: string,
     /** The port the VM's claudia serves its page on, inside the VM and at the host's end of the tunnel. */
     readonly port: number,
@@ -77,13 +76,10 @@ export class Vms {
     await Promise.all(this.tunnels.splice(0).map((tunnel) => tunnel.close()))
   }
 
-  /** Gives B the document `doc` that A has, as `vms.sh copy-doc` does: both claudias are stopped, A's file is copied to
-   *  B's data folder, and both start again; returns once both pages answer again through the tunnels. A's claudia
-   *  closes the document cleanly when it stops, so what was typed in it is in the file. */
-  async copyDocument(doc: string): Promise<void> {
+  /** Ana sends the document `doc` from A to B, whose person accepts (E18.14): B has it then. */
+  async send(doc: string): Promise<void> {
     if (this.tunnels.length === 0) throw new Error('the tunnels were never opened')
-    await run(join(ROOT, 'tests', 'vm', 'vms.sh'), ['copy-doc', doc])
-    for (const tunnel of this.tunnels) await tunnel.answers()
+    await sendAndAccept(this.ana, this.ben, ADDRESS.b, doc)
   }
 
   /** Drops all traffic between the two VMs, in both at once; returns once both drop it. */

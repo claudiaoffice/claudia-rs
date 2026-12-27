@@ -46,3 +46,6 @@ What a window says when its file is gone or was replaced is D3230, which amends 
 4514 and do not connect again by themselves. The store's check leaves a moment before each write in which the file can still change (D3223). Second opinion
 (Fable), taken in: a stalled copy, a window that would fetch back what was taken out, and diallers waiting 30 s after a rename.
 Follows `doc/notes/e18-13-architecture.md`, agreed by the owner on 2026-12-23.
+
+Proposed to be superseded in part, 2026-12-27, by D3212, not yet agreed: the five seconds after a file was taken out go. A window's
+`hello` never fetches a document any more, only a person who accepts an offer does.

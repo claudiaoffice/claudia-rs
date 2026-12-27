@@ -1,7 +1,7 @@
 // A link between two devices that loses, holds back and reorders the peer protocol's messages (Taiga #1064): a relay on
 // 127.0.0.1 that the dialling device dials instead of the other, and that reads the bytes it passes as the protocol's
-// frames (D3160, D3165): the preamble, then each frame a `u32` length, big-endian, that counts the byte naming its
-// kind and the message after it. It never reads a message itself, so it knows nothing of the protocol but its frames.
+// frames (`frames.ts`). It reads no message itself but the dialling device's hello, whose port it hides, so that all the two
+// say goes over the link.
 //
 // Each way of the link has rules a test sets while the devices run: frames of a kind dropped, held back until the test
 // lets them go while the others pass, or each delayed. Cut, the link is a pulled cable, as `network.ts` makes it: what
@@ -9,11 +9,7 @@
 // the devices dial again.
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { once } from 'node:events'
-
-/** The bytes each end sends first (D3160, D3202): `claudia`, a zero byte, the major and the minor version, 32 random. */
-const PREAMBLE_BYTES = 44
-/** The bytes of a frame's length. */
-const LENGTH_BYTES = 4
+import { behindARouter, Frames, type Piece } from './frames.js'
 
 /** The kinds of the peer protocol's messages, by the byte that names each (D3165, D3202). */
 export const Kind = {
@@ -37,37 +33,6 @@ export const Kind = {
   people: 18,
 } as const
 export type KindName = keyof typeof Kind
-
-/** Reads the frames of one way of a connection from its bytes as they come: the preamble, then whole frames. */
-class Frames {
-  private buffered = Buffer.alloc(0)
-  private preambleRead = false
-
-  /** Every whole piece the bytes so far complete: the preamble first, then each frame with its length. */
-  push(bytes: Buffer): Piece[] {
-    this.buffered = Buffer.concat([this.buffered, bytes])
-    const pieces: Piece[] = []
-    for (;;) {
-      const length = this.preambleRead ? frameLength(this.buffered) : PREAMBLE_BYTES
-      if (length === null || this.buffered.length < length) return pieces
-      const whole = this.buffered.subarray(0, length)
-      pieces.push({ bytes: whole, kind: this.preambleRead ? (whole[LENGTH_BYTES] ?? null) : null })
-      this.buffered = this.buffered.subarray(length)
-      this.preambleRead = true
-    }
-  }
-}
-
-/** The whole length of the frame `bytes` begin with, its length's bytes included; `null` until they came. */
-function frameLength(bytes: Buffer): number | null {
-  return bytes.length < LENGTH_BYTES ? null : LENGTH_BYTES + bytes.readUInt32BE(0)
-}
-
-/** A whole piece of one way of a connection: the preamble, whose kind is `null`, or a frame with the byte of its kind. */
-interface Piece {
-  bytes: Buffer
-  kind: number | null
-}
 
 /** One way of the link: what it does to the frames sent that way, on every connection it passes. */
 export class Way {
@@ -151,7 +116,7 @@ export class FaultyLink {
   /** A link to the device that listens at `target` (`127.0.0.1:<port>`), not yet listening itself. */
   constructor(private readonly target: string) {}
 
-  /** The address the dialling device dials (`--device`), once the link listens. */
+  /** The address the dialling device sends to, once the link listens. */
   get address(): string {
     if (this.port === null) throw new Error('the link was never brought up')
     return `127.0.0.1:${String(this.port)}`
@@ -232,7 +197,7 @@ export class FaultyLink {
       }
       socket.on('data', (bytes: Buffer) => {
         if (!this.passing.has(passed)) return
-        for (const piece of frames.push(bytes)) way.pass(piece, send)
+        for (const piece of frames.push(bytes)) way.pass(socket === from ? behindARouter(piece) : piece, send)
       })
       // An end closed while the link is up closes the other, as TCP passes it on; while it is cut, nothing reaches the
       // other end, which stays open until the link is back.

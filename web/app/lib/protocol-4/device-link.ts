@@ -61,17 +61,19 @@ const STILL_COMING = new Set(['closed', 'restarted'])
 /** The waits before each attempt to get back: a device that was killed starts again in about a second, and the owner's
  *  scenarios give 5 s (`two-devices.feature`); after the third, every second, for as long as the window is open. A
  *  window costs only its own device one hello a second while that device is down (D3116). */
-const WAITS = [250, 500, 1000]
+const LAST_WAIT = 1000
+const WAITS = [250, 500, LAST_WAIT]
 
 /** How long an attempt waits for its socket to open at all: long, as a background tab under load opens slowly, but not
  *  for ever, as a device that took the connection and hangs before its upgrade would hold the next attempt up. */
 const OPEN_MS = 5000
 
-/** How long an attempt waits for the welcome once its hello went out: a device welcomes a window only after recovering
- *  its documents (skeleton §2.7), and a hello that hangs must not hold the next attempt up. The time starts when the
+/** How long an attempt waits for the welcome once its hello went out: a device just started takes about half a second to
+ *  check a password, more on a slow computer (D3192), and then recovers what a crash left; and a hello that hangs must not
+ *  hold the next attempt up for ever. The time starts when the
  *  socket opens, not when it is made: a device that is down fails the socket by itself, and in a background tab under
  *  load a socket may take longer than this to open (seen in the check against a device, 2026-12-19). */
-const ATTEMPT_MS = 1000
+const ATTEMPT_MS = 5000
 
 /** For tests: other waits, other times for an attempt, and time moved by hand. */
 export interface DeviceLinkOptions {
@@ -202,7 +204,7 @@ export class DeviceLink {
 
   private async reconnect() {
     for (let attempt = 0; this.state.status === 'reconnecting'; attempt++) {
-      await this.sleep(this.waits[Math.min(attempt, this.waits.length - 1)] ?? ATTEMPT_MS)
+      await this.sleep(this.waits[Math.min(attempt, this.waits.length - 1)] ?? LAST_WAIT)
       if (this.closing || this.state.status !== 'reconnecting') return
       try {
         await this.attempt()

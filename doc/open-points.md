@@ -17,6 +17,9 @@ brings the owner only the points that the story touches. Rules:
   typing ends. *Matters when* undo becomes a story. (#1129, #1073, #1090)
 - **The side panel beyond the history.** Chat between people, checkpoints and branches say "not in this build yet". Each is
   probably a story of its own. *Matters when* one of them is wanted. (#1147)
+- **The sealed download and the exit record.** "Download" in the menu does nothing yet, and nothing notes what left a document in
+  readable form (an export, a print): who, when and what. The owner decided on 2026-12-27 that both get a story of their own, not
+  E18.9 or E18.10. *Matters when* a document can be exported or printed, E18.10. (#994, #995)
 - **A full or failing disk.** The document closes until claudia is started again. It could stay on the screen, readable, and
   say why typing is refused. Needs a mock. *Matters when* people other than us keep real documents in claudia. (#1119)
 - **Enter at the start of a paragraph, beside someone typing.** While Ben types at the end of the paragraph above, Ana's
@@ -35,7 +38,8 @@ brings the owner only the points that the story touches. Rules:
   Home, End, up and down have no test in the composes window on a device.
   *Matters when* people other than us use claudia. (#1182, #1181)
 - **Two undos that surprise.** Ctrl+Z right after creating a document undoes "New document": it deletes the first paragraph
-  break. The creating step should never be on the undo stack, which is one check in `Stacks::of`. And typing over a selection
+  break. The creating step should never be on the undo stack, which is one check in `Stacks::of`; of an imported document it would take
+  back the whole text, and D3240 says that an import is not undone. And typing over a selection
   takes two Ctrl+Z, one for the typing and one for the deleted words (D3126); Word needs one. That fix is in the keystroke
   grouping of `session.rs`; no format changes. *Matters when* undo becomes a story. (#1076, #1109)
 - **Nobody is told when the kernel had to choose.** It knows each case, but no window says it: two people set the same
@@ -66,12 +70,11 @@ brings the owner only the points that the story touches. Rules:
   for on 2026-12-18. *Matters when* the coding standards are next edited. (#1107)
 - **Protocol 3 leaves the web UI.** `base-session.ts` (about 1,600 lines) and what hangs on it go once no window needs them.
   *Matters when* computes and creates move to protocol 4, or are switched off in the web UI until then. (#1138)
-- **The example settings file** in D3085 lacks the section `[listener_for_devices]` (D3186). *Matters when* D3085 or the
-  settings are next touched. (#1131)
 - **Only the files a person can open are offered.** When a document has several files, claudia tries the name and password
   on each, and lists only those that open; the others stay in the working folder (the owner, 2026-12-24). If one opens,
   there is no question; if none does, the usual message about name or password. All the tries count as one login. Drawn on
-  the page "Several files" of `design/connection-indicator.penpot`. *Matters when* passwords are checked, M9. (#1212)
+  the page "Several files" of `design/connection-indicator.penpot`. Passwords are checked
+  since #1215. *Matters when* a document's files can have different users, #1214. (#1212)
 - **Restoring a checkpoint moves main.** The owner decided on 2026-12-20: people who are connected and restore a checkpoint
   stay together on main, which then matches the checkpoint; the work that came after it becomes a branch, and the window lets
   them name it. People who are apart each do the same on their own main, and can merge when they meet. The kernel does the
@@ -144,13 +147,9 @@ brings the owner only the points that the story touches. Rules:
   (whether an add or a remove wins; sums per opening), a footprint, an undo and convergence tests. *Matters when* a feature
   first needs one. (#1084)
 - **Who may make a document's first step.** Every step is checked for its author's rights as it arrives (D3038), the creating
-  step too. If that one were refused, the document would be dead on that replica. So the creating step must give its author the
-  owner's role; the test `a_refused_creating_step_leaves_main_with_nothing_to_go_on_from` then changes. *Matters when* roles
-  are checked, #1215. (#1072)
-- **Names of people who are away.** A step carries only its author's id, and names travel only while someone is there, so the
-  history can't name an author who is offline. The owner decided on 2026-12-17 that the document keeps the name each user
-  chose, for all its readers. A name written into the history can't be taken out again (D3098). *Matters when* a document
-  gets its list of users, #1214. (#1081)
+  step too, though the check allows everything yet. If that one were refused, the document would be dead on that replica. Its author
+  is the owner by the people records (D3205), so the check must let the owner make it before anything else is known of them; the test
+  `a_refused_creating_step_leaves_main_with_nothing_to_go_on_from` then changes. *Matters when* rights are checked, #1214. (#1072)
 - **Keys and the privacy model.** The post-quantum paper gives a person one lasting key for all documents (its decision 9). The
   owner decided on 2026-12-24: by default, each user gets new keys in each document, opened by their name and password there.
   Signing and encrypting with one's own personal key, such as a PGP key, is a feature of its own; the owner will describe it
@@ -172,9 +171,6 @@ brings the owner only the points that the story touches. Rules:
 - **Devices behind different routers.** Plain TCP (D3160) works on one network. Between home networks it needs a relay, or QUIC,
   which helps to get through routers; only the module that reads and writes frames would change. *Matters when* devices find
   each other by their id, or through a relay. (#1092)
-- **How a first replica waits** (D3191, not agreed yet): a window waits 10 s for a document that isn't here, and the device
-  goes on asking for it until claudia stops. *Matters when* #1216 is built, where Ana sends the document and Ben accepts it;
-  much of D3191 may then go. (#1062)
 - **The encoding between devices.** Messages are `postcard` (D3165): small, but a new field needs a new version, and other
   languages need a `postcard` of their own. The owner wants to look at CBOR again, which is larger but describes itself.
   *Matters when* the protocol between devices gets its next major version, which E18.9 brings. (#1196)
@@ -212,18 +208,29 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
-- **No fuzzer for what other devices send.** D3160 and the coding standards (§7) ask for one; so far only property tests feed
-  random bytes to the reader of frames. Wanted: a `cargo-fuzz` target for `FrameReader`, run in CI for a fixed time, its corpus
-  committed. *Matters when* the protocol between devices next changes, and at the latest before claudia listens on the network
-  by default. (#1130)
-- **A connected device can fill a document with people records and key slots.** Slots over 1,024 are passed over (D3203), which also
-  keeps honest ones out until somebody drops the junk; the number of people records has no limit. *Matters when* people records are
-  checked, #1215, and before claudia listens on the network by default, #1216.
+- **Junk people records and key slots stay in the file.** A place that knows the document's id can send up to 4,096 records and 1,024 slots that
+  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again, and
+  while it is locked it passes honest ones over. *Matters when* E18.9 seals the people part (#1226), before claudia is released.
+- **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
+  document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
+  long to open.
+- **Devices reach each other over IPv4 only.** Where a network has no IPv4, they don't, and Send Document… says that an IPv6
+  address is none it uses. IPv6 addresses are often reached from the whole internet, so claudia doesn't listen there while no
+  device proves who it is. *Matters when* devices do, E18.9: then listen on both, and count strangers by /64, not by address. (#1216)
+- **Who has many addresses can fill the hellos.** Only 8 devices may be in their hello, and one address pushes out only its own
+  (D3213), but eight addresses with one connection each can still push out an honest device, which tries again. *Matters when*
+  devices prove who they are, E18.9, or claudia is used in networks of strangers. (#1216)
+- **Catching up is slow on a slow disk.** Each step that comes is flushed to the disk on its own: 240 steps take 19 seconds where a
+  flush takes 80 ms, and the document passes nothing on meanwhile. The steps that come together could be flushed together.
+  *Matters when* people send long documents, or use claudia on old disks or USB sticks. (#1216)
+- **A place that knows this device while this one doesn't.** It happens when claudia stops in the moment between accepting and
+  naming the document. The one that knows tries every 30 s and is told "no place", which nobody sees. The next document sent
+  either way heals it. *Matters when* places are on the front page, #1217: it could say "doesn't know this device".
+- **The front page's code for servers.** `server-list.ts` still knows how to rename, manage and connect to servers of protocol 3;
+  the page no longer shows it, and what `connectFailed` says is shown nowhere. *Matters when* protocol 3 leaves the web UI. (#1138)
 - **Unused key slots hide nothing yet.** They are worked out from the first people record, which everybody with the file can read, and
   the file shows in which order slots came (D3194, D3203). They are also sent like the others, though D3194 says they are not
   (D3201). *Matters when* the people part is sealed, #1226.
-- **Strangers can keep honest devices out.** Eight connections that never say hello fill the listener (D3186), and every refusal
-  is logged, so a flood fills the log. *Matters when* claudia listens on the network by default, #1216. (#1131)
 - **The rarer two-device scenarios have no browser tests**: the rules tagged `@extended` in
   `doc/specs/p2p-cut/two-devices.feature`. *Matters when* locks or offline work are next touched. (#1065)
 - **Trying two devices by hand is still work.** Two claudias on one machine take two terminals and five flags each; one script

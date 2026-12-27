@@ -57,17 +57,40 @@ fn read_table(path: &Path) -> Result<Option<toml::Table>, Error> {
 ///
 /// When the file cannot be written.
 pub(crate) fn write<T: Serialize>(path: &Path, contents: &T) -> Result<(), Error> {
-    let body = toml::to_string(contents).map_err(|error| corrupt(path, error.to_string()))?;
-    write_text(path, &body)
+    durable::write(path, text_of(path, contents)?.as_bytes())
 }
 
-/// Writes `body` to `path` atomically, with the format first. Not generic, as [`read_table`].
-fn write_text(path: &Path, body: &str) -> Result<(), Error> {
-    durable::write(path, format!("format = {FORMAT}\n{body}").as_bytes())
+/// As [`write`], the file readable by its owner only, as one that holds a key.
+///
+/// # Errors
+///
+/// When the file cannot be written.
+pub(crate) fn write_private<T: Serialize>(path: &Path, contents: &T) -> Result<(), Error> {
+    durable::write_private(path, text_of(path, contents)?.as_bytes())
+}
+
+/// `contents`, to be written to `path`, with the format first.
+fn text_of<T: Serialize>(path: &Path, contents: &T) -> Result<String, Error> {
+    let body = toml::to_string(contents).map_err(|error| corrupt(path, error.to_string()))?;
+    Ok(format!("format = {FORMAT}\n{body}"))
+}
+
+/// An id as 16 hexadecimal digits, from its 8 bytes, the most significant first.
+pub(super) fn hex_of(bytes: [u8; 8]) -> String {
+    format!("{:016x}", u64::from_be_bytes(bytes))
+}
+
+/// The number written as 16 hexadecimal digits in the file at `path`.
+pub(super) fn hex(path: &Path, digits: &str) -> Result<u64, Error> {
+    let not_an_id = || corrupt(path, format!("not an id of 16 hexadecimal digits: {digits:?}"));
+    if digits.len() != 16 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        return Err(not_an_id());
+    }
+    u64::from_str_radix(digits, 16).map_err(|_| not_an_id())
 }
 
 /// The file at `path` is not what the program reads or writes, for `reason`.
-fn corrupt(path: &Path, reason: String) -> Error {
+pub(super) fn corrupt(path: &Path, reason: String) -> Error {
     Error::Corrupt {
         path: path.to_path_buf(),
         reason,

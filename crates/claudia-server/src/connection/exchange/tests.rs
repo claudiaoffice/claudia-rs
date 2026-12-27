@@ -3,10 +3,9 @@
 
 use std::path::PathBuf;
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, VersionVector,
-};
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica, VersionVector};
 use claudia_core::storage::{STEP_FORMAT, Store};
+use claudia_document_file::JsonLinesStore;
 use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split};
 
 use super::*;
@@ -40,14 +39,19 @@ const MEMO: DocumentId = DocumentId::of_creating_step(Dot {
     counter: 1,
 });
 
-/// The id of the device under test.
-const DEVICE: DeviceId = DeviceId([3; 32]);
+/// The id of the scripted device, a place of the one under test.
+const PLACE: DeviceId = DeviceId([5; 32]);
+
+/// Where every connection of the tests comes from.
+fn somewhere() -> SocketAddr {
+    SocketAddr::from(([10, 0, 0, 9], 50_000))
+}
 
 /// The listening end, admitted under caps of its own.
 fn listener() -> Side {
     let admissions = Admissions::new(ListenerCaps::default());
     Side::Listener {
-        in_hello: admissions.admit().unwrap().in_hello,
+        in_hello: admissions.admit([10, 0, 0, 9].into()).unwrap().in_hello,
     }
 }
 
@@ -89,7 +93,7 @@ impl Drop for Scratch {
 /// Steps another device made, sealed: the creating step, then `more` steps after it.
 fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
     let mut other = Replica::new(OpeningId::from_random(77));
-    let author = AuthorId(7);
+    let author = crate::signed_in::founding_author(LETTER);
     let typing = || {
         Primitives(vec![Primitive::Insert {
             sequence: Key::of_document("body"),
@@ -193,7 +197,7 @@ impl Scripted {
     /// Sends a hello for `document`, after the preambles.
     async fn say_hello(&mut self, document: DocumentId, program_run: [u8; 8], step_formats: Vec<u8>) {
         let hello = Hello {
-            device: DeviceId([5; 32]),
+            device: PLACE,
             document: self.naming.unwrap().ours(document),
             program_run,
             step_formats,
@@ -210,6 +214,12 @@ impl Scripted {
         };
         have
     }
+}
+
+/// The end under test, which knows the scripted device.
+fn this_end(documents: std::sync::Arc<Documents>, kept: std::sync::Arc<KeptConnections>) -> ThisEnd<JsonLinesStore> {
+    let known = std::sync::Arc::into_inner(ThisEnd::knowing(documents, PLACE, None)).unwrap();
+    ThisEnd { kept, ..known }
 }
 
 /// A connection whose listening end runs against `documents`, its other end scripted; its end comes on the handle.
@@ -229,7 +239,8 @@ fn listening_kept(
 ) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
     let (reader, writer) = split(ours);
-    let ended = tokio::spawn(async move { run(reader, writer, &documents, listener(), DEVICE, &kept).await });
+    let this = this_end(documents, kept);
+    let ended = tokio::spawn(async move { run(reader, writer, somewhere(), &this, listener()).await });
     let (reader, writer) = split(theirs);
     let scripted = Scripted {
         incoming: Incoming::new(reader),
@@ -269,12 +280,13 @@ async fn the_listener_answers_a_hello_for_a_document_here_with_its_own_and_its_h
     let steps = steps_of_a_peer(1);
     let documents = scratch.documents(&steps);
     let run_id = documents.program_run_id(LETTER).unwrap();
+    let device = Places::open(documents.data().path()).unwrap().this_device().id;
     let (mut other, _ended) = listening(documents);
     let hello = other.hellos(vec![1]).await;
     assert_eq!(
         hello,
         Hello {
-            device: DEVICE,
+            device,
             document: other.naming.unwrap().theirs(LETTER),
             program_run: run_id.to_bytes(),
             step_formats: vec![STEP_FORMAT],
@@ -401,19 +413,19 @@ async fn an_end_that_reached_itself_closes_self() {
     let documents = scratch.documents(&[]);
     let (ours, theirs) = duplex(1 << 16);
     let ((reader, writer), (their_reader, their_writer)) = (split(ours), split(theirs));
-    let kept = KeptConnections::new();
-    let (dialled, listened) = tokio::join!(
-        run(
-            reader,
-            writer,
-            &documents,
-            Side::Dialler { document: letter() },
-            DEVICE,
-            &kept
-        ),
-        run(their_reader, their_writer, &documents, listener(), DEVICE, &kept),
+    let this = this_end(std::sync::Arc::new(documents), KeptConnections::new());
+    // Knowing its own id takes a hand-written `places.toml`.
+    let device = this.places.this_device().id;
+    this.places.know(device, None);
+    let dialler = Side::Dialler {
+        document: LETTER,
+        device,
+    };
+    let (this_end_ended, listened) = tokio::join!(
+        run(reader, writer, somewhere(), &this, dialler),
+        run(their_reader, their_writer, somewhere(), &this, listener()),
     );
-    assert_eq!(dialled, Ended::Closed(ClosingReason::ReachedItself));
+    assert_eq!(this_end_ended, Ended::Closed(ClosingReason::ReachedItself));
     assert_eq!(listened, Ended::Closed(ClosingReason::ReachedItself));
 }
 
@@ -480,7 +492,13 @@ async fn unknown_kinds_are_passed_over_and_the_connection_goes_on() {
 async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch_up() {
     let scratch = Scratch::new("presence-limit");
     let steps = steps_of_a_peer(1);
-    let (mut other, _ended) = listening(scratch.documents(&steps));
+    let mut store = crate::claudia_file::open(&scratch.0, &LETTER.to_string()).unwrap();
+    crate::signed_in::add_people(&mut store, LETTER);
+    drop(store);
+    let documents = std::sync::Arc::new(scratch.documents(&steps));
+    // Of who is signed in: a locked document has nobody in it.
+    let _window = crate::signed_in::window(&documents, LETTER).await.unwrap();
+    let (mut other, _ended) = listening_on(documents);
     other.met().await;
     other
         .write(&Message::Presence {
@@ -509,7 +527,7 @@ async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
     let (mut other, ended) = listening(scratch.documents(&[]));
     other.preambles(ConnectionEnd::Dialler).await;
     let hello = encode(&Message::Hello(Hello {
-        device: DeviceId([5; 32]),
+        device: PLACE,
         document: other.naming.unwrap().ours(LETTER),
         program_run: [9; 8],
         step_formats: vec![1],
@@ -532,20 +550,25 @@ async fn an_end_of_another_version_is_closed_without_a_frame() {
     assert_eq!(other.incoming.next().await, Err(Ended::Broken));
 }
 
-/// Until Taiga #1216 keeps places, no device is one.
+/// Must not break: E18.14. The key risk of being reached on the network: a stranger learns which documents are here
+/// (D3187).
 #[tokio::test]
-async fn a_place_connection_is_closed_no_place() {
-    let scratch = Scratch::new("no-place");
-    let (mut other, ended) = listening(scratch.documents(&[]));
-    other.preambles(ConnectionEnd::Dialler).await;
-    let hello = crate::connection::wire::DeviceHello {
-        device: DeviceId([5; 32]),
-        name: "Ben's laptop".to_owned(),
-        port: 8766,
-    };
-    other.write(&Message::DeviceHello(hello)).await;
-    assert_eq!(other.message().await, Message::Closing(ClosingReason::NoPlace));
-    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NoPlace));
+async fn must_not_break_a_stranger_is_told_the_same_whether_the_document_is_here_or_not() {
+    let scratch = Scratch::new("stranger");
+    let documents = std::sync::Arc::new(scratch.documents(&[]));
+    for document in [LETTER, MEMO] {
+        let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
+        other.preambles(ConnectionEnd::Dialler).await;
+        let hello = Hello {
+            device: DeviceId([6; 32]),
+            document: other.naming.unwrap().ours(document),
+            program_run: [9; 8],
+            step_formats: vec![1],
+        };
+        other.write(&Message::Hello(hello)).await;
+        assert_eq!(other.message().await, Message::Closing(ClosingReason::NotHere));
+        assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NotHere));
+    }
 }
 
 /// A second hello, and every message of a place connection.

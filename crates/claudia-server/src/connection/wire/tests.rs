@@ -286,3 +286,25 @@ fn a_frame_whose_message_does_not_fill_it_or_does_not_fit_it_is_malformed() {
         assert_eq!(read(bytes), Err(WireError::Malformed), "{bytes:?}");
     }
 }
+
+/// Where the fuzz target `frames` starts from: files that each begin with the size it cuts the rest into.
+const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fuzz/corpus/frames");
+
+/// The fuzzer finds its way into a kind of message far sooner from one that is whole: a new kind needs one too.
+#[test]
+fn the_fuzzers_corpus_has_a_message_of_every_kind() {
+    let kinds: std::collections::BTreeSet<u8> = std::fs::read_dir(CORPUS)
+        .unwrap()
+        .map(|file| std::fs::read(file.unwrap().path()).unwrap())
+        .filter(|bytes| {
+            let mut reader = FrameReader::default();
+            reader.push(&preamble(&[7; 32]));
+            reader.preamble().unwrap();
+            reader.push(&bytes[1..]);
+            matches!(reader.frame(), Ok(Some(Received::Message(_))))
+        })
+        .map(|bytes| bytes[1 + LENGTH])
+        .collect();
+    let every = Kind::ALL.map(|kind| kind as u8);
+    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), every);
+}

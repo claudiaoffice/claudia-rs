@@ -216,9 +216,14 @@ const list = [
   ['5-places', 'Mock 5 · Places on the front page', 'Ana’s device · tasks #1217, #1216 · “Mine” and “Or start a new one” stay as they are and are left out here', places],
 ]
 
-/** { name, title, html }: each mock as a page that loads in a browser from a file. */
-export const mocks = list.map(([name, title, about, rows]) => ({
+/** A mock as a page that loads in a browser from a file: { name, title, html }. */
+export const sheet = ([name, title, about, rows], more = '') => ({
   name,
   title,
-  html: `<!doctype html><html lang="en"><meta charset="utf-8">${fonts}<style>${style}</style><body><div class="sheet"><h1>${title}</h1><p class="about">${about}</p>${rows.join('')}</div></body></html>`,
-}))
+  html: `<!doctype html><html lang="en"><meta charset="utf-8">${fonts}<style>${style}${more}</style><body><div class="sheet"><h1>${title}</h1><p class="about">${about}</p>${rows.join('')}</div></body></html>`,
+})
+
+export const mocks = list.map((mock) => sheet(mock))
+
+// What the mocks of E18.9 are drawn with too (doc/notes/mockups/e18-9/mocks.mjs).
+export { app, ana, board, box, btn, buttons, code, doc, eye, field, front, invite, modal, overWindow, pwRule, row, select, sidebar, small, srv, tools }

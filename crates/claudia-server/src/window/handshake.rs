@@ -1,16 +1,17 @@
-//! The hello (protocol 4, part 3b): the window's first frame, read and checked, and why one is refused. The password is
-//! ignored in the cut: every window of this device is its author's (credentials come with the cryptography, M9).
+//! The hello (protocol 4, part 3b): the window's first frame, read and checked, and why one is refused.
+//! Whom its name and password make a user is for signing in to say (`sign_in`).
 
 use claudia_protocol::command_event::RequestId;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
 use claudia_protocol::handshake::{Hello, PROTOCOL};
+use claudia_protocol::ids::User;
 use serde_json::Value;
 
 use super::close::Close;
 use super::dispatch::error;
 use super::frames;
-use crate::Error;
-use crate::host::NewDocumentNames;
+use crate::documents::DocumentToCreate;
+use crate::{Error, UserName};
 
 /// The most characters a name given as a document is created may have (D3097).
 const LONGEST_NAME: usize = 200;
@@ -65,8 +66,8 @@ pub(super) fn read(text: &str) -> Result<(RequestId, Hello), HelloRefused> {
     Ok((request.id, hello))
 }
 
-/// The names `hello`, the request `id`, gives the document it creates, without the white space around them.
-pub(super) fn new_document_names(id: &RequestId, hello: &Hello) -> Result<NewDocumentNames, HelloRefused> {
+/// The document `hello`, the request `id`, creates; its names without the white space around them, the password as typed.
+pub(super) fn document_to_create(id: &RequestId, hello: &Hello) -> Result<DocumentToCreate, HelloRefused> {
     let named = |what: &str, name: &str| {
         let name = name.trim();
         if name.chars().count() > LONGEST_NAME {
@@ -75,21 +76,26 @@ pub(super) fn new_document_names(id: &RequestId, hello: &Hello) -> Result<NewDoc
         }
         Ok(name.to_owned())
     };
-    Ok(NewDocumentNames {
-        document: named("the document's name", hello.name.as_deref().unwrap_or_default())?,
-        author: named("the user's name", &hello.user.0)?,
+    Ok(DocumentToCreate {
+        name: named("the document's name", hello.name.as_deref().unwrap_or_default())?,
+        user: named("the user's name", &hello.user.0)?,
+        password: hello.password.clone(),
     })
 }
 
 /// The hello `id` refused because its document could not be opened, as `failed` says.
 pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
     let (code, close) = match failed {
-        Error::NotADocumentId => (ErrorCode::BadRequest, Close::BadHello),
+        Error::NotADocumentId | Error::NoUserName => (ErrorCode::BadRequest, Close::BadHello),
         Error::NoSuchDocument => (ErrorCode::NotFound, Close::NotFound),
         Error::DocumentHostEnded | Error::FileChanging | Error::SeveralFiles => {
             (ErrorCode::Restarted, Close::Restarted)
         }
         Error::Stopping => (ErrorCode::Unavailable, Close::GoingAway),
+        Error::WrongNameOrPassword => (ErrorCode::Unauthorized, Close::NotSignedIn),
+        Error::SignedInAsAnother(_) => (ErrorCode::SignedInAsAnother, Close::NotSignedIn),
+        Error::WeakPassword => (ErrorCode::WeakPassword, Close::NotSignedIn),
+        Error::MadeByOlderVersion => (ErrorCode::MadeByOlderVersion, Close::NotSignedIn),
         // A failed store or a document that cannot be opened: closed until the program restarts (D3093). Whatever
         // else could fail as a document is created or opened is the same to the window.
         _ => (ErrorCode::Held, Close::Held),
@@ -102,12 +108,21 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
         | Error::FileChanging
         | Error::SeveralFiles
         | Error::Stopping
+        | Error::WrongNameOrPassword
+        | Error::SignedInAsAnother(_)
+        | Error::WeakPassword
+        | Error::NoUserName
+        | Error::MadeByOlderVersion
         | Error::StoreFailed => failed.to_string(),
         _ => close.reason().to_owned(),
     };
+    let mut refused = error(code, message);
+    if let Error::SignedInAsAnother(UserName(name)) = failed {
+        refused.signed_in = Some(User(name.clone()));
+    }
     HelloRefused {
         id: Some(id),
-        refused: error(code, message),
+        refused,
         close,
     }
 }
@@ -150,6 +165,18 @@ mod tests {
     }
 
     #[test]
+    fn who_is_told_that_somebody_else_is_signed_in_is_told_who() {
+        let another = Error::SignedInAsAnother(UserName("Ana".to_owned()));
+        let refused = not_opened(RequestId::Number(1), &another);
+        assert_eq!(
+            (refused.refused.code, refused.close),
+            (ErrorCode::SignedInAsAnother, Close::NotSignedIn)
+        );
+        assert_eq!(refused.refused.signed_in, Some(User("Ana".to_owned())));
+        assert!(!refused.refused.message.contains("Ana"));
+    }
+
+    #[test]
     fn a_document_not_opened_says_why_and_closes_as_protocol_3_did() {
         let id = RequestId::Number(1);
         let cases = [
@@ -159,6 +186,14 @@ mod tests {
             (Error::FileChanging, ErrorCode::Restarted, Close::Restarted),
             (Error::SeveralFiles, ErrorCode::Restarted, Close::Restarted),
             (Error::Stopping, ErrorCode::Unavailable, Close::GoingAway),
+            (Error::WrongNameOrPassword, ErrorCode::Unauthorized, Close::NotSignedIn),
+            (Error::WeakPassword, ErrorCode::WeakPassword, Close::NotSignedIn),
+            (Error::NoUserName, ErrorCode::BadRequest, Close::BadHello),
+            (
+                Error::MadeByOlderVersion,
+                ErrorCode::MadeByOlderVersion,
+                Close::NotSignedIn,
+            ),
             (Error::StoreFailed, ErrorCode::Held, Close::Held),
             (Error::OtherDocument, ErrorCode::Held, Close::Held),
         ];

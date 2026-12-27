@@ -1,7 +1,7 @@
-//! Crash recovery on opening (D3074, D3095): before any window or connection is attached, the document
-//! host ends the lock session a crash left saved, and releases the claims of the openings not closed cleanly.
+//! Crash recovery as somebody signs in (D3074, D3095, D3188): before any window is attached, the document host ends the lock
+//! session a crash left them, and releases the claims of their openings that crashed.
 
-use claudia_core::replication::{AllowAll, OpeningId, RecoverError};
+use claudia_core::replication::{AllowAll, RecoverError};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
@@ -10,21 +10,17 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Recovers from crashes at `now`, as the first command of the document host: the kernel ends the saved session as
-    /// a step of this opening and releases every claim of the other openings on the list (D3074), and they come off it
-    /// once it did: an opening is off the list only once its claims are released (D3074). Run before the first lock session can begin, as beginning one saves it over the saved
+    /// Recovers from crashes at `now`, as the first thing done for who signs in: the kernel ends their saved session as
+    /// a step of this opening and releases every claim of their openings that crashed (D3074), and they count as closed
+    /// once it did. Run before the first lock session can begin, as beginning one saves it over the saved
     /// session. When recovering fails, the openings stay on the list for the next opening, which goes on from there:
     /// a store that failed closes the document (D3093); a saved session refused (of another format, naming what its
     /// branch lacks, over a limit) stays saved, and the document opens all the same (D3095).
     pub(super) fn recover(&mut self, now: HostNow) -> HostOutput {
-        let opening = self.folder.opening();
-        let crashed: Vec<OpeningId> = self
-            .folder
-            .not_closed_cleanly()
-            .iter()
-            .copied()
-            .filter(|listed| *listed != opening)
-            .collect();
+        let Some(user) = self.user() else {
+            return HostOutput::default();
+        };
+        let crashed = self.folder.crashed_openings_of(user);
         // Also those the list does not know, as when it was forgotten with a file taken away (D3227).
         let mut ended = crashed.clone();
         ended.extend(
@@ -43,7 +39,7 @@ where
             Ok(recovered) => {
                 output.made.extend(recovered.step.map(MadeHere::Step));
                 output.made.extend(recovered.releases.into_iter().map(MadeHere::Lock));
-                if self.folder.remove_openings(&crashed).is_err() {
+                if self.folder.close_openings(&crashed).is_err() {
                     // They stay listed: the next opening recovers them again, which makes nothing twice.
                     tracing::warn!("the list of openings not closed cleanly could not be written");
                 }

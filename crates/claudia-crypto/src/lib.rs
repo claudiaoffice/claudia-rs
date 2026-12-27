@@ -24,5 +24,5 @@ pub use key_pairs::{
 pub use key_slot::{
     DocumentSalt, KEY_SLOT, KeySlotContent, KeySlotKey, KeySlotTry, Secret, open_key_slot, unused_key_slots,
 };
-pub use name_and_secret::compared_name;
+pub use name_and_secret::{Recognised, Recogniser, compared_name};
 pub use password_hash::PasswordCost;

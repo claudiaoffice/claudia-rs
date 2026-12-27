@@ -5,15 +5,44 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Import (E18.10)
+
+- Document file: the creating step of an imported document may set the registers `import-format`, `import-file` and
+  `import-losses` (D3247). Older files have none.
+
 ### Sharing a document (E18.14)
 
+- A document opens only for its users, by name and password (D3205, D3206, #1215). Who creates it is its owner. The password needs at
+  least 8 characters, with a capital letter, a small letter and a digit. One user can be signed in to a document on a device until
+  claudia is started again. Documents without people records don't open.
+- Protocol 4: `hello` checks `user` and `password`, and is refused with `unauthorized`, `signed_in_as_another` (with `signed_in`, who),
+  `weak_password` or `made_by_older_version`, closing with 4401. The welcome's `user` and `role` come from the document's people. The device
+  answers `roster`. The history names users who are away.
+- Who wrote on two devices of their own while these were apart is told "You also wrote on another device" (D3207).
+- HTTP: `GET /api/docs` names the files an older version made in `made_by_older_version`.
+- The files a device keeps beside a document (D3206): `author.toml` is gone; `openings.toml` has another form; `met.toml` is new; the
+  place and the unfinished typing are kept for each user. The flag `--author-name` is gone, and so is the setting `author_name`: a
+  `settings.toml` that still has it is read, and the name passed over.
 - Document file, format 3 (D3203): three new kinds of line, `people`, `key-slot` and `drop-key-slots`. A file of format 2 is
   refused, with an error saying that an older version of claudia made it, and left as it is; the working folder passes it over.
   The saved session's file has the same format number. Nothing is converted.
 - Protocol between devices 0.2 (D3202, D3203). The preamble ends with 32 random bytes, and ends of different minor versions
   close "version". A hello names its device, and the document by a tag instead of its id. New kinds: device hello, tags,
   offer, offer answer, offer withdrawn, offered document, people have, people; new closing reason: no place. People records and
-  key slots travel, before any step. A place connection is closed "no place" until places are built.
+  key slots travel, before any step.
+- **Sending a document** (D3212, #1216). File ▸ Manage ▸ Send Document… offers it to another device by its address, or to a place;
+  the person there accepts or declines in any of their windows. Once accepted, the two are places of each other, and what both have
+  is kept the same by itself, also after a restart.
+- **claudia is reached on the network from the start**, at port 8766 of its IPv4 addresses (D3212). `listen = false` in
+  `settings.toml` turns it off; `--listen` wins over the settings. Nothing sent between devices is encrypted yet, and no device
+  proves who it is.
+- The option `--device` is gone: a document is sent, and places connect by themselves (D3212). A window's `hello` for a document not
+  here is refused at once, unless the document is on its way.
+- New files in the data folder: `device.toml`, with the device's key and name, and `places.toml` (D3212).
+- The listener for devices holds 512 connections by default, no longer 64, and closes the one longest in its hello when there are
+  too many of those, of the address that has the most. claudia asks the system for 4,096 open files where it allows fewer. A device that is no place is told "not here" for every document (D3213).
+- HTTP: the `WebSocket` `/api/device/events` tells the device's name and address, its places and the offers;
+  `POST /api/device/offers` and `/api/device/offers/{number}/{accept,decline,take-back,dismiss}` act on them (D3214).
 
 ### A document is a single file (E18.13)
 

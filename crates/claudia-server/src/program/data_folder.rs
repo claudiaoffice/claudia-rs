@@ -106,12 +106,6 @@ impl DataFolder {
         &self.settings
     }
 
-    /// Names the author `name` for this program's run, in place of the settings' name; the settings file is left as
-    /// it is.
-    pub(crate) fn name_the_author(&mut self, name: String) {
-        self.settings.name_the_author(name);
-    }
-
     /// Opens the folder of the document `id`, `<data>/documents/<id>/`, for a new opening of the replica in its claudia
     /// file, whose name it keeps as the one last worked on. A document this device has nothing of its own for came from
     /// elsewhere, and counts as having met another device (D3226).
@@ -133,13 +127,13 @@ impl DataFolder {
     }
 
     /// Makes the folder and the claudia file of the new document `id`, called `name`, for the opening that creates it
-    /// (D3110), its author named `author_name` there if that is not empty (D3098).
+    /// (D3110).
     ///
     /// # Errors
     ///
     /// When the document's folder exists already, so that no document is ever created in another's; when it or the file
     /// cannot be made, or the system gives no random numbers. Then nothing of the document is left.
-    pub(crate) fn create_document(&self, id: DocumentId, name: &str, author_name: &str) -> Result<NewDocument, Error> {
+    pub(crate) fn create_document(&self, id: DocumentId, name: &str) -> Result<NewDocument, Error> {
         let folder = self.folder_of(id);
         let documents = self.path.join(DOCUMENTS);
         durable::make_folder(&documents)?;
@@ -149,13 +143,13 @@ impl DataFolder {
         durable::sync_folder(&documents)
             .map_err(io_error(&documents))
             .and_then(|()| self.make_file(id, name))
-            .and_then(|file| DocumentFolder::open_new(folder, file, id, author_name))
+            .and_then(|file| DocumentFolder::open_new(folder, file, id))
             .map(|folder| NewDocument { folder, undo })
             .inspect_err(|_| self.undo(undo))
     }
 
     /// Makes the claudia file of the document `id`, called `name`, which comes from another device (D3190), and opens its
-    /// folder for an opening of this device's own. A folder left from when the document was here before keeps its author.
+    /// folder for an opening of this device's own. A folder left from when the document was here before keeps the openings made here.
     ///
     /// # Errors
     ///
@@ -296,7 +290,7 @@ impl DataFolder {
         match self.working.file_in_folder(id) {
             FileInFolder::Undecided => return Err(Error::SeveralFiles),
             FileInFolder::Changing(_) => return Err(Error::FileChanging),
-            FileInFolder::Ready(_) | FileInFolder::JustGone | FileInFolder::Gone | FileInFolder::NotHere => {}
+            FileInFolder::Ready(_) | FileInFolder::Gone | FileInFolder::NotHere => {}
         }
         document_folder::file_name(&self.folder_of(id))?.map_or(Ok(()), |name| self.working.can_be_read(&name))
     }
@@ -389,7 +383,7 @@ mod tests {
             opening: OpeningId::from_random(7),
             counter: 1,
         });
-        data.create_document(id, "Thesis", "").unwrap();
+        data.create_document(id, "Thesis").unwrap();
         let printed = format!("{data:?}");
         std::fs::remove_dir_all(&path).unwrap();
         assert!(
