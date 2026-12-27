@@ -13,7 +13,7 @@ export const EXPECTED_TODAY = ['/api/presence']
 export interface WindowDevice {
   /** The device, as a failing test names it. */
   readonly name: string
-  /** Its author, whom the start page asks for. */
+  /** Whose device it is, for the test's own words. */
   readonly author: string
   /** The address of its page. */
   readonly url: string

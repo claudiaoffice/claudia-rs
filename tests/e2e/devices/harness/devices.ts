@@ -17,7 +17,7 @@ const LISTENING_FOR_DEVICES = /\blistening for devices address=127\.0\.0\.1:(\d+
 /** The colours a log may carry, taken out before a line is read. */
 // eslint-disable-next-line no-control-regex -- the escape character is what a colour starts with
 const COLOURS = /\x1b\[[0-9;]*m/g
-/** The authors of the devices, in the order they are made. */
+/** Whose devices they are, in the order they are made: a name for the test only, as who signs in is said in the window. */
 const AUTHORS = ['Ana', 'Ben', 'Cleo']
 
 /** The `claudia` program: `$CLAUDIA_BINARY`, else the workspace's debug build. */
@@ -111,7 +111,7 @@ export class HarnessDevice {
   async start(): Promise<void> {
     if (this.process) throw new Error(`${this.name} runs already`)
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
-    line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
+    line.push('--listen', this.peerAddress ?? '127.0.0.1:0')
     for (const peer of this.dialled) line.push('--device', peer)
     if (this.clockOffset !== 0) line.push('--debug-clock-offset', String(this.clockOffset))
     if (this.web !== null) line.push('--web', this.web)

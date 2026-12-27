@@ -15,7 +15,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   answers `roster`. The history names users who are away.
 - HTTP: `GET /api/docs` names the files an older version made in `made_by_older_version`.
 - The files a device keeps beside a document (D3206): `author.toml` is gone; `openings.toml` has another form; `met.toml` is new; the
-  place and the unfinished typing are kept for each user. `author_name` in `settings.toml` and `--author-name` have no effect any more.
+  place and the unfinished typing are kept for each user. The flag `--author-name` is gone, and so is the setting `author_name`: a
+  `settings.toml` that still has it is read, and the name passed over.
 - Document file, format 3 (D3203): three new kinds of line, `people`, `key-slot` and `drop-key-slots`. A file of format 2 is
   refused, with an error saying that an older version of claudia made it, and left as it is; the working folder passes it over.
   The saved session's file has the same format number. Nothing is converted.

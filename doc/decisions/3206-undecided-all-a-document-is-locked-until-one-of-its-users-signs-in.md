@@ -45,7 +45,7 @@ somebody's claim show as theirs on all their devices.
 | `session-<user>` | Their unfinished typing (D3088) | the user's |
 
 `author.toml` is gone: the id and the name come from the people records. So do the names of users who are away. The settings'
-`author_name` and `--author-name` no longer have any effect.
+`author_name` and `--author-name` are gone; a `settings.toml` that still has `author_name` is read, and the name passed over.
 
 **A document without people records** is said to be made by an older version.
 

@@ -50,7 +50,7 @@ AGREE_SECONDS = 30.0
 #: The colours a log may carry, taken out before a line is read: the program colours only a terminal, but a test that
 #: runs it under one must not lose the line.
 COLOURS = re.compile(r"\x1b\[[0-9;]*m")
-#: The authors of the devices, in the order they are started; a fourth device is ``device-3``.
+#: Whose devices they are, for the tests only, in the order they are started; a fourth device is ``device-3``.
 AUTHORS = ("Ana", "Ben", "Cleo")
 #: How a device is stopped as a person stops it (``HarnessDevice.stop``): Ctrl-C on Linux and macOS; on Windows, where
 #: one program can send another only Ctrl-Break, and only to a process group of its own, each program is started in
@@ -170,7 +170,6 @@ class HarnessDevice:
         assert not self.running, f"{self.name} runs already"
         command = [str(claudia_binary()), "--data", str(self.data), "--port", str(self.port or 0), "--debug"]
         command += ["--listen", self.peer_address or "127.0.0.1:0"]
-        command += ["--author-name", self.author]
         for peer in self._dialled:
             command += ["--device", peer]
         if self.web is not None:

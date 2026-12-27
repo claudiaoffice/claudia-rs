@@ -210,9 +210,6 @@ brings the owner only the points that the story touches. Rules:
 - **Junk people records and key slots stay in the file.** A connected device can send up to 4,096 records and 1,024 slots that
   nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again, and
   while it is locked it passes honest ones over. *Matters when* E18.9 seals the people part (#1226), before claudia is released.
-- **The author's name in the settings does nothing.** `author_name` in `settings.toml`, `--author-name` and
-  `Program::author_name` are left from before users had names in the document (D3206). They go. *Matters when* the settings or the
-  command line are next touched, #1216.
 - **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
   long to open.

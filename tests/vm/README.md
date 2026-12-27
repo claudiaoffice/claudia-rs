@@ -12,8 +12,7 @@ README is its setup note.
 
 Each page is reachable from inside its VM only, or from the host through an SSH tunnel to the same port, as `check`
 opens: claudia answers only a request for its own address (D3101), so the two pages are on ports of their own. Each
-claudia keeps its documents in `/home/vagrant/claudia-data/Claudia`, and names its author Ana or Ben (`--author-name`), as the
-other's window shows on her or his caret and held words.
+claudia keeps its documents in `/home/vagrant/claudia-data/Claudia`.
 
 ## What to install
 
@@ -78,7 +77,7 @@ in every Vagrant box. The VMs are reachable only from this machine.
   there, and restarts the service. Nothing is built in the shared checkout, so the host's `target/` and
   `web/.output` and the other VM's are never touched.
 - The service runs `claudia --data /home/vagrant/claudia-data --web …/web/.output/public --port <page port>
-  --listen <own>:8766 --device <other>:8766 --author-name <Ana or Ben>`, stops it with SIGINT so that every document closes cleanly, and appends its log to
+  --listen <own>:8766 --device <other>:8766`, stops it with SIGINT so that every document closes cleanly, and appends its log to
   `/var/log/claudia/claudia.log`. claudia warns at start that others who reach its address can read and change the
   documents (D3160): here only the two VMs and this machine reach it.
 - `cut` and `mend` run `provision/network.sh` in each VM: an nftables table of its own that drops every packet from
@@ -126,8 +125,8 @@ and held words; then the network is cut, and both windows must say "Not connecte
 Ben types while apart, the network is mended, and within 5 seconds both are connected again and draw what he wrote.
 Each run takes under a minute and leaves its document in both VMs.
 
-It needs VMs made with this checkout's `Vagrantfile`: B serves its page on 8775 and both claudias name their
-author since #1106, and both are set when a VM is made. VMs made before that need `tests/vm/vms.sh destroy`, then
+It needs VMs made with this checkout's `Vagrantfile`: B serves its page on 8775 since #1106, and the
+service starts claudia without `--author-name` since #1215, which claudia no longer knows. Both are set when a VM is made, so older VMs need `tests/vm/vms.sh destroy`, then
 `up`. It needs, on the host, Node 22 or later and Playwright's browsers, once, from `tests/e2e/devices`:
 
 ```bash

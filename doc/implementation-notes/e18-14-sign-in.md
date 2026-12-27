@@ -20,8 +20,10 @@ owner agrees; the last four numbers kept for this task are unused.
 - *Judging again:* `work_out_the_people_anew` in `host/document_host/people.rs` runs at each new record.
 - *A second user:* `Error::SignedInAsAnother` is built and tested in the host. The end-to-end test of "Two people on one computer"
   needs a second user.
-- *End-to-end tests* sign in as Ana on both devices (`USER` in `harness/signing-in.ts`). With Ben as a user, the three places that use
-  `USER` for what the other window shows name him again.
+- *Tests that #1214 changes:* the end-to-end tests with two devices, the convergence tests, the check on two VMs and the tests of
+  devices in Rust sign in as Ana on every device, as she is the only user a document can have. In the browser tests that is `USER` in
+  `harness/signing-in.ts`. Once Ben can be invited, they sign in as Ben on his device, and wherever `USER` stands for what the other
+  window shows, it names him again.
 - *Tests in Rust* get a founder with a password from `tests/signed_in`, at the cheap cost.
 
 ## Threat note

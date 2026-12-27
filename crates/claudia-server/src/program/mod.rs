@@ -47,7 +47,6 @@ use crate::window::Windows;
 #[derive(Debug)]
 pub struct Program {
     documents: Arc<Documents>,
-    author_name: String,
     /// This device's key, whose id its hellos say. Drawn anew at every start until Taiga #1216 keeps it on the disk.
     device: DeviceKey,
     devices: Vec<String>,
@@ -66,19 +65,13 @@ impl Program {
     /// [`Error::NoDataFolder`] when the line gives no data folder and the system has no place for one; otherwise as
     /// [`DataFolder::lock`].
     pub fn start(line: CommandLine) -> Result<Self, Error> {
-        let mut data = match line.data {
+        let data = match line.data {
             Some(folder) => DataFolder::lock(folder)?,
             None => DataFolder::lock_with(
                 defaults::data_folder().ok_or(Error::NoDataFolder)?,
                 defaults::working_folder(),
             )?,
         };
-        // The name the command line gives goes to every document that has none of its own (D3098), whose presence
-        // carries it to other devices (D3161).
-        if let Some(name) = line.author_name {
-            data.name_the_author(name);
-        }
-        let author_name = data.settings().author_name().to_owned();
         let mut documents = Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset));
         // A window's hello for a document not here fetches it from the devices dialled (the design skeleton's Q6).
         if !line.devices.is_empty() {
@@ -87,7 +80,6 @@ impl Program {
         Ok(Self {
             device: DeviceKey::draw().map_err(Error::Cryptography)?,
             documents: Arc::new(documents),
-            author_name,
             devices: line.devices,
             listen: line.listen,
             web: line.web,
@@ -105,12 +97,6 @@ impl Program {
     #[must_use]
     pub fn documents(&self) -> &Documents {
         &self.documents
-    }
-
-    /// The author's name: the command line's, else the settings file's. Never log it (coding standards §6).
-    #[must_use]
-    pub fn author_name(&self) -> &str {
-        &self.author_name
     }
 
     /// The addresses of the other devices to connect to, as the command line gave them (Taiga #1059).
@@ -353,7 +339,6 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
             devices: Vec::new(),
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,
@@ -364,32 +349,6 @@ mod tests {
         let stopped = run_until(line, || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
         assert!(stopped.is_ok());
-    }
-
-    /// The author's name on the command line is the one each document's presence carries, not the settings' name.
-    #[test]
-    fn the_author_named_on_the_command_line_is_the_documents_author_too() {
-        let data = std::env::temp_dir().join(format!("claudia-server-name-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&data);
-        let line = CommandLine {
-            data: Some(data.clone()),
-            port: 0,
-            author_name: Some("Ana".to_owned()),
-            devices: Vec::new(),
-            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-            web: None,
-            debug: false,
-            debug_clock_offset: 0,
-            until_input_closes: false,
-        };
-        let program = Program::start(line).unwrap();
-        let named = (
-            program.author_name().to_owned(),
-            program.data().settings().author_name().to_owned(),
-        );
-        drop(program);
-        let _ = std::fs::remove_dir_all(&data);
-        assert_eq!(named, ("Ana".to_owned(), "Ana".to_owned()));
     }
 
     /// The handler of Ctrl-C can be put in place, on every system. It stays in this test's process, which nextest
@@ -454,7 +413,6 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
             devices: Vec::new(),
             listen: taken.local_addr().unwrap(),
             web: None,
@@ -474,7 +432,6 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
             devices: Vec::new(),
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             web: None,

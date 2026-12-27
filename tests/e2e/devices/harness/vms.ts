@@ -28,7 +28,7 @@ export class VmDevice {
   constructor(
     /** The VM, as Vagrant and `vms.sh` name it. */
     readonly vm: VmName,
-    /** Whose device it is: the VM's claudia says so as its author (`--author-name`), and the start page asks it. */
+    /** Whose device it is, for the test's own words. */
     readonly author: string,
     /** The port the VM's claudia serves its page on, inside the VM and at the host's end of the tunnel. */
     readonly port: number,
