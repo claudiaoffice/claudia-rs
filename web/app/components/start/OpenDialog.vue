@@ -71,9 +71,14 @@ const shownPlaceId = ref<string | null>(null)
 const shownPlace = computed(() => told.value?.places.find((place) => place.id === shownPlaceId.value) ?? null)
 /** The heading and the search say which place is shown. */
 const shownLabel = computed(() => shownPlace.value?.name ?? placeLabel.value)
-watch(shownPlaceId, (id) => {
-  if (id) collections.shown = null
+// Removed: this one is shown. Not while the device is gone for a moment, and tells of none.
+watch(shownPlace, (place) => {
+  if (!place && told.value) shownPlaceId.value = null
 })
+function showPlace(id: string | null) {
+  shownPlaceId.value = id
+  collections.shown = null
+}
 watch(
   () => collections.shown,
   (collection) => {
@@ -413,7 +418,7 @@ function openExisting() {
       <span v-if="!isSuite" class="tag"><AppIcon :size="20" :app="app" /> {{ app }}</span>
     </header>
     <section class="card" :class="{ inside: modal }">
-      <PlacesSidebar v-model:shown="shownPlaceId" :collections="collections" />
+      <PlacesSidebar :shown="shownPlaceId" :collections="collections" @show="showPlace" />
 
       <div class="main">
         <FrontPageNotices :refusal="imports.refusal" :notice="notice" @open="openArrived" />

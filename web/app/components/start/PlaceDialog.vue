@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A place's name on this device and its address, and removing it (mock 5 of E18.14, boards C to E). The device looks who answers at
 // a new address before it keeps it, so that a mistyped one swaps no device for another.
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import { useThisDevice, type Place } from '~/lib/this-device'
 import Modal from '~/components/ui/Modal.vue'
@@ -21,14 +21,21 @@ const busy = ref(false)
 const problem = ref('')
 /** Whether the person is asked if the place is to go. */
 const removing = ref(false)
+const removes = ref(false)
+/** Ends the looking for who answers at the new address: Cancel, or removing, changes nothing. */
+let saving = new AbortController()
+onBeforeUnmount(() => saving.abort())
 
 async function save() {
   if (busy.value) return
+  saving = new AbortController()
+  const { signal } = saving
   const typed = address.value.trim()
   busy.value = true
   problem.value = ''
-  const done = await changePlace(props.place.id, { name: name.value, address: typed === before ? null : typed })
+  const done = await changePlace(props.place.id, { name: name.value === title ? null : name.value, address: typed === before ? null : typed }, signal)
   busy.value = false
+  if (signal.aborted) return
   if (!('refused' in done)) return emit('close')
   problem.value = {
     other_device: () => t('A different device, “{device}”, answers at {address}. The address wasn’t changed.', { device: done.device ?? '', address: typed }),
@@ -41,15 +48,16 @@ async function save() {
 
 /** What was wrong with the address is no longer the matter. */
 function askToRemove() {
+  saving.abort()
   problem.value = ''
   removing.value = true
 }
 
 async function remove() {
-  if (busy.value) return
-  busy.value = true
+  if (removes.value) return
+  removes.value = true
   const done = await removePlace(props.place.id)
-  busy.value = false
+  removes.value = false
   if (done) emit('removed')
   else problem.value = t('The place could not be removed. Close this window and try again.')
 }

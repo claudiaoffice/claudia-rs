@@ -47,8 +47,15 @@ const kind = computed(() => {
 })
 
 /** The place the document was sent to, if it was one, and the window that changes its address. */
-const sentTo = computed(() => places.value.find((place) => place.id === to.value) ?? null)
+const sentToId = ref<string | null>(null)
+const sentTo = computed(() => places.value.find((place) => place.id === sentToId.value) ?? null)
 const changing = ref(false)
+// Removed, there or in another window: another has to be chosen. Not while the device is gone for a moment, and tells of none.
+watch(places, (now) => {
+  if (!told.value) return
+  if (!sentTo.value) changing.value = false
+  if (to.value !== ANOTHER && !now.some((place) => place.id === to.value)) to.value = now[0]?.id ?? ANOTHER
+})
 
 /** Why nothing was offered, or nobody answered: the sentence, and what to do about it. */
 const problem = computed(() => {
@@ -119,6 +126,7 @@ async function submit() {
 
 async function offerTo(whom: SendTo) {
   startAnew()
+  sentToId.value = 'place' in whom ? whom.place : null
   busy.value = true
   const made = await send(props.document, whom)
   busy.value = false
@@ -183,7 +191,7 @@ function takeBack() {
         <div v-if="problem" class="box bad" data-testid="send-problem"><p><strong>{{ problem.title }}</strong><br >{{ problem.more }}</p></div>
       </div>
       <div class="buttons">
-        <button v-if="state === 'other_device' && sentTo" class="btn primary" type="button" @click="changing = true">{{ t('Change the address…') }}</button>
+        <button v-if="state === 'other_device' && sentTo && to === sentTo.id" class="btn primary" type="button" @click="changing = true">{{ t('Change the address…') }}</button>
         <button v-else class="btn primary" type="submit" :disabled="busy || (byAddress && !address.trim())">{{ problem ? t('Try again') : t('Send') }}</button>
         <button class="btn" type="button" @click="emit('close')">{{ t('Cancel') }}</button>
       </div>

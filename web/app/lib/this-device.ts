@@ -53,9 +53,9 @@ export interface Place {
   documents: string[]
 }
 
-/** What the person changes of a place: its name on this device, and its address, unless that is `null`. */
+/** What the person changes of a place: its name on this device, and its address; `null` for what stays. */
 export interface PlaceChange {
-  name: string
+  name: string | null
   address: string | null
 }
 /** Why a place's address was not changed: the device's own word for it, or `unreachable`. */
@@ -109,10 +109,10 @@ export function useDeviceAt(origin: string, deps?: Partial<DeviceDeps>) {
     }
   }
 
-  async function post(path: string, body?: unknown): Promise<Response | null> {
+  async function post(path: string, body?: unknown, signal?: AbortSignal): Promise<Response | null> {
     try {
       const sent = body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
-      return await ask(`${origin}/api/device/${path}`, { method: 'POST', ...sent })
+      return await ask(`${origin}/api/device/${path}`, { method: 'POST', ...sent, ...(signal ? { signal } : {}) })
     } catch {
       return null
     }
@@ -137,9 +137,10 @@ export function useDeviceAt(origin: string, deps?: Partial<DeviceDeps>) {
     return !!(await post('name', { name }))?.ok
   }
 
-  /** Changes the place `id`: done, or why its address was not changed, and which other device answered there. */
-  async function changePlace(id: string, change: PlaceChange): Promise<{ done: true } | { refused: PlaceRefusal; device?: string }> {
-    const answer = await post(`places/${id}`, change)
+  /** Changes the place `id`: done, or why its address was not changed, and which other device answered there. The address stays as it
+   *  is once `signal` says so before that is known. */
+  async function changePlace(id: string, change: PlaceChange, signal?: AbortSignal): Promise<{ done: true } | { refused: PlaceRefusal; device?: string }> {
+    const answer = await post(`places/${id}`, change, signal)
     if (answer?.ok) return { done: true }
     const said = (await answer?.json().catch(() => null)) as { error?: string; device?: string } | null | undefined
     const refused = said?.error && PLACE_REFUSALS.includes(said.error) ? (said.error as PlaceRefusal) : 'unreachable'

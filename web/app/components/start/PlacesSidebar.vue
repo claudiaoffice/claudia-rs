@@ -5,9 +5,13 @@ import { ref } from 'vue'
 import type { Collections } from '~/lib/collections'
 import { useI18n } from '~/lib/i18n'
 
-defineProps<{ collections: Reactive<Collections> }>()
-/** The place whose documents are shown, by its id; `null` for this one. */
-const shown = defineModel<string | null>('shown', { required: true })
+defineProps<{
+  collections: Reactive<Collections>
+  /** The place whose documents are shown, by its id; `null` for this one. */
+  shown: string | null
+}>()
+/** The person chose a place, which may be the one shown before a collection was. */
+const emit = defineEmits<{ show: [id: string | null] }>()
 const { t } = useI18n()
 const own = ref<{ focus: () => void } | null>(null)
 
@@ -19,8 +23,8 @@ function removed() {
 
 <template>
   <nav class="servers" :aria-label="t('My places and collections')">
-    <ThisPlace ref="own" :shown="shown === null && collections.shown === null" @show="shown = null" />
-    <OtherPlaces :shown="collections.shown === null ? shown : null" @show="shown = $event" @removed="removed" />
+    <ThisPlace ref="own" :shown="shown === null && collections.shown === null" @show="emit('show', null)" />
+    <OtherPlaces :shown="collections.shown === null ? shown : null" @show="emit('show', $event)" @removed="removed" />
     <CollectionList :collections="collections" />
   </nav>
 </template>

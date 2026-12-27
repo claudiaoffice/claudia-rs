@@ -27,22 +27,31 @@ const said = ref('')
 function press(place: Place) {
   if (place.state === 'connecting') return
   pressed.value = place.id
+  said.value = '' // so that the same words are said again
   void connect(place.id)
 }
 
-// Said once Connect came to something, or another device answers. The button goes once the place is online: whoever pressed it by
-// keyboard goes on from the place.
-watch(places, async (now, before) => {
+/** Whoever had the focus on what is gone now goes on from the place `id`: from `what` in its row. */
+async function keepFocusAt(id: string, what: '.server' | '.server-action') {
+  await nextTick()
+  if (document.activeElement === document.body) list.value?.querySelector<HTMLElement>(`li[data-place="${id}"] ${what}`)?.focus()
+}
+async function closed() {
+  const id = changing.value
+  changing.value = null
+  if (id) await keepFocusAt(id, '.server-action')
+}
+
+// Said once Connect came to something, or another device answers. What a row offers goes with its state.
+watch(places, (now, before) => {
+  const focused = document.activeElement?.closest<HTMLElement>('[data-testid="other-places"] li')?.dataset.place
+  if (focused) void keepFocusAt(focused, '.server')
   for (const place of now) {
     const was = before.find((each) => each.id === place.id)?.state
     if (place.state === was || place.state === 'connecting') continue
     if (place.id !== pressed.value && place.state !== 'other_device') continue
     said.value = t('{place}: {state}', { place: place.name, state: placeWords(place) })
-    if (place.id !== pressed.value) continue
-    pressed.value = null
-    const hadFocus = document.activeElement?.closest('li')?.dataset.place === place.id
-    await nextTick()
-    if (hadFocus && document.activeElement === document.body) list.value?.querySelector<HTMLElement>(`li[data-place="${place.id}"] .server`)?.focus()
+    if (place.id === pressed.value) pressed.value = null
   }
 })
 
@@ -87,7 +96,7 @@ watch(changed, (place) => {
         </p>
       </li>
     </ul>
-    <PlaceDialog v-if="changed" :place="changed" @close="changing = null" @removed="removed" />
+    <PlaceDialog v-if="changed" :place="changed" @close="closed" @removed="removed" />
   </section>
   <p class="sr-only" role="status">{{ said }}</p>
 </template>

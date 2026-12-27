@@ -105,7 +105,7 @@ describe('what the person does with places', () => {
     expect(request!.body).toBe('{"name":"Ben at home","address":null}')
     const other = answers({ error: 'other_device', device: 'Office PC' }, 409)
     expect(await other.device.changePlace('b-1', { name: '', address: '192.168.1.75' })).toEqual({ refused: 'other_device', device: 'Office PC' })
-    expect(await answers({ error: 'odd' }, 500).device.changePlace('b-1', { name: '', address: null })).toEqual({ refused: 'unreachable' })
+    expect(await answers({ error: 'overtaken' }, 409).device.changePlace('b-1', { name: '', address: null })).toEqual({ refused: 'unreachable' })
     const gone = scripted(() => Promise.reject(new TypeError('gone')))
     expect(await gone.device.changePlace('b-1', { name: '', address: null })).toEqual({ refused: 'unreachable' })
   })
