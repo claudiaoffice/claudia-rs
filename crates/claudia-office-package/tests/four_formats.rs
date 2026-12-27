@@ -275,6 +275,30 @@ mod word {
     }
 
     #[test]
+    fn white_space_that_lays_out_a_paragraph_is_no_item_and_the_check_says_so() {
+        let xml = "<w:p xmlns:w='urn:word'>\n  <w:r>\n    <w:t>a</w:t>\n  </w:r>\n</w:p>";
+        let paragraph: Paragraph = read(xml, PARAGRAPH);
+        assert!(matches!(paragraph.items.as_slice(), [ParagraphItem::Run(run)] if run.unread.is_empty()));
+        assert_eq!(
+            findings::<Paragraph>(xml, PARAGRAPH),
+            [
+                "white space dropped in {urn:word}p",
+                "white space dropped in {urn:word}r"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_child_that_repeats_takes_only_its_own_name() {
+        let run: Run = read(
+            "<w:r xmlns:w='urn:word'><w:t>a</w:t><w:tab/><w:t>b</w:t></w:r>",
+            (&W, "r"),
+        );
+        assert_eq!(run.texts.len(), 2);
+        assert_eq!(found(&run.unread), [(UnreadKind::Element, "tab", "<w:tab></w:tab>")]);
+    }
+
+    #[test]
     fn children_out_of_the_declared_order_are_found() {
         let xml = r#"<w:p xmlns:w="urn:word"><w:r/><w:pPr/></w:p>"#;
         assert_eq!(

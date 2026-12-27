@@ -167,6 +167,31 @@ mod tests {
         assert!(matches!(again, Err(Error::CannotWrite(_))), "{again:?}");
     }
 
+    /// A target that cannot be flushed.
+    struct Unflushable(Cursor<Vec<u8>>);
+
+    impl Write for Unflushable {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("the disk is gone"))
+        }
+    }
+
+    impl Seek for Unflushable {
+        fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+
+    #[test]
+    fn flushing_a_part_reaches_the_target() {
+        let mut writer = PackageWriter::new(Unflushable(Cursor::new(Vec::new())));
+        assert!(writer.start_part("a").unwrap().flush().is_err());
+    }
+
     #[test]
     fn writers_show_their_names() {
         let mut writer = PackageWriter::new(Cursor::new(Vec::new()));
