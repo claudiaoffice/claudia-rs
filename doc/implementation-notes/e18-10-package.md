@@ -65,3 +65,13 @@ as the test took 23 s else.
 ## Bugs found
 
 None outside this crate. The review of it found five, all fixed with a test.
+
+## Mutants that survive
+
+`cargo mutants` on the crate: 405 mutants, 74 of which do not build. One survives, and nine run into the time limit.
+
+- `<` with `<=` in `XmlWriter::write_when_full`: they differ only when exactly 32,768 bytes are held, which then go to the
+  target one call later. What is written is the same.
+- The nine that run out of time read or write without end, which is how the tests notice them.
+
+The run was made without the two long tests (the million cells, the golden files); what survived it was tested again.
