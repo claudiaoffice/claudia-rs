@@ -90,10 +90,10 @@ function open(offer: string, document: string, app: string | null) {
 .offers.corner {
   position: fixed;
   right: 16px;
-  bottom: 48px;
+  bottom: 100px; /* above the status bar and the field of the chat, where somebody may be typing */
   z-index: 40;
   width: min(360px, calc(100vw - 32px));
-  max-height: calc(100vh - 160px);
+  max-height: calc(100vh - 220px);
   overflow: auto;
 }
 /* The room around nothing must not take a click meant for the document. */

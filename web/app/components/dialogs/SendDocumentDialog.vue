@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // File ▸ Manage ▸ Send Document… (mock 3 of E18.14): offers the document to another device, whose person accepts or declines.
 // The offer outlives this window: the device goes on with it, and a notice says how it ended once this is closed.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import { nameOf, useThisDevice, type SendRefusal, type SendTo } from '~/lib/this-device'
 import Modal from '~/components/ui/Modal.vue'
@@ -22,12 +22,12 @@ const { told, inDialog, send, act } = useThisDevice()
 const ANOTHER = ''
 const places = computed(() => told.value?.places ?? [])
 /** The place chosen, by its id, or another device. */
-const to = ref(ANOTHER)
+const to = ref((places.value.find((place) => place.online) ?? places.value[0])?.id ?? ANOTHER)
 const address = ref('')
 const refusal = ref<SendRefusal | null>(null)
 const busy = ref(false)
 /** The offer this window is about: one still open when it opens, else the one it makes. */
-const offer = ref('')
+const offer = ref(told.value?.sent.findLast((sent) => sent.document === props.document && ['connecting', 'waiting'].includes(sent.state))?.offer ?? '')
 const shown = computed(() => told.value?.sent.find((sent) => sent.offer === offer.value) ?? null)
 const state = computed(() => shown.value?.state ?? null)
 const waits = computed(() => state.value === 'connecting' || state.value === 'waiting')
@@ -58,22 +58,30 @@ const problem = computed(() => {
   }
 })
 
-onMounted(() => {
-  const open = told.value?.sent.findLast((sent) => sent.document === props.document && ['connecting', 'waiting'].includes(sent.state))
-  offer.value = open?.offer ?? ''
-  to.value = (places.value.find((place) => place.online) ?? places.value[0])?.id ?? ANOTHER
-})
-
 // No notice says beside this window what it says itself.
-watch(offer, (now, before) => {
-  if (before) inDialog.delete(before)
-  if (now) inDialog.add(now)
-})
+watch(
+  offer,
+  (now, before) => {
+    if (before) inDialog.delete(before)
+    if (now) inDialog.add(now)
+  },
+  { immediate: true },
+)
 onBeforeUnmount(() => {
   inDialog.delete(offer.value)
   // How it ended was read here; one that waits is told by a notice later.
   if (shown.value && !waits.value) void act(offer.value, 'dismiss')
 })
+
+/** The first button beside what is said of an offer. It takes the focus when that takes the place of the form, or of what was
+ *  said before, so that the keyboard is not left on something that is gone. */
+const first = ref<HTMLButtonElement | null>(null)
+watch(
+  () => (asks.value ? null : state.value),
+  (said) => {
+    if (said) void nextTick(() => first.value?.focus())
+  },
+)
 
 /** Forgets the offer before, and what was said of it. */
 function startAnew() {
@@ -127,7 +135,7 @@ function takeBack() {
       <fieldset v-if="places.length" class="places">
         <legend>{{ t('To') }}</legend>
         <label v-for="place in places" :key="place.id" class="place" :class="{ on: to === place.id }">
-          <input v-model="to" type="radio" name="to" :value="place.id" >
+          <input v-model="to" type="radio" name="to" :value="place.id" :autofocus="to === place.id" >
           <span class="words"><span class="name">{{ place.name }}</span><span v-if="place.address" class="muted small">{{ place.address }}</span></span>
           <span class="muted small online"><span class="dot" :class="{ on: place.online }" aria-hidden="true" />{{ place.online ? t('online') : t('not online') }}</span>
         </label>
@@ -172,7 +180,7 @@ function takeBack() {
       </div>
     </div>
     <div v-if="!asks" class="buttons">
-      <button class="btn primary" type="button" @click="emit('close')">{{ state === 'accepted' ? t('Done') : t('Close') }}</button>
+      <button ref="first" class="btn primary" type="button" @click="emit('close')">{{ state === 'accepted' ? t('Done') : t('Close') }}</button>
       <button v-if="waits" class="btn" type="button" @click="takeBack">{{ t('Don’t send') }}</button>
       <button v-if="state === 'declined'" class="btn" type="button" @click="again">{{ t('Send again') }}</button>
     </div>
