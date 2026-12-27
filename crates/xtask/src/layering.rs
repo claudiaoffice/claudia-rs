@@ -1,6 +1,7 @@
 //! The layering check (coding standards §3): every crate of the workspace depends only on crates of the layers its own
 //! may use, as `cargo metadata` tells it. The file libraries use nothing of claudia's but each other (D3243).
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::Deserialize;
@@ -21,7 +22,7 @@ struct Layer {
 
 /// The layers from bottom to top (coding standards §3; `doc/notes/e18-10-architecture.md`). A crate that is in none
 /// fails the check, so that whoever adds a crate says where it stands.
-const LAYERS: [Layer; 14] = [
+const LAYERS: [Layer; 15] = [
     Layer {
         name: "kernel",
         crates: &["claudia-core"],
@@ -48,14 +49,19 @@ const LAYERS: [Layer; 14] = [
         may_use: &[],
     },
     Layer {
-        name: "file library schemas",
-        crates: &["claudia-ooxml", "claudia-odf"],
+        name: "OpenDocument file library",
+        crates: &["claudia-odf"],
+        may_use: &["office package"],
+    },
+    Layer {
+        name: "what the Microsoft formats share",
+        crates: &["claudia-ooxml"],
         may_use: &["office package"],
     },
     Layer {
         name: "Microsoft file libraries",
         crates: &["claudia-docx", "claudia-xlsx", "claudia-pptx"],
-        may_use: &["office package", "file library schemas"],
+        may_use: &["office package", "what the Microsoft formats share"],
     },
     Layer {
         name: "engines",
@@ -78,7 +84,8 @@ const LAYERS: [Layer; 14] = [
             "exchange values",
             "golden files",
             "office package",
-            "file library schemas",
+            "OpenDocument file library",
+            "what the Microsoft formats share",
             "Microsoft file libraries",
             "engines",
             "import and export",
@@ -131,8 +138,15 @@ struct Package {
 #[derive(Debug, Deserialize)]
 struct Dependency {
     name: String,
-    /// The folder it is in; `None` for a crate that is not ours.
+    /// The folder it is in; `None` for a published crate.
     path: Option<String>,
+}
+
+impl Dependency {
+    /// Whether it is a crate of this repository, also when it is taken from where crates are published (D3243).
+    fn is_ours(&self) -> bool {
+        self.path.is_some() || layer_of(&self.name).is_some()
+    }
 }
 
 /// A crate that breaks the layering.
@@ -185,15 +199,19 @@ fn breaches_of(package: &Package) -> Vec<Breach> {
     let Some(layer) = layer_of(&krate) else {
         return vec![Breach::NoLayer { krate }];
     };
-    package
+    // A set: cargo names a crate once for the build and once more for the tests.
+    let ours: BTreeSet<&str> = package
         .dependencies
         .iter()
-        .filter(|dependency| dependency.path.is_some())
-        .filter(|dependency| !layer_of(&dependency.name).is_some_and(|below| layer.may_use.contains(&below.name)))
+        .filter(|dependency| dependency.is_ours())
+        .map(|dependency| dependency.name.as_str())
+        .collect();
+    ours.into_iter()
+        .filter(|dependency| !layer_of(dependency).is_some_and(|below| layer.may_use.contains(&below.name)))
         .map(|dependency| Breach::NotBelow {
             krate: krate.clone(),
             layer: layer.name,
-            dependency: dependency.name.clone(),
+            dependency: dependency.to_owned(),
         })
         .collect()
 }
@@ -285,6 +303,22 @@ mod tests {
     fn a_crate_of_others_is_not_the_layerings_business() {
         let metadata = r#"{"packages":[{"name":"claudia-core","dependencies":[{"name":"serde","path":null}]}]}"#;
         assert_eq!(breaches(metadata).unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn a_crate_of_ours_counts_once_and_also_when_it_is_published() {
+        let metadata = r#"{"packages":[{"name":"claudia-composes","dependencies":[
+            {"name":"claudia-docx","path":null},{"name":"claudia-docx","path":"/r/claudia-docx"}]}]}"#;
+        assert_eq!(breaches(metadata).unwrap().len(), 1);
+    }
+
+    /// In the Python core, Word depended on `OpenDocument`.
+    #[test]
+    fn the_microsoft_formats_and_opendocument_use_nothing_of_each_other() {
+        for microsoft in ["claudia-ooxml", "claudia-docx", "claudia-xlsx", "claudia-pptx"] {
+            assert_eq!(said(&[(microsoft, &["claudia-odf"])]).len(), 1, "{microsoft}");
+            assert_eq!(said(&[("claudia-odf", &[microsoft])]).len(), 1, "{microsoft}");
+        }
     }
 
     #[test]

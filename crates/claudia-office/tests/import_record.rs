@@ -123,7 +123,7 @@ fn must_not_break_an_older_version_tells_that_a_newer_one_lost_more() {
     let read = losses_of(
         r#"{"kind":"pivot-table","effect":"gone","count":2,"since":3},
            {"kind":"table","effect":"flattened","count":1},
-           {"kind":"footnote","effect":"changed","count":5,"spots":[{"cell":"B7"},{"paragraph":4}],"note":true}"#,
+           {"kind":"footnote","effect":"changed","count":5,"spots":[{"cell":"B7"},{"paragraph":4}],"details":[{"font":"Garamond"},"p. 3"],"note":true}"#,
     );
     assert_eq!(
         read.newer,
@@ -142,7 +142,8 @@ fn must_not_break_an_older_version_tells_that_a_newer_one_lost_more() {
     );
     let footnotes = Loss::new(LossKind::Footnote, LossEffect::Changed)
         .times(number(5))
-        .at(LossSpot::Paragraph(number(4)));
+        .at(LossSpot::Paragraph(number(4)))
+        .detailed("p. 3");
     assert_eq!(read.report, [footnotes].into_iter().collect());
     assert!(!read.incomplete);
 }

@@ -65,7 +65,7 @@ struct ReadLoss {
     #[serde(default)]
     spots: Vec<Value>,
     #[serde(default)]
-    details: Vec<String>,
+    details: Vec<Value>,
 }
 
 /// `report` as a document keeps it.
@@ -105,7 +105,8 @@ pub(crate) fn read(bytes: &[u8]) -> Option<RecordedLosses> {
 }
 
 impl RecordedLosses {
-    /// Takes in the line `read`. A spot this build does not know is passed over: the count still says how many.
+    /// Takes in the line `read`. A spot or a detail this build does not know is passed over: the
+    /// count still says how many.
     fn take(&mut self, read: ReadLoss) {
         let kind = LossKind::of_code(&read.kind);
         let effect = LossEffect::of_code(&read.effect);
@@ -119,7 +120,7 @@ impl RecordedLosses {
             .into_iter()
             .filter_map(|spot| serde_json::from_value(spot).ok());
         let loss = spots.fold(Loss::new(known_kind, known_effect).times(read.count), Loss::at);
-        self.report
-            .add(read.details.iter().fold(loss, |loss, detail| loss.detailed(detail)));
+        let details = read.details.iter().filter_map(Value::as_str);
+        self.report.add(details.fold(loss, Loss::detailed));
     }
 }
