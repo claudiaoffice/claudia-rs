@@ -1,0 +1,16 @@
+[package]
+name = "claudia-ooxml"
+description = "What docx, xlsx and pptx files share: relationships, content types and alternate content"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Not the workspace's licence: the six file libraries are for others too (D3243).
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+claudia-office-package.workspace = true

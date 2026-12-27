@@ -303,6 +303,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-ooxml"
+version = "0.0.0"
+dependencies = [
+ "claudia-office-package",
+]
+
+[[package]]
 name = "claudia-protocol"
 version = "0.0.0"
 dependencies = [
