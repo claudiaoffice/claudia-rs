@@ -96,8 +96,7 @@ where
         if let Some(first) = self.first_haves(connection) {
             // Somebody wrote in a copy of the file while it was written in here, on main, never apart (D3226).
             if !self.met.has_met && both_wrote(&first) {
-                let came = |step: Dot| first.theirs.steps.contains(step) && !first.ours.steps.contains(step);
-                met.also_wrote = self.branch_of_the_first(came);
+                met.also_wrote = self.branch_of_the_first(|step| first.brought(step));
             }
             if met.came_as_a_file {
                 met.to_let_go = self.claims_that_came_with_the_file(&first);

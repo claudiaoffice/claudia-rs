@@ -246,3 +246,30 @@ fn the_windows_are_told_at_once_when_the_last_connection_caught_up_closes() {
         .collect();
     assert_eq!(told, [&(attached.window, gone)]);
 }
+
+#[test]
+fn a_connection_brought_what_only_the_other_end_had() {
+    let mut ours = Replica::new(OpeningId::from_random(1));
+    let created = ours
+        .create(AuthorId(7), 0, Primitives::default(), &AllowAll)
+        .unwrap()
+        .clone();
+    let mut theirs = Replica::new(OpeningId::from_random(2));
+    theirs.receive(created.clone(), &AllowAll).unwrap();
+    let [here, there] = [&mut ours, &mut theirs].map(|replica| {
+        let made = replica.make(AuthorId(7), 0, Primitives::default(), &AllowAll);
+        made.unwrap().id
+    });
+    let have = |replica: &Replica<MemoryStore>| Have {
+        steps: replica.history().version_vector().clone(),
+        ..Have::default()
+    };
+    let first = FirstHaves {
+        ours: have(&ours),
+        theirs: have(&theirs),
+    };
+    assert_eq!(
+        [created.id, here, there].map(|step| first.brought(step)),
+        [false, false, true]
+    );
+}

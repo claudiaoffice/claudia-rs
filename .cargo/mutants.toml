@@ -2,6 +2,10 @@
 # its reason.
 
 exclude_re = [
+    # A place is taken in, as somebody signs in and at a meeting, only when no session is live (`signing_in.rs`, `apart.rs`,
+    # Taiga #1063, #1215): moving the typing then ends none and makes nothing, so dropping what it gave changes nothing.
+    # Goes away if `come_back` or `go_apart` makes anything there.
+    "replace HostOutput::extend with \\(\\)",
     # A character stands once in what a window holds, so no two shared characters have one place there: `<` and `<=`
     # in the search for the longest run in the same order (`compare.rs`, Taiga #1053) never differ.
     "replace < with <= in kept",
