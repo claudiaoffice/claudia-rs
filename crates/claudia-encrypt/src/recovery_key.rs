@@ -54,7 +54,7 @@ impl RecoveryKey {
     pub fn of_text(text: &str) -> Option<Self> {
         let mut bytes = Zeroizing::new([0; 32]);
         let mut signs = 0;
-        for sign in text.chars().filter(|sign| *sign != '-' && !sign.is_whitespace()) {
+        for sign in text.chars().filter(|&sign| !is_dash(sign) && !sign.is_whitespace()) {
             let bits = bits_of(sign)?;
             for bit in (0..5).filter(|bit| bits & (0x10 >> bit) != 0) {
                 let at = signs * 5 + bit;
@@ -84,6 +84,12 @@ impl RecoveryKey {
     fn key_slot_key(&self, salt: DocumentSalt) -> KeySlotKey {
         KeySlotKey::of_recovery_key(&self.0, salt)
     }
+}
+
+/// Whether `sign` is a dash: the one the key is written with, or one that a text program puts in its place, from the
+/// hyphen to the horizontal bar, and the minus sign.
+fn is_dash(sign: char) -> bool {
+    matches!(sign, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}')
 }
 
 /// The five bits `sign` stands for.
@@ -155,6 +161,32 @@ mod tests {
             RecoveryKey::of_text(&WRITTEN.replace('1', "I").replace('0', "O")),
             Some(key)
         );
+    }
+
+    /// Text programs put longer dashes in the place of those it is written with.
+    #[test]
+    fn it_is_read_with_any_dash_between_its_groups() {
+        let key = RecoveryKey::of_text(WRITTEN);
+        assert!(key.is_some());
+        for dash in [
+            "\u{2010}",
+            "\u{2011}",
+            "\u{2012}",
+            "\u{2013}",
+            "\u{2014}",
+            "\u{2015}",
+            "\u{2212}",
+            " \u{2013} ",
+        ] {
+            assert_eq!(RecoveryKey::of_text(&WRITTEN.replace('-', dash)), key, "{dash:?}");
+        }
+        for no_dash in ["\u{2009}\u{2016}", "_", "."] {
+            assert_eq!(
+                RecoveryKey::of_text(&WRITTEN.replace('-', no_dash)),
+                None,
+                "{no_dash:?}"
+            );
+        }
     }
 
     #[test]

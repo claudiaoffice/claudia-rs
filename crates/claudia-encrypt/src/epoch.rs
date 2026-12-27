@@ -154,7 +154,14 @@ impl EpochKeys {
         let part = match kind {
             SealedKind::PeopleRecord => &self.people,
             SealedKind::View => &self.view,
-            _ => &self.steps_and_chat.as_ref()?.0,
+            // Each by its name, so that the compiler asks for the part of a kind that is added.
+            SealedKind::OpeningRecord
+            | SealedKind::StepPast
+            | SealedKind::StepCommand
+            | SealedKind::LockEntry
+            | SealedKind::Acknowledgement
+            | SealedKind::Presence
+            | SealedKind::Preview => &self.steps_and_chat.as_ref()?.0,
         };
         Some(ObjectKey::derive(part, kind.label(), of))
     }
