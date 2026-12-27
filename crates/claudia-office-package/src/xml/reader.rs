@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::io::BufRead;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
 use quick_xml::name::{Namespace as Uri, PrefixDeclaration, QName, ResolveResult};
@@ -30,8 +31,10 @@ pub struct XmlReader<'a> {
     part: Arc<str>,
     depth_limit: usize,
     held_limit: u64,
-    /// What counts towards the limit since the last item was handed out.
+    /// What counts towards the limit of this part, since the last item was handed out unless items are kept.
     held: u64,
+    /// The same of the parts of the package that were read to their end before.
+    held_before: Arc<AtomicU64>,
     /// Whether the items handed out one after the other are all kept.
     keeps_items: bool,
     /// Where the outermost element of the source stands, when the source is only a piece of a part.
@@ -102,8 +105,10 @@ impl<'a> XmlReader<'a> {
     #[must_use]
     pub fn new(part: PackagePart<'a>) -> Self {
         let (name, limits) = (part.name().into(), part.limits());
-        let (depth, held) = (limits.depth, limits.held);
-        Self::over(Box::new(part), name, depth, held)
+        let (depth, held, held_before) = (limits.depth, limits.held, part.held_before());
+        let mut reader = Self::over(Box::new(part), name, depth, held);
+        reader.held_before = held_before;
+        reader
     }
 
     /// Reads `bytes`, the XML of the part `part`.
@@ -161,6 +166,7 @@ impl<'a> XmlReader<'a> {
             depth_limit,
             held_limit,
             held: 0,
+            held_before: Arc::default(),
             keeps_items: false,
             around: Arc::default(),
             open: Vec::new(),
@@ -250,7 +256,10 @@ impl<'a> XmlReader<'a> {
         }
         loop {
             match self.token(None)? {
-                Token::EndOfPart => return Ok(()),
+                Token::EndOfPart => {
+                    self.held_before.fetch_add(self.held, Ordering::Relaxed);
+                    return Ok(());
+                }
                 Token::Text(text) if is_blank(&text) => {}
                 _ => return Err(self.damaged("something follows the root element")),
             }
@@ -375,14 +384,18 @@ impl<'a> XmlReader<'a> {
     /// Counts `token` towards what is held at a time.
     fn hold(&mut self, token: &Token) -> Result<(), Error> {
         let bytes = |text: &str| u64::try_from(text.len()).unwrap_or(u64::MAX);
-        self.held = self.held.saturating_add(match token {
-            Token::Start(_, attributes) => attributes.iter().fold(ReadLimits::HELD_NAME, |sum, attribute| {
-                sum + ReadLimits::HELD_NAME + bytes(&attribute.value)
-            }),
+        let weighs = match token {
+            // The whole tag as written: its names are held too.
+            Token::Start(_, attributes) => attributes
+                .iter()
+                .fold(ReadLimits::HELD_NAME, |sum, _| sum + ReadLimits::HELD_NAME)
+                .saturating_add(bytes(&self.next_start_tag)),
             Token::Text(text) => bytes(text),
             Token::End | Token::EndOfPart => 0,
-        });
-        if self.held > self.held_limit {
+        };
+        self.held = self.held.saturating_add(weighs);
+        let before = self.held_before.load(Ordering::Relaxed);
+        if before.saturating_add(self.held) > self.held_limit {
             return Err(Error::TooLarge(Limit::Held));
         }
         Ok(())

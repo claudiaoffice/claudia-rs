@@ -20,9 +20,9 @@ pub struct ReadLimits {
     pub parts: usize,
     /// The most elements that may be open at a time, each inside the one before.
     pub depth: usize,
-    /// The most bytes of XML that are held at a time: of an element whose items are read one after the other, one item;
-    /// of a part without such, all of it. Every element and attribute counts as [`ReadLimits::HELD_NAME`] bytes beside
-    /// its text, as a value takes many times the room of a short tag.
+    /// The most bytes of XML that are held at a time: all that is kept of the parts read so far, and of a part whose items
+    /// are read one after the other, the one at hand. Every element and attribute counts as [`ReadLimits::HELD_NAME`]
+    /// bytes beside its tag and text, as a value takes many times the room of a short tag.
     pub held: u64,
     /// Asked again and again while a file is read, whether to stop.
     pub stop: StopSignal,

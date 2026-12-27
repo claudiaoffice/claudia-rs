@@ -175,8 +175,8 @@ fn what_is_held_of_a_part_is_held_to_its_limit() {
             shown_element(&root, &mut reader)
         }
     };
-    // Two elements and an attribute, a value of 2 bytes and a text of 3.
-    let (xml, held) = (r#"<a><b c="de">fgh</b></a>"#, 3 * ReadLimits::HELD_NAME + 5);
+    // Two elements and an attribute, start tags of 1 and 8 bytes and a text of 3.
+    let (xml, held) = (r#"<a><b c="de">fgh</b></a>"#, 3 * ReadLimits::HELD_NAME + 12);
     for capture in [false, true] {
         assert!(read(xml, held, capture).is_ok());
         assert_eq!(read(xml, held - 1, capture), Err(Error::TooLarge(Limit::Held)));
