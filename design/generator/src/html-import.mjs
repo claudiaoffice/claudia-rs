@@ -47,6 +47,8 @@ function readPage() {
       // a paragraph of its own stays one text; a run between others is cut into its lines
       whole: inFlex || (parent === block && breaks(beside(node, 'previousSibling')) && breaks(beside(node, 'nextSibling'))),
       width: block.clientWidth - parseFloat(b.paddingLeft) - parseFloat(b.paddingRight),
+      // where a centred paragraph starts: its first line stands further in
+      centred: cs.textAlign === 'center' ? block.getBoundingClientRect().left + scrollX + block.clientLeft + parseFloat(b.paddingLeft) : null,
       lines: lines.map((l) => ({ text: l.text.replace(/\s+/g, ' '), x: l.left + scrollX, y: l.top + scrollY, w: l.right - l.left, h: l.h })),
       font: {
         family: cs.fontFamily.split(',')[0].replace(/["']/g, ''),
@@ -147,7 +149,9 @@ export function mockBoard(name, root, { tokens, lib }) {
       const words = content.trim()
       return text(words.length > 40 ? `${words.slice(0, 39)}…` : words, words, { ...look, x: l.x - ox, y: l.y - (lh - l.h) / 2 - oy, w })
     }
-    if (n.whole) return [make(n.lines.map((l) => l.text.trim()).join(' '), n.lines[0], n.lines.length > 1 ? n.width : 'auto')]
+    const content = n.lines.map((l) => l.text.trim()).join(' ')
+    if (n.whole && n.lines.length > 1 && n.centred !== null) return [Object.assign(make(content, { ...n.lines[0], x: n.centred }, n.width), { align: 'center' })]
+    if (n.whole) return [make(content, n.lines[0], n.lines.length > 1 ? n.width : 'auto')]
     return n.lines.filter((l) => l.text.trim()).map((l) => make(l.text, l, 'auto'))
   }
 
