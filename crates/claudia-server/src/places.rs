@@ -23,7 +23,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use claudia_crypto::DeviceId;
+use claudia_encrypt::DeviceId;
 use tokio::sync::watch;
 use tokio::time::Instant;
 

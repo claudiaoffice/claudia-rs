@@ -16,7 +16,7 @@ publish = false
 [workspace.dependencies]
 claudia-composes = { path = "crates/claudia-composes", version = "0.0.0" }
 claudia-core = { path = "crates/claudia-core", version = "0.0.0" }
-claudia-crypto = { path = "crates/claudia-crypto", version = "0.0.0" }
+claudia-encrypt = { path = "crates/claudia-encrypt", version = "0.0.0" }
 claudia-document-file = { path = "crates/claudia-document-file", version = "0.0.0" }
 claudia-exchange = { path = "crates/claudia-exchange", version = "0.0.0" }
 claudia-protocol = { path = "crates/claudia-protocol", version = "0.0.0" }
@@ -47,3 +47,11 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# Reading office files is reading XML, character by character. Without optimising, a test with a million cells takes
+# most of a minute on a busy machine. The generic code of quick-xml is compiled with the crate that uses it.
+[profile.dev.package.quick-xml]
+opt-level = 3
+
+[profile.dev.package.claudia-office-package]
+opt-level = 1

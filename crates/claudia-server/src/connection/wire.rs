@@ -13,7 +13,7 @@ mod naming;
 mod places;
 mod reader;
 
-pub use claudia_crypto::{CONNECTION_RANDOM, ConnectionEnd, DeviceId, DocumentTag};
+pub use claudia_encrypt::{CONNECTION_RANDOM, ConnectionEnd, DeviceId, DocumentTag};
 pub use naming::DocumentNaming;
 pub use places::{DeviceHello, NAME_LIMIT, Offer, OfferAnswer, OfferId, OfferedApp, OfferedDocument};
 pub use reader::{FrameReader, preamble};

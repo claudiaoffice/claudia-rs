@@ -1,8 +1,8 @@
-//! Key pairs on the curve P-384 (D3192): one to sign with (ECDSA, SHA-384), and one to receive keys with, which HPKE
-//! uses from E18.9 on.
+//! Key pairs on the curve P-384 (D3192): one to sign with (ECDSA, SHA-384), and one to receive keys with, by
+//! HPKE.
 
 use aws_lc_rs::agreement;
-use aws_lc_rs::encoding::{AsBigEndian, EcPrivateKeyBin};
+use aws_lc_rs::encoding::{AsBigEndian, AsDer as _, EcPrivateKeyBin, EcPrivateKeyRfc5915Der};
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{
     ECDSA_P384_SHA384_FIXED, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _, UnparsedPublicKey,
@@ -29,6 +29,22 @@ pub type PrivateKeyBytes = Zeroizing<[u8; PRIVATE_KEY]>;
 pub enum SignedKind {
     /// A people record (D3197).
     PeopleRecord,
+    /// An opening record, as its opening signs it.
+    OpeningRecord,
+    /// What an opening record says, as its user signs it: that the opening is theirs.
+    OpeningUser,
+    /// A step.
+    Step,
+    /// A claim or a release.
+    LockEntry,
+    /// What a device has, for pruning locks.
+    Acknowledgement,
+    /// Where somebody is.
+    Presence,
+    /// What somebody is typing.
+    Preview,
+    /// The text as it is now, for those who may only look (D3198).
+    View,
 }
 
 impl SignedKind {
@@ -36,6 +52,14 @@ impl SignedKind {
     fn label(self) -> &'static [u8] {
         match self {
             Self::PeopleRecord => b"claudia 1 people record\0",
+            Self::OpeningRecord => b"claudia 1 opening record\0",
+            Self::OpeningUser => b"claudia 1 opening user\0",
+            Self::Step => b"claudia 1 step\0",
+            Self::LockEntry => b"claudia 1 lock entry\0",
+            Self::Acknowledgement => b"claudia 1 acknowledgement\0",
+            Self::Presence => b"claudia 1 presence\0",
+            Self::Preview => b"claudia 1 preview\0",
+            Self::View => b"claudia 1 view\0",
         }
     }
 }
@@ -109,6 +133,12 @@ impl SigningKeyPair {
         Ok(kept(private.as_ref()))
     }
 
+    /// The private half with the public one, in the form of RFC 5915.
+    pub(crate) fn der(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let der: EcPrivateKeyRfc5915Der<'_> = self.0.private_key().as_der()?;
+        Ok(Zeroizing::new(der.as_ref().to_vec()))
+    }
+
     /// The public half.
     #[must_use]
     pub fn public(&self) -> VerifyingKey {
@@ -131,7 +161,7 @@ impl SigningKeyPair {
     }
 }
 
-/// A pair to receive keys with. Nothing is sent to one before E18.9; a key slot holds it from the start (D3194).
+/// A pair to receive keys with. A key slot holds it (D3194).
 pub struct ReceivingKeyPair(PrivateKeyBytes);
 
 impl std::fmt::Debug for ReceivingKeyPair {

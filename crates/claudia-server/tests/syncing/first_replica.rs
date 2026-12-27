@@ -7,7 +7,7 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-use claudia_crypto::PasswordCost;
+use claudia_encrypt::PasswordCost;
 use std::sync::Arc;
 use std::time::Duration;
 

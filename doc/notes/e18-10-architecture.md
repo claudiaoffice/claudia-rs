@@ -1,6 +1,6 @@
 # E18.10: import and export of six office formats
 
-Dec 27, 2026 · agreed by the owner · the rules are D3240 to D3243 · how it is built: `e18-10-build-plan.md`
+Dec 27, 2026 · agreed by the owner · the rules are D3240 to D3246 · how it is built: `e18-10-build-plan.md`
 
 It covers all six formats; E18.10 builds docx and odt, and the stories after E18.6 and E18.7 build the others on the
 same parts.
@@ -89,8 +89,12 @@ four, `claudia-ooxml` for `claudia-opc`, and mappings apart from file libraries.
 classDiagram
   class OfficeFormat~Piece~ {
     <<trait>>
-    +read(bytes, limits, sink) Result~LossReport, ReadError~
+    +open(bytes, limits) Result~PieceReader, ReadError~
     +write(source, limits) Result~File, WriteError~
+  }
+  class PieceReader~Piece~ {
+    +next() the next piece or none, or a ReadError
+    +finish() Result~LossReport, ReadError~
   }
   class File { bytes, report: LossReport }
   class LossReport { +losses() Loss[] }
@@ -107,14 +111,16 @@ classDiagram
     name, raw text, path
   }
   OfficeFormat --> File
-  OfficeFormat --> LossReport
+  OfficeFormat --> PieceReader
+  PieceReader --> LossReport
   File --> LossReport
   LossReport o-- Loss
   Loss <.. Unread : the mapping says what it means
 ```
 
-A reader hands out a document in **pieces**, and a writer takes it in pieces. A text is one piece; a workbook is many
-rows, so it is never held twice in memory. Pictures travel as handles with their bytes beside them.
+A document is read in **pieces**, and written in pieces. A text is one piece; a workbook is many rows, so it is never held
+twice in memory. Whoever reads asks for the next piece until there is none (D3245), and then gets the loss report; a writer
+asks its source in the same way. Pictures travel as handles with their bytes beside them.
 
 ## Losses
 
@@ -127,7 +133,7 @@ The rule: **everything in a file is mapped, reported as lost, or named as harmle
 3. **The compiler asks about the rest.** A mapping takes values apart field by field. A new field does not compile until
    it is mapped or reported. `cargo xtask` refuses `..` and ignored fields in mapping crates, and Clippy refuses
    catch-all arms on enums.
-4. **No result without its report.** Reading and writing both return it.
+4. **No result without its report.** Reading ends with it, and writing returns it.
 5. **Words survive.** Text inside something unknown is imported as plain text, and the unknown thing is reported.
 
 Against noise, `LossKind` is a closed list of things a person knows (a table, a footnote, a font size), never XML names.
