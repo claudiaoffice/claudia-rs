@@ -263,7 +263,8 @@ impl Device {
     /// started again is not reached, and the offer is given up (D3212).
     async fn offers_to_place(&self, id: DocumentId, other: &Self) {
         let to = other.places.this_device().id;
-        let digits: String = to.0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let halves = to.0.iter().flat_map(|byte| [byte >> 4, byte & 0xf]);
+        let digits: String = halves.filter_map(|half| char::from_digit(half.into(), 16)).collect();
         let mut shown = self.places.shown();
         // Looked for in what is shown, not asked of the places: they change it while they hold their state, and `wait_for`
         // holds what is shown, so that each would wait for the other.
