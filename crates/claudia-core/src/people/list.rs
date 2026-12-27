@@ -116,7 +116,7 @@ impl People {
     }
 
     /// Whether a record signed with `key` is to be kept however many there are: a user's, or one of the first
-    /// [`ACCEPTANCES_KEPT`] of somebody who has a code.
+    /// 8 of somebody who has a code.
     #[must_use]
     pub fn keeps_what_is_signed_with(&self, key: &PublicKey) -> bool {
         let came_in = self.came_in.codes_sign_with.get(key);

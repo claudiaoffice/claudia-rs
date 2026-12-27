@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use claudia_core::people::{CodeState, PeopleChange, PeopleRecord};
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
-use claudia_encrypt::{KeySlotKey, KeySlotTry, PasswordCost, SignedKind, open_key_slot, sha256};
+use claudia_encrypt::{KeySlotKey, KeySlotTry, PasswordCost, SignedKind, compared_name, open_key_slot, sha256};
 
 use super::new_user::NewKeys;
 use super::{OneTimeCode, SignedIn, is_out, may_be_chosen, salt_of};
@@ -73,11 +73,20 @@ where
         if people.records.is_empty() {
             return Err(Error::MadeByOlderVersion);
         }
-        if let Some(before) = self.sign_ins.of(id).filter(|before| !is_out(before, &people)) {
-            return Err(Error::SignedInAsAnother(UserName(name_of(&before, &people))));
+        let another = self.sign_ins.of(id).filter(|before| !is_out(before, &people));
+        let another = another.map(|before| name_of(&before, &people));
+        // Somebody who tries their code again where they are signed in is told of the code, not of themselves.
+        if let Some(another) = another
+            .clone()
+            .filter(|another| compared_name(another) != compared_name(name))
+        {
+            return Err(Error::SignedInAsAnother(UserName(another)));
         }
         let (name, password, cost) = (name.to_owned(), password.to_owned(), self.sign_ins.cost);
         let came_in = blocking(move || come_in(id, &people, &name, &code, &password, cost)).await?;
+        if let Some(another) = another {
+            return Err(Error::SignedInAsAnother(UserName(another)));
+        }
         let CameIn {
             holder,
             key_slot,

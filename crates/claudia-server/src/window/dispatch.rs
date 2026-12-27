@@ -264,6 +264,25 @@ mod tests {
     }
 
     #[test]
+    fn who_is_out_is_told_why() {
+        use claudia_core::people::WhyOut;
+        for (why, named) in [
+            (WhyOut::UsedTwice, "code_used_twice"),
+            (WhyOut::TakenByAnother, "code_used_by_another"),
+            (WhyOut::Replaced, "code_replaced"),
+        ] {
+            assert_eq!(
+                frame(WindowEvent::Out(why)),
+                json!({"event": "out", "data": {"why": named}})
+            );
+        }
+        assert_eq!(
+            frame(WindowEvent::PeopleListed),
+            json!({"event": "roster_changed", "data": {}})
+        );
+    }
+
+    #[test]
     fn previews_go_as_one_set_named_by_the_session_and_typed_by_the_author_in_another_window() {
         let opening = OpeningId::from_random(0x4d);
         let dot = |counter| Dot { opening, counter };

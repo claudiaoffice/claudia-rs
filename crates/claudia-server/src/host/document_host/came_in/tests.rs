@@ -406,3 +406,14 @@ fn nobody_who_is_out_has_somebody_else_make_way() {
         Err(Error::SignedInAsAnother(_))
     ));
 }
+
+/// Names reach no log, not even as somebody prints what they debug (coding standards §6).
+#[test]
+fn no_name_is_in_what_debug_prints() {
+    let mut ana = Device::anas("debug-ana");
+    ana.invites_ben(Role::Editor).unwrap();
+    let invitee = Invitee::Again("Ben".to_owned());
+    let printed = format!("{:?} {invitee:?}", ana.host.listed_people());
+    assert!(printed.contains("Editor") && printed.contains("Open"), "{printed}");
+    assert!(!printed.contains("Ben") && !printed.contains("Ana"), "{printed}");
+}
