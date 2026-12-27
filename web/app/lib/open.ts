@@ -17,6 +17,14 @@ export type ServerSession = Session | TextSession | SlideSession
 
 /** What `/api/docs` answers: the app this server serves (`null` on a server of several, D430), the apps it hosts,
  *  and the documents of all of them. */
+/** What the front page begins with once a document is left. */
+export interface LeaveOptions {
+  /** File ▸ New: with the name of a new document. */
+  startFresh?: boolean
+  /** With this document chosen, by its id, as one that has just come from another device. */
+  choose?: string
+}
+
 export interface ServerListing {
   app?: string | null
   apps?: string[]

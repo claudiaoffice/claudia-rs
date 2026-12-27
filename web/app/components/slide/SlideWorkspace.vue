@@ -7,6 +7,7 @@ import { liveDeck } from '~/lib/frozen'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { placeSaid } from '~/lib/objects-list'
 import { insertFrame } from '~/lib/geometry'
+import type { LeaveOptions } from '~/lib/open'
 import type { PictureImport } from '~/lib/images'
 import type { SlideSession } from '~/lib/slide-session'
 import { pasteAsPlainText, pasteRefusedNotice } from '~/lib/clipboard'
@@ -53,7 +54,7 @@ import { slideSource } from '~/lib/print/source'
 import { usePrint } from '~/lib/print/use-print'
 
 const props = defineProps<{ session: SlideSession }>()
-const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
+const emit = defineEmits<{ leave: [opts?: LeaveOptions] }>()
 
 const session = props.session
 const state = session.state

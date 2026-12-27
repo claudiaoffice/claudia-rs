@@ -7,18 +7,20 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::Error;
 use claudia_server::connection::wire::{ClosingReason, ConnectionEnd, Message};
-use claudia_server::documents::Documents;
+use claudia_server::documents::{Documents, FetchEnded};
 use claudia_server::host::Have;
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
 
 use crate::common::Scratch;
 use crate::devices::scripted::Scripted;
+use crate::devices::scripted_place::ScriptedPlace;
 use crate::devices::{Author, Device, creating_step};
 use crate::steps::{creating_step_of, listener};
 
@@ -40,14 +42,15 @@ async fn must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_se
     let written = ana.types("a", 250);
     a.types_into(created, &written).await;
     let b = Device::start("b", &[], &[a.address()]).await;
-    // Ben opens the link Ana gave him (the design skeleton's Q6): welcomed once caught up, with all of it.
+    a.sends(created, &b).await;
+    // Welcomed once caught up, with all of it.
     let window = b.window_on(created).await;
     assert!(written.iter().all(|step| window.version_vector().contains(step.id)));
     assert!(b.holds(created));
     // B passes it on with no window open (the design skeleton's Q2).
     drop(window);
     let c = Device::start("c", &[], &[b.address()]).await;
-    c.open_first_replica(created);
+    b.sends(created, &c).await;
     c.has_in(created, &written).await;
     let typed = ana.types("a", 2);
     a.types_into(created, &typed).await;
@@ -65,6 +68,7 @@ async fn must_not_break_a_first_replica_has_an_opening_of_its_own_from_the_start
     let a = Device::start("a", &[], &[]).await;
     let (created, _) = a.create().await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(created, &b).await;
     let window = b.window_on(created).await;
     let [ben] = window.welcome().present.as_slice() else {
         panic!("one author is present: {:?}", window.welcome().present);
@@ -90,7 +94,9 @@ async fn a_document_from_another_device_is_a_file_called_as_the_document() {
     let (thesis, _) = a.create_called("Thesis").await;
     let (second, _) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
+    a.sends(second, &b).await;
     drop(b.window_on(second).await);
     let own = format!("{}.claudia", crate::devices::DOCUMENT);
     assert_eq!(
@@ -99,13 +105,13 @@ async fn a_document_from_another_device_is_a_file_called_as_the_document() {
     );
 }
 
-/// A file put back while claudia runs is the document, also when a link asks for it before the folder is next looked at:
-/// nothing is fetched beside it, and what Ben had not finished typing stays.
+/// A file put back while claudia runs is the document, also when Ben accepts it before the folder is next looked at: nothing is fetched beside it, and what Ben had not finished typing stays.
 #[tokio::test]
 async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     let data = b.stopped().await;
     let (file, away) = (
@@ -121,6 +127,7 @@ async fn must_not_break_a_file_put_back_is_not_fetched_a_second_time() {
     std::fs::rename(&file, &away).unwrap();
     let b = Device::start_again(data, &[a.address()]).await;
     std::fs::rename(&away, &file).unwrap();
+    a.sends(thesis, &b).await;
     // It may still be being copied: the window is asked to come again, as its web does by itself (D3225).
     let window = loop {
         match b.documents().attach_window(thesis).await {
@@ -150,6 +157,7 @@ async fn must_not_break_a_document_whose_file_cannot_be_read_is_not_fetched_anew
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     let data = b.stopped().await;
     let folder = data.path().join("documents").join(thesis.to_string());
@@ -157,11 +165,7 @@ async fn must_not_break_a_document_whose_file_cannot_be_read_is_not_fetched_anew
     let file = data.path().join("Claudia").join("Thesis.claudia");
     std::fs::write(&file, "{\"claudia\":9,\"kind\":\"document-store\"}\n").unwrap();
     let b = Device::start_again(data, &[a.address()]).await;
-    let refused = b.documents().attach_window(thesis).await;
-    assert!(
-        matches!(refused, Err(claudia_server::Error::Document(_))),
-        "{refused:?}"
-    );
+    a.sends_in_vain(thesis, &b).await;
     assert!(folder.join("session").exists());
     assert_eq!(
         claudia_files(b.data())
@@ -178,6 +182,7 @@ async fn a_document_created_here_in_an_opening_that_crashed_comes_again_from_ano
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     drop(a.stopped().await);
     let data = b.stopped().await;
@@ -192,6 +197,7 @@ async fn a_document_created_here_in_an_opening_that_crashed_comes_again_from_ano
     std::fs::write(folder.join("openings.toml"), list).unwrap();
     std::fs::remove_file(&file).unwrap();
     let b = Device::start_again(data, &[c.address()]).await;
+    c.sends(thesis, &b).await;
     assert_eq!(
         b.window_on(thesis).await.welcome().document_name.as_deref(),
         Some("Thesis")
@@ -205,6 +211,7 @@ async fn a_document_deleted_here_comes_again_from_another_device() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     let data = b.stopped().await;
     let folder = data.path().join("documents").join(thesis.to_string());
@@ -213,6 +220,7 @@ async fn a_document_deleted_here_comes_again_from_another_device() {
     std::fs::write(folder.join("session"), "fits only the file deleted").unwrap();
     std::fs::remove_file(data.path().join("Claudia").join("Thesis.claudia")).unwrap();
     let b = Device::start_again(data, &[a.address()]).await;
+    a.sends(thesis, &b).await;
     let window = b.window_on(thesis).await;
     assert_eq!(window.welcome().document_name.as_deref(), Some("Thesis"));
     assert!(claudia_files(b.data()).contains(&"Thesis.claudia".to_owned()));
@@ -220,26 +228,35 @@ async fn a_document_deleted_here_comes_again_from_another_device() {
     assert_ne!(std::fs::read(folder.join("replica.toml")).unwrap(), replica);
 }
 
-/// The design skeleton's Q6: a link with a typo costs a few dial attempts and leaves nothing on the disk; the window is
-/// refused as for a document not here.
+/// Ben accepted, and Ana's laptop went before anything came: a window waits for ten seconds, and nothing is on the disk.
 #[tokio::test(start_paused = true)]
-async fn a_window_for_a_document_no_device_sends_is_refused_and_leaves_nothing_on_the_disk() {
+async fn a_window_for_a_document_that_does_not_come_is_refused_and_leaves_nothing_on_the_disk() {
     let scratch = Scratch::new("first-replica-nothing-comes");
     std::fs::create_dir_all(scratch.path()).unwrap();
-    let data = DataFolder::lock(scratch.path()).unwrap();
-    let documents = Documents::new(data).with_first_replicas(Duration::from_secs(10));
+    let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
+    let fetching = tokio::spawn({
+        let documents = Arc::clone(&documents);
+        async move { documents.fetch(ELSEWHERE).await }
+    });
+    while documents.here().is_empty() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     let refused = documents.attach_window(ELSEWHERE).await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
     assert!(!scratch.path().join("documents").join(ELSEWHERE.to_string()).exists());
+    documents.stop().await;
+    assert_eq!(fetching.await.unwrap(), FetchEnded::LookAgain, "to be looked at again");
 }
 
+/// A link to a document nobody sent asks no other device (D3212).
 #[tokio::test]
-async fn a_program_that_starts_no_first_replicas_refuses_a_window_for_a_document_not_here_at_once() {
+async fn a_window_for_a_document_not_here_is_refused_at_once() {
     let scratch = Scratch::new("first-replica-not-started");
     std::fs::create_dir_all(scratch.path()).unwrap();
     let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
     let refused = documents.attach_window(ELSEWHERE).await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
+    assert!(documents.here().is_empty());
 }
 
 /// D3110 and Taiga #1046's note: a first replica takes in nothing before the document's own creating step; another
@@ -247,8 +264,8 @@ async fn a_program_that_starts_no_first_replicas_refuses_a_window_for_a_document
 #[tokio::test]
 async fn a_first_replica_sent_another_documents_creating_step_first_closes_the_connection_as_malformed() {
     let peer = listener().await;
-    let b = Device::start("b", &[], &[peer.local_addr().unwrap()]).await;
-    b.open_first_replica(ELSEWHERE);
+    let b = Device::start("b", &[], &[]).await;
+    let _place = ScriptedPlace::new(b.address(), peer.local_addr().unwrap().port(), ELSEWHERE).await;
     let mut dialled = accept_for(&peer, ELSEWHERE).await;
     dialled.send(&Message::Have(Have::default())).await;
     // The creating step of the document every device of these tests has, not the one dialled for.
@@ -282,6 +299,7 @@ async fn must_not_break_a_file_put_back_as_the_document_comes_is_the_one_taken()
     let a = Device::start("a", &[], &[]).await;
     let (thesis, made) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     let data = b.stopped().await;
     let first = creating_step_of(thesis, &made);
@@ -298,8 +316,12 @@ async fn must_not_break_a_file_put_back_as_the_document_comes_is_the_one_taken()
     let replica = std::fs::read(&kept).unwrap();
     std::fs::rename(&file, &away).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let b = Device::start_again(data, &[listener.local_addr().unwrap()]).await;
+    let b = Device::start_again(data, &[]).await;
+    let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), thesis).await;
     let documents = b.documents();
+    while !documents.here().contains(&thesis) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     // A window waits for the document from the other device, and is asked to come again once the file is there.
     let window = async {
         loop {
@@ -338,6 +360,7 @@ async fn must_not_break_a_file_put_back_connects_again_at_once() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     let (file, away) = (b.data().join("Claudia").join("Thesis.claudia"), b.data().join("away"));
     std::fs::rename(&file, &away).unwrap();

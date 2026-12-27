@@ -28,3 +28,6 @@ link is what Ana gives Ben. *Rejected:* (b) a command-line flag `--fetch <id>`, 
 reads the details is D3191.
 
 Extended, 2026-12-23, by D3220: the file made is a claudia file in the working folder, called as the document is.
+
+Proposed to be superseded in part, 2026-12-27, by D3212, not yet agreed: a first replica starts when an offer that was accepted names
+its document, not at a window's `hello`. What stands: nothing on the disk until the document comes, and any device that has it.

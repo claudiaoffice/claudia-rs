@@ -10,6 +10,7 @@ import { nameAt, nameBoxAction, visibleNames, type NameInfo } from '~/lib/names'
 import { roleAt, roleLabel } from '~/lib/pivots'
 import { pointTo, refOf, sheetPrefix, slotAt } from '~/lib/pointing'
 import { bounds, jump, move, single, summarize, type Sel } from '~/lib/selection'
+import type { LeaveOptions } from '~/lib/open'
 import type { Session } from '~/lib/session'
 import { NEW_OBJECT_CAP, pictureSize, type PictureImport } from '~/lib/images'
 import { insertFrame } from '~/lib/geometry'
@@ -51,7 +52,7 @@ import PrintPreview from '~/components/document/PrintPreview.vue'
 import SearchPanel from '~/components/document/SearchPanel.vue'
 
 const props = defineProps<{ session: Session }>()
-const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }] }>()
+const emit = defineEmits<{ leave: [opts?: LeaveOptions] }>()
 
 const session = props.session
 const state = session.state

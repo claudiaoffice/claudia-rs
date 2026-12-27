@@ -11,8 +11,7 @@ fn nothing_must_be_given() {
     assert_eq!(line.data, None);
     assert_eq!(line.port, 8765);
     assert_eq!(line.author_name, None);
-    assert_eq!(line.devices, Vec::<String>::new());
-    assert_eq!(line.listen, "127.0.0.1:8766".parse().unwrap());
+    assert_eq!(line.listen, None);
     assert_eq!(line.web, None);
     assert!(!line.debug);
 }
@@ -27,10 +26,6 @@ fn every_option_is_read() {
         "9000",
         "--author-name",
         "Ann",
-        "--device",
-        "192.0.2.7:8765",
-        "--device",
-        "ben.local:8765",
         "--listen",
         "0.0.0.0:9001",
         "--web",
@@ -39,12 +34,17 @@ fn every_option_is_read() {
     ])
     .unwrap();
     assert_eq!(line.data, Some(PathBuf::from("here")));
-    assert_eq!(line.listen, "0.0.0.0:9001".parse().unwrap());
+    assert_eq!(line.listen, "0.0.0.0:9001".parse().ok());
     assert_eq!(line.port, 9000);
     assert_eq!(line.author_name.as_deref(), Some("Ann"));
-    assert_eq!(line.devices, ["192.0.2.7:8765", "ben.local:8765"]);
     assert_eq!(line.web, Some(PathBuf::from("web/.output/public")));
     assert!(line.debug);
+}
+
+/// Places take its place (D3212).
+#[test]
+fn no_device_is_named_on_the_command_line() {
+    assert!(CommandLine::try_parse_from(["claudia", "--device", "192.0.2.7:8765"]).is_err());
 }
 
 /// The debug route answers with the documents' content, so it never serves the default folder's.

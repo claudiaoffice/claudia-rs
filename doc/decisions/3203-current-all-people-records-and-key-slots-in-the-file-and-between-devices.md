@@ -1,7 +1,7 @@
 ---
 id: D3203
 title: "People records and key slots are lines of the document file, format 3, and reach every device before the steps"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-26
 round: "E18.14 Devices find each other, documents can be shared: the base for both tracks (Taiga #1204)"
@@ -43,4 +43,4 @@ slot was deleted. It would bring it back at every connection, and the file would
 a random nonce, so an honest one never comes twice. So only a slot that a people record deletes may be dropped, never one that no
 record names yet, since its record may still be on its way over another connection. *The order:* D3194 wants slots in the
 order of their hashes. They are read so, but stand in the file as they came. *Unused slots* (D3194) are sent like any other, as a
-locked device can't tell them apart. The last two wait for E18.9's file. Second opinion: Fable.
+locked device can't tell them apart. The last two wait for E18.9's file. Second opinion: Fable. Agreed with the owner on 2026-12-27.

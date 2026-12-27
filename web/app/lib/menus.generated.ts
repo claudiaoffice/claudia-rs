@@ -62,6 +62,7 @@ export const KEYS: Readonly<Record<string, ActionKey>> = {
   'file.manage.export': { chord: { key: 'x', code: 'KeyX', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'file.manage.my-role': { chord: { key: 'l', code: 'KeyL', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'file.manage.redact': { chord: { key: 'F8', ctrl: true, shift: true }, owner: 'page' },
+  'file.manage.send': { chord: { key: 'j', code: 'KeyJ', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'file.manage.share': { chord: { key: 's', code: 'KeyS', ctrl: true, shift: true, alt: true }, owner: 'page' },
   'file.new': { chord: { key: 'n', code: 'KeyN', ctrl: true, alt: true }, owner: 'page' },
   'file.open': { chord: { key: 'o', code: 'KeyO', ctrl: true }, owner: 'page' },
@@ -201,7 +202,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'file.print', label: 'Print…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
-          { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
+          { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.send', label: 'Send Document…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
         ],
         [
           { id: 'file.close', label: 'Close', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
@@ -410,7 +411,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'file.print', label: 'Print…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
-          { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
+          { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.send', label: 'Send Document…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
         ],
         [
           { id: 'file.close', label: 'Close', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
@@ -636,7 +637,7 @@ export const DEFINITIONS: Readonly<Record<AppName, AppDef>> = {
           { id: 'file.print', label: 'Print…', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },
         ],
         [
-          { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
+          { label: 'Manage', items: [{ id: 'file.manage.share', label: 'Share…', fits: 'role: owner', kind: 'page' }, { id: 'file.manage.send', label: 'Send Document…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.change-password', label: 'Password…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.export', label: 'Export…', fits: 'role: anyone', kind: 'page' }, { id: 'file.manage.redact', label: 'Redact History…', fits: 'role: editor or owner', kind: 'page' }, { id: 'file.manage.my-role', label: 'My Role…', fits: 'role: anyone', kind: 'page' }] },
         ],
         [
           { id: 'file.close', label: 'Close', fits: 'role: anyone · preview: also in the print preview', kind: 'page' },

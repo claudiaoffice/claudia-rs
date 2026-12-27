@@ -63,6 +63,11 @@ where
         }
     }
 
+    /// Set as the program stops.
+    pub(crate) fn stopping(&self) -> watch::Receiver<bool> {
+        self.stopping.clone()
+    }
+
     /// These windows, given `wait` to send their hello, as for tests.
     #[cfg(test)]
     fn with_hello_wait(mut self, wait: Duration) -> Self {

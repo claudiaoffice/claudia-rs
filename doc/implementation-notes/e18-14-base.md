@@ -1,7 +1,7 @@
 # E18.14 · The base for both tracks
 
-Step 1 of `doc/notes/e18-14-architecture.md`. Nothing changes for a person yet. The decisions are D3201 to D3203, all still
-undecided. The fourth number kept for this step is unused.
+Step 1 of `doc/notes/e18-14-architecture.md`. Nothing changes for a person yet. The decisions are D3201 to D3203, agreed
+with the owner on 2026-12-27. The fourth number kept for this step is unused.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -25,9 +25,8 @@ undecided. The fourth number kept for this step is unused.
 - *The step format stays as it is* in this story (the coordinator, 2026-12-26). Whether a step counts depends only on the set of
   people records a device has, as there are no role changes and no removals yet. #1214 proves with a property test that devices
   with the same records and steps judge alike, in whatever order they came. What a step's author knew comes with #1226.
-- *One case needs a rule for that:* Ana's desktop confirms Ben while her laptop, which hasn't heard of it, makes him a new code. The
-  set then holds a confirmation and a withdrawal of one invitation, neither knowing the other. "Void beats confirmed" doesn't
-  say which counts. Open: the coordinator has put it to the owner (2026-12-26).
+- *One case crosses:* Ana's desktop confirms Ben while her laptop, which hasn't heard of it, makes him a new code. The new code
+  counts and Ben is out again (the owner, 2026-12-27; D3195).
 - *Made here:* `ConnectionSender::take_people(None, …)`, or `DocumentHost::take_people` in the host, stores and passes on. This is
   also the place to judge the history again.
 - *Drop a slot* only when a record deletes it. One that no record names yet may be waiting for its record.

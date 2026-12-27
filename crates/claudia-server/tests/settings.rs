@@ -26,11 +26,12 @@ fn a_missing_file_is_written_with_the_defaults() {
     assert_eq!(settings.radius(), 5);
     assert_eq!(settings.author_name(), "");
     assert_eq!(settings.listener_caps(), ListenerCaps::default());
+    assert!(settings.listen(), "other devices reach this one from the start (D3212)");
     let written = std::fs::read_to_string(scratch.path().join("settings.toml")).unwrap();
     assert_eq!(
         written,
-        "format = 1\nauthor_name = \"\"\nworking_folder = \"\"\n\n[locks]\nidle = 2\nlongest = 120\npause = 2\nradius = 5\n\n\
-         [listener_for_devices]\nopen = 64\nin_hello = 8\n"
+        "format = 1\nauthor_name = \"\"\nworking_folder = \"\"\nlisten = true\n\n[locks]\nidle = 2\nlongest = 120\npause = 2\nradius = 5\n\n\
+         [listener_for_devices]\nopen = 512\nin_hello = 8\n"
     );
     assert_eq!(Settings::load(scratch.path()).unwrap(), settings);
 }
@@ -116,6 +117,13 @@ fn times_that_cannot_work_are_refused() {
 }
 
 #[test]
+fn being_reached_by_other_devices_can_be_turned_off() {
+    let scratch = Scratch::new("settings-listen");
+    write(&scratch, "format = 1\nlisten = false\n").unwrap();
+    assert!(!Settings::load(scratch.path()).unwrap().listen());
+}
+
+#[test]
 fn the_caps_on_the_listener_for_devices_are_read() {
     let scratch = Scratch::new("settings-caps");
     write(
@@ -172,7 +180,7 @@ fn the_authors_name_is_left_out_of_what_is_logged() {
     write(&scratch, "format = 1\nauthor_name = \"Ann Example\"\n").unwrap();
     let settings = Settings::load(scratch.path()).unwrap();
     let logged = format!("{settings:?}");
-    assert!(!logged.contains("Ann"), "{logged}");
+    assert!(logged.contains("Settings") && !logged.contains("Ann"), "{logged}");
     assert!(logged.contains("idle: 2"), "{logged}");
 }
 

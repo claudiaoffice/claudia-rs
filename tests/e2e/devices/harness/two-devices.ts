@@ -2,9 +2,8 @@
 // as the fixture `two` sets it up, and what the scenarios read of both at once.
 //
 // Ana creates the document "cut" on her device and writes the two paragraphs; Ben's device has it too because her
-// device's file is copied to his while both are stopped, as a person copies a claudia file, since a device dials other
-// devices only for the documents it has when it starts. Ben's device dials Ana's through the relay of `network.ts`,
-// so that a test can break the network between them and bring it back.
+// device's file is copied to his while both are stopped, as a person copies a claudia file. Then he sends it to her, through
+// the relay of `network.ts`, so that a test can break the network between them and bring it back.
 import { expect, test as base } from './fixtures.js'
 import type { HarnessDevice } from './devices.js'
 import { Network } from './network.js'
@@ -49,9 +48,9 @@ export const test = base.extend<{ two: TwoDevices }>({
     const network = new Network(ana.peerAddress ?? '')
     try {
       await network.up()
-      ben.connectTo(network.address)
       await ana.start()
       await ben.start()
+      await ben.connectTo(ana, first.doc, network.address)
       // Both say so once the connection has met (D3161); the windows' indicator says it once the device tells them.
       const met = new RegExp(`connected to another device document=${first.doc}\\b`)
       await Promise.all([ana.says(met), ben.says(met)])

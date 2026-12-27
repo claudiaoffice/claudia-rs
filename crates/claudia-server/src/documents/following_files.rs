@@ -52,7 +52,7 @@ fn after_a_look(file: FileInFolder, host: Option<&HostState>) -> AfterALook {
             // Also when the file looks as it did: a copy that keeps its time can look like the file before this document host
             // wrote to it.
             FileInFolder::Ready(file) | FileInFolder::Changing(Some(file)) => AfterALook::Ask(Some(file)),
-            FileInFolder::JustGone | FileInFolder::Gone => AfterALook::Ask(None),
+            FileInFolder::Gone => AfterALook::Ask(None),
             FileInFolder::Undecided => AfterALook::End,
             // In the middle of a rename, maybe: the next look asks, or finds it gone. Or a first replica waits for its document.
             FileInFolder::Changing(None) | FileInFolder::NotHere => AfterALook::LeaveAlone,
@@ -169,22 +169,6 @@ where
         }
         asked
     }
-
-    /// Completes once a document host of `id` runs that did not run as this was asked: at once never, also when one runs
-    /// all along. For a dialler that waits, as the document was not here (D3164).
-    pub(crate) async fn opened_again(&self, id: DocumentId) {
-        let mut starts = self.starts.subscribe();
-        if self.connection(id).is_some() {
-            return std::future::pending().await;
-        }
-        // Fails only once these documents are gone.
-        while starts.changed().await.is_ok() {
-            if self.connection(id).is_some() {
-                return;
-            }
-        }
-        std::future::pending::<()>().await;
-    }
 }
 
 #[cfg(test)]
@@ -209,11 +193,10 @@ mod tests {
             FileInFolder::Changing(Some(file(false))),
             FileInFolder::Changing(None),
             FileInFolder::Undecided,
-            FileInFolder::JustGone,
             FileInFolder::Gone,
             FileInFolder::NotHere,
         ];
-        let nothing = || [(); 8].map(|()| AfterALook::LeaveAlone);
+        let nothing = || [(); 7].map(|()| AfterALook::LeaveAlone);
         let opens = |which: &[usize]| {
             let mut all = nothing();
             for &at in which {
@@ -227,7 +210,6 @@ mod tests {
             AfterALook::Ask(Some(file(false))),
             AfterALook::LeaveAlone,
             AfterALook::End,
-            AfterALook::Ask(None),
             AfterALook::Ask(None),
             AfterALook::LeaveAlone,
         ];
@@ -338,6 +320,37 @@ mod tests {
         documents.look_again().await.unwrap();
         assert!(window.shown_text().await.is_some());
         assert_eq!(*state.borrow(), HostState::Running);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The log says that a document has two files once, as long as it has them, and again when another comes later.
+    #[tokio::test]
+    async fn a_document_with_two_files_is_said_once_and_not_at_every_look() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        assert!(window.shown_text().await.is_some());
+        let file = documents.data().working().file_of(window.document()).unwrap();
+        let copy = file.with_file_name("Copy.claudia");
+        let log = crate::logged::Logged::from_now_on();
+        let said_after = |looks: usize| {
+            for _ in 0..looks {
+                documents.data().look().unwrap();
+            }
+            log.lines()
+                .iter()
+                .filter(|line| line.contains("two claudia files"))
+                .count()
+        };
+        assert_eq!(said_after(2), 0);
+        std::fs::copy(&file, &copy).unwrap();
+        assert_eq!(said_after(3), 1);
+        std::fs::remove_file(&copy).unwrap();
+        assert_eq!(said_after(1), 1);
+        std::fs::copy(&file, &copy).unwrap();
+        assert_eq!(said_after(2), 2);
         documents.stop().await;
         std::fs::remove_dir_all(&folder).unwrap();
     }

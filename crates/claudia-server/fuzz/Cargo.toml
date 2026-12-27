@@ -1,0 +1,24 @@
+# The fuzz targets of claudia-server (D3160, coding standards §7), run by `cargo fuzz` from crates/claudia-server. A package
+# of its own, outside the workspace, as libFuzzer's runtime is no part of the program.
+[package]
+name = "claudia-server-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+claudia-server = { path = ".." }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "frames"
+path = "fuzz_targets/frames.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

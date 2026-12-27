@@ -14,7 +14,7 @@ import type { AssembledMenus } from '~/lib/menus/assemble'
 import { cycleRegions, windowRegions } from '~/lib/regions'
 import { actionShortcuts, chordLabel, installWindowShortcuts, regionShortcuts, type ShortcutDef } from '~/lib/shortcuts'
 import { createShellBridge } from '~/lib/shell-bridge'
-import type { AnySession } from '~/lib/open'
+import type { AnySession, LeaveOptions } from '~/lib/open'
 import { openedFromDocument } from '~/lib/switch-session'
 import { labelOf } from '~/lib/document-choice'
 import { useNoticeSaid } from '~/lib/notice-said'
@@ -42,11 +42,22 @@ const props = withDefaults(
   }>(),
   { extraShortcuts: () => [], shortcutNotes: () => [], scrapbookHost: null },
 )
-const emit = defineEmits<{ leave: [opts?: { startFresh?: boolean }]; saved: []; editStyle: [style: string] }>()
+const emit = defineEmits<{ leave: [opts?: LeaveOptions]; saved: []; editStyle: [style: string] }>()
 
 const state = props.session.state
 /** The device or server the document is on, for what is asked over HTTP. */
 const origin = computed(() => `${location.protocol}//${state.host || location.host}`)
+/** The document is on the person's own claudia device, whose offers show here too (E18.14). */
+const onDevice = !!props.session.builtActions
+/** The person is the document's only user, as far as the session can tell: then sending it says that nobody else can open
+ *  it (mock 3, D). */
+const onlyUser = ref(false)
+async function countUsers() {
+  // A session without the list of users says so to the person who asks for it.
+  const known = props.session.builtActions?.has('file.manage.share') ?? true
+  const users = known ? await props.session.account.roster() : false
+  onlyUser.value = users !== false && users.length === 1
+}
 const panelOpen = ref(true)
 const dialog = ref<FrameDialog | null>(null)
 const panel = ref<{
@@ -96,6 +107,7 @@ async function checkpoint(label: string | null) {
 async function openDialog(name: FrameDialog) {
   if (name === 'download' || name === 'export-format') await props.session.flush()
   if (name === 'redact') return pickToRedact()
+  if (name === 'send') await countUsers()
   dialog.value = name
 }
 
@@ -304,6 +316,15 @@ const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('Th
       @close="dialog = null"
     />
     <ShareDialog v-if="dialog === 'share'" :session="session" @close="dialog = null" />
+    <SendDocumentDialog
+      v-if="dialog === 'send'"
+      :document="state.doc"
+      :name="state.name ?? ''"
+      :app="app"
+      :only-user="onlyUser"
+      @close="dialog = null"
+      @share="dialog = 'share'"
+    />
     <MyRoleDialog v-if="dialog === 'my-role'" :session="session" @close="dialog = null" @choose="(step) => (dialog = step)" />
     <HandOverDialog v-if="dialog === 'hand-over'" :session="session" @close="dialog = null" />
     <AcceptOwnershipDialog v-if="dialog === 'accept-owner'" :session="session" @close="dialog = null" />
@@ -332,6 +353,7 @@ const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('Th
       @opened="showOpened"
     />
     <slot name="overlay" />
+    <OfferNotices v-if="onDevice" data-region="offers" @open="(document) => emit('leave', { choose: document })" />
 
     <!-- the toast is for the eyes; a screen reader is told by the region below it, which is always there (UX-88) -->
     <!-- one toast per notice (keyed): the same sentence said again shows again, not as the one already there (UX-69) -->
