@@ -17,8 +17,8 @@ agreed by the owner. The mock is `doc/notes/mockups/e18-14/5-places.png`.
 
 - *Everything between two devices ends when a place is removed.* An offer that was accepted and not finished is made again on the next
   connection, and its answer makes a place. So removing ends the offers too, not only the connection.
-- *The state decides, not the page.* A new address is kept or refused where the other device says who it is. A window that is closed, or
-  a place removed meanwhile, changes nothing about that.
+- *The state decides, not the page.* A new address is kept or refused where the other device says who it is. A page that no longer
+  waits, a newer address, or a place removed meanwhile, ends the looking, and what is found late changes nothing.
 - *Outcomes belong to the address dialled.* An attempt can end after the address was changed; what it found says nothing of the new one.
 
 ## Threat note

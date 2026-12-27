@@ -169,12 +169,13 @@ struct Renaming {
     name: String,
 }
 
-/// What a place is to be called on this device, and where it is reached; as it calls itself when the name is empty.
+/// What a place is to be called on this device, as it calls itself when that is empty, and where it is reached. `null` leaves either
+/// as it is.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Changing {
-    name: String,
-    /// As the person typed it; `null` leaves it as it is.
+    name: Option<String>,
+    /// As the person typed it.
     address: Option<String>,
 }
 
@@ -197,15 +198,17 @@ async fn rename_this_device(State(device): State<Device>, body: Bytes) -> Respon
     }
 }
 
-/// Renames a place at once; gives it another address once it is known who answers there.
+/// Renames a place at once; gives it another address once it is known who answers there, unless the page goes before.
 async fn change_place(State(device): State<Device>, Path(place): Path<String>, body: Bytes) -> Response {
     let Ok(Changing { name, address }) = serde_json::from_slice(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let Some(place) = device_of_text(&place) else {
+    let Some(place) = device_of_text(&place).filter(|&place| device.places.is_place(place)) else {
         return cannot(PlaceRefusal::NoPlace);
     };
-    if let Err(refusal) = device.places.rename(place, &name) {
+    if let Some(name) = name
+        && let Err(refusal) = device.places.rename(place, &name)
+    {
         return cannot(refusal);
     }
     let Some(address) = address else {
@@ -221,6 +224,7 @@ async fn change_place(State(device): State<Device>, Path(place): Path<String>, b
             json(StatusCode::CONFLICT, &AnotherAnswered { error, device })
         }
         Ok(AddressChange::OwnDevice) => refused(StatusCode::CONFLICT, "own_device"),
+        Ok(AddressChange::Overtaken) => refused(StatusCode::CONFLICT, "overtaken"),
         Ok(AddressChange::NoPlace) => cannot(PlaceRefusal::NoPlace),
         Err(refusal) => cannot(refusal),
     }

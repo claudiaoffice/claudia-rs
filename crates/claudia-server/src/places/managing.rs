@@ -33,7 +33,7 @@ pub(super) struct OtherDevice {
 pub(super) struct Check {
     device: DeviceId,
     address: DeviceAddress,
-    /// Gone when the page that asked is: the address is kept or not all the same.
+    /// Closed once the page that asked no longer waits, as when the person pressed Cancel: nothing is changed then.
     tell: oneshot::Sender<AddressChange>,
 }
 
@@ -46,6 +46,8 @@ pub enum AddressChange {
     OtherDevice(String),
     /// Not changed: it is this device's own.
     OwnDevice,
+    /// Not changed: it was given another address meanwhile.
+    Overtaken,
     /// It is no place any more.
     NoPlace,
 }
@@ -77,7 +79,7 @@ impl Places {
     }
 
     /// Gives the place `device` the address `address`, once it is known who answers there: not when that is another device, as
-    /// a mistyped address must not swap one for another. What became of it.
+    /// a mistyped address must not swap one for another. What became of it. Dropping the future changes nothing any more.
     ///
     /// # Errors
     ///
@@ -86,7 +88,10 @@ impl Places {
         let (tell, told) = oneshot::channel();
         self.change(|state| {
             let place = state.known.get(device).ok_or(PlaceRefusal::NoPlace)?;
-            if place.address.as_ref() == Some(&address) {
+            let is_there = place.address.as_ref() == Some(&address);
+            // What is found late at an address given before says nothing of this one.
+            state.end_checks(device, &AddressChange::Overtaken);
+            if is_there {
                 let _ = tell.send(AddressChange::Kept);
                 return Ok(());
             }
@@ -222,10 +227,7 @@ impl State {
         self.known.forget(device);
         self.tries.remove(&device);
         self.others.remove(&device);
-        let ended: Vec<_> = self.checks.extract_if(.., |_, check| check.device == device).collect();
-        for (_, check) in ended {
-            let _ = check.tell.send(AddressChange::NoPlace);
-        }
+        self.end_checks(device, &AddressChange::NoPlace);
         // Nothing between the two goes on: what is made or answered again on a later connection would make it a place again.
         let mut taken_back = Vec::new();
         self.offers.sent.retain_mut(|sent| {
@@ -258,6 +260,28 @@ impl State {
         }
         self.tell_what_was_taken_back(device);
         self.tell(device, ToSay::LetGo);
+    }
+
+    /// The addresses `device` was to be given are not looked at any more: whoever waits is told `why`.
+    fn end_checks(&mut self, device: DeviceId, why: &AddressChange) {
+        let ended: Vec<_> = self.checks.extract_if(.., |_, check| check.device == device).collect();
+        for (_, check) in ended {
+            let _ = check.tell.send(why.clone());
+        }
+    }
+
+    /// `device`, which calls itself `name`, is a place, reached at `address`, as an offer between the two was accepted.
+    pub(super) fn meet(&mut self, device: DeviceId, name: String, address: Option<DeviceAddress>) {
+        self.known.meet(device, name, address);
+        // The other device was found at the address of before.
+        let kept = self.known.get(device).and_then(|place| place.address.as_ref());
+        if self
+            .others
+            .get(&device)
+            .is_some_and(|other| Some(&other.address) != kept)
+        {
+            self.others.remove(&device);
+        }
     }
 
     /// The device `dialled` was looked for at `address`, and another answered, which calls itself `name`.
@@ -297,6 +321,9 @@ impl State {
     }
 
     fn keep_address(&mut self, Check { device, address, tell }: Check) {
+        if tell.is_closed() {
+            return;
+        }
         self.known.change(device, |place| place.address = Some(address));
         self.others.remove(&device);
         self.tries.remove(&device);

@@ -204,6 +204,8 @@ async fn ana_changes_her_place_and_removes_it() {
             .await
     };
     assert_eq!(changes(&ana, "Ben at home", Value::Null).await.0, 204);
+    let nothing = json!({"name": null, "address": null}).to_string();
+    assert_eq!(ana.posts(&place, &nothing).await.0, 204);
     ana.is_shown(|shown| shown["places"][0]["name"] == "Ben at home").await;
     let (status, why) = changes(&ana, "Ben", json!(office.address())).await;
     assert_eq!(
@@ -266,7 +268,8 @@ async fn what_can_not_be_done_with_a_place_is_refused_with_its_reason() {
         ("places/12".to_owned(), &change, 404, Some("no_place")),
         (format!("{nobody}/connect"), "", 404, Some("no_place")),
         (format!("{nobody}/eat"), "", 404, None),
-        (nobody, "{}", 400, None),
+        (nobody.clone(), "{}", 404, Some("no_place")),
+        (nobody, "", 400, None),
         ("name".to_owned(), "{}", 400, None),
     ] {
         let (got, why) = ana.posts(&path, body).await;

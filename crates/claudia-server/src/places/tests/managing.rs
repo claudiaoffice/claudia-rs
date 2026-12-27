@@ -296,6 +296,78 @@ async fn must_not_break_an_address_is_kept_unless_another_device_answers_there()
     assert!(unknown == Err(PlaceRefusal::NoPlace));
 }
 
+/// Must not break: E18.14. The key risk of looking who answers first: what is found late, or was cancelled, undoes what the person
+/// did since.
+#[tokio::test]
+async fn must_not_break_an_address_given_later_or_cancelled_is_not_overwritten() {
+    let (ana, ben, joined) = places_connected().await;
+    drop(joined);
+    let moves = |typed: &str| {
+        let (places, id, to) = (Arc::clone(&ana.places), ben.id(), address(typed));
+        tokio::spawn(async move { places.move_to(id, to).await })
+    };
+    let first = moves("10.0.0.50");
+    tokio::task::yield_now().await;
+    let late = ana.places.addresses_to_check()[0];
+    let second = moves("10.0.0.51");
+    assert!(first.await.unwrap() == Ok(AddressChange::Overtaken));
+    let number = ana.places.addresses_to_check()[0];
+    ana.places.nobody_said_who(number);
+    assert!(second.await.unwrap() == Ok(AddressChange::Kept));
+    ana.places.nobody_said_who(late);
+    assert_eq!(ana.place().address.as_deref(), Some("10.0.0.51"));
+    // As it is: that ends the one before too.
+    let third = moves("10.0.0.52");
+    tokio::task::yield_now().await;
+    assert!(moves("10.0.0.51").await.unwrap() == Ok(AddressChange::Kept));
+    assert!(third.await.unwrap() == Ok(AddressChange::Overtaken));
+    // Cancel.
+    let fourth = moves("10.0.0.53");
+    tokio::task::yield_now().await;
+    let number = ana.places.addresses_to_check()[0];
+    fourth.abort();
+    let _ = fourth.await;
+    ana.places.nobody_said_who(number);
+    assert_eq!(ana.place().address.as_deref(), Some("10.0.0.51"));
+}
+
+/// Another device was at the old address of Ben's laptop, which Ana met again at a new one.
+#[tokio::test]
+async fn a_different_device_at_the_old_address_is_forgotten_once_the_place_is_met_elsewhere() {
+    let (ana, mut ben, joined) = places_connected().await;
+    drop(joined);
+    let office = Side::new("Office PC", 2);
+    assert!(Joined::new(&ana, &office, ben.as_place()).is_err());
+    ben.ip = [10, 0, 0, 57];
+    let letter = ben.sends(7, "Letter", &SendTo::Place(ana.id()));
+    let mut joined = Joined::new(&ben, &ana, Reached::ForOffer(letter)).unwrap();
+    joined.settle([&ben, &ana]).await;
+    ana.places.answer(letter, true).unwrap();
+    joined.settle([&ben, &ana]).await;
+    drop(joined);
+    assert_eq!(ana.place().address.as_deref(), Some("10.0.0.57"));
+    assert_eq!((ana.place().state, ana.place().other.is_none()), ("offline", true));
+}
+
+/// Ben's document arrived, his device was never told so, and Ana removed it: what it offers again is declined, and it sees no
+/// sign of her being online.
+#[tokio::test]
+async fn a_removed_place_that_offers_a_document_again_is_not_told_the_tags() {
+    let (mut ana, ben, mut joined) = places_connected().await;
+    let letter = ben.sends(7, "Letter", &SendTo::Place(ana.id()));
+    joined.settle([&ana, &ben]).await;
+    ana.places.answer(letter, true).unwrap();
+    joined.settle([&ana, &ben]).await;
+    ana.fetches();
+    drop(joined);
+    ana.places.remove(ben.id()).unwrap();
+    let mut again = Joined::new(&ben, &ana, ana.as_place()).unwrap();
+    while again.step([&ben, &ana]).await {
+        assert_ne!(ben.place().state, "online");
+    }
+    assert!(!ana.places.is_place(ben.id()));
+}
+
 /// The place answers at its new address while a connection it dialled counts: the new one closes, and the address is kept.
 #[tokio::test]
 async fn an_address_is_kept_also_when_the_connection_that_found_it_does_not_count() {

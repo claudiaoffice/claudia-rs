@@ -29,8 +29,8 @@ answers, but sends none, and so never counts as online.
 | --- | --- |
 | Rename a place | On this device only; nobody is told |
 | Rename this device | `device.toml` keeps its key; places that are connected are told at once, the others when they connect |
-| Connect | The place is dialled now, for up to 3 s; then it is "online" or "not reached", and claudia goes on trying by itself |
-| Change the address | The new one is dialled first. If the place answers, or nobody, it is kept. If another device answers, or this one, it is not, and the person is told which |
+| Connect | The place is dialled now; within a few seconds it is "online" or "not reached", and claudia goes on trying by itself |
+| Change the address | The new one is dialled first. If the place answers, or nobody, it is kept. If another device answers, or this one, it is not, and the person is told which. Cancel, or another address given meanwhile, ends the looking |
 | Remove | The place is forgotten. Its connections end, for documents too, and so does every offer between the two, in both directions. The documents stay. A new document that is accepted makes it a place again |
 
 **A different device answers** at a place's address: the page says which, by the name it gives itself. It is told this device's name,
@@ -43,7 +43,7 @@ that is connected from elsewhere is dialled for its documents where it is, not a
 | Route | Answers |
 | --- | --- |
 | `POST /api/device/name` `{"name"}` | 204; 422 `no_name` |
-| `POST /api/device/places/{id}` `{"name", "address"}`, `address` may be `null` | 204; 409 `other_device` with its name in `device`, or `own_device`; 422 `no_address`; 404 `no_place` |
+| `POST /api/device/places/{id}` `{"name", "address"}`, `null` for what stays | 204; 409 `other_device` with its name in `device`, or `own_device`, or `overtaken`; 422 `no_address`; 404 `no_place` |
 | `POST /api/device/places/{id}/connect`, `/remove` | 204; 404 `no_place`; 409 `no_address` for a place that can't be dialled |
 
 `/api/device/events` (D3214) tells of each place its `state` (`online`, `offline`, `connecting`, `not_reached`, `other_device`) in

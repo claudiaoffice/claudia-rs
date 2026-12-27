@@ -363,7 +363,11 @@ impl State {
                 // Given up here a moment before the other came back.
                 ReceivedState::Withdrawn => return self.ask_again(device, offer.offer),
                 ReceivedState::Declined => false,
-                _ => true,
+                ReceivedState::Accepted => true,
+                // The device was a place then: not if the person removed it since.
+                ReceivedState::Coming(_) | ReceivedState::Arrived(_) | ReceivedState::Failed(_) => {
+                    self.known.has(device)
+                }
             };
             let offer = offer.offer;
             self.say(device, Message::OfferAnswer(OfferAnswer { offer, accepted }));
@@ -481,7 +485,7 @@ impl State {
             let name = link.name.clone();
             // The address that was typed just now is the one that works.
             let address = address.or_else(|| self.known.get(device)?.address.clone());
-            self.known.meet(device, name, address);
+            self.meet(device, name, address);
         }
         let access_key = document.access_key();
         let document = document.creating_step();
@@ -516,6 +520,9 @@ impl State {
             ReceivedState::Accepted => {}
             // Named again after a break.
             ReceivedState::Coming(_) | ReceivedState::Arrived(_) | ReceivedState::Failed(_) => {
+                if !self.known.has(device) {
+                    return Err(ClosingReason::NoPlace);
+                }
                 self.tell(device, ToSay::Tags);
                 return Ok(());
             }
@@ -526,7 +533,7 @@ impl State {
         }
         received.state = ReceivedState::Coming(DocumentId::of_creating_step(offered.document));
         if let Some(link) = self.links.get(&device) {
-            self.known.meet(device, link.name.clone(), link.address());
+            self.meet(device, link.name.clone(), link.address());
         }
         self.became_place(device);
         Ok(())
