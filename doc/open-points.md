@@ -17,6 +17,9 @@ brings the owner only the points that the story touches. Rules:
   typing ends. *Matters when* undo becomes a story. (#1129, #1073, #1090)
 - **The side panel beyond the history.** Chat between people, checkpoints and branches say "not in this build yet". Each is
   probably a story of its own. *Matters when* one of them is wanted. (#1147)
+- **The sealed download and the exit record.** "Download" in the menu does nothing yet, and nothing notes what left a document in
+  readable form (an export, a print): who, when and what. The owner decided on 2026-12-27 that both get a story of their own, not
+  E18.9 or E18.10. *Matters when* a document can be exported or printed, E18.10. (#994, #995)
 - **A full or failing disk.** The document closes until claudia is started again. It could stay on the screen, readable, and
   say why typing is refused. Needs a mock. *Matters when* people other than us keep real documents in claudia. (#1119)
 - **Enter at the start of a paragraph, beside someone typing.** While Ben types at the end of the paragraph above, Ana's

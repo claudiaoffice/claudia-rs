@@ -49,3 +49,5 @@ line, not Ben's change, as Ben's laptop may not know yet what he wrote on his de
 device has been online, the old password can still be used to write. The hash of the first people record keeps someone
 from slipping in another document with the same id. Replaces the paper's person key and device certificates (decisions
 9, 10, 13). Agreed with the owner on 2026-12-26.
+
+Extended, 2026-12-27, by D3262: an owner can give a user who forgot their password a new one-time code.
