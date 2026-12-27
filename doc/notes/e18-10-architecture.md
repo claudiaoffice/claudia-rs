@@ -1,6 +1,6 @@
 # E18.10: import and export of six office formats
 
-Dec 27, 2026 · agreed by the owner · the rules are D3240 to D3243
+Dec 27, 2026 · agreed by the owner · the rules are D3240 to D3243 · how it is built: `e18-10-build-plan.md`
 
 It covers all six formats; E18.10 builds docx and odt, and the stories after E18.6 and E18.7 build the others on the
 same parts.
@@ -60,7 +60,7 @@ flowchart TB
   end
   server --> ct & cc & cp
   ct & cc & cp --> office & engines
-  office --> ex
+  office --> ex & pack
   engines --> ex
   ct --> docx & odf
   cc --> xlsx & odf
