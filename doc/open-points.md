@@ -52,6 +52,12 @@ brings the owner only the points that the story touches. Rules:
   (D3182); that needs one rule, tested with three and four devices meeting in every order. *Matters when* merging becomes a
   story. (#1066, #1118)
 
+- **Words of a Word file that lie in a part of their own.** The words of a chart, of a SmartArt drawing and of a whole document
+  put in with `w:altChunk` do not come in; the import only names the thing (D3251). A SmartArt drawing has its words in two
+  parts, of which one may count. *Matters when* people import such files, or with charts in texts. (#1236)
+- **An exported Word file was never opened in Word.** Only LibreOffice was tried, with plain paragraphs. *Matters when* the first
+  export is offered to a person. (#995)
+
 ## Decided, not carried out yet
 
 - **One call to begin a lock session.** The owner decided on 2026-12-19 that `begin_unclaimed_session` becomes a flag of
