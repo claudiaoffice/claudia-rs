@@ -1,7 +1,7 @@
 //! What this device's person does with the places (D3215): renames one, gives it another address, connects now, removes it; and
 //! renames this device. And what the diallers find at the places' addresses.
 
-use claudia_crypto::DeviceId;
+use claudia_encrypt::DeviceId;
 use tokio::sync::oneshot;
 
 use super::links::ToSay;
