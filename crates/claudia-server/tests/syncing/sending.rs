@@ -70,6 +70,26 @@ async fn a_document_that_is_there_already_arrives_at_once_and_stays_one_file() {
     assert_eq!(names.filter(|name| name.starts_with("Thesis")).count(), 1);
 }
 
+/// Ben's disk has no room for it, here a folder where one of its files goes: he is told, and once there is room, the
+/// document sent again comes, without a restart.
+#[tokio::test]
+async fn a_document_that_could_not_be_kept_comes_when_it_is_sent_again() {
+    let a = Device::start("a", &[], &[]).await;
+    let (thesis, _) = a.create_called("Thesis").await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let in_the_way = b
+        .data()
+        .join("documents")
+        .join(thesis.to_string())
+        .join("openings.toml");
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    a.sends_in_vain(thesis, &b).await;
+    std::fs::remove_dir(&in_the_way).unwrap();
+    a.sends(thesis, &b).await;
+    shows(&b, |shown| shown.received.iter().any(|offer| offer.state == "arrived")).await;
+    assert_eq!(b.main_of(thesis).await, a.main_of(thesis).await);
+}
+
 /// Must not break: E18.14. The key risk of places: after a restart, the two don't find each other, and what one writes stays
 /// where it is.
 #[tokio::test]

@@ -449,6 +449,8 @@ where
                 HostState::StoreFailed => return Err(Error::StoreFailed),
                 HostState::Ended => LastHost::SaidNothing,
                 HostState::FileChanged => LastHost::FoundItChanged,
+                // The person accepted it again: there may be room for it by now.
+                HostState::OpenFailed(_) if matches!(not_here, NotHere::FirstReplica) => LastHost::SaidNothing,
                 HostState::OpenFailed(_) => LastHost::CouldNotOpenIt,
             };
             refusal = state.refusal();

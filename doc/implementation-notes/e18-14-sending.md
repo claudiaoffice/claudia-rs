@@ -53,6 +53,8 @@ owner. The list of other places, renaming, Connect, removing, and a different de
 - An offer declined is forgotten by the pages at once; one accepted, declined or not reached is told to its sender until read.
 - Sending to a place that isn't online tries its address at once, and says so when nobody answers.
 - If claudia stops after Ben accepted and before the first of the document came, Ana sends it again.
+- While one connection takes the place of another, in the first moment after the two became places, a part that Ana holds can look
+  free to Ben, as a new connection sends the locks after the steps. What Ben types then waits, as any late claim does (D3012).
 - A document without a name is "Untitled" to the other person.
 - The size shown is the file's, history included.
 - `Ctrl+Shift+Alt+J` is the last letter free for a menu entry's key; the owner is to confirm it.
