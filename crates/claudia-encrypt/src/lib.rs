@@ -10,8 +10,10 @@ mod hex;
 mod key_pairs;
 mod key_slot;
 mod name_and_secret;
+mod opening;
 mod password_hash;
 pub mod random;
+mod recovery_key;
 mod sealing;
 
 pub use device::{AccessKey, CONNECTION_RANDOM, ConnectionEnd, ConnectionSecret, DeviceId, DeviceKey, DocumentTag};
@@ -25,4 +27,6 @@ pub use key_slot::{
     DocumentSalt, KEY_SLOT, KeySlotContent, KeySlotKey, KeySlotTry, Secret, open_key_slot, unused_key_slots,
 };
 pub use name_and_secret::compared_name;
+pub use opening::{OPENING_ID, OpeningKey, opening_id};
 pub use password_hash::PasswordCost;
+pub use recovery_key::RecoveryKey;
