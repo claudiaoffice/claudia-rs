@@ -86,7 +86,6 @@ owner. The list of other places, renaming, Connect, removing, and a different de
 - `way_out`, `first_of_its_own`, `computers_name`: what the computer's network and its owner give, which no test can know.
 - `close_to_others`: it sets the rights again that are set already.
 - `of_hex`: the bits it joins never overlap.
-- `PlaceConnection::run`: the first look at the documents comes at once instead of after a while.
 - `WorkingFolder::look`: whether the log says that a document has two files (see `e18-13-put-in-folder.md`).
 
 ## New dependencies
