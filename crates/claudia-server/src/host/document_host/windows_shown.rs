@@ -8,7 +8,7 @@ use claudia_core::replication::{Dot, PARAGRAPH_BREAK};
 use claudia_core::storage::Store;
 
 use super::shown_text::{ShownChar, compare};
-use super::{DocumentHost, HostOutput, ShownChunk, ShownParagraph, ShownText, WindowCharId, creating};
+use super::{DocumentHost, HostOutput, ShownChunk, ShownParagraph, ShownText, WindowCharId};
 use crate::host::{ProvisionalId, ProvisionalName, RequestToken, WindowEvent, WindowId};
 
 /// What each attached window holds of the text, as it was last sent: the characters in the order the window holds
@@ -99,7 +99,7 @@ where
         };
         let branch = self.branch().clone();
         let view = self.replica.author_branch_view(&branch, user);
-        let Some(text) = view.text(&creating::text()) else {
+        let Some(text) = view.text(&claudia_composes::body_key()) else {
             return nothing;
         };
         let characters: Vec<ShownChar> = text

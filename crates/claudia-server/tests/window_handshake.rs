@@ -16,7 +16,7 @@ mod window_client;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use claudia_server::documents::DocumentToCreate;
+use claudia_server::documents::{DocumentToCreate, new_text};
 use claudia_server::host::DocumentOverview;
 use claudia_server::program::DocumentFolder;
 use common::Scratch;
@@ -253,6 +253,7 @@ async fn a_binary_first_frame_is_refused_with_4400() {
 fn must_not_break_no_name_is_in_what_debug_prints() {
     let scratch = Scratch::new("handshake-debug");
     let wanted = DocumentToCreate {
+        start: new_text(),
         name: "Thesis".to_owned(),
         user: "Cleo".to_owned(),
         password: "Pass-2027".to_owned(),
