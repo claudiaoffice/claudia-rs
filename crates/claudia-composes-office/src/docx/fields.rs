@@ -1,0 +1,158 @@
+//! Fields: words that Word works out from a code, such as a date, a table of contents or a link.
+
+use claudia_office::{LossEffect, LossKind};
+
+/// The fields that are open at a place of a text, each inside the one before.
+#[derive(Debug, Default)]
+pub(super) struct OpenFields(Vec<OpenField>);
+
+#[derive(Debug)]
+struct OpenField {
+    code: String,
+    /// The index of the paragraph it begins in.
+    paragraph: usize,
+    shows_words: bool,
+}
+
+/// What a field loses, and the index of the paragraph it began in.
+pub(super) type LostField = (usize, LossKind, LossEffect);
+
+impl OpenFields {
+    pub(super) fn begin(&mut self, paragraph: usize) {
+        self.0.push(OpenField {
+            code: String::new(),
+            paragraph,
+            shows_words: false,
+        });
+    }
+
+    /// Adds a piece of code to the innermost field.
+    pub(super) fn add_code(&mut self, code: &str) {
+        if let Some(field) = self.0.last_mut() {
+            field.code.push_str(code);
+        }
+    }
+
+    /// Words came into the text here.
+    pub(super) fn show_words(&mut self) {
+        self.0.iter_mut().for_each(|field| field.shows_words = true);
+    }
+
+    pub(super) fn is_any_open(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    /// Ends the innermost field. A field inside another belongs to it, as the page numbers belong to a table of contents, and
+    /// is not told of.
+    pub(super) fn end(&mut self) -> Option<LostField> {
+        let field = self.0.pop()?;
+        if self.is_any_open() {
+            return None;
+        }
+        let (kind, is_gone) = match meaning_of(&field.code) {
+            FieldMeaning::Harmless => return None,
+            FieldMeaning::WorkedOut => (LossKind::UpdatingField, !field.shows_words),
+            FieldMeaning::Known(kind) => (kind, false),
+        };
+        let effect = if is_gone { LossEffect::Gone } else { LossEffect::Changed };
+        Some((field.paragraph, kind, effect))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum FieldMeaning {
+    /// Nobody sees it, or what it shows is reported for what it is.
+    Harmless,
+    /// A program works out its words.
+    WorkedOut,
+    /// It is something a person has another name for.
+    Known(LossKind),
+}
+
+/// What the field with `code` is to a person, by the first word of the code.
+fn meaning_of(code: &str) -> FieldMeaning {
+    let name = code.split_whitespace().next().unwrap_or_default().to_uppercase();
+    match name.as_str() {
+        "HYPERLINK" => FieldMeaning::Known(LossKind::Link),
+        "FORMTEXT" | "FORMCHECKBOX" | "FORMDROPDOWN" => FieldMeaning::Known(LossKind::FormField),
+        "EQ" => FieldMeaning::Known(LossKind::Formula),
+        "SYMBOL" => FieldMeaning::Known(LossKind::Symbol),
+        // Entries for an index or a list, which show nothing where they stand; a variable that is set.
+        "XE" | "TC" | "TA" | "RD" | "SET" | "PRIVATE"
+        // Around a picture, a drawing or a file, which is reported.
+        | "EMBED" | "SHAPE" | "INCLUDEPICTURE"
+        // A field without a code works nothing out.
+        | "" => FieldMeaning::Harmless,
+        _ => FieldMeaning::WorkedOut,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lost(code: &str, shows_words: bool) -> Option<LostField> {
+        let mut fields = OpenFields::default();
+        fields.begin(4);
+        fields.add_code(code);
+        if shows_words {
+            fields.show_words();
+        }
+        fields.end()
+    }
+
+    #[test]
+    fn a_field_is_what_its_code_says() {
+        let changed = |kind| Some((4, kind, LossEffect::Changed));
+        for code in [" PAGE ", "DATE \\@ \"d.M.\"", "TOC \\o", "= 1 + 2", "SomethingNew"] {
+            assert_eq!(lost(code, true), changed(LossKind::UpdatingField), "{code}");
+            let gone = Some((4, LossKind::UpdatingField, LossEffect::Gone));
+            assert_eq!(lost(code, false), gone, "{code} without words");
+        }
+        let known = [
+            ("hyperlink \"https://example.invalid\"", LossKind::Link),
+            ("FORMTEXT", LossKind::FormField),
+            ("FORMCHECKBOX", LossKind::FormField),
+            ("FORMDROPDOWN", LossKind::FormField),
+            ("EQ \\f(1;2)", LossKind::Formula),
+            ("SYMBOL 74", LossKind::Symbol),
+        ];
+        for (code, kind) in known {
+            assert_eq!(
+                (lost(code, true), lost(code, false)),
+                (changed(kind), changed(kind)),
+                "{code}"
+            );
+        }
+        for code in [
+            "XE \"Bread\"",
+            "TC",
+            "TA",
+            "RD",
+            "SET a",
+            "PRIVATE",
+            "EMBED x",
+            "SHAPE",
+            "INCLUDEPICTURE",
+            " ",
+        ] {
+            assert_eq!(lost(code, true), None, "{code}");
+        }
+    }
+
+    #[test]
+    fn a_field_inside_another_belongs_to_it() {
+        let mut fields = OpenFields::default();
+        assert!(!fields.is_any_open());
+        fields.begin(1);
+        fields.add_code("TO");
+        fields.begin(2);
+        fields.add_code("PAGEREF");
+        fields.show_words();
+        assert_eq!(fields.end(), None);
+        assert!(fields.is_any_open());
+        fields.add_code("C");
+        assert_eq!(fields.end(), Some((1, LossKind::UpdatingField, LossEffect::Changed)));
+        assert_eq!(fields.end(), None, "an end without a beginning");
+    }
+}
