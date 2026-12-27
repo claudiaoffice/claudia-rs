@@ -39,6 +39,12 @@ async function save() {
   }[done.refused]()
 }
 
+/** What was wrong with the address is no longer the matter. */
+function askToRemove() {
+  problem.value = ''
+  removing.value = true
+}
+
 async function remove() {
   if (busy.value) return
   busy.value = true
@@ -75,7 +81,7 @@ async function remove() {
         <button class="btn" type="button" @click="emit('close')">{{ t('Cancel') }}</button>
         <span role="status" class="hint">{{ busy ? t('Looking who answers there…') : '' }}</span>
       </div>
-      <div class="apart"><button class="btn" type="button" @click="removing = true">{{ t('Remove this place…') }}</button></div>
+      <div class="apart"><button class="btn" type="button" @click="askToRemove">{{ t('Remove this place…') }}</button></div>
     </form>
   </Modal>
 </template>

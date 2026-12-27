@@ -419,7 +419,7 @@ function openExisting() {
         <FrontPageNotices :refusal="imports.refusal" :notice="notice" @open="openArrived" />
         <button v-if="collections.shown !== null" type="button" class="back link" data-testid="all-documents" @click="collections.shown = null">← {{ t('All documents') }}</button>
         <h1>{{ collections.shown ?? (shownPlace || showsAll ? shownLabel : words.headline) }}</h1>
-        <p v-if="shownPlace" class="sub" data-testid="shown-place">
+        <p v-if="shownPlace" class="sub place" data-testid="shown-place">
           {{ placeWords(shownPlace) }}<template v-if="shownPlace.address"> · {{ shownPlace.address }}</template>
         </p>
         <p v-else class="sub">
@@ -561,6 +561,10 @@ h1 {
   margin: 0 0 24px;
   color: var(--muted);
   max-width: 52ch;
+}
+/* a state, as in the list, but at the start of a line */
+.sub.place::first-letter {
+  text-transform: uppercase;
 }
 .cols {
   display: grid;
