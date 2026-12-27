@@ -38,6 +38,13 @@ impl ImportRecord {
         }
     }
 
+    /// The file's name as it is kept: without folders, and without what could make it look like another. Never log it (coding
+    /// standards §6).
+    #[must_use]
+    pub fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
     /// The registers it is kept in, to go into the creating step after the document's content.
     #[must_use]
     pub fn registers(&self) -> Vec<Primitive> {
