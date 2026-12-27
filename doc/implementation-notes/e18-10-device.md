@@ -25,6 +25,7 @@ and the answer then stays open:
 - **Cancel, in every phase:** abort the request. Nothing else is needed when the window closes.
 - **Read the first line while the request goes on:** with `XMLHttpRequest`, which can tell how much was sent, from `responseText` at
   `readyState` 3, not in `onload`. Keep the request until the new document's window is welcomed: aborted earlier, the token is gone.
+  Keep a reference to it too, as a browser may end a request that nothing refers to.
 - **The last line** is `{"ended":"used"}`, `expired`, `replaced` or `stopping`. After `expired` and `replaced`, and on `import_gone`, send the `File`
   again without asking the person. No last line means that claudia is gone.
 - **The losses** come in the order of the mock: what is gone first. The types are in `protocol-4.generated.ts`; a `Record<ImportLossKind, …>`
@@ -57,7 +58,8 @@ const pick = document.createElement('input'); pick.type = 'file'
 pick.onchange = async () => {
   const file = pick.files[0]
   const answer = await fetch('/api/imports', { method: 'POST', headers: { 'x-claudia-name': encodeURIComponent(file.name) }, body: file })
-  const { value } = await answer.body.getReader().read()
+  window.reader = answer.body.getReader() // kept, as a browser may end an answer that nobody holds
+  const { value } = await reader.read()
   window.told = JSON.parse(new TextDecoder().decode(value)); console.log(told)
 }
 document.body.append(pick)

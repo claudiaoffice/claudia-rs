@@ -200,7 +200,8 @@ fn many_notes_are_together_held_to_the_limit() {
     let body = paragraph(
         &(1..=9)
             .map(|id| format!(r#"<w:r><w:footnoteReference w:id="{id}"/></w:r>"#))
-            .collect::<String>(),
+            .collect::<Vec<_>>()
+            .concat(),
     );
     let note = |id| {
         format!(
@@ -208,7 +209,11 @@ fn many_notes_are_together_held_to_the_limit() {
             paragraph(&run("a").repeat(20))
         )
     };
-    let file = MadeFile::of_body(&body).with("footnotes", "footnotes", &(1..=9).map(note).collect::<String>());
+    let file = MadeFile::of_body(&body).with(
+        "footnotes",
+        "footnotes",
+        &(1..=9).map(note).collect::<Vec<_>>().concat(),
+    );
     let read = |held| {
         let limits = ReadLimits {
             held,
