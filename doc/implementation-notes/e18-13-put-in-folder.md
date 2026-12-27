@@ -7,9 +7,16 @@ Task #1210 of E18.13. The architecture is `doc/notes/e18-13-architecture.md`, th
 | `WorkingFolder::look` | `crates/claudia-server/src/program/working_folder.rs` | What came, changed, moved and went since the last look, and which files count |
 | `Documents::follow_files`, `look_again` | `crates/claudia-server/src/documents/following_files.rs` | The look every two seconds; opens, asks and opens again |
 | `WindowRequest::CheckFile`, `HostEnd::FileChanged` | `crates/claudia-server/src/host/` | A document host says that its file is as it left it, or ends |
+| `WindowRequest::LeaveFile` | the same | A document host ends though its file may be as it left it: the document goes on with another file, or the person has yet to choose one (D3229) |
 | `JsonLinesStore::file_state` | `crates/claudia-document-file/src/json_lines.rs` | Tells a file somebody changed from a failed flush |
 | `file_in_time` | `crates/claudia-server/src/host/document_host/file_in_time.rs` | Makes what is kept beside the file fit it; releases dead claims |
 | `keepRefreshing` | `web/app/lib/listing-refresh.ts` | The front page's list keeps up while it is seen |
+
+## Time in the tests
+
+How long a file has stayed the same, or been out of sight, is measured on tokio's clock. The running program's is the system's; a
+test stops it (`start_paused`) and moves it on, so that no test sleeps until a file settles (#1232). The tests between two
+devices over real sockets still wait.
 
 ## Assumptions
 

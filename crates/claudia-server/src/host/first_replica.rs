@@ -205,7 +205,9 @@ async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut H
             // Fails when the program's documents are gone, which stops the document host as well.
             _ = requests.stopping.wait_for(|stopping| *stopping) => return Waited::Stopping,
             Some(request) = requests.windows.recv() => match request {
-                WindowRequest::CheckFile { file: Some(_), .. } => return Waited::FileCame,
+                WindowRequest::CheckFile { file: Some(_), .. } | WindowRequest::LeaveFile { .. } => {
+                    return Waited::FileCame;
+                }
                 request => awaiting.serve_window(request),
             },
             Some(request) = requests.presence.recv() => awaiting.serve_presence(request),
@@ -234,6 +236,7 @@ impl Awaiting {
             | WindowRequest::HistoryLines { .. }
             | WindowRequest::Overview { .. }
             | WindowRequest::CheckFile { .. }
+            | WindowRequest::LeaveFile { .. }
             | WindowRequest::DebugFingerprint { .. } => {}
         }
     }

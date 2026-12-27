@@ -20,12 +20,13 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// again at the next look.
 const ANSWERED_WITHIN: Duration = Duration::from_millis(500);
 
-/// A document host asked whether its file is still as it left it.
+/// A document host asked whether its file is still as it left it, or told to leave it.
 struct Asked {
     id: DocumentId,
     /// The file asked about; `None` when it is gone, or none of several is in use.
     file: Option<FileNow>,
-    answered: oneshot::Receiver<()>,
+    /// Where it answers; `None` when it was told to leave its file.
+    answered: Option<oneshot::Receiver<()>>,
     state: watch::Receiver<HostState>,
 }
 
@@ -64,7 +65,11 @@ where
         blocking(move || data.look()).await?;
         let deadline = tokio::time::Instant::now() + ANSWERED_WITHIN;
         for asked in self.follow() {
-            let Ok(answer) = tokio::time::timeout_at(deadline, asked.answered).await else {
+            let Some(answered) = asked.answered else {
+                let _ = tokio::time::timeout_at(deadline, wait_for_the_end(asked.state)).await;
+                continue;
+            };
+            let Ok(answer) = tokio::time::timeout_at(deadline, answered).await else {
                 continue;
             };
             let Some(file) = asked.file else {
@@ -110,7 +115,7 @@ where
                         asked.push(Asked {
                             id,
                             file: Some(file),
-                            answered,
+                            answered: Some(answered),
                             state: host.state.clone(),
                         });
                     }
@@ -126,14 +131,14 @@ where
                     continue;
                 }
                 if let Some(host) = document.host.as_ref().filter(|host| host.state() == HostState::Running) {
-                    let (answer, answered) = oneshot::channel();
-                    let _ = host.windows.send(WindowRequest::CheckFile { file: None, answer });
-                    if undecided {
-                        // A first replica that waits takes only this for a file that came (D3229).
-                        let (answer, _) = oneshot::channel();
-                        let file = Some(working.path().to_owned());
-                        let _ = host.windows.send(WindowRequest::CheckFile { file, answer });
-                    }
+                    let answered = if undecided {
+                        let _ = host.windows.send(WindowRequest::LeaveFile { goes_on_with: None });
+                        None
+                    } else {
+                        let (answer, answered) = oneshot::channel();
+                        let _ = host.windows.send(WindowRequest::CheckFile { file: None, answer });
+                        Some(answered)
+                    };
                     asked.push(Asked {
                         id,
                         file: None,
@@ -226,6 +231,29 @@ mod tests {
         assert_eq!(window.why_gone().await, WindowGone::HostEnded);
         documents.stop().await;
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A document host told to leave its file ends, though the file is as it left it: its windows connect again, to the file
+    /// the document goes on with. When its file is gone as well, they are told that.
+    #[tokio::test]
+    async fn a_document_host_told_to_leave_its_file_ends_also_when_nothing_happened_to_it() {
+        for (deleted, told) in [(false, WindowGone::HostEnded), (true, WindowGone::FileGone)] {
+            let name = format!("claudia-server-leaves-{deleted}-{}", std::process::id());
+            let folder = std::env::temp_dir().join(name);
+            let _ = std::fs::remove_dir_all(&folder);
+            let documents = Documents::new(DataFolder::lock(&folder).unwrap());
+            let mut window = documents.create(NewDocumentNames::default()).await.unwrap();
+            let (windows, state) = documents.windows_channel(window.document(), NotHere::Refuse).unwrap();
+            if deleted {
+                std::fs::remove_file(documents.data().working().file_of(window.document()).unwrap()).unwrap();
+            }
+            windows.send(WindowRequest::LeaveFile { goes_on_with: None }).unwrap();
+            assert_eq!(wait_for_the_end(state).await, HostState::FileChanged);
+            while window.next_event().await.is_some() {}
+            assert_eq!(window.why_gone().await, told);
+            documents.stop().await;
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
     }
 
     /// A document host is not asked about its file while a look misses it, as in the middle of a rename, though it wrote to it
