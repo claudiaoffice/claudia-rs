@@ -212,6 +212,7 @@ export const NotBuiltSession = NotBuiltYet as abstract new () => NotBuiltYet & N
 export const BUILT_ACTIONS: ReadonlySet<string> = new Set([
   'file.new',
   'file.open',
+  'file.open-file',
   'file.close',
   'file.manage.share',
   'file.manage.send',

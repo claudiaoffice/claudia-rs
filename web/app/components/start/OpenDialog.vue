@@ -83,7 +83,10 @@ const signingIn = useDocumentForm({
   onDevice: () => !props.modal || !!props.onDevice,
   asksWhichFile: (id, name) => several.asks(id, name),
   keepOpened: (app, id) => { collections.remember({ origin: origin.value, app, id }); },
-  opened: (session) => { emit('opened', session); },
+  opened: (session) => {
+    if (left) session.close() // nobody is here to show it any more
+    else emit('opened', session)
+  },
 })
 const form = reactive(signingIn)
 const imports = reactive(useFileImport({ origin, windowApp, make: signingIn.importDocument }))

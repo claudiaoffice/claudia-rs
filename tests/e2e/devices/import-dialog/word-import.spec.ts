@@ -176,3 +176,19 @@ test('The import with the keyboard alone', async ({ dialog }) => {
   await ComposesWindow.openedBy(dialog.window, () => dialog.page.keyboard.press('Enter'))
   await expect(dialog.page.getByRole('heading', { level: 1 })).toHaveText('Minutes', { timeout: SHOW_MS })
 })
+
+test('File > Import from Disk in an open document', async ({ ana, dialog }) => {
+  const { page } = dialog
+  await dialog.pick(wordFile('letter', 'Letter.docx'))
+  await dialog.fillIn()
+  await imported(dialog)
+  await page.getByRole('menuitem', { name: 'File', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Open', exact: true }).click()
+  await dialog.pickWith(page.getByRole('menuitem', { name: /^Import from Disk…/ }), wordFile('report'))
+  await expect(dialog.dialog.getByRole('list', { name: 'Comes along changed' })).toBeVisible()
+  await dialog.fillIn()
+  await dialog.button('Import').click()
+  await expect(page.locator('h1[data-document]')).toHaveText('Report', { timeout: SHOW_MS })
+  await expect(page.getByTestId('text')).toContainText('Three.')
+  expect(ana.filesSeen()).toEqual(['Letter.claudia', 'Report.claudia'])
+})

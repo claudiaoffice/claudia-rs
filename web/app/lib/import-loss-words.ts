@@ -99,7 +99,7 @@ const WORDS: Record<ImportLossKind, LossWords> = {
   },
   formula: {
     title: () => [t('Formula'), t('Formulas ({count})')],
-    changed: () => [t('It comes in as plain text, such as (a+b)/2.'), t('They come in as plain text, such as (a+b)/2.')],
+    changed: () => [t('It comes in as plain text, such as (a+b)/2. Check that it reads right.'), t('They come in as plain text, such as (a+b)/2. Check that they read right.')],
   },
   symbol: {
     title: () => [t('Sign of a special font'), t('Signs of a special font ({count})')],
