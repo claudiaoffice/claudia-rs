@@ -141,7 +141,7 @@ fn closing_the_window_that_types_ends_the_mark_at_once() {
 fn a_window_attached_while_another_holds_words_is_welcomed_with_them() {
     let (mut ana, first, _, _) = red_typed("held-welcome", &[DOG]);
     let now = claudia_server::host::HostNow { wall_seconds: ana.now };
-    let (attached, output) = ana.host().attach(now);
+    let (attached, output) = ana.host().attach(now).unwrap();
     assert_eq!(attached.welcome.held, [held_around_brown(&ana, 1, first)]);
     assert!(output.windows.is_empty(), "the welcome says it: no event follows");
 }

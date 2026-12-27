@@ -9,6 +9,7 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+use claudia_crypto::PasswordCost;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -47,7 +48,7 @@ const AGREE_WITHIN: Duration = Duration::from_secs(20);
 /// own, so longer than [`AGREE_WITHIN`], for a slow disk.
 const ATTACHED_WITHIN: Duration = Duration::from_secs(60);
 
-/// The creating step of the document, made by an author no device has: the first paragraph break of its text (D3111),
+/// The creating step of the document, made by Ana, whom every device signs in: the first paragraph break of its text (D3111),
 /// so that the steps typed at its head show in a window, in the first paragraph (D3073).
 pub(crate) fn creating_step() -> SealedStep {
     let mut replica = Replica::new(OpeningId::from_random(1));
@@ -56,7 +57,11 @@ pub(crate) fn creating_step() -> SealedStep {
         after: None,
         text: PARAGRAPH_BREAK.to_string(),
     }]);
-    SealedStep::seal(replica.create(AuthorId(1), 0, first_break, &AllowAll).unwrap())
+    SealedStep::seal(
+        replica
+            .create(crate::signed_in::founding_author(DOCUMENT), 0, first_break, &AllowAll)
+            .unwrap(),
+    )
 }
 
 /// The name of the test that runs, for a folder of its own: tests of one process (`cargo test`) run side by side, each
@@ -152,6 +157,7 @@ impl Device {
     ) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
         let mut store = crate::claudia_file::open(scratch.path(), &DOCUMENT.to_string()).unwrap();
+        crate::signed_in::add_people(&mut store, DOCUMENT);
         for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
             store.append(step).unwrap();
         }
@@ -161,11 +167,10 @@ impl Device {
             let copy = format!("A copy of {id}.claudia");
             std::fs::copy(file, scratch.path().join("Claudia").join(copy)).unwrap();
         }
-        // The device's author is named after the device, which their presence carries (D3162). The task runs
-        // on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
+        // The task runs on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
         std::fs::write(
             scratch.path().join("settings.toml"),
-            format!("format = 1\nauthor_name = \"{name}\"\n[locks]\nidle = 3600\nlongest = 3600\n"),
+            "format = 1\n[locks]\nidle = 3600\nlongest = 3600\n",
         )
         .unwrap();
         Self::open(scratch, listener, dials)
@@ -177,7 +182,9 @@ impl Device {
         // A window's hello for a document not here starts a first replica of it, as in a program that dials others
         // (Taiga #1062).
         let data = DataFolder::lock(scratch.path()).unwrap();
-        let documents = Documents::new(data).with_first_replicas(ATTACHED_WITHIN);
+        let documents = Documents::new(data)
+            .with_password_cost(PasswordCost::cheap())
+            .with_first_replicas(ATTACHED_WITHIN);
         let documents = Arc::new(documents);
         documents.open_all().unwrap();
         let mut device = Self {
@@ -239,7 +246,7 @@ impl Device {
 
     /// A window attached to the device's document.
     pub(crate) async fn window(&self) -> AttachedWindow {
-        self.documents.attach_window(DOCUMENT).await.unwrap()
+        crate::signed_in::window(&self.documents, DOCUMENT).await.unwrap()
     }
 
     /// The address the other devices dial.
@@ -255,7 +262,7 @@ impl Device {
 
     /// As [`create`](Self::create), the document called `name`.
     pub(crate) async fn create_called(&self, name: &str) -> (DocumentId, PathBuf) {
-        let names = new_document::new_document("", name);
+        let names = new_document::new_document("Ana", name);
         let id = self.documents.create(names).await.unwrap().document();
         let file = self.documents.data().open_document(id).unwrap().file();
         (id, file)
@@ -264,7 +271,7 @@ impl Device {
     /// A window attached to the document `id`: as for a document the device does not have, which comes as a first
     /// replica, once a connection caught up (Taiga #1062).
     pub(crate) async fn window_on(&self, id: DocumentId) -> AttachedWindow {
-        self.documents.attach_window(id).await.unwrap()
+        crate::signed_in::window(&self.documents, id).await.unwrap()
     }
 
     /// Opens the document `id`, which the device does not have, as a first replica: it comes from the devices dialled
@@ -323,7 +330,7 @@ impl Device {
     pub(crate) async fn has_in(&self, id: DocumentId, steps: &[SealedStep]) {
         let mut lacking: Vec<Dot> = steps.iter().map(|step| step.id).collect();
         let attach = || async {
-            let attaching = self.documents.attach_window(id);
+            let attaching = crate::signed_in::window(&self.documents, id);
             timeout(ATTACHED_WITHIN, attaching).await.unwrap().unwrap()
         };
         let mut window = attach().await;

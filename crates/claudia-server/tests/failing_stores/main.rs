@@ -8,13 +8,11 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
-};
-use claudia_core::storage::SealedStep;
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_core::storage::{MemoryStore, SealedStep, Store};
 use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent, WindowId};
 use claudia_server::program::{DataFolder, DocumentFolder, DocumentId, Settings};
-use failing_store::FailingStore;
+use failing_store::{FailingStore, kept};
 
 #[path = "../empty_document/mod.rs"]
 mod empty_document;
@@ -22,6 +20,8 @@ mod empty_document;
 mod failing_store;
 #[path = "../new_document/mod.rs"]
 mod new_document;
+#[path = "../signed_in/mod.rs"]
+mod signed_in;
 
 mod closing;
 mod creating;
@@ -68,7 +68,7 @@ impl Scratch {
 
     /// The openings not closed cleanly, as the folder's file lists them now.
     fn listed(&self) -> Vec<OpeningId> {
-        self.folder().not_closed_cleanly().to_vec()
+        self.folder().not_closed_cleanly()
     }
 }
 
@@ -86,11 +86,16 @@ fn typing(text: &str) -> Primitives {
     }])
 }
 
-/// Steps another device made, sealed as they come over a connection: the creating step, which puts in a paragraph
-/// break and "c", then one step for each of `texts`, at the head of the text, so in its first paragraph (D3073).
+/// Steps another device made in LETTER, as [`steps_in`] has them.
 fn steps_of_a_peer(texts: &[&str]) -> Vec<SealedStep> {
-    let mut peer = Replica::new(OpeningId::from_random(77));
-    let author = AuthorId(7);
+    steps_in(LETTER, texts)
+}
+
+/// Steps another device made in `document`, sealed as they come over a connection: the creating step, which puts in a
+/// paragraph break and "c", then one step for each of `texts`, at the head of the text, so in its first paragraph (D3073).
+fn steps_in(document: DocumentId, texts: &[&str]) -> Vec<SealedStep> {
+    let mut peer = Replica::new(document.creating_step().opening);
+    let author = signed_in::founding_author(document);
     let first = format!("{PARAGRAPH_BREAK}c");
     let mut steps = vec![peer.create(author, 0, typing(&first), &AllowAll).unwrap().clone()];
     for text in texts {
@@ -134,9 +139,22 @@ fn received(host: &mut DocumentHost<FailingStore>, step: &SealedStep) -> Vec<(Wi
 }
 
 fn opened(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
-    DocumentHost::open(scratch.folder(), &Settings::default(), NOW, |_| Ok(store))
+    signed_in::open_host("Ana", scratch.folder(), &Settings::default(), NOW, |_| Ok(store))
         .unwrap()
         .0
+}
+
+/// `store`, which holds the people of the document in `folder` and its creating step: what a person can sign in to. What it
+/// counts begins after them.
+fn with_a_document(folder: &DocumentFolder, set: impl FnOnce(&mut FailingStore)) -> FailingStore {
+    let file = folder.file();
+    let document: DocumentId = file.file_stem().and_then(|id| id.to_str()).unwrap().parse().unwrap();
+    let mut held = MemoryStore::default();
+    signed_in::add_people(&mut held, document);
+    kept(held.append(steps_in(document, &[]).remove(0)));
+    let mut store = FailingStore::holding(held);
+    set(&mut store);
+    store
 }
 
 /// A data folder of the test's own, which holds the documents LETTER and MEMO.

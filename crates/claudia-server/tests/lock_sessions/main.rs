@@ -6,6 +6,8 @@ mod common;
 #[path = "../failing_store/mod.rs"]
 #[expect(dead_code, reason = "the store panics in other tests, and never here")]
 mod failing_store;
+#[path = "../signed_in/mod.rs"]
+mod signed_in;
 
 mod device;
 mod failing;

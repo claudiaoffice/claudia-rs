@@ -438,7 +438,7 @@ fn at_the_longest_time_with_carls_claim_beaten(
     use claudia_core::storage::SealedStep;
 
     let (mut host, mut carl, text) = ana(scratch, crate::failing_store::FailingStore::default());
-    let window = host.attach(at(0)).0.window;
+    let window = host.attach(at(0)).unwrap().0.window;
     let caret = host
         .replace_text(window, token(), typing(Some(character(text, 4)), "X"), at(0))
         .0

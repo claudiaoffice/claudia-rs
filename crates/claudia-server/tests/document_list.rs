@@ -9,6 +9,7 @@
 
 mod claudia_file;
 mod common;
+mod signed_in;
 #[expect(dead_code, reason = "the tests of the list type nothing")]
 mod window_client;
 

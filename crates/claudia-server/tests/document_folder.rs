@@ -1,19 +1,21 @@
-//! A document's folder beside its store: the author id kept, a new opening id at every opening, and the list of
-//! openings not closed cleanly (D3074, Taiga #1041).
+//! A document's folder beside its store: a new opening id at every opening, and the list of the openings made here
+//! (D3074, D3206, Taiga #1041).
 
 mod common;
 
+use claudia_core::replication::AuthorId;
 use claudia_server::program::DocumentFolder;
 use common::Scratch;
 
-/// Must not break: E18.2. The key risk of the program's ids: a restarted program that drew a new author, or used an
-/// opening id again, would show one person as two or give one id to two steps (D3074).
+const ANA: AuthorId = AuthorId(7);
+
+/// Must not break: E18.2. The key risk of the program's ids: a restarted program that used an opening id again would give
+/// one id to two steps (D3074).
 #[test]
-fn must_not_break_a_restart_keeps_the_author_and_draws_a_new_opening() {
+fn must_not_break_a_restart_draws_a_new_opening() {
     let scratch = Scratch::new("restart");
     let first = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     let second = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    assert_eq!(first.author(), second.author());
     assert_ne!(first.opening(), second.opening());
 }
 
@@ -42,19 +44,42 @@ fn an_opening_is_listed_only_once() {
     assert_eq!(next.not_closed_cleanly(), [folder.opening()]);
 }
 
+/// Ben, who signs in after Ana's crash, recovers nothing of hers: it waits for her (D3188).
 #[test]
-fn openings_removed_once_recovered_stay_removed() {
+fn openings_that_crashed_wait_for_their_user_and_stay_closed_once_recovered() {
     let scratch = Scratch::new("removed");
-    let mut first = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    first.add_this_opening().unwrap();
-    let mut second = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    second.add_this_opening().unwrap();
-    let mut third = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    third.add_this_opening().unwrap();
-    third.remove_openings(&[first.opening(), second.opening()]).unwrap();
+    let open = || {
+        let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
+        folder.add_this_opening().unwrap();
+        folder
+    };
+    let mut first = open();
+    first.signed_in(ANA).unwrap();
+    let mut second = open();
+    assert!(second.is_after_a_crash());
+    second.notice_crashes().unwrap();
+    second.signed_in(AuthorId(8)).unwrap();
+    assert_eq!(second.crashed_openings_of(AuthorId(8)), []);
+    second.close_openings(&[second.opening()]).unwrap();
+    let mut third = open();
+    assert!(!third.is_after_a_crash(), "that was noticed");
+    assert_eq!(third.crashed_openings_of(ANA), [first.opening()]);
+    third.signed_in(ANA).unwrap();
+    third.close_openings(&[first.opening()]).unwrap();
     assert_eq!(third.not_closed_cleanly(), [third.opening()]);
-    let fourth = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    assert_eq!(fourth.not_closed_cleanly(), [third.opening()]);
+    assert!(third.made_here(second.opening()) && third.made_here_by(first.opening(), ANA));
+    assert!(!third.made_here_by(second.opening(), ANA));
+}
+
+/// An opening in which nobody signed in made nothing, and is of no use to anybody once it closed.
+#[test]
+fn an_opening_nobody_signed_in_to_is_forgotten_as_it_closes() {
+    let scratch = Scratch::new("nobodys");
+    let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
+    folder.add_this_opening().unwrap();
+    folder.close_openings(&[folder.opening()]).unwrap();
+    let next = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
+    assert!(!next.made_here(folder.opening()) && next.made_here(next.opening()));
 }
 
 /// The document's store is one file, the one that travels; its saved session is a file beside it (D3086, D3088).
@@ -70,8 +95,8 @@ fn the_store_is_one_file_with_the_saved_session_beside_it() {
 fn a_file_of_a_newer_format_is_refused_and_left_as_it_is() {
     let scratch = Scratch::new("newer");
     DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    let file = scratch.path().join("author.toml");
-    let newer = "format = 2\nauthors = []\n";
+    let file = scratch.path().join("openings.toml");
+    let newer = "format = 2\nopened = []\n";
     std::fs::write(&file, newer).unwrap();
     let error = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap_err();
     assert!(
@@ -84,16 +109,24 @@ fn a_file_of_a_newer_format_is_refused_and_left_as_it_is() {
 #[test]
 fn a_file_the_program_did_not_write_is_refused() {
     for (name, text) in [
-        ("author.toml", "format = 1\nauthor = \"12\"\n"),
-        ("author.toml", "format = 1\nauthor = \"zzzzzzzzzzzzzzzz\"\n"),
-        ("author.toml", "author = \"0000000000000012\"\n"),
-        ("author.toml", "format = 0\nauthor = \"0000000000000012\"\n"),
+        ("replica.toml", "format = 1\nreplica = \"12\"\n"),
+        ("replica.toml", "format = 1\nreplica = \"zzzzzzzzzzzzzzzz\"\n"),
+        ("replica.toml", "format = 1\nreplica = \"+00000000000001f\"\n"),
+        ("replica.toml", "replica = \"0000000000000012\"\n"),
+        ("replica.toml", "format = 0\nreplica = \"0000000000000012\"\n"),
         (
-            "author.toml",
-            "format = 1\nauthor = \"0000000000000012\"\nnick = \"Ann\"\n",
+            "replica.toml",
+            "format = 1\nreplica = \"0000000000000012\"\nnick = \"Ann\"\n",
         ),
-        ("openings.toml", "format = 1\nnot_closed_cleanly = [\"1\"]\n"),
-        ("openings.toml", "format = 1\nnot_closed_cleanly = [\n"),
+        (
+            "openings.toml",
+            "format = 1\n[[openings]]\nid = \"1\"\nstate = \"running\"\n",
+        ),
+        (
+            "openings.toml",
+            "format = 1\n[[openings]]\nid = \"0000000000000012\"\nstate = \"gone\"\n",
+        ),
+        ("openings.toml", "format = 1\nopenings = [\n"),
     ] {
         let scratch = Scratch::new("corrupt");
         std::fs::create_dir_all(scratch.path()).unwrap();
@@ -111,22 +144,11 @@ fn the_files_are_readable_text() {
     let scratch = Scratch::new("text");
     let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     folder.add_this_opening().unwrap();
-    let author = std::fs::read_to_string(scratch.path().join("author.toml")).unwrap();
+    folder.signed_in(ANA).unwrap();
     let openings = std::fs::read_to_string(scratch.path().join("openings.toml")).unwrap();
-    assert!(author.starts_with("format = 1\nauthor = \""), "{author}");
     let digits = format!("{:016x}", u64::from_be_bytes(folder.opening().to_bytes()));
-    assert_eq!(openings, format!("format = 1\nnot_closed_cleanly = [\"{digits}\"]\n"));
-}
-
-#[test]
-fn an_id_with_a_sign_is_refused() {
-    let scratch = Scratch::new("signed");
-    std::fs::create_dir_all(scratch.path()).unwrap();
-    std::fs::write(
-        scratch.path().join("author.toml"),
-        "format = 1\nauthor = \"+00000000000001f\"\n",
-    )
-    .unwrap();
-    let error = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap_err();
-    assert!(matches!(error, claudia_server::Error::Corrupt { .. }), "{error}");
+    assert_eq!(
+        openings,
+        format!("format = 1\n[[openings]]\nid = \"{digits}\"\nuser = \"0000000000000007\"\nstate = \"running\"\n")
+    );
 }

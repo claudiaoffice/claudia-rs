@@ -155,6 +155,7 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     let anas = ana.types("a", 4);
     let bens = ben.types("b", 3);
     let a = Device::start("a", &[anas.clone(), bens.clone()].concat(), &[]).await;
+    let _window = a.window().await;
     let mut rejoining = Scripted::dial(a.address(), DOCUMENT).await;
     assert!(rejoining.hears_hello_for(DOCUMENT).await);
     rejoining.people_have().await;
@@ -166,7 +167,7 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
             locks: VersionVector::default(),
         }))
         .await;
-    // The device's author's presence goes before catch-up (D3162).
+    // The presence of who is signed in goes before catch-up (D3162).
     assert!(matches!(rejoining.message().await, Message::Presence { .. }));
     let Message::Steps(lacked) = rejoining.message().await else {
         panic!("the steps it lacks");

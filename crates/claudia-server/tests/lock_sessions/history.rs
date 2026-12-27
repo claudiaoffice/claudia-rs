@@ -87,8 +87,8 @@ fn what_is_typed_gets_one_line_when_its_step_is_made_and_going_on_after_a_pause_
     assert_eq!(lines.len(), 1);
     assert_eq!(
         lines[0].author_name.as_deref(),
-        Some(""),
-        "the device's own name, not given yet"
+        Some("Ana"),
+        "as the people records name her"
     );
     assert_eq!((lines[0].time, lines[0].undoes), (103, None));
     assert_eq!(lines[0].description, typed(" Ms"));

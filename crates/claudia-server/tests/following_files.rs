@@ -8,11 +8,14 @@
 
 mod common;
 mod new_document;
+mod signed_in;
 
+use claudia_crypto::PasswordCost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudia_core::storage::Store;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::host::{AttachedWindow, RequestToken, TextEdit, WindowEvent, WindowGone};
@@ -26,7 +29,7 @@ const SETTLED: Duration = Duration::from_millis(1100);
 
 /// The documents of the data folder at `data`, opened as the program opens them at its start.
 fn started(data: &Path) -> Documents {
-    let documents = Documents::new(DataFolder::lock(data).unwrap());
+    let documents = Documents::new(DataFolder::lock(data).unwrap()).with_password_cost(PasswordCost::cheap());
     documents.open_all().unwrap();
     documents
 }
@@ -56,7 +59,7 @@ async fn type_at_the_head(window: &AttachedWindow, text: &str) {
 
 /// The text a window attached now is shown.
 async fn text_of(documents: &Documents, id: DocumentId) -> String {
-    let window = documents.attach_window(id).await.unwrap();
+    let window = signed_in::window(documents, id).await.unwrap();
     let text = window.shown_text().await.unwrap();
     let chunks = text.paragraphs.iter().flat_map(|paragraph| &paragraph.chunks);
     chunks.map(|chunk| chunk.text.as_str()).collect()
@@ -126,7 +129,7 @@ async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_histo
     assert_eq!(opened.try_recv(), Ok(id), "the diallers are told of it");
     assert_eq!(listed(&ben).await, [Some("Thesis".to_owned())]);
     assert_eq!(text_of(&ben, id).await, "Hello world");
-    let mut window = ben.attach_window(id).await.unwrap();
+    let mut window = signed_in::window(&ben, id).await.unwrap();
     assert!(window.history_lines(10).await.unwrap().len() >= 2);
     // Somebody may go on writing in the original: Ben is on a branch of his own until he meets another device (D3226).
     apart(&mut window).await;
@@ -145,7 +148,7 @@ async fn must_not_break_a_file_still_being_copied_is_not_opened() {
     // Its first steps are there, and half a line.
     std::fs::write(&copy, &whole[..whole.len() - 10]).unwrap();
     looked(&ben).await;
-    assert!(matches!(ben.attach_window(id).await, Err(Error::NoSuchDocument)));
+    assert!(matches!(signed_in::window(&ben, id).await, Err(Error::NoSuchDocument)));
     assert_eq!(
         std::fs::read(&copy).unwrap(),
         whole[..whole.len() - 10],
@@ -154,7 +157,7 @@ async fn must_not_break_a_file_still_being_copied_is_not_opened() {
     std::fs::write(&copy, &whole).unwrap();
     ben.look_again().await.unwrap();
     assert!(
-        matches!(ben.attach_window(id).await, Err(Error::NoSuchDocument)),
+        matches!(signed_in::window(&ben, id).await, Err(Error::NoSuchDocument)),
         "it may still change"
     );
     looked(&ben).await;
@@ -199,7 +202,7 @@ async fn must_not_break_a_file_renamed_while_typing_stays_the_document_with_ever
     );
     assert_eq!(text_of(&ana, id).await, "Hello world");
     assert_eq!(listed(&ana).await, [Some("Thesis".to_owned())]);
-    let window = ana.attach_window(id).await.unwrap();
+    let window = signed_in::window(&ana, id).await.unwrap();
     type_at_the_head(&window, "Oh ").await;
     ana.stop().await;
     assert!(!thesis(scratch.path()).exists(), "none is made under the old name");
@@ -227,7 +230,7 @@ async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
     assert_eq!(why_let_go(&mut window).await, WindowGone::FileGone);
     assert_eq!(listed(&ana).await, []);
     // At once: it does not wait for another device to send the document again.
-    let asked = tokio::time::timeout(Duration::from_secs(5), ana.attach_window(id)).await;
+    let asked = tokio::time::timeout(Duration::from_secs(5), signed_in::window(&ana, id)).await;
     assert!(matches!(asked.unwrap(), Err(Error::NoSuchDocument)));
     std::fs::rename(&away, thesis(scratch.path())).unwrap();
     looked(&ana).await;
@@ -280,7 +283,7 @@ async fn must_not_break_a_window_that_comes_back_before_the_next_look_waits() {
             WindowGone::FileReplaced
         };
         assert_eq!(why_let_go(&mut window).await, why);
-        assert!(matches!(ana.attach_window(id).await, Err(Error::FileChanging)));
+        assert!(matches!(signed_in::window(&ana, id).await, Err(Error::FileChanging)));
         if !renamed {
             std::fs::write(&file, &whole).unwrap();
         }
@@ -319,7 +322,7 @@ async fn a_file_replaced_by_one_that_looks_the_same_is_noticed() {
     let scratch = Scratch::new("follow-same-look");
     let (data, id) = anas(&scratch, "Hello world").await;
     let ana = started(&data);
-    let mut window = ana.attach_window(id).await.unwrap();
+    let mut window = signed_in::window(&ana, id).await.unwrap();
     looked(&ana).await;
     let (file, other) = (thesis(&data), scratch.path().join("other"));
     std::fs::copy(&file, &other).unwrap();
@@ -357,7 +360,7 @@ async fn must_not_break_a_file_put_in_place_of_an_open_one_is_said_and_left_as_i
         }
         let put = std::fs::read(&other).unwrap();
         let ana = started(&data);
-        let mut window = ana.attach_window(id).await.unwrap();
+        let mut window = signed_in::window(&ana, id).await.unwrap();
         type_at_the_head(&window, "Well. ").await;
         window.shown_text().await.unwrap();
         if typing {
@@ -387,9 +390,9 @@ async fn a_window_that_types_into_a_deleted_file_is_told_once_a_look_knows() {
     std::fs::remove_file(thesis(scratch.path())).unwrap();
     let _ = window.shown_text().await;
     assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
-    assert!(matches!(ana.attach_window(id).await, Err(Error::FileChanging)));
+    assert!(matches!(signed_in::window(&ana, id).await, Err(Error::FileChanging)));
     looked(&ana).await;
-    assert!(matches!(ana.attach_window(id).await, Err(Error::NoSuchDocument)));
+    assert!(matches!(signed_in::window(&ana, id).await, Err(Error::NoSuchDocument)));
     ana.stop().await;
 }
 
@@ -400,7 +403,7 @@ async fn a_window_is_told_that_its_file_is_gone_also_when_a_copy_of_it_stays() {
     let scratch = Scratch::new("follow-gone-copy");
     let (data, id) = anas(&scratch, "Hello").await;
     let ana = started(&data);
-    let mut window = ana.attach_window(id).await.unwrap();
+    let mut window = signed_in::window(&ana, id).await.unwrap();
     std::fs::copy(thesis(&data), working(&data).join("Backup.claudia")).unwrap();
     looked(&ana).await;
     std::fs::remove_file(thesis(&data)).unwrap();
@@ -423,8 +426,8 @@ async fn a_newer_copy_put_in_place_of_a_file_came_as_a_file_too() {
     looked(&ben).await;
     ben.stop().await;
     drop(ben);
-    let place = beside(&bens, id, "place.toml");
-    std::fs::write(&place, "format = 1\nbranch = \"main\"\nhas_met = true\n").unwrap();
+    let place = beside(&bens, id, "met.toml");
+    std::fs::write(&place, "format = 1\nhas_met = true\n").unwrap();
     for _ in 0..2 {
         let ben = started(&bens);
         assert_eq!(text_of(&ben, id).await, "Hello");
@@ -435,7 +438,7 @@ async fn a_newer_copy_put_in_place_of_a_file_came_as_a_file_too() {
     }
 
     let ana = started(&data);
-    let window = ana.attach_window(id).await.unwrap();
+    let window = signed_in::window(&ana, id).await.unwrap();
     // Only her claim is new in the file: what she types is in no step yet.
     type_at_the_head(&window, "Well. ").await;
     std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
@@ -453,11 +456,11 @@ async fn a_newer_copy_put_in_place_of_a_file_came_as_a_file_too() {
 async fn a_file_somebody_else_wrote_in_put_in_place_of_ones_own_counts_as_having_met() {
     let scratch = Scratch::new("follow-came-back");
     let (data, id) = anas(&scratch, "Hello").await;
-    let place = beside(&data, id, "place.toml");
+    let place = beside(&data, id, "met.toml");
     let backup = scratch.path().join("backup");
     std::fs::copy(thesis(&data), &backup).unwrap();
     let ana = started(&data);
-    type_at_the_head(&ana.attach_window(id).await.unwrap(), "Well. ").await;
+    type_at_the_head(&signed_in::window(&ana, id).await.unwrap(), "Well. ").await;
     ana.stop().await;
     drop(ana);
     std::fs::copy(&backup, thesis(&data)).unwrap();
@@ -472,18 +475,27 @@ async fn a_file_somebody_else_wrote_in_put_in_place_of_ones_own_counts_as_having
     let ben = started(&bens);
     std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
     looked(&ben).await;
-    let window = ben.attach_window(id).await.unwrap();
+    let window = signed_in::window(&ben, id).await.unwrap();
     type_at_the_head(&window, "Ben. ").await;
     ben.stop().await;
     std::fs::copy(thesis(&bens), thesis(&data)).unwrap();
     let ana = started(&data);
-    apart(&mut ana.attach_window(id).await.unwrap()).await;
+    apart(&mut signed_in::window(&ana, id).await.unwrap()).await;
     ana.stop().await;
 }
 
 /// The files this device keeps beside the document `id` in the data folder `data`.
 fn beside(data: &Path, id: DocumentId, file: &str) -> PathBuf {
     data.join("documents").join(id.to_string()).join(file)
+}
+
+/// The file that says where Ana works in the document `id`, by the id its people records give her.
+fn anas_place(data: &Path, id: DocumentId) -> PathBuf {
+    let store = claudia_document_file::read(&thesis(data)).unwrap();
+    let founded = &store.people().unwrap().records[0];
+    let record = claudia_server::people_records::read(&founded.bytes).unwrap();
+    let ana = claudia_server::people_records::user_of(&record.signer).0;
+    beside(data, id, &format!("place-{ana:016x}.toml"))
 }
 
 /// Must not break: E18.13. Ana puts yesterday's backup back, claudia running or not: she sees yesterday's text, types on,
@@ -496,7 +508,7 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
         let backup = scratch.path().join("backup");
         std::fs::copy(thesis(&data), &backup).unwrap();
         let ana = started(&data);
-        let window = ana.attach_window(id).await.unwrap();
+        let window = signed_in::window(&ana, id).await.unwrap();
         type_at_the_head(&window, "Well. ").await;
         window.shown_text().await.unwrap();
         // And typing that is not finished.
@@ -511,12 +523,12 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
             drop((window, ana));
             std::fs::copy(&backup, thesis(&data)).unwrap();
             // As if where she works were on a branch the backup does not know.
-            let place = "format = 1\nbranch = \"00000000000000ab-7\"\nhas_met = false\n";
-            std::fs::write(beside(&data, id, "place.toml"), place).unwrap();
+            let place = "format = 1\nbranch = \"00000000000000ab-7\"\n";
+            std::fs::write(anas_place(&data, id), place).unwrap();
             started(&data)
         };
         assert_eq!(text_of(&ana, id).await, "Hello", "running: {running}");
-        let window = ana.attach_window(id).await.unwrap();
+        let window = signed_in::window(&ana, id).await.unwrap();
         type_at_the_head(&window, "Now ").await;
         assert_ne!(
             std::fs::read(beside(&data, id, "replica.toml")).unwrap(),
@@ -528,9 +540,10 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
         let ana = started(&data);
         assert_eq!(text_of(&ana, id).await, "Now Hello");
         ana.stop().await;
-        let place = std::fs::read_to_string(beside(&data, id, "place.toml")).unwrap_or_default();
+        let place = std::fs::read_to_string(anas_place(&data, id)).unwrap_or_default();
         assert!(!place.contains("00000000000000ab"), "{place}");
-        assert!(running || place.contains("has_met = true"), "{place}");
+        let met = std::fs::read_to_string(beside(&data, id, "met.toml")).unwrap_or_default();
+        assert!(running || met.contains("has_met = true"), "{met}");
     }
 }
 
@@ -545,11 +558,11 @@ async fn a_newer_copy_put_in_place_of_one_only_read_shows_the_newer_text() {
         let ben = started(&bens);
         std::fs::copy(thesis(&data), thesis(&bens)).unwrap();
         looked(&ben).await;
-        apart(&mut ben.attach_window(id).await.unwrap()).await;
+        apart(&mut signed_in::window(&ben, id).await.unwrap()).await;
         assert_eq!(text_of(&ben, id).await, "Hello");
 
         let ana = started(&data);
-        type_at_the_head(&ana.attach_window(id).await.unwrap(), "Well. ").await;
+        type_at_the_head(&signed_in::window(&ana, id).await.unwrap(), "Well. ").await;
         ana.stop().await;
         drop(ana);
         let ben = if running {
@@ -584,12 +597,12 @@ async fn that_a_document_came_as_a_file_is_kept_until_it_met_another_device() {
     ben.stop().await;
     drop(ben);
     let ben = started(&bens);
-    apart(&mut ben.attach_window(id).await.unwrap()).await;
+    apart(&mut signed_in::window(&ben, id).await.unwrap()).await;
     ben.stop().await;
-    let place = std::fs::read_to_string(beside(&bens, id, "place.toml")).unwrap();
+    let place = std::fs::read_to_string(beside(&bens, id, "met.toml")).unwrap();
     assert!(place.contains("came_as_a_file = true"), "{place}");
     ana.stop().await;
-    let place = std::fs::read_to_string(beside(&data, id, "place.toml")).unwrap_or_default();
+    let place = std::fs::read_to_string(beside(&data, id, "met.toml")).unwrap_or_default();
     assert!(!place.contains("came_as_a_file"), "{place}");
 }
 
@@ -603,7 +616,7 @@ async fn a_backup_with_its_old_time_put_back_right_after_typing_is_noticed() {
     std::fs::copy(thesis(&data), &backup).unwrap();
     let modified = std::fs::metadata(thesis(&data)).unwrap().modified().unwrap();
     let ana = started(&data);
-    let mut window = ana.attach_window(id).await.unwrap();
+    let mut window = signed_in::window(&ana, id).await.unwrap();
     looked(&ana).await;
     type_at_the_head(&window, "Well. ").await;
     window.shown_text().await.unwrap();
@@ -630,9 +643,9 @@ async fn a_document_that_could_not_be_opened_opens_from_another_file() {
     )
     .unwrap();
     let ana = started(&data);
-    assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
+    assert!(matches!(signed_in::window(&ana, id).await, Err(Error::Document(_))));
     looked(&ana).await;
-    assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
+    assert!(matches!(signed_in::window(&ana, id).await, Err(Error::Document(_))));
     std::fs::write(thesis(&data), &whole).unwrap();
     looked(&ana).await;
     assert!(ana.connection(id).is_some(), "opened without anyone asking for it");
@@ -649,7 +662,7 @@ async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_fo
     let ben = Arc::new(ben);
     let waiting = tokio::spawn({
         let ben = Arc::clone(&ben);
-        async move { ben.attach_window(id).await.map(|window| window.document()) }
+        async move { signed_in::window(&ben, id).await.map(|window| window.document()) }
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     std::fs::copy(thesis(&ana), thesis(&scratch.path().join("ben"))).unwrap();
@@ -703,7 +716,7 @@ async fn must_not_break_documents_stay_while_the_working_folder_cannot_be_read()
     // Ending the typing could not write to the file: its window comes again by itself, and is asked to wait.
     let _ = window.shown_text().await;
     assert_eq!(why_let_go(&mut window).await, WindowGone::HostEnded);
-    assert!(matches!(ana.attach_window(id).await, Err(Error::FileChanging)));
+    assert!(matches!(signed_in::window(&ana, id).await, Err(Error::FileChanging)));
     assert_eq!(listed(&ana).await, [None], "listed, its name to come");
     std::fs::rename(&away, working(scratch.path())).unwrap();
     looked(&ana).await;
@@ -721,7 +734,7 @@ async fn a_damaged_last_step_keeps_the_document_closed_and_is_left_as_it_is() {
     let damaged = "format = 1\nname = \"Thesis.claudia\"\nlast_step = \"yesterday\"\n";
     std::fs::write(&kept, damaged).unwrap();
     let ana = started(&data);
-    assert!(matches!(ana.attach_window(id).await, Err(Error::Document(_))));
+    assert!(matches!(signed_in::window(&ana, id).await, Err(Error::Document(_))));
     ana.stop().await;
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), damaged);
 }
@@ -733,7 +746,7 @@ async fn a_last_step_that_cannot_be_kept_harms_no_document() {
     let scratch = Scratch::new("follow-no-last-step");
     let (data, id) = anas(&scratch, "Hello").await;
     let ana = started(&data);
-    let window = ana.attach_window(id).await.unwrap();
+    let window = signed_in::window(&ana, id).await.unwrap();
     type_at_the_head(&window, "Oh. ").await;
     let kept = beside(&data, id, "file.toml");
     std::fs::remove_file(&kept).unwrap();

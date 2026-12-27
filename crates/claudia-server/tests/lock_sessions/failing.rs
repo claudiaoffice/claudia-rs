@@ -51,7 +51,8 @@ pub(super) fn ana(scratch: &Scratch, store: FailingStore) -> (DocumentHost<Faili
     .unwrap();
     let folder = super::device::document_folder(scratch.path()).unwrap();
     let settings = Settings::load(&data).unwrap();
-    let (mut host, _) = DocumentHost::open(folder, &settings, HostNow { wall_seconds: 0 }, |_| Ok(store)).unwrap();
+    let (mut host, _) =
+        crate::signed_in::open_host("Ana", folder, &settings, HostNow { wall_seconds: 0 }, |_| Ok(store)).unwrap();
     let (carl, text) = carl();
     for step in carl.history().steps() {
         let _ = host.receive(None, &SealedStep::seal(step), HostNow { wall_seconds: 0 });
@@ -93,10 +94,10 @@ fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
     let listed = || {
         let folder = super::device::document_folder(scratch.path()).unwrap();
-        folder.not_closed_cleanly().to_vec()
+        folder.not_closed_cleanly()
     };
     let opening = listed();
-    let window = host.attach(at(0)).0.window;
+    let window = host.attach(at(0)).unwrap().0.window;
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "!"), at(0))
             .0
@@ -113,7 +114,10 @@ fn a_close_whose_session_result_cannot_be_written_says_the_store_failed() {
 fn a_take_over_whose_ending_cannot_be_written_closes_the_document_at_once() {
     let scratch = Scratch::new("failed-take-over");
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
-    let (first, second) = (host.attach(at(0)).0.window, host.attach(at(0)).0.window);
+    let (first, second) = (
+        host.attach(at(0)).unwrap().0.window,
+        host.attach(at(0)).unwrap().0.window,
+    );
     assert!(
         host.replace_text(first, token(), typing(Some(character(text, 8)), "!"), at(0))
             .0
@@ -136,7 +140,7 @@ fn a_take_over_whose_ending_cannot_be_written_closes_the_document_at_once() {
 fn a_session_hand_over_whose_new_claim_cannot_be_written_hands_out_the_result_and_closes_the_document() {
     let scratch = Scratch::new("failed-hand-over");
     let (mut host, _, text) = ana(&scratch, failing(|store| store.locks_from = Some(1)));
-    let window = host.attach(at(0)).0.window;
+    let window = host.attach(at(0)).unwrap().0.window;
     let caret = host
         .replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
         .0
@@ -170,7 +174,7 @@ const SAVES: usize = 2;
 fn a_ctrl_z_whose_session_cannot_be_saved_closes_the_document() {
     let scratch = Scratch::new("failed-undo");
     let (mut host, _, text) = ana(&scratch, failing(|store| store.saves_from = Some(SAVES)));
-    let window = host.attach(at(0)).0.window;
+    let window = host.attach(at(0)).unwrap().0.window;
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
             .0
@@ -187,7 +191,7 @@ fn a_ctrl_z_whose_session_cannot_be_saved_closes_the_document() {
 fn a_lost_claim_whose_ending_cannot_be_written_closes_the_document() {
     let scratch = Scratch::new("failed-lost");
     let (mut host, mut carl, text) = ana(&scratch, FailingStore::after(3, Then::Fail));
-    let window = host.attach(at(0)).0.window;
+    let window = host.attach(at(0)).unwrap().0.window;
     // A first session and its release, so that Ana's next claim comes after Carl's, which then wins (D3062).
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
@@ -220,7 +224,7 @@ fn a_lost_claim_whose_ending_cannot_be_written_closes_the_document() {
 fn going_apart_with_a_session_whose_ending_cannot_be_written_closes_the_document() {
     let scratch = Scratch::new("failed-apart");
     let (mut host, _, text) = ana(&scratch, FailingStore::after(2, Then::Fail));
-    let window = host.attach(at(0)).0.window;
+    let window = host.attach(at(0)).unwrap().0.window;
     assert!(
         host.replace_text(window, token(), typing(Some(character(text, 8)), "s"), at(0))
             .0

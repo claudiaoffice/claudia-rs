@@ -11,7 +11,7 @@ use claudia_server::program::DocumentId;
 use tokio::net::TcpListener;
 
 use crate::devices::scripted::Scripted;
-use crate::devices::{Author, Device, creating_step};
+use crate::devices::{Author, DOCUMENT, Device, creating_step};
 use crate::first_replica::accept_for;
 
 /// A document no device of these tests holds.
@@ -20,7 +20,7 @@ const ELSEWHERE: DocumentId = DocumentId::of_creating_step(Dot {
     counter: 1,
 });
 
-/// A people record and a key slot that say `text`: what is in them is Taiga #1215's.
+/// A people record and a key slot that say `text`: none of the document's users made them.
 fn people(text: &str) -> PeopleBytes {
     PeopleBytes {
         records: vec![format!("record of {text}").into_bytes()],
@@ -41,8 +41,9 @@ impl Scripted {
     }
 }
 
-/// `all` as one, each list in the order given.
+/// The people every device of these tests has from the start, and `all`, as one, each list in the order given.
 fn together(all: &[PeopleBytes]) -> PeopleBytes {
+    let all = [&[crate::signed_in::founder(DOCUMENT).people.clone()], all].concat();
     PeopleBytes {
         records: all.iter().flat_map(|people| people.records.clone()).collect(),
         key_slots: all.iter().flat_map(|people| people.key_slots.clone()).collect(),
@@ -74,7 +75,6 @@ async fn must_not_break_people_reach_every_device_of_a_chain_whenever_they_were_
 async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
-    a.adds_people_to(thesis, people("Ana")).await;
     let mut ben = Scripted::dial(a.address(), thesis).await;
     assert!(ben.hears_hello_for(thesis).await);
     assert_ne!(ben.people_have().await, PeopleHave::default());
@@ -88,13 +88,18 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
             _ => {}
         }
     }
-    assert_eq!(came, [people("Ana")]);
+    let [came] = &came[..] else {
+        panic!("all of them in one message, not {came:?}");
+    };
+    assert_eq!((came.records.len(), came.key_slots.len()), (2, 8), "a new document's");
 
     let b = Device::start("b", &[], &[a.address()]).await;
     drop(b.window_on(thesis).await);
     let file = std::fs::read_to_string(b.data().join("Claudia").join("Thesis.claudia")).unwrap();
     let kinds: Vec<&str> = file.lines().skip(1).filter_map(|line| line.split('"').nth(3)).collect();
-    assert_eq!(kinds[..3], ["people", "key-slot", "step"]);
+    assert_eq!(kinds[..2], ["people"; 2]);
+    assert_eq!(kinds[2..10], ["key-slot"; 8]);
+    assert_eq!(kinds[10], "step");
 }
 
 /// What came before the document is kept only while its connection lasts, and only so much of it.

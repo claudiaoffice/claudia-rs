@@ -4,8 +4,11 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../signed_in/mod.rs"]
+mod signed_in;
 
 mod copied_while_typing;
 mod going_apart;
+mod locked;
 mod meeting;
 mod pair;

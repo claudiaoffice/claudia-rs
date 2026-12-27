@@ -1,5 +1,6 @@
 //! Creating a document whose store fails or panics (D3112, Taiga #1046).
 
+use claudia_crypto::PasswordCost;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::program::DataFolder;
@@ -16,7 +17,7 @@ async fn a_document_host_that_panics_as_it_creates_is_not_started_again() {
     let scratch = Scratch::new("create-panics");
     let data = DataFolder::lock(scratch.0.join("data")).unwrap();
     let documents = Documents::with_stores(data, |_| Ok(FailingStore::after(0, Then::Panic)));
-    let created = documents.create(new_document("", "")).await;
+    let created = documents.create(new_document("Ana", "")).await;
     assert!(matches!(created, Err(Error::DocumentHostEnded)), "{created:?}");
     documents.stop().await;
 }
@@ -28,9 +29,9 @@ async fn a_document_left_by_a_panic_as_it_was_created_is_refused() {
     let scratch = Scratch::new("create-panics-then-attach");
     let data = DataFolder::lock(scratch.0.join("data")).unwrap();
     let documents = Documents::with_stores(data, |_| Ok(FailingStore::after(0, Then::Panic)));
-    assert!(documents.create(new_document("", "")).await.is_err());
+    assert!(documents.create(new_document("Ana", "")).await.is_err());
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
-    let refused = documents.attach_window(id).await.unwrap_err();
+    let refused = crate::signed_in::window(&documents, id).await.unwrap_err();
     assert!(refused.to_string().contains("was not finished"), "{refused}");
     documents.stop().await;
 }
@@ -41,7 +42,7 @@ async fn a_document_whose_creating_step_is_not_stored_leaves_no_folder() {
     let scratch = Scratch::new("create-step-fails");
     let data = DataFolder::lock(scratch.0.join("data")).unwrap();
     let documents = Documents::with_stores(data, |_| Ok(FailingStore::after(0, Then::Fail)));
-    let refused = documents.create(new_document("", "")).await.unwrap_err();
+    let refused = documents.create(new_document("Ana", "")).await.unwrap_err();
     assert!(matches!(refused, Error::Document(_)), "{refused}");
     let left: Vec<_> = std::fs::read_dir(scratch.0.join("data").join("documents"))
         .unwrap()
@@ -65,12 +66,13 @@ async fn a_document_whose_failed_create_could_not_be_removed_is_gone_after_the_n
         std::fs::set_permissions(made, std::fs::Permissions::from_mode(0o555)).unwrap();
         Ok(FailingStore::after(0, Then::Fail))
     });
-    let names = new_document("", "");
+    let names = new_document("Ana", "");
     assert!(documents.create(names).await.is_err());
     documents.stop().await;
     drop(documents);
     std::fs::set_permissions(&working, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let documents = Documents::new(DataFolder::lock(scratch.0.join("data")).unwrap());
+    let documents =
+        Documents::new(DataFolder::lock(scratch.0.join("data")).unwrap()).with_password_cost(PasswordCost::cheap());
     documents.open_all().unwrap();
     assert_eq!(documents.data().document_ids().unwrap(), []);
     assert!(!working.join("Untitled.claudia").exists());

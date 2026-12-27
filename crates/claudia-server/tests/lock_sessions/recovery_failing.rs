@@ -109,14 +109,13 @@ const NOW: HostNow = HostNow { wall_seconds: 0 };
 fn open(scratch: &Scratch, store: &SharedStore) -> (DocumentHost<SharedStore>, HostOutput) {
     let folder = super::device::document_folder(scratch.path()).unwrap();
     let store = store.clone();
-    DocumentHost::open(folder, &Settings::default(), NOW, |_| Ok(store)).unwrap()
+    crate::signed_in::open_host("Ana", folder, &Settings::default(), NOW, |_| Ok(store)).unwrap()
 }
 
 fn listed(scratch: &Scratch) -> Vec<OpeningId> {
     super::device::document_folder(scratch.path())
         .unwrap()
         .not_closed_cleanly()
-        .to_vec()
 }
 
 /// Ana's device, killed in a lock session on Carl's "brown fox", after typing " red" after "brown": the number of
@@ -127,7 +126,7 @@ fn killed_in_a_session(scratch: &Scratch, store: &SharedStore) -> usize {
     for step in carl.history().steps() {
         let _ = first.receive(None, &SealedStep::seal(step), NOW);
     }
-    let window = first.attach(NOW).0.window;
+    let window = first.attach(NOW).unwrap().0.window;
     let typed = TextEdit {
         after: Some(character(text, 4)),
         remove: None,

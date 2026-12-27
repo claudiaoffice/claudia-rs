@@ -23,6 +23,11 @@ pub(crate) struct FailingStore {
     pub(crate) people_fail: bool,
 }
 
+/// Each test file that shares this uses a part of it: the rest is named here, so that it doesn't count as dead.
+const _: () = {
+    let _ = (FailingStore::holding, FailingStore::fails_after);
+};
+
 /// What the appends of a [`FailingStore`] do once it fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Then {
@@ -45,6 +50,19 @@ impl std::fmt::Display for Failed {
 impl std::error::Error for Failed {}
 
 impl FailingStore {
+    /// A store that never fails, and holds what is in `store`, which counts for nothing.
+    pub(crate) fn holding(store: MemoryStore) -> Self {
+        Self {
+            store,
+            ..Self::default()
+        }
+    }
+
+    /// Lets the next `succeed` appends succeed, and those after them do `then`.
+    pub(crate) fn fails_after(&mut self, succeed: usize, then: Then) {
+        self.from = Some((succeed, then));
+    }
+
     /// A store whose first `succeed` appends succeed, and the next ones do `then`.
     pub(crate) fn after(succeed: usize, then: Then) -> Self {
         Self {

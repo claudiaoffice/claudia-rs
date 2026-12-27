@@ -18,7 +18,7 @@ use claudia_server::host::{
     CatchUpPart, ConnectionEvent, ConnectionKey, DocumentHost, Have, HostNow, HostOutput, RequestToken, ShownText,
     TextEdit, WindowCharId, WindowEvent, WindowId,
 };
-use claudia_server::program::{AuthorPlace, DocumentFolder, Settings};
+use claudia_server::program::{AuthorPlace, DocumentFolder, Met, Settings};
 
 use crate::common::Scratch;
 
@@ -32,6 +32,8 @@ pub(crate) enum Who {
 /// One device: its document host, its window and what the window was told, and its end of the link.
 pub(crate) struct Side {
     scratch: Scratch,
+    /// What the device's user is called.
+    name: &'static str,
     host: Option<DocumentHost<JsonLinesStore>>,
     pub(crate) window: WindowId,
     /// What the window was told, but its text, held words, people and previews.
@@ -289,11 +291,46 @@ impl Pair {
         let side = self.side(who);
         side.link = None;
         drop(side.host.take());
-        let (host, window, welcomed) = try_open_host(&side.scratch, now.wall_seconds)?;
+        let (host, window, welcomed) = try_open_host(side.name, &side.scratch, now.wall_seconds)?;
         side.host = Some(host);
         side.window = window;
         side.told.push(welcomed);
         Ok(())
+    }
+
+    /// `who`'s device is stopped and started again, and nobody signs in yet: the document is locked (D3188).
+    pub(crate) fn start_again_locked(&mut self, who: Who) {
+        let now = self.time();
+        let side = self.side(who);
+        side.link = None;
+        if let Some(host) = side.host.take() {
+            assert!(!host.close(now).store_failed);
+        }
+        let folder = document_folder(side.scratch.path()).unwrap();
+        let open_store = |folder: &DocumentFolder| Ok(open(folder.file(), folder.session()));
+        side.host = Some(DocumentHost::open(folder, &settings(&side.scratch), open_store).unwrap());
+    }
+
+    /// `who` signs in to their locked document, in a new window.
+    pub(crate) fn signs_in(&mut self, who: Who) {
+        let now = self.time();
+        let side = self.side(who);
+        let (user, people) = (
+            crate::signed_in::author_called(side.name),
+            crate::signed_in::only(side.name),
+        );
+        let made = side.host().unlock(user, people, now).unwrap();
+        self.route(who, made);
+        let side = self.side(who);
+        let (attached, _) = side.host().attach(now).unwrap();
+        side.window = attached.window;
+        side.told.clear();
+    }
+
+    /// `who`'s device is killed, and started again by the user called `name`.
+    pub(crate) fn kill_and_start_again_as(&mut self, who: Who, name: &'static str) {
+        self.side(who).name = name;
+        self.kill_and_start_again(who);
     }
 
     /// `who`'s device is killed and started again: what the kill left is recovered.
@@ -314,10 +351,10 @@ fn other(who: Who) -> Who {
 }
 
 impl Side {
-    /// A device of `author`'s whose document folder holds the steps of `made`, opened at `now`, with one window.
-    fn new(name: &str, author: &str, made: &Replica, now: u64) -> Self {
-        let scratch = Scratch::new(name);
-        write_settings(&scratch, author);
+    /// A device of the user `name` whose document folder holds the steps of `made`, opened at `now`, with one window.
+    fn new(folder: &str, name: &'static str, made: &Replica, now: u64) -> Self {
+        let scratch = Scratch::new(folder);
+        write_settings(&scratch);
         let folder = document_folder(scratch.path()).unwrap();
         let mut file = Replica::open(
             OpeningId::from_random(1),
@@ -329,9 +366,10 @@ impl Side {
             file.receive(step.clone(), &AllowAll).unwrap();
         }
         drop(file);
-        let (host, window, welcomed) = open_host(&scratch, now);
+        let (host, window, welcomed) = open_host(name, &scratch, now);
         Self {
             scratch,
+            name,
             host: Some(host),
             window,
             told: vec![welcomed],
@@ -350,13 +388,14 @@ impl Side {
             self.scratch.path().join("Letter.claudia"),
         )
         .unwrap();
-        self.write_place("format = 1\nbranch = \"main\"\nhas_met = true\ncame_as_a_file = true\n");
+        let met = "format = 1\nhas_met = true\ncame_as_a_file = true\n";
+        std::fs::write(self.scratch.path().join("document").join("met.toml"), met).unwrap();
         self.open(now);
     }
 
     /// Opens the document host again, which recovers what a kill left, and attaches a new window.
     fn open(&mut self, now: u64) {
-        let (host, window, welcomed) = open_host(&self.scratch, now);
+        let (host, window, welcomed) = open_host(self.name, &self.scratch, now);
         self.host = Some(host);
         self.window = window;
         self.told.push(welcomed);
@@ -368,19 +407,27 @@ impl Side {
 
     /// Puts `text` in place of the place file.
     pub(crate) fn write_place(&self, text: &str) {
-        std::fs::write(self.scratch.path().join("document").join("place.toml"), text).unwrap();
+        std::fs::write(self.place_file(), text).unwrap();
+    }
+
+    fn place_file(&self) -> std::path::PathBuf {
+        let user = crate::signed_in::author_called(self.name).0;
+        self.scratch
+            .path()
+            .join("document")
+            .join(format!("place-{user:016x}.toml"))
     }
 
     /// Puts a folder in place of the place file, so that it cannot be written.
     pub(crate) fn block_place(&self) {
-        let place = self.scratch.path().join("document").join("place.toml");
+        let place = self.place_file();
         let _ = std::fs::remove_file(&place);
         std::fs::create_dir_all(place.join("blocked")).unwrap();
     }
 
     /// The place file as it is.
     pub(crate) fn place_text(&self) -> String {
-        std::fs::read_to_string(self.scratch.path().join("document").join("place.toml")).unwrap()
+        std::fs::read_to_string(self.place_file()).unwrap()
     }
 
     /// A connection of another end attaches and says caught up with no first have, as no honest peer does.
@@ -400,7 +447,13 @@ impl Side {
 
     /// The author's place, as the document's folder keeps it.
     pub(crate) fn place(&self) -> AuthorPlace {
-        document_folder(self.scratch.path()).unwrap().place().unwrap()
+        let user = crate::signed_in::author_called(self.name);
+        document_folder(self.scratch.path()).unwrap().place_of(user).unwrap()
+    }
+
+    /// What the device knows of the document meeting others, as the document's folder keeps it.
+    pub(crate) fn met(&self) -> Met {
+        document_folder(self.scratch.path()).unwrap().met().unwrap()
     }
 
     fn keep_told(&mut self, events: Vec<(WindowId, WindowEvent)>) {
@@ -449,19 +502,23 @@ impl Side {
 
 /// The document host of the folder in `scratch`, opened at `now`, with a window attached: the window, and whether its
 /// welcome says connected and apart, as a `connected` event.
-fn open_host(scratch: &Scratch, now: u64) -> (DocumentHost<JsonLinesStore>, WindowId, WindowEvent) {
-    try_open_host(scratch, now).unwrap()
+fn open_host(name: &str, scratch: &Scratch, now: u64) -> (DocumentHost<JsonLinesStore>, WindowId, WindowEvent) {
+    try_open_host(name, scratch, now).unwrap()
 }
 
 /// As [`open_host`], or why the document did not open.
-fn try_open_host(scratch: &Scratch, now: u64) -> Result<(DocumentHost<JsonLinesStore>, WindowId, WindowEvent), Error> {
+fn try_open_host(
+    name: &str,
+    scratch: &Scratch,
+    now: u64,
+) -> Result<(DocumentHost<JsonLinesStore>, WindowId, WindowEvent), Error> {
     let now = HostNow { wall_seconds: now };
     let folder = document_folder(scratch.path()).unwrap();
     let settings = settings(scratch);
-    let (mut host, _recovered) = DocumentHost::open(folder, &settings, now, |folder| {
+    let (mut host, _recovered) = crate::signed_in::open_host(name, folder, &settings, now, |folder| {
         Ok(open(folder.file(), folder.session()))
     })?;
-    let (attached, _) = host.attach(now);
+    let (attached, _) = host.attach(now).unwrap();
     let welcomed = WindowEvent::Connected {
         connected: attached.welcome.connected,
         apart: attached.welcome.apart,
@@ -527,13 +584,13 @@ fn open(file: std::path::PathBuf, session: std::path::PathBuf) -> JsonLinesStore
         .unwrap()
 }
 
-/// Writes the scenarios' settings: `author`'s name, 3 words of radius, idle 2 s, longest 10 s.
-fn write_settings(scratch: &Scratch, author: &str) {
+/// Writes the scenarios' settings: 3 words of radius, idle 2 s, longest 10 s.
+fn write_settings(scratch: &Scratch) {
     let data = scratch.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(
         data.join("settings.toml"),
-        format!("format = 1\nauthor_name = \"{author}\"\n[locks]\nidle = 2\nlongest = 10\nradius = 3\n"),
+        "format = 1\n[locks]\nidle = 2\nlongest = 10\nradius = 3\n",
     )
     .unwrap();
 }

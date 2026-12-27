@@ -9,7 +9,9 @@
 
 mod common;
 mod new_document;
+mod signed_in;
 
+use claudia_crypto::PasswordCost;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use claudia_composes::{Paragraph, TextChunk};
@@ -30,7 +32,9 @@ const CREATED: u64 = 1_234_567;
 
 /// The documents of the test's data folder, created at `CREATED`.
 fn documents(scratch: &Scratch) -> Documents {
-    Documents::new(DataFolder::lock(scratch.path()).unwrap()).with_clock(|| CREATED)
+    Documents::new(DataFolder::lock(scratch.path()).unwrap())
+        .with_password_cost(PasswordCost::cheap())
+        .with_clock(|| CREATED)
 }
 
 /// The paragraphs of a new document: its first paragraph break, named by the creating step, and nothing after it.
@@ -45,7 +49,7 @@ fn text_of_a_new_document(window: &claudia_server::host::AttachedWindow) -> Show
 async fn a_document_created_is_named_by_its_creating_step_and_holds_its_first_paragraph_break() {
     let scratch = Scratch::new("create");
     let documents = documents(&scratch);
-    let window = documents.create(new_document("", "")).await.unwrap();
+    let window = documents.create(new_document("Ana", "")).await.unwrap();
     let id = window.document();
     assert_eq!(id.creating_step().counter, 1);
     assert_eq!(window.welcome().text, text_of_a_new_document(&window));
@@ -81,7 +85,7 @@ fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> Opening
 async fn a_document_created_on_a_clock_set_off_is_created_that_much_later() {
     let scratch = Scratch::new("create-set-off");
     let documents = documents(&scratch).with_wall_clock(WallClock::set_off(-90));
-    let id = documents.create(new_document("", "")).await.unwrap().document();
+    let id = documents.create(new_document("Ana", "")).await.unwrap().document();
     documents.stop().await;
     drop(documents);
     let store = store_of(&scratch, id);
@@ -92,7 +96,7 @@ async fn a_document_created_on_a_clock_set_off_is_created_that_much_later() {
 /// Creates a document in a program of its own, which then stops, and returns its id.
 async fn created_and_stopped(scratch: &Scratch) -> DocumentId {
     let documents = documents(scratch);
-    let id = documents.create(new_document("", "")).await.unwrap().document();
+    let id = documents.create(new_document("Ana", "")).await.unwrap().document();
     documents.stop().await;
     id
 }
@@ -106,7 +110,7 @@ async fn must_not_break_a_document_created_opens_again_after_a_restart_with_its_
     let peer = typed_while_stopped(&scratch, id, "hello");
     let documents = documents(&scratch);
     documents.open_all().unwrap();
-    let window = documents.attach_window(id).await.unwrap();
+    let window = signed_in::window(&documents, id).await.unwrap();
     assert_eq!(window.document(), id);
     let hello = TextChunk {
         first: Dot {
@@ -129,14 +133,13 @@ async fn must_not_break_a_document_created_opens_again_after_a_restart_with_its_
 async fn a_window_on_a_document_already_open_is_told_its_text_and_every_window_on_it() {
     let scratch = Scratch::new("create-second-window");
     let documents = documents(&scratch);
-    let first = documents.create(new_document("", "")).await.unwrap();
+    let first = documents.create(new_document("Ana", "")).await.unwrap();
     let id = first.document();
-    let second = documents.attach_window(id).await.unwrap();
+    let second = signed_in::window(&documents, id).await.unwrap();
     assert_eq!(second.document(), id);
     assert_eq!(second.welcome().text, text_of_a_new_document(&second));
-    let folder = documents.data().open_document(id).unwrap();
     let present = PresentAuthor {
-        author: folder.author(),
+        author: first.welcome().present[0].author,
         // The document host that created the document serves it: the creating opening.
         opening: id.creating_step().opening,
         windows: vec![first.id()],
@@ -165,7 +168,7 @@ async fn a_window_is_told_the_locks_on_the_text() {
         .id;
     drop(replica);
     let documents = documents(&scratch);
-    let window = documents.attach_window(id).await.unwrap();
+    let window = signed_in::window(&documents, id).await.unwrap();
     let lock = TextLock {
         claim,
         author: AuthorId(0xc1a1),
@@ -189,7 +192,7 @@ async fn a_document_whose_file_holds_another_document_is_refused() {
     std::fs::rename(scratch.path().join("first"), working.join("Untitled.claudia")).unwrap();
     let documents = documents(&scratch);
     std::fs::rename(&other, working.join("Untitled.claudia")).unwrap();
-    let refused = documents.attach_window(id).await.unwrap_err();
+    let refused = signed_in::window(&documents, id).await.unwrap_err();
     assert!(refused.to_string().contains("holds another document"), "{refused}");
     // Refused before anything was written in its name: its opening is off the list again.
     assert_eq!(documents.data().open_document(id).unwrap().not_closed_cleanly(), []);
@@ -201,7 +204,7 @@ async fn a_document_that_cannot_be_created_leaves_no_folder() {
     let scratch = Scratch::new("create-fails");
     let data = DataFolder::lock(scratch.path()).unwrap();
     let documents = Documents::<MemoryStore>::with_stores(data, |_| Err(Error::StoreFailed));
-    assert!(documents.create(new_document("", "")).await.is_err());
+    assert!(documents.create(new_document("Ana", "")).await.is_err());
     let made: Vec<_> = std::fs::read_dir(scratch.path().join("documents")).unwrap().collect();
     assert!(made.is_empty(), "{made:?}");
     assert!(!scratch.path().join("Claudia").join("Untitled.claudia").exists());
@@ -214,7 +217,7 @@ async fn no_document_is_created_once_the_program_stops() {
     let documents = documents(&scratch);
     documents.stop().await;
     assert!(matches!(
-        documents.create(new_document("", "")).await,
+        documents.create(new_document("Ana", "")).await,
         Err(Error::Stopping)
     ));
     assert!(!scratch.path().join("documents").exists());
@@ -238,8 +241,8 @@ async fn a_new_document_never_takes_the_id_of_one_open() {
     }
     let scratch = Scratch::new("create-drawn-twice");
     let documents = documents(&scratch).with_draws(draws);
-    let first = documents.create(new_document("", "")).await.unwrap();
-    let second = documents.create(new_document("", "")).await.unwrap();
+    let first = documents.create(new_document("Ana", "")).await.unwrap();
+    let second = documents.create(new_document("Ana", "")).await.unwrap();
     assert_eq!(first.document().creating_step().opening, OpeningId::from_random(0x51));
     assert_eq!(second.document().creating_step().opening, OpeningId::from_random(0x52));
     documents.stop().await;
@@ -251,12 +254,18 @@ async fn a_new_document_never_takes_the_id_of_one_open() {
 async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
     let scratch = Scratch::new("create-overtaken");
     let documents = documents(&scratch);
-    let (created, ()) = tokio::join!(documents.create(new_document("", "")), documents.stop());
+    let mut opened = documents.opened();
+    let stop = async {
+        // Its document host has started.
+        opened.recv().await.unwrap();
+        documents.stop().await;
+    };
+    let (created, ()) = tokio::join!(documents.create(new_document("Ana", "")), stop);
     assert!(matches!(created, Err(Error::Stopping)), "{created:?}");
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
     drop(documents);
     let documents = self::documents(&scratch);
-    let window = documents.attach_window(id).await.unwrap();
+    let window = signed_in::window(&documents, id).await.unwrap();
     assert_eq!(window.welcome().text, text_of_a_new_document(&window));
     documents.stop().await;
 }
@@ -270,9 +279,9 @@ async fn the_documents_opened_are_each_told_once_those_created_while_the_program
     let documents = documents(&scratch);
     documents.open_all().unwrap();
     let mut opened = documents.opened();
-    let created = documents.create(new_document("", "")).await.unwrap().document();
-    documents.attach_window(existing).await.unwrap();
-    documents.attach_window(created).await.unwrap();
+    let created = documents.create(new_document("Ana", "")).await.unwrap().document();
+    signed_in::window(&documents, existing).await.unwrap();
+    signed_in::window(&documents, created).await.unwrap();
     let mut later = documents.opened();
     documents.stop().await;
     drop(documents);

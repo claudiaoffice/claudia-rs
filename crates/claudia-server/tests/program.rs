@@ -4,11 +4,11 @@ mod common;
 mod empty_document;
 #[path = "devices/scripted.rs"]
 mod scripted;
+mod signed_in;
 
 use clap::Parser;
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::connection::wire::ConnectionEnd;
-use claudia_server::host::PeopleHave;
 use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
 use common::Scratch;
 use scripted::Scripted;
@@ -54,7 +54,7 @@ async fn the_program_opens_its_documents_in_its_working_folder() {
     let scratch = Scratch::new("program-documents");
     empty_document::make(scratch.path(), LETTER);
     let program = start(&scratch, &[]);
-    let window = program.documents().attach_window(LETTER).await;
+    let window = signed_in::window(program.documents(), LETTER).await;
     assert!(window.is_ok());
 }
 
@@ -66,8 +66,8 @@ async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_a
     let program = start(&scratch, &[]);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     program.serve(listener, std::future::ready(())).await.unwrap();
-    // Opened: its folder got its author and an opening; closed cleanly: no opening is left on its list.
-    assert!(letter.join("author.toml").exists());
+    // Opened: its folder got its replica id and an opening; closed cleanly: no opening is left on its list.
+    assert!(letter.join("replica.toml").exists());
     assert!(letter.join("openings.toml").exists());
     let data = DataFolder::lock(scratch.path()).unwrap();
     assert_eq!(data.open_document(LETTER).unwrap().not_closed_cleanly(), []);
@@ -119,7 +119,8 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     }));
     let mut other = Scripted::dial(address, LETTER).await;
     assert!(other.hears_hello_for(LETTER).await);
-    assert_eq!(other.people_have().await, PeopleHave::default());
+    let people = other.people_have().await;
+    assert_eq!((people.records.len(), people.key_slots.len()), (2, 8));
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
