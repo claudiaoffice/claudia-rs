@@ -74,3 +74,8 @@ variants of `LossKind`; a cell and a slide are variants of `LossSpot`; `FileForm
 - The room beside the text (`BESIDE_THE_TEXT`) moves below the engines when a second engine makes creating steps. A workbook over
   4 MiB needs an import of several steps, which D3240 leaves open.
 - Lines and tabs inside a paragraph have not been tried in the composes window.
+
+## Mutants
+
+`cargo mutants --in-diff` on the slice's code: 125 mutants, 102 caught, 22 unviable, none missed. One runs into the time limit,
+which counts as caught: `>` turned into `<` in `keep_first` loops for ever.
