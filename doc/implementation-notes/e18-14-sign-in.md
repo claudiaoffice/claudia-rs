@@ -53,6 +53,7 @@ carries nothing alone.
 - The Share window shows on a device who is in the document and the notice; no form to invite, as it would do nothing before #1214.
 - A document an older version made isn't listed. Who types its name is told why it doesn't open.
 - Reloading a window leads to the front page, as before, where the password is typed again (#1227).
+- Somebody who wrote apart on two devices of their own is told that they "also wrote", under their own name (D3207, for the owner).
 - Until somebody signs in, the front page shows a document's changes as they come, but nobody is told of typing left by a crash.
 
 ## Mutants that survive
