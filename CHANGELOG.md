@@ -7,6 +7,15 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Sharing a document (E18.14)
 
+- A document opens only for its users, by name and password (D3205, D3206, #1215). Who creates it is its owner. The password needs at
+  least 8 characters, with a capital letter, a small letter and a digit. One user can be signed in to a document on a device until
+  claudia is started again. Documents without people records don't open.
+- Protocol 4: `hello` checks `user` and `password`, and is refused with `unauthorized`, `signed_in_as_another` (with `signed_in`, who),
+  `weak_password` or `made_by_older_version`, closing with 4401. The welcome's `user` and `role` come from the document's people. The device
+  answers `roster`. The history names users who are away.
+- HTTP: `GET /api/docs` names the files an older version made in `made_by_older_version`.
+- The files a device keeps beside a document (D3206): `author.toml` is gone; `openings.toml` has another form; `met.toml` is new; the
+  place and the unfinished typing are kept for each user. `author_name` in `settings.toml` and `--author-name` have no effect any more.
 - Document file, format 3 (D3203): three new kinds of line, `people`, `key-slot` and `drop-key-slots`. A file of format 2 is
   refused, with an error saying that an older version of claudia made it, and left as it is; the working folder passes it over.
   The saved session's file has the same format number. Nothing is converted.

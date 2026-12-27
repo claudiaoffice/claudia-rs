@@ -20,6 +20,10 @@ dot of its first change; each character it inserts takes a dot of its own (D3024
 One time a replica is opened, until it is closed or the program stops, a crash included. Undo reaches back to the
 start of the opening (D3074).
 
+**Locked**, **unlocked**
+How a document host stands before and after a user signs in: locked, it stores and passes on, and makes nothing (D3188, D3206).
+_not_: lock (glossary), which holds words while somebody types.
+
 **Opening id**
 The random number that names one opening of a replica, drawn anew every time it is opened and never used again; part
 of every dot (D3074).
@@ -332,6 +336,12 @@ document's users can read them (glossary: sealed).
 **People record bytes**, **key slot bytes**
 A people record or a key slot as the store keeps it and peers exchange it (`SealedPeopleRecord`, `SealedKeySlot`): its bytes
 and their hash. The store and the kernel read neither (D3203).
+
+**Founder**
+Who made a document: the owner its first people record names (`Founder`, `People::founder`, D3205).
+
+**Slot holder**
+Who a key slot that opened says somebody is: their id, and the document's first people record (`SlotHolder`, D3206).
 
 **Dropped key slot**
 A key slot the store forgot for good, as a people record deleted it: its hash stays, so that no device brings it back (D3203).
@@ -692,6 +702,9 @@ What makes one name and password give other keys in every document; worked out f
 
 **Signing key pair**, **receiving key pair**
 A user's two key pairs in a document: one to sign with, one to receive keys with (`SigningKeyPair`, `ReceivingKeyPair`, D3194).
+
+**Recogniser**
+What knows a name and a password again that opened a slot in this run of the program, without Argon2id (`Recogniser`, D3206).
 
 **Compared name**
 A name as two are compared: without space around it, case, or how it was typed (`compared_name`, D3192).
