@@ -93,7 +93,7 @@ function readPage() {
 const LAYERS = {
   modal: 'Window', bar: 'Title bar', field: 'Field', input: 'Input', sel: 'Select', box: 'Note', code: 'One-time code', opt: 'Place to send to', srv: 'Place', dash: 'Dashed button',
   doc: 'Document row', page: 'Front page', card: 'Card', side: 'Places', main: 'Documents', form: 'Open form', list: 'Document list', tools: 'Search and open', win: 'Document window', top: 'Top bar',
-  paper: 'Page', toast: 'Notice', radio: 'Radio', d: 'Dot', st: 'State', buttons: 'Buttons', sec: 'Section', roster: 'People', act: 'Edit',
+  paper: 'Page', toast: 'Notice', radio: 'Radio', d: 'Dot', st: 'State', buttons: 'Buttons', loss: 'Loss', entry: 'Import in the history', file: 'File', sec: 'Section', roster: 'People', act: 'Edit',
 }
 
 const SURFACES = ['surface', 'mist', 'paper', 'app-soft', 'ink', 'teal', 'rose', 'iris', 'faint']
