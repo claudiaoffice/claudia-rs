@@ -31,11 +31,6 @@ impl WorkingFolder {
         self.files().undecided.iter().copied().collect()
     }
 
-    /// Whether the document `id` has several files, none of them in use.
-    pub(crate) fn is_undecided(&self, id: DocumentId) -> bool {
-        self.files().undecided.contains(&id)
-    }
-
     /// The files of the document `id` that count, by name.
     pub(crate) fn files_of(&self, id: DocumentId) -> Vec<FileOfDocument> {
         self.files_that(id, true)
