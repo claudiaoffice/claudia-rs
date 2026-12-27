@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 
 use claudia_server::connection::wire::DeviceId;
@@ -254,11 +254,11 @@ fn claudia_started_with_few_open_files_asks_for_more() {
             .spawn()
             .unwrap(),
     );
-    let mut says = Vec::new();
     let lines = log_lines(&mut running);
-    while !says.iter().any(|line: &String| line.contains("web build")) {
-        says.push(lines.recv_timeout(std::time::Duration::from_secs(10)).unwrap());
-    }
+    let devices = said(&lines, "listening for devices").unwrap();
+    let mut device = std::net::TcpStream::connect(devices.rsplit("address=").next().unwrap().trim()).unwrap();
+    // Once it answers, it has said how many connections it takes.
+    device.read_exact(&mut [0; 4]).unwrap();
     #[cfg(target_os = "linux")]
     {
         let limits = std::fs::read_to_string(format!("/proc/{}/limits", running.0.id())).unwrap();
@@ -266,6 +266,7 @@ fn claudia_started_with_few_open_files_asks_for_more() {
         let soft: u64 = files.split_whitespace().nth(3).unwrap().parse().unwrap();
         assert!(soft > 256, "{files}");
     }
+    let says: Vec<_> = lines.try_iter().collect();
     assert!(!says.iter().any(|line| line.contains("few open files")), "{says:?}");
 }
 
@@ -274,7 +275,6 @@ fn claudia_started_with_few_open_files_asks_for_more() {
 #[cfg(unix)]
 #[test]
 fn must_not_break_claudia_takes_connections_again_after_it_had_no_open_file_left() {
-    use std::io::Read;
     use std::net::TcpStream;
     use std::time::Duration;
     let scratch = Scratch::new("claudia-no-files");
