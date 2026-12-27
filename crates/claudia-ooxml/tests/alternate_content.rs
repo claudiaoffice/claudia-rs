@@ -244,6 +244,10 @@ fn white_space_in_it_only_lays_out_the_file() {
     );
     let run: Run = read(&xml, (&W, "r"));
     assert_eq!(words(&run.items), ["1"]);
+    let RunItem::Alternate(content) = &run.items[0] else {
+        panic!("alternate content")
+    };
+    assert_eq!(content.unread, []);
 }
 
 #[test]

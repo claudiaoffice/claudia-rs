@@ -169,9 +169,11 @@ impl<'a> XmlWriter<'a> {
             }
         }
         if let Some(open) = self.open.last_mut() {
-            // Characters come before the child that has as many before it.
-            let place = |unread: &Unread| (unread.elements_before, unread.kind == UnreadKind::Element);
-            open.put_back.make_contiguous().sort_by_key(place);
+            // Characters with as many children before them as an element are written before it, wherever they are here: what
+            // is still to be put back goes before every child that is started.
+            open.put_back
+                .make_contiguous()
+                .sort_by_key(|unread| unread.elements_before);
         }
         Ok(())
     }

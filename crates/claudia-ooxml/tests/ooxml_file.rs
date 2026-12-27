@@ -391,6 +391,8 @@ fn a_written_file_is_read_back() {
         Some("application/vnd.openxmlformats-package.relationships+xml")
     );
     assert_eq!(file.follow(main, NOTES), ["word/notes.xml", "other/a.xml"]);
+    let second = file.follow_id(main, "rId2").unwrap();
+    assert_eq!(second.target.part(), Some("other/a.xml"), "by the id it was given");
     let content = |name: &str| {
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut file.part(name).unwrap(), &mut bytes).unwrap();

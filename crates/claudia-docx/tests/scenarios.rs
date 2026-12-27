@@ -8,7 +8,7 @@
 
 mod reading;
 
-use claudia_docx::{OpenError, WordFile};
+use claudia_docx::{OpenError, WordFile, WordPart};
 use claudia_office_package::{Error, Limit, ReadLimits, Unread, UnreadKind};
 use reading::{Read, folder};
 
@@ -252,6 +252,42 @@ fn must_not_break_macros_and_pictures_elsewhere_are_named() {
     );
     let address = "https://example.invalid/picture.png";
     assert!(picture.unread.iter().any(|unread| unread.raw == address));
+}
+
+#[test]
+fn a_drawing_and_its_picture_are_answered_for_as_one() {
+    let picture = read("picture-from-the-internet");
+    let drawn = picture.unread.iter().find(|unread| unread.name.local == "pic").unwrap();
+    let bytes = office_file("picture-from-the-internet");
+    let file = WordFile::open(&bytes, ReadLimits::default()).unwrap();
+    assert_eq!(file.follow_all_in(drawn).unwrap().len(), 1);
+    assert!(!file.unread().iter().any(|unread| unread.raw.contains("example")));
+}
+
+#[test]
+fn every_part_has_the_name_by_which_its_links_are_found() {
+    let bytes = office_file("comment-header-footer");
+    let file = WordFile::open(&bytes, ReadLimits::default()).unwrap();
+    let names: Vec<_> = file
+        .parts()
+        .iter()
+        .map(|part| match part {
+            WordPart::Body(part) => part.name(),
+            WordPart::Footnotes(part) | WordPart::Endnotes(part) => part.name(),
+            WordPart::Comments(part) => part.name(),
+            WordPart::Header(part) | WordPart::Footer(part) => part.name(),
+            WordPart::Macros => "macros",
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "word/document.xml",
+            "word/comments.xml",
+            "word/header1.xml",
+            "word/footer1.xml"
+        ]
+    );
 }
 
 #[test]

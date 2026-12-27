@@ -471,6 +471,23 @@ fn a_new_file_is_no_larger_than_it_has_to_be() {
 }
 
 #[test]
+fn special_characters_are_written_as_word_has_them() {
+    let paragraph = Paragraph::of_words("\t\n\u{2011}\u{AD}");
+    let [ParagraphItem::Run(run)] = paragraph.items.as_slice() else {
+        panic!("one run")
+    };
+    assert!(matches!(
+        run.items.as_slice(),
+        [
+            RunItem::Tab(_),
+            RunItem::Break(_),
+            RunItem::NoBreakHyphen(_),
+            RunItem::SoftHyphen(_)
+        ]
+    ));
+}
+
+#[test]
 fn a_character_that_no_file_can_hold_is_an_error() {
     let written = write_word_file(Cursor::new(Vec::new()), paragraphs(&["a\u{7}"]));
     assert!(matches!(written, Err(Error::CannotWrite(_))));
