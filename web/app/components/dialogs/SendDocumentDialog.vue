@@ -3,7 +3,7 @@
 // The offer outlives this window: the device goes on with it, and a notice says how it ended once this is closed.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from '~/lib/i18n'
-import { nameOf, useThisDevice, type SendRefusal, type SendTo } from '~/lib/this-device'
+import { isIpv6, nameOf, useThisDevice, type SendRefusal, type SendTo } from '~/lib/this-device'
 import Modal from '~/components/ui/Modal.vue'
 
 const props = defineProps<{
@@ -48,6 +48,13 @@ const kind = computed(() => {
 /** Why nothing was offered, or nobody answered: the sentence, and what to do about it. */
 const problem = computed(() => {
   const where = shown.value?.to_address ?? address.value
+  const notFound = refusal.value === 'no_address' || state.value === 'not_reached'
+  if (notFound && isIpv6(where)) {
+    return {
+      title: t('No claudia can be reached at {address}.', { address: where }),
+      more: t('This is an IPv6 address, and claudia uses IPv4 addresses, which look like 192.168.1.23. The other person finds theirs on the front page of their claudia, under This place.'),
+    }
+  }
   if (refusal.value === 'no_address') return { title: t('That is no address of a device.'), more: t('An address looks like 192.168.1.23.') }
   if (refusal.value) return { title: t('The document could not be sent.'), more: t('Close this window and try again.') }
   if (state.value === 'own_device') return { title: t('That is the address of this device.'), more: t('Ask the other person for the address on their front page.') }

@@ -7,7 +7,7 @@ import SendDocumentDialog from '~/components/dialogs/SendDocumentDialog.vue'
 import ThisPlace from '~/components/start/ThisPlace.vue'
 import OfferNotices from '~/components/ui/OfferNotices.vue'
 import TransText from '~/components/ui/TransText.vue'
-import { fileWords, receivedToTell, sentToTell, sizeWords, useDeviceAt, type DeviceTold, type ReceivedOffer, type SentOffer } from '~/lib/this-device'
+import { fileWords, isIpv6, receivedToTell, sentToTell, sizeWords, useDeviceAt, type DeviceTold, type ReceivedOffer, type SentOffer } from '~/lib/this-device'
 
 const thesis = { name: 'Thesis', app: 'composes', size: 240_000 } as const
 const asked: ReceivedOffer = { offer: '7f3a', from: 'Ana’s laptop', from_address: '192.168.1.10', from_a_place: false, file: thesis, state: 'asked', document: null }
@@ -65,6 +65,9 @@ describe('following the device', () => {
     expect(device.told.value).toBeNull()
     waits[0]!()
     expect(sockets).toHaveLength(2)
+    // All of it anew: what was asked before is over.
+    sockets[1]!.onmessage!({ data: JSON.stringify(told({ received: [] })) } as MessageEvent)
+    expect(device.told.value?.received).toEqual([])
   })
 
   it('sends a document, and says why it was not', async () => {
@@ -90,6 +93,11 @@ describe('what is told', () => {
     const kinds = (['composes', 'computes', 'creates', null] as const).map((app) => fileWords({ ...asked, file: { ...thesis, app } }))
     expect(kinds.map((words) => words.split(' · ')[0])).toEqual(['Text', 'Table', 'Slides', 'Document'])
     expect(kinds[0]).toBe('Text · 240 KB · from 192.168.1.10')
+  })
+
+  it('tells an IPv6 address from the others', () => {
+    for (const address of ['fe80::1', '::1', '[2001:db8::1]:9000', 'fe80::1%eth0']) expect(isIpv6(address), address).toBe(true)
+    for (const address of ['192.168.1.23', '192.168.1.23:9000', 'bens-laptop', '']) expect(isIpv6(address), address).toBe(false)
   })
 
   it('leaves out what is on its way, and what a dialog shows', () => {

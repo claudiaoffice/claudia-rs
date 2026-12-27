@@ -55,7 +55,7 @@ and waits up to ten seconds only while that document is being fetched.
 listener's default address, and dialling addresses from the command line), D3085 (the settings file gets `listen`), D3190 and
 D3191 (a window's hello no longer fetches a document). *IPv4 only:* an IPv6 address is often reachable from the whole
 internet, and until E18.9 no device proves who it is. An IPv6 address can still be typed, for a claudia started with
-`--listen [::]:8766`. *Ben's side makes the place last,* as anybody could name a document, but only an offer he accepted counts.
+`--listen [::]:8766`; when nobody answers there, Send Document… says that claudia uses IPv4 addresses. *Ben's side makes the place last,* as anybody could name a document, but only an offer he accepted counts.
 *Rejected:* offers kept with their connection, which lose an answer when the connection that brought it is the one of two that
 closes; a stored address that follows whoever says a place's id, which one message could turn to another computer. Second opinion:
 Fable, whose points on lost answers, one-sided places and ends that disagree are folded in. A test plays 400 random orders of

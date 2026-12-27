@@ -133,6 +133,10 @@ export function useThisDevice(): Device {
   return own
 }
 
+/** Whether `address`, as typed, is an IPv6 address, or meant as one: no other address has two colons. claudia is reached at IPv4
+ *  addresses unless somebody set it otherwise (D3212). */
+export const isIpv6 = (address: string): boolean => address.split(':').length > 2
+
 /** What a document is called in a sentence. */
 export const nameOf = (file: OfferedFile): string => file.name || t('Untitled')
 

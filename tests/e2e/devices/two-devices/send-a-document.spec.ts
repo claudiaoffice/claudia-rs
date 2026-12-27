@@ -107,8 +107,14 @@ test('Nobody is there', async ({ devices, openWindow }) => {
   expect(await ben.stop()).toBe(0)
   const dialog = await anaSends(anas, address)
   await expect(dialog.getByTestId('send-problem')).toContainText(`No claudia can be reached at ${address}.`)
+  // An IPv6 address, of this computer, where nothing listens.
+  await dialog.getByLabel('Address').fill('[::1]:1')
+  await dialog.getByRole('button', { name: 'Try again' }).click()
+  await expect(dialog.getByTestId('send-problem')).toContainText('No claudia can be reached at [::1]:1.')
+  await expect(dialog.getByTestId('send-problem')).toContainText('This is an IPv6 address, and claudia uses IPv4 addresses')
   // Once he is back, she tries again from the same window.
   await ben.start()
+  await dialog.getByLabel('Address').fill(address)
   await dialog.getByRole('button', { name: 'Try again' }).click()
   await expect(dialog.getByTestId('send-waits')).toHaveText('Waiting for Ben’s laptop to accept…')
 })
