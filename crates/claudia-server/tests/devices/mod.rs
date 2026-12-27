@@ -18,14 +18,17 @@ use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_core::storage::{KeptPeople, SealedStep, Store};
-use claudia_crypto::DeviceKey;
+use claudia_server::Error;
+use claudia_server::connection::wire::OfferedApp;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{
     AttachedWindow, MainFingerprint, PeopleBytes, ShownTextOperation, WindowCharId, WindowEvent,
 };
+use claudia_server::places::{DeviceAddress, OfferedFile, Places, SendTo};
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::common::Scratch;
@@ -33,6 +36,7 @@ use crate::common::Scratch;
 #[path = "../new_document/mod.rs"]
 mod new_document;
 pub(crate) mod scripted;
+pub(crate) mod scripted_place;
 
 /// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
 pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
@@ -40,12 +44,10 @@ pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
     counter: 1,
 });
 
-/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
-const AGREE_WITHIN: Duration = Duration::from_secs(20);
-
-/// How long a window waits here until it is attached: for all steps of a first replica, each synced to the disk on its
-/// own, so longer than [`AGREE_WITHIN`], for a slow disk.
-const ATTACHED_WITHIN: Duration = Duration::from_secs(60);
+/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs. Longer than the
+/// few hundred steps of a catch-up or a first replica take on a slow disk: each is flushed on its own, and a device that
+/// stores them says nothing meanwhile.
+const AGREE_WITHIN: Duration = Duration::from_secs(60);
 
 /// The creating step of the document, made by an author no device has: the first paragraph break of its text (D3111),
 /// so that the steps typed at its head show in a window, in the first paragraph (D3073).
@@ -125,7 +127,10 @@ impl Author {
 pub(crate) struct Device {
     scratch: Scratch,
     documents: Arc<Documents>,
+    places: Arc<Places>,
     connections: Option<Connections>,
+    /// Its person, who accepts every document offered.
+    _accepting: JoinSet<()>,
 }
 
 impl Device {
@@ -174,15 +179,14 @@ impl Device {
     /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener` and dialling
     /// `dials`.
     fn open(scratch: Scratch, listener: TcpListener, dials: &[SocketAddr]) -> Self {
-        // A window's hello for a document not here starts a first replica of it, as in a program that dials others
-        // (Taiga #1062).
-        let data = DataFolder::lock(scratch.path()).unwrap();
-        let documents = Documents::new(data).with_first_replicas(ATTACHED_WITHIN);
-        let documents = Arc::new(documents);
+        let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
+        let places = Arc::new(Places::open(scratch.path()).unwrap());
         documents.open_all().unwrap();
         let mut device = Self {
+            _accepting: scripted::accepting_everything(&places),
             scratch,
             documents,
+            places,
             connections: None,
         };
         device.connect_on(listener, dials);
@@ -204,27 +208,65 @@ impl Device {
         Self::open(data, listener, dials)
     }
 
+    /// As [`start_again`](Self::start_again), listening on `listener`, as at the address its places know, and dialling them
+    /// only.
+    pub(crate) fn start_again_on(data: Scratch, listener: TcpListener) -> Self {
+        Self::open(data, listener, &[])
+    }
+
     /// Connects the device again: listening on a free port of 127.0.0.1 and dialling `dials`.
     pub(crate) async fn connect(&mut self, dials: &[SocketAddr]) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         self.connect_on(listener, dials);
     }
 
-    /// Connects the device: the one way tests connect devices of the program (E18.14), by the addresses it dials until
-    /// claudia has places. A device played by a test goes through [`scripted`].
+    /// Connects the device: the one way tests connect devices of the program (E18.14), as people do it. It sends its
+    /// document to each device at `dials`, whose person accepts, so that both are places of each other from then on.
     fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
-        let device_id = DeviceKey::draw().unwrap().id();
-        let dials: Vec<String> = dials.iter().map(ToString::to_string).collect();
-        self.connections = Some(
-            Connections::start(
-                Arc::clone(&self.documents),
-                listener,
-                ListenerCaps::default(),
-                device_id,
-                &dials,
-            )
-            .unwrap(),
-        );
+        let (documents, places) = (Arc::clone(&self.documents), Arc::clone(&self.places));
+        let connections = Connections::start(documents, places, Some(listener), ListenerCaps::default());
+        self.connections = Some(connections.unwrap());
+        for address in dials {
+            let address = DeviceAddress::typed(&address.to_string()).unwrap();
+            self.offer(DOCUMENT, &SendTo::Address(address));
+        }
+    }
+
+    fn offer(&self, document: DocumentId, to: &SendTo) {
+        let file = OfferedFile {
+            name: String::new(),
+            app: OfferedApp::Composes,
+            size: 0,
+        };
+        assert!(self.places.send(document, &file, to).unwrap().is_some());
+    }
+
+    /// Sends the document `id` to `other`, a place of this device or about to become one, whose person accepts: completes
+    /// once `other` fetches it.
+    pub(crate) async fn sends(&self, id: DocumentId, other: &Self) {
+        let to = other.places.this_device().id;
+        let mut shown = self.places.shown();
+        let known = shown.wait_for(|_| self.places.is_place(to));
+        timeout(AGREE_WITHIN, known).await.unwrap().unwrap();
+        self.offer(id, &SendTo::Place(to));
+        let fetched = async {
+            while !other.documents.here().contains(&id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(AGREE_WITHIN, fetched).await.unwrap();
+    }
+
+    /// Sends the document `id` to `other`, a place of this device or about to become one, which can't keep it, and says so.
+    pub(crate) async fn sends_in_vain(&self, id: DocumentId, other: &Self) {
+        let to = other.places.this_device().id;
+        let mut shown = self.places.shown();
+        let known = shown.wait_for(|_| self.places.is_place(to));
+        timeout(AGREE_WITHIN, known).await.unwrap().unwrap();
+        self.offer(id, &SendTo::Place(to));
+        let mut shown = other.places.shown();
+        let failed = shown.wait_for(|shown| shown.received.iter().any(|received| received.state == "failed"));
+        timeout(AGREE_WITHIN, failed).await.unwrap().unwrap();
     }
 
     /// How many connections the device met and keeps, from now on (D3161).
@@ -244,7 +286,7 @@ impl Device {
 
     /// The address the other devices dial.
     pub(crate) fn address(&self) -> SocketAddr {
-        self.connections.as_ref().unwrap().address()
+        self.connections.as_ref().unwrap().address().unwrap()
     }
 
     /// Creates a new document on the device, as a window does (Taiga #1046), and returns its id and the path of its
@@ -261,21 +303,28 @@ impl Device {
         (id, file)
     }
 
-    /// A window attached to the document `id`: as for a document the device does not have, which comes as a first
-    /// replica, once a connection caught up (Taiga #1062).
+    /// A window attached to the document `id`: for one that is being fetched, once a connection caught up (Taiga #1062). It
+    /// comes again when a slow disk makes that take longer than a window waits.
     pub(crate) async fn window_on(&self, id: DocumentId) -> AttachedWindow {
-        self.documents.attach_window(id).await.unwrap()
-    }
-
-    /// Opens the document `id`, which the device does not have, as a first replica: it comes from the devices dialled
-    /// (Taiga #1062).
-    pub(crate) fn open_first_replica(&self, id: DocumentId) {
-        self.documents.open_first_replica(id).unwrap();
+        let attached = async {
+            loop {
+                match self.documents.attach_window(id).await {
+                    Err(Error::NoSuchDocument) if self.documents.here().contains(&id) => {}
+                    attached => return attached.unwrap(),
+                }
+            }
+        };
+        timeout(AGREE_WITHIN, attached).await.unwrap()
     }
 
     /// The device's documents.
     pub(crate) fn documents(&self) -> &Documents {
         &self.documents
+    }
+
+    /// Its places, and the offers.
+    pub(crate) fn places(&self) -> &Places {
+        &self.places
     }
 
     /// The device's data folder, which its programs lock.
@@ -322,10 +371,7 @@ impl Device {
     /// a slow disk takes longer than that for a few hundred.
     pub(crate) async fn has_in(&self, id: DocumentId, steps: &[SealedStep]) {
         let mut lacking: Vec<Dot> = steps.iter().map(|step| step.id).collect();
-        let attach = || async {
-            let attaching = self.documents.attach_window(id);
-            timeout(ATTACHED_WITHIN, attaching).await.unwrap().unwrap()
-        };
+        let attach = || async { self.window_on(id).await };
         let mut window = attach().await;
         lacking.retain(|&id| !window.version_vector().contains(id));
         let mut until = Instant::now() + AGREE_WITHIN;

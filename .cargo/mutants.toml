@@ -35,8 +35,8 @@ exclude_re = [
     # Goes away if mutants also run on Windows. See doc/implementation-notes/e18-2-one-file-store.md.
     "in platform::windows_(read_exact_at|write_all_at)",
     "replace platform::windows_(read_exact_at|write_all_at)",
-    # Base64 joins bits that never overlap: `|` and `^` give the same value there.
-    "replace \\| with \\^ in (encode|decode)",
+    # Base64 and hexadecimal join bits that never overlap: `|` and `^` give the same value there.
+    "replace \\| with \\^ in (encode|decode|of_hex)",
     # Cutting the file to the length it has already changes nothing: `>=` in place of `>` before the cut.
     "replace > with >= in JsonLinesStore::write",
     # The program's Ctrl-C handler on Windows is not compiled where mutants run (Linux), so no test can tell it apart;
@@ -102,6 +102,13 @@ exclude_re = [
     "PackagePart<'_>>::read -> io::Result<usize> with Ok\\(1\\)",
     "replace match guard !text.is_empty\\(\\) with true in XmlReader<'a>::next_child",
     "delete ! in XmlReader<'a>::next_child",
+    # The computer's addresses are those of the network the tests happen to run on, and its name is what its owner gave it.
+    # Which address counts (`first_reachable`) and what is shown for no name (`name_or_nameless`) are tested. See
+    # doc/implementation-notes/e18-14-sending.md.
+    "replace (way_out|first_of_its_own) -> Option<IpAddr> with None",
+    "replace computers_name -> String with",
+    # Rights that are not only the owner's are set to it either way: these only set again what is set already.
+    "replace & with (\\^|\\|) in close_to_others",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

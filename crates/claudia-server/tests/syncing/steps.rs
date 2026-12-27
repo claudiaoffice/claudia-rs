@@ -182,8 +182,10 @@ async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
         opening: claudia_core::replication::OpeningId::from_random(2),
         counter: 1,
     });
-    let mut stranger = Scripted::dial(a.address(), elsewhere).await;
-    assert_eq!(stranger.message().await, Message::Closing(ClosingReason::NotHere));
+    // A place, once its own document was accepted.
+    drop(Scripted::dial(a.address(), DOCUMENT).await);
+    let mut place = Scripted::dial_as_known(a.address(), elsewhere).await;
+    assert_eq!(place.message().await, Message::Closing(ClosingReason::NotHere));
 }
 
 /// Must not break: E18.9. The key risk of diallers for documents opened while the program runs: a document created on

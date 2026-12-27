@@ -11,6 +11,7 @@ use claudia_server::program::DocumentId;
 use tokio::net::TcpListener;
 
 use crate::devices::scripted::Scripted;
+use crate::devices::scripted_place::ScriptedPlace;
 use crate::devices::{Author, Device, creating_step};
 use crate::first_replica::accept_for;
 
@@ -91,6 +92,7 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
     assert_eq!(came, [people("Ana")]);
 
     let b = Device::start("b", &[], &[a.address()]).await;
+    a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     let file = std::fs::read_to_string(b.data().join("Claudia").join("Thesis.claudia")).unwrap();
     let kinds: Vec<&str> = file.lines().skip(1).filter_map(|line| line.split('"').nth(3)).collect();
@@ -101,8 +103,8 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
 #[tokio::test]
 async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_document_came() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let b = Device::start("b", &[], &[listener.local_addr().unwrap()]).await;
-    b.open_first_replica(ELSEWHERE);
+    let b = Device::start("b", &[], &[]).await;
+    let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
     let mut peer = accept_for(&listener, ELSEWHERE).await;
     assert_eq!(peer.people_have().await, PeopleHave::default());
     for byte in 0..4 {
@@ -128,8 +130,8 @@ async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_documen
 #[tokio::test]
 async fn a_first_replica_refuses_a_people_record_over_4_mebibytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let b = Device::start("b", &[], &[listener.local_addr().unwrap()]).await;
-    b.open_first_replica(ELSEWHERE);
+    let b = Device::start("b", &[], &[]).await;
+    let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
     let mut peer = accept_for(&listener, ELSEWHERE).await;
     let over = PeopleBytes {
         records: vec![b"Ana".to_vec(), vec![1; 4 * 1024 * 1024 + 1]],

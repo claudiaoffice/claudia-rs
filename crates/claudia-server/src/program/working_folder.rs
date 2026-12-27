@@ -34,9 +34,6 @@ const CUT_SHORT_SETTLED_AFTER: Duration = Duration::from_secs(10);
 /// from a look, and looks can follow each other closely (D3225).
 const GONE_AFTER: Duration = Duration::from_secs(1);
 
-/// How long a document counts as just gone, for windows that ask for it by themselves (D3225).
-const JUST_GONE: Duration = Duration::from_secs(5);
-
 /// The working folder, locked for this program until dropped.
 pub(crate) struct WorkingFolder {
     path: PathBuf,
@@ -58,8 +55,8 @@ struct Files {
     seen: BTreeMap<PathBuf, Seen>,
     /// The documents of which a file is there that does not count yet.
     coming: BTreeSet<DocumentId>,
-    /// The documents whose file went, and when; until one comes back.
-    gone: BTreeMap<DocumentId, Instant>,
+    /// The documents whose file went, until one comes back.
+    gone: BTreeSet<DocumentId>,
     /// The documents with several files, none of them in use: no document host opens one until the person has chosen
     /// (D3229).
     undecided: BTreeSet<DocumentId>,
@@ -142,9 +139,7 @@ pub(crate) enum FileInFolder {
     Changing(Option<FileNow>),
     /// There are several, none of them in use: the person has yet to choose one (D3229).
     Undecided,
-    /// It went a moment ago.
-    JustGone,
-    /// It went earlier in this run.
+    /// It went in this run.
     Gone,
     /// None was seen in this run: not the same as gone, as a first replica waits for a document that has no file yet.
     NotHere,
@@ -190,8 +185,6 @@ pub(crate) enum NotToOpen {
     Changing,
     /// The document had no file, and one that is still being written comes.
     Coming,
-    /// It went a moment ago.
-    JustGone,
     /// There is none.
     NotHere,
 }
@@ -218,10 +211,10 @@ impl Files {
         if self.coming.contains(&id) {
             return FileInFolder::Changing(None);
         }
-        match self.gone.get(&id) {
-            Some(gone) if gone.elapsed() < JUST_GONE => FileInFolder::JustGone,
-            Some(_) => FileInFolder::Gone,
-            None => FileInFolder::NotHere,
+        if self.gone.contains(&id) {
+            FileInFolder::Gone
+        } else {
+            FileInFolder::NotHere
         }
     }
 }
@@ -290,7 +283,6 @@ impl WorkingFolder {
             FileInFolder::Changing(_) if vouched.is_none() => return Err(NotToOpen::Coming),
             FileInFolder::Changing(_) => return Err(NotToOpen::Changing),
             FileInFolder::Undecided => return Err(NotToOpen::Several),
-            FileInFolder::JustGone => return Err(NotToOpen::JustGone),
             FileInFolder::Gone | FileInFolder::NotHere => return Err(NotToOpen::NotHere),
         };
         // Also while the whole working folder is away: opening it would fail, and be taken for a file that cannot be opened,
@@ -395,8 +387,8 @@ impl WorkingFolder {
         files
             .twice
             .retain(|id| found.get(id).is_some_and(|paths| paths.len() > 1));
-        files.gone.extend(gone.into_iter().map(|id| (id, Instant::now())));
-        files.gone.retain(|id, _| !here.contains_key(id));
+        files.gone.extend(gone);
+        files.gone.retain(|id| !here.contains_key(id));
         files.here = here;
         files.coming = coming;
         files.undecided = undecided;
@@ -715,8 +707,8 @@ mod tests {
             files.here.get_mut(&id).unwrap().path = folder.path().join("Away.claudia");
             files
         };
-        let gone = |ago, comes: bool| Files {
-            gone: BTreeMap::from([(id, Instant::now() - ago)]),
+        let gone = |comes: bool| Files {
+            gone: BTreeSet::from([id]),
             coming: comes.then_some(id).into_iter().collect(),
             ..Files::default()
         };
@@ -728,8 +720,6 @@ mod tests {
             undecided: BTreeSet::from([id]),
             ..Files::default()
         };
-        tokio::time::advance(JUST_GONE).await;
-        let just = JUST_GONE.checked_sub(Duration::from_millis(1)).unwrap();
         let no = |why| [Err(why), Err(why), Err(NotToOpen::NoOther)];
         let changing = Err(NotToOpen::Changing);
         let no_other = Err(NotToOpen::NoOther);
@@ -749,10 +739,9 @@ mod tests {
             ("out of sight", here(true, true, true), no(NotToOpen::Changing)),
             ("another, out of sight", here(false, true, true), [changing; 3]),
             ("coming", coming, no(NotToOpen::Coming)),
-            ("gone, another coming", gone(JUST_GONE, true), no(NotToOpen::Coming)),
+            ("gone, another coming", gone(true), no(NotToOpen::Coming)),
             ("undecided", undecided, no(NotToOpen::Several)),
-            ("just gone", gone(just, false), no(NotToOpen::JustGone)),
-            ("gone", gone(JUST_GONE, false), no(NotToOpen::NotHere)),
+            ("gone", gone(false), no(NotToOpen::NotHere)),
             ("not here", Files::default(), no(NotToOpen::NotHere)),
         ] {
             let known = files.here.get(&id).cloned();
@@ -808,9 +797,7 @@ mod tests {
         assert_eq!(known(true, true).of(id), FileInFolder::Changing(None), "out of sight");
         let mut files = Files::default();
         assert_eq!(files.of(id), FileInFolder::NotHere);
-        files.gone.insert(id, Instant::now());
-        assert_eq!(files.of(id), FileInFolder::JustGone);
-        tokio::time::advance(JUST_GONE).await;
+        files.gone.insert(id);
         assert_eq!(files.of(id), FileInFolder::Gone);
         files.coming.insert(id);
         assert_eq!(files.of(id), FileInFolder::Changing(None), "another comes");

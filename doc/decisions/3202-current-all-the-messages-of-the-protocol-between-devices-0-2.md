@@ -1,7 +1,7 @@
 ---
 id: D3202
 title: "The protocol between devices, 0.2: random bytes in the preamble, documents named by tags, the messages of a place connection"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-26
 round: "E18.14 Devices find each other, documents can be shared: the base for both tracks (Taiga #1204)"
@@ -48,4 +48,4 @@ The device id in a hello is only a claim until TLS proves it.
 **Notes.** Changes D3160, D3161 and D3165 in these points; the rest of them stands. *One connection for each document* stays: a
 place connection finds the common documents, and each then gets its own. *Hashes are not sent beside the bytes they name*, so
 that they can't disagree. *The access key in "offered document"* can be worked out from the id today, but not with E18.9; it is
-there now so that this message needn't change (Fable). Second opinion: Fable.
+there now so that this message needn't change (Fable). Second opinion: Fable. Agreed with the owner on 2026-12-27.

@@ -1,16 +1,51 @@
-//! The caps on the listener for devices (D3186, Taiga #1131): a connection over either cap is refused with the
-//! closing "limit", and a connection gives its room back as it leaves its hello and as it closes.
+//! The caps on the listener for devices (D3186, D3213): a connection over the cap on open ones is refused with the closing
+//! "limit", one too many in their hello closes the one longest in it, and a connection gives its room back as it leaves its
+//! hello and as it closes.
 
+use std::path::PathBuf;
+
+use claudia_core::replication::{AllowAll, AuthorId, Dot, OpeningId, Primitives, Replica};
 use claudia_core::storage::STEP_FORMAT;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
 use super::*;
-use crate::connection::caps::ListenerCaps;
+use crate::connection::kept::KeptCounts;
 use crate::connection::link::Incoming;
-use crate::connection::wire::{
-    ConnectionEnd, DocumentNaming, HELLO_FRAME_LIMIT, Hello, Message, Received, encode, preamble,
-};
+use crate::connection::wire::{ConnectionEnd, DeviceId, DocumentNaming, HELLO_FRAME_LIMIT, Hello, Received};
+use crate::documents::Documents;
+use crate::program::{DataFolder, DocumentId};
+use tokio::sync::watch;
+
+/// The document of the tests, named by the dot of its creating step.
+const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4d),
+    counter: 1,
+});
+
+/// The scripted device, a place of the one under test.
+const PLACE: DeviceId = DeviceId([5; 32]);
+
+/// A data folder of its own with the document [`LETTER`], deleted when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(test: &str) -> Self {
+        let path = std::env::temp_dir()
+            .join("claudia-server-tests")
+            .join(format!("{}-listening-{test}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let store = crate::claudia_file::open(&path, &LETTER.to_string()).unwrap();
+        let mut maker = Replica::open(LETTER.creating_step().opening, store, &AllowAll).unwrap();
+        maker.create(AuthorId(7), 0, Primitives::default(), &AllowAll).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// The other end of a connection to the listener, scripted by the test.
 struct Other {
@@ -38,7 +73,7 @@ impl Other {
         self.preamble_read = true;
         let naming = DocumentNaming::new(ConnectionEnd::Dialler, &[7; 32], &theirs);
         let hello = Message::Hello(Hello {
-            device: DeviceId([5; 32]),
+            device: PLACE,
             document: naming.ours(LETTER),
             program_run: [run; 8],
             step_formats: vec![STEP_FORMAT],
@@ -74,9 +109,10 @@ fn refusal() -> Message {
 async fn listening(scratch: &Scratch, caps: ListenerCaps) -> (String, watch::Receiver<KeptCounts>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    let kept = KeptConnections::new();
-    let counts = kept.counts();
-    tokio::spawn(listen(scratch.documents(), kept, listener, caps, DEVICE));
+    let documents = Arc::new(Documents::new(DataFolder::lock(&scratch.0).unwrap()));
+    let this = ThisEnd::knowing(documents, PLACE, None);
+    let counts = this.kept.counts();
+    tokio::spawn(listen(this, listener, caps));
     (address, counts)
 }
 
@@ -101,21 +137,44 @@ async fn a_refused_connection_is_let_go_once_the_other_end_closed() {
     timeout(Duration::from_secs(10), refusing).await.unwrap().unwrap();
 }
 
-/// Must not break: E18.9. The key risk of Taiga #1131: anyone who reaches the listener opens connections without
-/// end, each held for the 5 s of its hello.
+/// Must not break: E18.14. The key risk of Taiga #1131: anyone who reaches the listener opens connections that never say
+/// hello, and keeps every honest device out.
 #[tokio::test]
-async fn must_not_break_a_connection_over_the_cap_in_their_hello_is_refused_until_one_leaves_its_hello() {
+async fn must_not_break_connections_that_say_nothing_do_not_keep_an_honest_one_out() {
     let scratch = Scratch::new("cap-in-hello");
-    let (address, mut counts) = listening(&scratch, ListenerCaps::new(8, 2).unwrap()).await;
+    let (address, _counts) = listening(&scratch, ListenerCaps::new(8, 2).unwrap()).await;
     let mut first = Other::open(&address).await;
     let _second = Other::open(&address).await;
-    let mut third = Other::open(&address).await;
-    assert_eq!(third.answer().await, refusal());
-    first.hello(1).await;
-    met(&mut counts, 1).await;
-    let mut fourth = Other::open(&address).await;
-    fourth.hello(4).await;
-    assert!(matches!(fourth.answer().await, Message::Hello(_)));
+    let mut honest = Other::open(&address).await;
+    honest.hello(3).await;
+    assert!(matches!(honest.answer().await, Message::Hello(_)));
+    assert_eq!(
+        first.answer().await,
+        refusal(),
+        "the one longest in its hello made room"
+    );
+}
+
+/// Must not break: E18.14. The key risk of listening on the network: one address floods the listener, and a device from
+/// another doesn't get in. Linux only: there, every address of 127.0.0.0/8 is this computer's.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn must_not_break_a_device_gets_in_while_another_address_floods_the_listener() {
+    let scratch = Scratch::new("cap-flood");
+    let (address, _counts) = listening(&scratch, ListenerCaps::new(64, 2).unwrap()).await;
+    let mut honest = Other::open(&address).await;
+    let flood = async |number| {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind(([127, 0, 0, 66], 0).into()).unwrap();
+        let connection = socket.connect(address.parse().unwrap()).await;
+        connection.unwrap_or_else(|error| panic!("{number}: {error}"))
+    };
+    let mut connections = Vec::new();
+    for number in 0..20 {
+        connections.push(flood(number).await);
+    }
+    honest.hello(3).await;
+    assert!(matches!(honest.answer().await, Message::Hello(_)));
 }
 
 /// Must not break: E18.9. The key risk of Taiga #1131: connections that said hello and stay open pile up without end.
@@ -165,4 +224,30 @@ async fn refused_connections_past_those_refused_at_once_are_dropped_without_the_
         .unwrap();
     // Dropped: its end, or a reset, and no byte.
     assert!(read.is_err() || bytes.is_empty(), "{bytes:?}");
+}
+
+/// Whoever connects and is gone at once must not make the others wait.
+#[test]
+fn only_an_error_of_the_listener_makes_it_wait() {
+    use std::io::{Error, ErrorKind};
+    let (mut not_taken, now) = (Refusals::default(), Instant::now());
+    for kind in [
+        ErrorKind::ConnectionAborted,
+        ErrorKind::ConnectionReset,
+        ErrorKind::ConnectionRefused,
+    ] {
+        assert_eq!(
+            wait_after(&Error::from(kind), &mut not_taken, now),
+            Duration::ZERO,
+            "{kind:?}"
+        );
+    }
+    let no_file_left = Error::other("too many open files");
+    assert_eq!(wait_after(&no_file_left, &mut not_taken, now), DIAL_AGAIN_AFTER);
+    let later = now + Duration::from_secs(60);
+    assert_eq!(
+        not_taken.one_more(later),
+        Some(1),
+        "only the last was said, and counted"
+    );
 }
