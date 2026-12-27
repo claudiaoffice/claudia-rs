@@ -1,0 +1,200 @@
+//! The parts of a Word file, put together into one text: what stands in it, and after it the words of its notes.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use claudia_composes::ExchangeText;
+use claudia_docx::{
+    BodyEnd, BodyPart, Comments, CommentsItem, HeaderOrFooter, Note, Notes, NotesItem, OpenError, PartToRead,
+    ShownWords, StyleRules, WordFile, WordPart,
+};
+use claudia_office::{LossEffect, LossKind, LossReport, ReadError};
+use claudia_office_package::{ReadLimits, Unread};
+
+use super::blocks::WordText;
+use super::changes::LastChange;
+use super::meanings::{Meaning, meaning_of};
+use crate::let_go::{LetGo, let_go};
+use crate::text_draft::TextDraft;
+
+/// By what the text refers to a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum NoteKey {
+    Footnote(i64),
+    Endnote(i64),
+}
+
+/// A note, and what finds the words in it.
+type NoteToPlace = (Note, ShownWords);
+
+/// What all texts of a file share while they are read.
+#[derive(Debug, Default)]
+pub(super) struct FileContext {
+    pub(super) rules: StyleRules,
+    /// The notes that somebody wrote and that no place of the text referred to so far.
+    pub(super) notes: BTreeMap<NoteKey, NoteToPlace>,
+    /// Those that the text refers to, in its order.
+    pub(super) referred_to: VecDeque<NoteToPlace>,
+    pub(super) last_change: LastChange,
+}
+
+/// Reads the file `bytes` into one text.
+pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, LossReport), ReadError> {
+    let file = WordFile::open(bytes, limits).map_err(why_not)?;
+    let styles = file.styles()?;
+    let mut context = FileContext {
+        rules: styles.rules(),
+        ..FileContext::default()
+    };
+    // Whether a paragraph or a word has one of them is asked there.
+    let_go(LetGo::AskedForTheLook, styles);
+    let mut text = TextDraft::default();
+    let mut bodies = Vec::new();
+    for part in file.parts() {
+        match part {
+            WordPart::Body(body) => bodies.push(body),
+            WordPart::Footnotes(part) | WordPart::Endnotes(part) => read_notes(&part, &mut context, &mut text)?,
+            WordPart::Comments(part) => {
+                let count = count_comments(&part, &mut text)?;
+                text.lose_beside(LossKind::Comment, LossEffect::Gone, count);
+            }
+            WordPart::Header(part) | WordPart::Footer(part) => {
+                if shows_something(&part)? {
+                    text.lose_beside(LossKind::HeaderOrFooter, LossEffect::Gone, 1);
+                }
+            }
+            WordPart::Macros => text.lose_beside(LossKind::Macro, LossEffect::Gone, 1),
+        }
+    }
+    // The text comes last, as it has to know which notes there are.
+    for body in bodies {
+        text.append(read_body(&body, &mut context)?)?;
+    }
+    // A note may refer to others. Each is referred to once only, so this ends.
+    while let Some((note, words)) = context.referred_to.pop_front() {
+        text.append(read_note(note, words, &mut context)?)?;
+    }
+    // Those nothing refers to any more: a tracked change took the place out, or nobody could find them in Word either.
+    let_go(LetGo::NobodySeesIt, context.notes);
+    all_beside(&file.unread(), &mut text);
+    text.finish()
+}
+
+/// Reports what is unread around the parts of the file, which stands in no paragraph.
+fn lose_beside(unread: &Unread, text: &mut TextDraft) {
+    match meaning_of(unread) {
+        Some(Meaning::Lost(kind, effect)) => text.lose_beside(kind, effect, 1),
+        Some(Meaning::Harmless(why)) => let_go(why, unread),
+        None => text.lose_beside(LossKind::SomethingUnknown, LossEffect::Gone, 1),
+    }
+}
+
+fn all_beside(unread: &[Unread], text: &mut TextDraft) {
+    for unread in unread {
+        lose_beside(unread, text);
+    }
+}
+
+fn read_body(part: &BodyPart<'_>, context: &mut FileContext) -> Result<TextDraft, ReadError> {
+    let mut body = part.read()?;
+    let mut text = WordText::new(body.shown_words(), context);
+    while let Some(block) = body.next_block()? {
+        text.block(block)?;
+    }
+    text.end_open_fields();
+    let BodyEnd {
+        bodies,
+        sections,
+        unread,
+    } = body.finish()?;
+    // Of several, the paragraphs of all have come in.
+    let_go(LetGo::ItsWordsAreInTheText, bodies);
+    for section in sections {
+        text.section(section)?;
+    }
+    text.all_unread(unread)?;
+    text.into_draft()
+}
+
+/// Keeps the notes that somebody wrote until the text refers to them.
+fn read_notes(part: &PartToRead<'_, Notes>, context: &mut FileContext, text: &mut TextDraft) -> Result<(), ReadError> {
+    let mut notes = part.read()?;
+    while let Some(item) = notes.next_item()? {
+        let words = notes.shown_words();
+        let (key, note) = match item {
+            NotesItem::Footnote(note) => (note.id.map(NoteKey::Footnote), note),
+            NotesItem::Endnote(note) => (note.id.map(NoteKey::Endnote), note),
+            NotesItem::Unread(unread) => {
+                lose_beside(&unread, text);
+                continue;
+            }
+        };
+        match key {
+            Some(key) if note.is_written() => {
+                context.notes.entry(key).or_insert((note, words));
+            }
+            // The line above the notes, or a note no place can refer to.
+            key => let_go(LetGo::NobodySeesIt, (key, note)),
+        }
+    }
+    let Notes { space, unread } = notes.finish()?;
+    let_go(LetGo::ItsWordsAreInTheText, space);
+    all_beside(&unread, text);
+    Ok(())
+}
+
+/// The words of `note` as plain paragraphs.
+fn read_note(note: Note, words: ShownWords, context: &mut FileContext) -> Result<TextDraft, ReadError> {
+    let Note {
+        id,
+        kind,
+        items,
+        unread,
+    } = note;
+    let_go(LetGo::ReportedWithTheWhole, (id, kind));
+    let mut text = WordText::of_note(words, context);
+    text.blocks(items)?;
+    text.all_unread(unread)?;
+    text.into_draft()
+}
+
+fn count_comments(part: &PartToRead<'_, Comments>, text: &mut TextDraft) -> Result<u32, ReadError> {
+    let mut count = 0_u32;
+    let mut comments = part.read()?;
+    while let Some(item) = comments.next_item()? {
+        match item {
+            CommentsItem::Comment(comment) => {
+                count = count.saturating_add(1);
+                let_go(LetGo::ReportedWithTheWhole, comment);
+            }
+            CommentsItem::Unread(unread) => lose_beside(&unread, text),
+        }
+    }
+    let Comments { space, unread } = comments.finish()?;
+    let_go(LetGo::ReportedWithTheWhole, space);
+    all_beside(&unread, text);
+    Ok(count)
+}
+
+/// Whether a person sees anything in a header or footer. Word writes empty ones too, which are no loss.
+fn shows_something(part: &PartToRead<'_, HeaderOrFooter>) -> Result<bool, ReadError> {
+    let mut margin = part.read()?;
+    // Which words look special does not matter, so it needs no styles.
+    let mut context = FileContext::default();
+    let mut text = WordText::new(margin.shown_words(), &mut context);
+    while let Some(block) = margin.next_item()? {
+        text.block(block)?;
+    }
+    let draft = text.into_draft()?;
+    // What is unknown in it is gone with it.
+    let_go(LetGo::ReportedWithTheWhole, margin.finish()?);
+    Ok(draft.has_words() || draft.has_lost_a_thing())
+}
+
+fn why_not(error: OpenError) -> ReadError {
+    match error {
+        OpenError::NotAWordFile => ReadError::NotThisFormat,
+        OpenError::Unreadable(error) => error.into(),
+        // A reason that a later version of the library may add.
+        _ => ReadError::Damaged,
+    }
+}

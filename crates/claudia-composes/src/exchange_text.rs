@@ -15,6 +15,13 @@ const BESIDE_THE_TEXT: usize = 64 * 1024;
 /// (D3163) but for 64 KiB, so that whether a text fits is known before its document has a name.
 pub const EXCHANGE_TEXT_LIMIT: usize = SEALED_LIMIT - BESIDE_THE_TEXT;
 
+/// How many bytes of [`EXCHANGE_TEXT_LIMIT`] `paragraph` takes, its paragraph break among them. An import counts them while it
+/// reads, so that it stops as soon as a text is too long.
+#[must_use]
+pub fn bytes_in_creating_step(paragraph: &ExchangeParagraph) -> usize {
+    PARAGRAPH_BREAK.len_utf8() + paragraph.text().len()
+}
+
 /// The key of the text that a compose's windows read and type in (D3111).
 #[must_use]
 pub fn body_key() -> Key {
@@ -60,11 +67,7 @@ impl ExchangeText {
     ///
     /// [`TextTooLong`] when the text is over [`EXCHANGE_TEXT_LIMIT`]: no device would take the step.
     pub fn creating_step(&self) -> Result<Primitives, TextTooLong> {
-        let bytes = self
-            .paragraphs
-            .iter()
-            .map(|paragraph| PARAGRAPH_BREAK.len_utf8() + paragraph.text().len())
-            .sum();
+        let bytes = self.paragraphs.iter().map(bytes_in_creating_step).sum();
         if bytes > EXCHANGE_TEXT_LIMIT {
             return Err(TextTooLong { bytes });
         }

@@ -55,8 +55,18 @@ pub enum LossKind {
     Macro,
     /// A picture.
     Picture,
+    /// A drawing: lines, arrows, shapes without words, and diagrams with theirs.
+    Drawing,
+    /// A chart.
+    Chart,
+    /// A file of another program inside the file, such as a workbook shown in a text.
+    EmbeddedFile,
+    /// The signature that says who signed the file and that nobody changed it since.
+    DigitalSignature,
     /// How words and paragraphs look: bold words, headings, lists.
     TextLook,
+    /// How the text lies on its pages: page breaks, columns, pages wider than high.
+    PageLayout,
     /// A change that somebody tracked, which comes in as if accepted.
     TrackedChange,
     /// A table.
@@ -65,6 +75,16 @@ pub enum LossKind {
     FormField,
     /// A box of text beside the running text.
     TextBox,
+    /// Where a link leads, to a web address or to another spot of the text. Its words come along.
+    Link,
+    /// Words that another program keeps up to date: a table of contents, a date, the number of a page.
+    UpdatingField,
+    /// A formula, which comes in as a line of characters.
+    Formula,
+    /// A sign that only one font has, such as one of Wingdings.
+    Symbol,
+    /// Words that are in the file but not shown, and are shown now.
+    HiddenText,
     /// A note at the foot of a page or the end of the text.
     Footnote,
     /// Something in the file that claudia does not know.
@@ -73,16 +93,26 @@ pub enum LossKind {
 
 impl LossKind {
     /// Every kind of this build, as a report lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 21] = [
         Self::Comment,
         Self::HeaderOrFooter,
         Self::Macro,
         Self::Picture,
+        Self::Drawing,
+        Self::Chart,
+        Self::EmbeddedFile,
+        Self::DigitalSignature,
         Self::TextLook,
+        Self::PageLayout,
         Self::TrackedChange,
         Self::Table,
         Self::FormField,
         Self::TextBox,
+        Self::Link,
+        Self::UpdatingField,
+        Self::Formula,
+        Self::Symbol,
+        Self::HiddenText,
         Self::Footnote,
         Self::SomethingUnknown,
     ];
@@ -95,11 +125,21 @@ impl LossKind {
             Self::HeaderOrFooter => "header-or-footer",
             Self::Macro => "macro",
             Self::Picture => "picture",
+            Self::Drawing => "drawing",
+            Self::Chart => "chart",
+            Self::EmbeddedFile => "embedded-file",
+            Self::DigitalSignature => "digital-signature",
             Self::TextLook => "text-look",
+            Self::PageLayout => "page-layout",
             Self::TrackedChange => "tracked-change",
             Self::Table => "table",
             Self::FormField => "form-field",
             Self::TextBox => "text-box",
+            Self::Link => "link",
+            Self::UpdatingField => "updating-field",
+            Self::Formula => "formula",
+            Self::Symbol => "symbol",
+            Self::HiddenText => "hidden-text",
             Self::Footnote => "footnote",
             Self::SomethingUnknown => "something-unknown",
         }

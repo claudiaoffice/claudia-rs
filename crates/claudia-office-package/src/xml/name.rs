@@ -31,7 +31,9 @@ impl Namespace {
         Self { also: uris, ..self }
     }
 
-    fn has_uri(&self, uri: &str) -> bool {
+    /// Whether this namespace is meant by `uri`.
+    #[must_use]
+    pub fn has_uri(&self, uri: &str) -> bool {
         self.uri == uri || self.also.contains(&uri)
     }
 }
