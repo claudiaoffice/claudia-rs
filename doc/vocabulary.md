@@ -112,6 +112,15 @@ What a document passes in between a file and claudia (`OfficeFormat::Piece`, D32
 workbook. A `PieceReader` hands them out, a `PieceWriter` takes them.
 _not_: piece, what the composes window draws a paragraph from.
 
+**Text draft**
+A text while an import reads it: its paragraphs so far, the one at hand, and what was lost (`TextDraft`). Text boxes and notes are
+drafts of their own, put into the one they belong to.
+_not_: draft of a document, which claudia does not have: a document is saved at all times.
+
+**To let go**
+To leave something of a file out on purpose, for one of a closed list of reasons (`LetGo`, D3253). What is not let go is mapped or
+a loss (glossary).
+
 **Loss report**
 The losses (glossary) of one import or export, one line for each kind and effect, with how many there were (`LossReport`,
 D3242).
