@@ -122,20 +122,20 @@ The file is untrusted, and so is whoever sends it.
 
 ## Measured
 
-A release build, on the owner's computer while other programs kept it busy, so real numbers are lower. 245 kB of text are about 100
-pages; 4.1 MB is the largest text there can be.
+A release build on the owner's computer (22 cores), with a load of 17 from other programs. 245 kB of text are about 100 pages; 4.1 MB is
+the largest text there can be.
 
 | | 245 kB | 4.1 MB |
 | --- | --- | --- |
-| Read and told | 0.07 s | 0.5 s |
-| Made, with the password | 2.5 s to 4.7 s | 4.2 s |
-| Its paragraphs, for the window | 0.1 s | 3 s |
-| Opened after a restart, with the password | 1 s to 6 s | 5.5 s |
-| **A key typed in it is answered after** | 0.08 s to 0.14 s | **2.9 s** |
-| A key typed in another document, while two such files are read all the time | 47 ms instead of 43 | 47 ms instead of 43 |
+| Read and told | 0.08 s | 0.05 s |
+| Made, with the password | 0.5 s | 0.8 s |
+| Its paragraphs, for the window | 0.02 s | 0.3 s |
+| Opened after a restart, with the password | 0.5 s | 0.7 s |
+| **A key typed in it is answered after** | 0.05 s | **0.26 s** |
+| A key typed in another document: nothing read, then two such files read all the time | 43 ms, 41 ms | 42 ms, 41 ms |
 
-So a text of the largest size opens in seconds, but nobody can write in it. That is the kernel's and the window's cost for each edit, which
-grows with the text, and not the import's (`doc/open-points.md`).
+So the largest text opens within a second or so, and typing in it lags. With a load of 60 a key took 2.9 s. That is the cost of each edit, which
+grows with the text, and not the import's (`doc/open-points.md`). How long the window takes to draw 8,000 paragraphs is not measured.
 
 ## Changed in other slices
 
@@ -157,6 +157,11 @@ grows with the text, and not the import's (`doc/open-points.md`).
 - The dialog, and the predecessor's upload in `web` (slice F).
 - The history says "Created the document" for an import. That it was one is Taiga #1238.
 - Nobody has tried the open answer behind Nuxt's development server, which passes requests on.
+
+## Mutants
+
+`cargo mutants --in-diff`, under a memory cap: 141 mutants, none survives. Two did at first, in `ImportRecord::file_name`. Those that run into
+the time limit leave a reader or a page going without end, which is how the tests notice them.
 
 ## Dependencies
 

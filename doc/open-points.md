@@ -64,9 +64,9 @@ brings the owner only the points that the story touches. Rules:
   *Matters when* lists and styles come in (E18.4), or a person is misled before that. (#1236)
 - **Settings of a Word file are not read,** so nobody learns that it was protected against changes or was a mail merge (D3252).
   *Matters when* somebody misses it. (#1233)
-- **Nobody can write in a text of several megabytes.** The largest text that can be imported, 4 MB, opens in seconds, but each key is
-  answered only after about 3 seconds; with 245 kB, about 100 pages, it takes about 0.1 (measured with other programs running,
-  `doc/implementation-notes/e18-10-device.md`). The cost of an edit grows with the text. *Matters when* people import long texts. (#1233)
+- **Typing lags in a very long text.** In the largest that can be imported, 4 MB, a key is answered after about 0.26 s, and after 3 s on a busy
+  computer; with 245 kB, about 100 pages, after 0.05 s (`doc/implementation-notes/e18-10-device.md`). The cost of an edit grows with
+  the text. *Matters when* people import long texts. (#1233)
 - **A panic's own message may quote a document.** Rust writes it to the standard error, where the log goes, before claudia catches the
   panic: for a file being read, and for every document host. A hook for the whole program could say where it happened, and not what.
   *Matters when* logs are sent to anybody. (#1233)

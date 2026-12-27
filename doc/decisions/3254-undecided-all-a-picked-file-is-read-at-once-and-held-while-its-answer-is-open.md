@@ -43,7 +43,7 @@ written to the disk.
 | Held of the XML at a time | 64 MiB | See below. A table of some 40,000 cells fits |
 | Read at a time | 2 | The others wait before their first byte is taken in. Two threads leave those who write alone |
 | Nothing comes from the page | 30 s, and 5 minutes for the whole file | A page that hangs keeps nobody waiting; a slow drive still can |
-| Reading | 60 s | The largest text takes about half a second |
+| Reading | 60 s | The largest text takes less than one |
 | Held | 4 | At most 16 MiB of text. A browser opens six connections to claudia, and each takes one. A fifth takes the place of the oldest, whose page is told |
 | Held for | 30 minutes | Whoever comes back later has the file still in the window, which can send it again |
 
