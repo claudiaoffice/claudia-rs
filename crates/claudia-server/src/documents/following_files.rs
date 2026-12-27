@@ -272,6 +272,33 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// The document opens anew, as when its file was changed from outside: Ana signed in to it in this run of the program, so
+    /// it is unlocked for her at once, before a window of hers comes (D3188).
+    #[tokio::test]
+    async fn a_document_that_opens_anew_is_still_unlocked_for_who_signed_in() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-unlocked-anew-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap()).with_password_cost(PasswordCost::cheap());
+        let id = documents.create(new_document("Ana", "")).await.unwrap().document();
+        let (windows, state) = documents.windows_channel(id, NotHere::Refuse).unwrap();
+        windows.send(WindowRequest::LeaveFile { goes_on_with: None }).unwrap();
+        assert_eq!(wait_for_the_end(state).await, HostState::FileChanged);
+        // The file counts again once a second look finds it as the first did.
+        let windows = loop {
+            documents.data().look().unwrap();
+            if let Ok((windows, _)) = documents.windows_channel(id, NotHere::Refuse) {
+                break windows;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        let (answer, answered) = oneshot::channel();
+        windows.send(WindowRequest::Users { answer }).unwrap();
+        let users: Vec<_> = answered.await.unwrap().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(users, ["Ana"]);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     /// The file goes right after a look found it in its place, as in the middle of a rename: the window comes again by itself, and
     /// is not told for good that the file is gone.
     #[tokio::test]

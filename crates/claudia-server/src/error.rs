@@ -324,7 +324,8 @@ mod tests {
     #[test]
     fn no_users_name_is_in_what_an_error_prints() {
         let error = Error::SignedInAsAnother(UserName("Ana".to_owned()));
-        assert!(!format!("{error:?} {error}").contains("Ana"));
+        let printed = format!("{error:?} {error}");
+        assert!(printed.contains("UserName") && !printed.contains("Ana"), "{printed}");
     }
 
     #[test]

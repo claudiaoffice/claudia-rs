@@ -61,11 +61,12 @@ pub struct CheckedRecords {
 impl CheckedRecords {
     /// Checks those of `kept` that were not checked before, and returns how many these were.
     pub fn take_in(&mut self, kept: &[SealedPeopleRecord]) -> usize {
-        let before = self.records.len() + self.passed_over.len();
+        let mut checked = 0;
         for sealed in kept {
             if self.records.contains_key(&sealed.id) || self.passed_over.contains(&sealed.id) {
                 continue;
             }
+            checked += 1;
             match read(&sealed.bytes) {
                 Some(record) => {
                     self.records.insert(sealed.id, record);
@@ -75,7 +76,7 @@ impl CheckedRecords {
                 }
             }
         }
-        self.records.len() + self.passed_over.len() - before
+        checked
     }
 
     /// The people they make of the document whose first record is `first`; `None` when that one is not among them.
