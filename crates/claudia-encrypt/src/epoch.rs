@@ -62,10 +62,7 @@ pub struct ObjectKey(Secret);
 impl ObjectKey {
     /// The key derived from the part's key `part` for the use `label` names, of `of`.
     fn derive(part: &Secret, label: &[u8], of: &[u8]) -> Self {
-        Self(Secret::new(*derive_key(
-            part.bytes(),
-            &[b"claudia 1 sealing ", label, of],
-        )))
+        Self(derive_key(part.bytes(), &[b"claudia 1 sealing ", label, of]).into())
     }
 
     /// Seals `content`; it opens only beside the same `clear`, which stays readable outside.
@@ -100,13 +97,16 @@ impl EpochKeys {
     ///
     /// When the system gives no random numbers.
     pub fn draw() -> Result<Self, Error> {
-        let drawn = [random::bytes()?, random::bytes()?, random::bytes()?, random::bytes()?];
-        Ok(Self::of_bytes(&drawn))
+        Ok(Self {
+            people: Secret::draw()?,
+            view: Secret::draw()?,
+            steps_and_chat: Some((Secret::draw()?, Secret::draw()?)),
+        })
     }
 
     /// All four keys, in the order of [`PARTS`].
     fn of_bytes(keys: &[[u8; 32]; 4]) -> Self {
-        let [people, view, steps, chat] = keys.map(Secret::new);
+        let [people, view, steps, chat] = keys.each_ref().map(Secret::copy_of);
         Self {
             people,
             view,
@@ -184,13 +184,12 @@ impl EpochKeys {
         if sealed.len() != PARTS.len() || !rest.is_empty() {
             return None;
         }
-        let mut keys = [[0; 32]; 4];
-        for ((newer, sealed), key) in self.by_part().zip(sealed).zip(&mut keys) {
+        let mut keys = Zeroizing::new([[0; 32]; 4]);
+        for ((newer, sealed), key) in self.by_part().zip(sealed).zip(keys.iter_mut()) {
             let opened = ObjectKey::derive(newer, OLDER_EPOCH, epoch).open(&[], sealed)?;
             key.copy_from_slice(&opened);
         }
-        let all = Zeroizing::new(keys);
-        let older = Self::of_bytes(&all);
+        let older = Self::of_bytes(&keys);
         let older = if self.steps_and_chat.is_some() {
             older
         } else {
@@ -261,7 +260,8 @@ pub fn epoch_entries(epoch: &EpochId, holders: &[(EpochHolder<'_>, &EpochKeys)])
 }
 
 /// The keys of the epoch `epoch` that one of `entries` holds for whoever has `receiving` and `own`; `None` when none does.
-/// Those that are not what `hashes` say are passed over.
+/// Those that are not what `hashes` say are passed over. Of several, one with all four keys counts first: whoever may only
+/// look and becomes an editor gets a second entry.
 #[must_use]
 pub fn open_epoch_entry(
     entries: &[impl AsRef<[u8]>],
@@ -279,10 +279,16 @@ pub fn open_epoch_entry(
     // Trying one's own secret costs next to nothing, so all are tried with it first.
     let by_own = entries().filter_map(|entry| open_own_entry(epoch, own, entry));
     let by_receiving = entries().filter_map(|entry| hpke::open(receiving, ENTRY, epoch, entry));
-    by_own
-        .chain(by_receiving)
-        .filter_map(|held| keys_of(&held))
-        .find(|keys| keys.fit(hashes))
+    let mut viewers = None;
+    for keys in by_own.chain(by_receiving).filter_map(|held| keys_of(&held)) {
+        if keys.fit(hashes) {
+            if keys.steps_and_chat.is_some() {
+                return Some(keys);
+            }
+            viewers = Some(keys);
+        }
+    }
+    viewers
 }
 
 /// What HPKE seals an entry for.

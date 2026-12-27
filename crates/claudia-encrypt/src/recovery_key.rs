@@ -3,7 +3,7 @@
 use zeroize::Zeroizing;
 
 use crate::key_slot::KeySlotKey;
-use crate::{DocumentSalt, Error, KeySlotContent, Secret, random};
+use crate::{DocumentSalt, Error, KeySlotContent, Secret};
 
 /// The signs it is written with, five bits each: Crockford's base 32, without I, L, O and U.
 const SIGNS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -25,7 +25,7 @@ impl RecoveryKey {
     ///
     /// When the system gives no random numbers.
     pub fn draw() -> Result<Self, Error> {
-        Ok(Self(Secret::new(random::bytes()?)))
+        Secret::draw().map(Self)
     }
 
     /// How it is shown: thirteen groups of four letters and digits. Never log it (coding standards §6).
@@ -62,7 +62,7 @@ impl RecoveryKey {
             }
             signs += 1;
         }
-        (signs == LENGTH).then(|| Self(Secret::new(*bytes)))
+        (signs == LENGTH).then(|| Self(Secret::from(bytes)))
     }
 
     /// A new slot that opens by this key in the document of `salt`, and holds `content`. It has no cost: 256 random bits

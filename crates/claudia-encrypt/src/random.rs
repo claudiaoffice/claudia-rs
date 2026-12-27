@@ -11,8 +11,13 @@ use crate::Error;
 /// When the system gives none.
 pub fn bytes<const N: usize>() -> Result<[u8; N], Error> {
     let mut bytes = [0; N];
-    SystemRandom::new().fill(&mut bytes)?;
+    fill(&mut bytes)?;
     Ok(bytes)
+}
+
+/// Fills `bytes` with random ones, where they are to stay: a secret's leave no copy elsewhere.
+pub(crate) fn fill(bytes: &mut [u8]) -> Result<(), Error> {
+    Ok(SystemRandom::new().fill(bytes)?)
 }
 
 #[cfg(test)]

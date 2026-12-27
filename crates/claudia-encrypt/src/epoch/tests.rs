@@ -57,6 +57,22 @@ fn must_not_break_each_holder_gets_the_keys_of_their_role_and_nobody_else_any() 
     assert_eq!(opened(&entries, &[8; 32], &hashes, &ben), None, "of another epoch");
 }
 
+/// An entry is added when somebody who may only look becomes an editor; theirs from before is still there.
+#[test]
+fn of_two_entries_the_one_with_more_keys_counts_in_any_order() {
+    let keys = EpochKeys::draw().unwrap();
+    let hashes = keys.hashes().unwrap();
+    let carla = holder();
+    let public = carla.receiving.public().unwrap();
+    for holder in [EpochHolder::Own(&carla.own), EpochHolder::Receiving(&public)] {
+        let viewers = epoch_entries(&EPOCH, &[(EpochHolder::Own(&carla.own), &keys.for_viewer())]).unwrap();
+        let editors = epoch_entries(&EPOCH, &[(holder, &keys)]).unwrap();
+        for entries in [[viewers.clone(), editors.clone()].concat(), [editors, viewers].concat()] {
+            assert_eq!(opened(&entries, &EPOCH, &hashes, &carla), Some(keys.clone()));
+        }
+    }
+}
+
 #[test]
 fn entries_look_alike_and_come_in_eights() {
     let keys = EpochKeys::draw().unwrap();

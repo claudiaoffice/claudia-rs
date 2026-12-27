@@ -117,7 +117,8 @@ fn provider() -> Arc<CryptoProvider> {
 
 /// `key` as TLS shows it, and signs with it.
 fn certified(key: &DeviceKey) -> io::Result<Arc<CertifiedKey>> {
-    let private = PrivateKeyDer::Sec1(PrivateSec1KeyDer::from(key.der().map_err(io::Error::other)?));
+    let private = key.der().map_err(io::Error::other)?;
+    let private = PrivateKeyDer::Sec1(PrivateSec1KeyDer::from(private.as_slice()));
     let signing = methods::sign::any_ecdsa_type(&private).map_err(io::Error::other)?;
     let shown = [&KEY_FORM[..], &key.public().0].concat();
     Ok(Arc::new(CertifiedKey::new(vec![CertificateDer::from(shown)], signing)))

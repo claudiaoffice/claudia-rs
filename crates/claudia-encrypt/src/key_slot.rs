@@ -10,7 +10,7 @@ use crate::hash::{derive_into, derive_key, sha256_of};
 use crate::name_and_secret::joined;
 use crate::password_hash::{self, PasswordCost};
 use crate::sealing::{self, NONCE, TAG};
-use crate::{Error, PRIVATE_KEY, ReceivingKeyPair, SigningKeyPair};
+use crate::{Error, PRIVATE_KEY, ReceivingKeyPair, SigningKeyPair, random};
 
 /// The version of the methods that make a slot (D3192).
 const VERSION: u8 = 1;
@@ -59,10 +59,30 @@ impl Secret {
         Self(Zeroizing::new(bytes))
     }
 
+    /// A new secret of random bytes.
+    pub(crate) fn draw() -> Result<Self, Error> {
+        let mut bytes = Zeroizing::new([0; 32]);
+        random::fill(bytes.as_mut())?;
+        Ok(Self(bytes))
+    }
+
+    /// A copy of `bytes`, which are the caller's to wipe.
+    pub(crate) fn copy_of(bytes: &[u8; 32]) -> Self {
+        let mut copy = Zeroizing::new([0; 32]);
+        copy.copy_from_slice(bytes);
+        Self(copy)
+    }
+
     /// Its bytes. Never log them (coding standards §6).
     #[must_use]
     pub fn bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+impl From<Zeroizing<[u8; 32]>> for Secret {
+    fn from(bytes: Zeroizing<[u8; 32]>) -> Self {
+        Self(bytes)
     }
 }
 

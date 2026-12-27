@@ -134,9 +134,9 @@ impl SigningKeyPair {
     }
 
     /// The private half with the public one, in the form of RFC 5915.
-    pub(crate) fn der(&self) -> Result<Vec<u8>, Error> {
+    pub(crate) fn der(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
         let der: EcPrivateKeyRfc5915Der<'_> = self.0.private_key().as_der()?;
-        Ok(der.as_ref().to_vec())
+        Ok(Zeroizing::new(der.as_ref().to_vec()))
     }
 
     /// The public half.
