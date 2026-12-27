@@ -52,6 +52,7 @@ impl<T: StreamedXmlType> Streaming<T> {
         let Some(element) = &self.element else {
             return Ok(None);
         };
+        xml.begin_item();
         while let Some(child) = xml.next_child(element)? {
             let item = match child {
                 XmlChild::Element(child) => {

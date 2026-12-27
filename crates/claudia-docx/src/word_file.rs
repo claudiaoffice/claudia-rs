@@ -168,7 +168,19 @@ impl<'f, T: StreamedXmlType + PartRoot> PartToRead<'f, T> {
     ///
     /// When it is damaged or a limit is reached.
     pub fn read(&self) -> Result<PartReader<'f, T>, Error> {
-        let mut xml = XmlReader::new(self.file.part(self.name)?);
+        self.read_with(XmlReader::new(self.file.part(self.name)?))
+    }
+
+    /// Begins to read the part, for who keeps every item: together they are held to what may be held at a time.
+    ///
+    /// # Errors
+    ///
+    /// As [`PartToRead::read`].
+    pub fn read_to_keep(&self) -> Result<PartReader<'f, T>, Error> {
+        self.read_with(XmlReader::new(self.file.part(self.name)?).keeping_items())
+    }
+
+    fn read_with(&self, mut xml: XmlReader<'f>) -> Result<PartReader<'f, T>, Error> {
         let items = xml.stream_root(&W, self.root)?;
         Ok(PartReader { xml, items })
     }

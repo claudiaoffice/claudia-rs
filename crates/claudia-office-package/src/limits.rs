@@ -20,6 +20,10 @@ pub struct ReadLimits {
     pub parts: usize,
     /// The most elements that may be open at a time, each inside the one before.
     pub depth: usize,
+    /// The most bytes of XML that are held at a time: of an element whose items are read one after the other, one item;
+    /// of a part without such, all of it. Every element and attribute counts as [`ReadLimits::HELD_NAME`] bytes beside
+    /// its text, as a value takes many times the room of a short tag.
+    pub held: u64,
     /// Asked again and again while a file is read, whether to stop.
     pub stop: StopSignal,
 }
@@ -27,10 +31,13 @@ pub struct ReadLimits {
 impl ReadLimits {
     /// The size, unpacked, up to which a part is not held to [`ReadLimits::ratio`].
     pub const SMALL_PART: u64 = 1 << 20;
+
+    /// What an element or an attribute counts for in [`ReadLimits::held`], beside its text.
+    pub const HELD_NAME: u64 = 128;
 }
 
 impl Default for ReadLimits {
-    /// 256 MiB, 1 GiB unpacked, 200 times, 10,000 parts, 128 elements deep, never stopped.
+    /// 256 MiB, 1 GiB unpacked, 200 times, 10,000 parts, 128 elements deep, 128 MiB held, never stopped.
     fn default() -> Self {
         Self {
             file_size: 256 << 20,
@@ -38,6 +45,7 @@ impl Default for ReadLimits {
             ratio: 200,
             parts: 10_000,
             depth: 128,
+            held: 128 << 20,
             stop: StopSignal::never(),
         }
     }
@@ -85,6 +93,7 @@ mod tests {
         assert_eq!(limits.file_size, 268_435_456);
         assert_eq!(limits.unpacked_size, 1_073_741_824);
         assert_eq!((limits.ratio, limits.parts, limits.depth), (200, 10_000, 128));
+        assert_eq!((limits.held, ReadLimits::HELD_NAME), (134_217_728, 128));
         assert_eq!(limits.stop.check(), Ok(()));
         assert_eq!(ReadLimits::SMALL_PART, 1_048_576);
     }

@@ -240,8 +240,8 @@ impl PackagePart<'_> {
         &self.name
     }
 
-    pub(crate) fn depth_limit(&self) -> usize {
-        self.limits.depth
+    pub(crate) fn limits(&self) -> &ReadLimits {
+        &self.limits
     }
 
     /// Unpacks the next bytes into the empty buffer; it stays empty at the end of the part.

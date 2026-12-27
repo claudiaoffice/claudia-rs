@@ -161,6 +161,29 @@ fn elements_are_held_to_the_depth_wherever_they_are() {
 }
 
 #[test]
+fn what_is_held_of_a_part_is_held_to_its_limit() {
+    let read = |xml: &str, held, capture: bool| {
+        let limits = ReadLimits {
+            held,
+            ..ReadLimits::default()
+        };
+        let mut reader = XmlReader::from_bytes(xml.as_bytes(), "a.xml", &limits);
+        let root = reader.root()?;
+        if capture {
+            reader.capture(root).map(|unread| unread.raw)
+        } else {
+            shown_element(&root, &mut reader)
+        }
+    };
+    // Two elements and an attribute, a value of 2 bytes and a text of 3.
+    let (xml, held) = (r#"<a><b c="de">fgh</b></a>"#, 3 * ReadLimits::HELD_NAME + 5);
+    for capture in [false, true] {
+        assert!(read(xml, held, capture).is_ok());
+        assert_eq!(read(xml, held - 1, capture), Err(Error::TooLarge(Limit::Held)));
+    }
+}
+
+#[test]
 fn an_element_left_unread_is_an_error_and_not_skipped() {
     let wrong_order = Err(NOT_READ_TO_ITS_END);
     let mut xml = reader("<a><b><c/></b></a>");

@@ -6,6 +6,7 @@ use claudia_office::LossKind;
 use claudia_office::ReadError;
 use claudia_office_package::{ReadLimits, StopSignal};
 
+use crate::made_file::{MadeFile, paragraph, run};
 use crate::{import, imported, lines, office_file, spots, told};
 
 const NOON: &str = "Meet me at noon";
@@ -191,6 +192,33 @@ fn a_small_file_that_unpacks_to_something_enormous() {
     let read = claudia_composes_office::read_text::<claudia_composes_office::WordFormat>(&file, limits);
     assert_eq!(read, Err(ReadError::TooLarge));
     assert_eq!(import(&file), Err(ReadError::TooLarge));
+}
+
+/// The notes are held until the text refers to them, all of them at a time.
+#[test]
+fn many_notes_are_together_held_to_the_limit() {
+    let body = paragraph(
+        &(1..=9)
+            .map(|id| format!(r#"<w:r><w:footnoteReference w:id="{id}"/></w:r>"#))
+            .collect::<String>(),
+    );
+    let note = |id| {
+        format!(
+            r#"<w:footnote w:id="{id}">{}</w:footnote>"#,
+            paragraph(&run("a").repeat(20))
+        )
+    };
+    let file = MadeFile::of_body(&body).with("footnotes", "footnotes", &(1..=9).map(note).collect::<String>());
+    let read = |held| {
+        let limits = ReadLimits {
+            held,
+            ..ReadLimits::default()
+        };
+        claudia_composes_office::read_text::<claudia_composes_office::WordFormat>(&file.bytes(), limits)
+    };
+    // A note has fewer than 100 elements and attributes: each fits by itself, and nine do not.
+    assert_eq!(read(200 * ReadLimits::HELD_NAME), Err(ReadError::TooLarge));
+    assert!(read(1000 * ReadLimits::HELD_NAME).is_ok());
 }
 
 #[test]

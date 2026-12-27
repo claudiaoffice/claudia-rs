@@ -29,6 +29,11 @@ pub struct XmlReader<'a> {
     buffer: Vec<u8>,
     part: Arc<str>,
     depth_limit: usize,
+    held_limit: u64,
+    /// What counts towards the limit since the last item was handed out.
+    held: u64,
+    /// Whether the items handed out one after the other are all kept.
+    keeps_items: bool,
     /// Where the outermost element of the source stands, when the source is only a piece of a part.
     around: Arc<[PathStep]>,
     open: Vec<OpenStep>,
@@ -96,8 +101,9 @@ impl<'a> XmlReader<'a> {
     /// Reads the package part `part`, whose limits and stop signal hold here too.
     #[must_use]
     pub fn new(part: PackagePart<'a>) -> Self {
-        let (name, depth_limit) = (part.name().into(), part.depth_limit());
-        Self::over(Box::new(part), name, depth_limit)
+        let (name, limits) = (part.name().into(), part.limits());
+        let (depth, held) = (limits.depth, limits.held);
+        Self::over(Box::new(part), name, depth, held)
     }
 
     /// Reads `bytes`, the XML of the part `part`.
@@ -106,9 +112,10 @@ impl<'a> XmlReader<'a> {
         Self::from_source(bytes, part, limits)
     }
 
-    /// Reads the XML of the part `part` from `source`, as far as it is needed. Of the limits, the depth holds here.
+    /// Reads the XML of the part `part` from `source`, as far as it is needed. Of the limits, the depth and
+    /// what is held at a time count here.
     pub fn from_source(source: impl BufRead + 'a, part: &str, limits: &ReadLimits) -> Self {
-        Self::over(Box::new(source), part.into(), limits.depth)
+        Self::over(Box::new(source), part.into(), limits.depth, limits.held)
     }
 
     /// Reads once more the element that `unread` holds, as when a file library knows some of what is inside.
@@ -122,11 +129,12 @@ impl<'a> XmlReader<'a> {
         if unread.kind != UnreadKind::Element {
             return Err(Error::OutOfOrder("only an element can be read inside"));
         }
-        // Its depth was held to the limit when it was captured.
+        // It was held to the limits when it was captured.
         let mut reader = Self::over(
             Box::new(unread.raw.as_bytes()),
             Arc::clone(&unread.position.part),
             usize::MAX,
+            u64::MAX,
         );
         let resolver = reader.source.resolver_mut();
         for (prefix, uri) in unread.scope.iter() {
@@ -143,7 +151,7 @@ impl<'a> XmlReader<'a> {
         Ok(reader)
     }
 
-    fn over(source: Box<dyn BufRead + 'a>, part: Arc<str>, depth_limit: usize) -> Self {
+    fn over(source: Box<dyn BufRead + 'a>, part: Arc<str>, depth_limit: usize, held_limit: u64) -> Self {
         let mut source = NsReader::from_reader(source);
         source.config_mut().expand_empty_elements = true;
         Self {
@@ -151,6 +159,9 @@ impl<'a> XmlReader<'a> {
             buffer: Vec::new(),
             part,
             depth_limit,
+            held_limit,
+            held: 0,
+            keeps_items: false,
             around: Arc::default(),
             open: Vec::new(),
             after_text: None,
@@ -346,6 +357,37 @@ impl<'a> XmlReader<'a> {
         self.path = None;
     }
 
+    /// This reader, for who keeps the items that are handed out one after the other: [`ReadLimits::held`] then counts all of
+    /// them together, and not each by itself.
+    #[must_use]
+    pub fn keeping_items(mut self) -> Self {
+        self.keeps_items = true;
+        self
+    }
+
+    /// The next item is asked for. Unless items are kept, the one before was let go: what is held is counted anew.
+    pub(crate) fn begin_item(&mut self) {
+        if !self.keeps_items {
+            self.held = 0;
+        }
+    }
+
+    /// Counts `token` towards what is held at a time.
+    fn hold(&mut self, token: &Token) -> Result<(), Error> {
+        let bytes = |text: &str| u64::try_from(text.len()).unwrap_or(u64::MAX);
+        self.held = self.held.saturating_add(match token {
+            Token::Start(_, attributes) => attributes.iter().fold(ReadLimits::HELD_NAME, |sum, attribute| {
+                sum + ReadLimits::HELD_NAME + bytes(&attribute.value)
+            }),
+            Token::Text(text) => bytes(text),
+            Token::End | Token::EndOfPart => 0,
+        });
+        if self.held > self.held_limit {
+            return Err(Error::TooLarge(Limit::Held));
+        }
+        Ok(())
+    }
+
     /// The next token; whatever is read for it is added to `raw` as written.
     fn token(&mut self, mut raw: Option<&mut String>) -> Result<Token, Error> {
         loop {
@@ -383,6 +425,7 @@ impl<'a> XmlReader<'a> {
                 // The reader is told to give an empty element as its start and its end.
                 Event::Empty(_) | Event::Comment(_) | Event::PI(_) | Event::DocType(_) => continue,
             };
+            self.hold(&token)?;
             return Ok(token);
         }
     }
