@@ -9,7 +9,7 @@ use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
 use claudia_core::storage::Store;
 use claudia_document_file::{FileAt, FileState};
 
-use super::{Attached, MainFingerprint, RequestToken, WindowGone, WindowId};
+use super::{Attached, Have, MainFingerprint, RequestToken, WindowGone, WindowId};
 use crate::Error;
 use crate::people_records::CheckedRecords;
 use crate::program::{DocumentFolder, Met, Settings};
@@ -72,6 +72,16 @@ pub struct HostClosed {
     pub output: HostOutput,
 }
 
+/// How things stood as the first connection attached, before the document met another device: a connection that broke before
+/// they met may have brought and taken steps already.
+#[derive(Debug)]
+struct BeforeMeeting {
+    /// What this device had.
+    ours: Have,
+    /// Whether somebody who connected since lacked a step of it.
+    others_lacked: bool,
+}
+
 /// The core of one document host: the replica of one open document, its store in it, and the windows attached.
 #[derive(Debug)]
 pub struct DocumentHost<S> {
@@ -104,6 +114,8 @@ pub struct DocumentHost<S> {
     acknowledgements: acknowledgements::Acknowledgements,
     /// What this device knows of the document meeting others, as its folder keeps it.
     met: Met,
+    /// How things stood before the document met another device for the first time; `None` once it has.
+    before_meeting: Option<BeforeMeeting>,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
     /// How the store says how the document's file stands (D3225).
@@ -164,6 +176,7 @@ where
             buffer_shares: buffer_shares::BufferShares::default(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
             met,
+            before_meeting: None,
             places: peer_places::PeerPlaces::default(),
             file_state: |_| FileState::AsItWas,
             file_at: |_, _| None,

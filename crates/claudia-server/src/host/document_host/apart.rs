@@ -95,9 +95,15 @@ where
         let mut output = HostOutput::default();
         let mut met = self.met.clone();
         met.has_met = true;
-        if let Some(first) = self.first_haves(connection) {
+        if let Some(mut first) = self.first_haves(connection) {
+            // Two devices dial each other, and one of the two connections is closed (D3161), maybe after it brought steps.
+            let mut others_lacked = false;
+            if let Some(before) = self.before_meeting.take() {
+                first.ours = before.ours;
+                others_lacked = before.others_lacked;
+            }
             // Somebody wrote in a copy of the file while it was written in here, on main, never apart (D3226).
-            if !self.met.has_met && both_wrote(&first) {
+            if !self.met.has_met && both_wrote(&first, others_lacked) {
                 met.also_wrote = self.branch_of_the_first(|step| first.brought(step));
             }
             if met.came_as_a_file {
@@ -501,9 +507,10 @@ where
     }
 }
 
-/// Whether both devices wrote while apart, on the two first haves of the connection (Q3): each holds a step the other
-/// lacks.
-fn both_wrote(first: &FirstHaves) -> bool {
+/// Whether both devices wrote while apart, on the two first haves of the connection (Q3): each holds a step the other lacks.
+/// The other lacked one also when `others_lacked` says so of an earlier connection, which may have brought it since.
+fn both_wrote(first: &FirstHaves, others_lacked: bool) -> bool {
     let lacks = |one: &VersionVector, other: &VersionVector| !one.includes(other);
-    lacks(&first.ours.steps, &first.theirs.steps) && lacks(&first.theirs.steps, &first.ours.steps)
+    let wrote_here = others_lacked || lacks(&first.theirs.steps, &first.ours.steps);
+    wrote_here && lacks(&first.ours.steps, &first.theirs.steps)
 }
