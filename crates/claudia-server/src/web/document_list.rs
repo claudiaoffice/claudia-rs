@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::header;
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::get;
 use claudia_core::storage::Store;
 use serde::Serialize;
 
+use super::json;
 use crate::documents::Documents;
 
 /// The one app whose documents this program serves yet.
@@ -76,7 +77,5 @@ where
         apps: [APP],
         documents,
     };
-    // Fails only for a map whose keys are not strings, which the list has none of.
-    let body = serde_json::to_string(&list).unwrap_or_default();
-    ([(header::CONTENT_TYPE, "application/json")], body).into_response()
+    json(StatusCode::OK, &list)
 }

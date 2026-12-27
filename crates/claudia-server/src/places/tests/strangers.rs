@@ -43,7 +43,7 @@ fn a_stranger_has_one_question_open_and_learns_of_no_document() {
     assert_eq!(link.came(offer(1)), Ok(()));
     assert_eq!(link.came(offer(2)), Err(ClosingReason::Limit));
     assert_eq!(ben.received().len(), 1);
-    assert!(ben.places.common_with().is_empty());
+    assert_eq!(ben.places.common_with().len(), 0);
 }
 
 #[test]

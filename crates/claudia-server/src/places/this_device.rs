@@ -96,6 +96,10 @@ fn computers_name() -> String {
     }
 }
 
+/// Reading and writing, for a file's owner alone.
+#[cfg(unix)]
+const ONLY_THE_OWNER: u32 = 0o600;
+
 /// Lets only its owner read the file at `path`.
 #[cfg(unix)]
 fn close_to_others(path: &Path) -> Result<(), Error> {
@@ -104,10 +108,11 @@ fn close_to_others(path: &Path) -> Result<(), Error> {
     use crate::error::io_error;
 
     let rights = std::fs::metadata(path).map_err(io_error(path))?.permissions();
-    if rights.mode() & 0o077 == 0 {
+    // Compared with the bits that say what kind of file it is left out.
+    if rights.mode() & 0o777 == ONLY_THE_OWNER {
         return Ok(());
     }
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(io_error(path))
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(ONLY_THE_OWNER)).map_err(io_error(path))
 }
 
 /// Lets only its owner read the file at `path`: on Windows, the folders of a person are closed to others already.

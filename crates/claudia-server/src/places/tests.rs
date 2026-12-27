@@ -82,7 +82,7 @@ impl Side {
 
     /// Sends a document, as when nobody is connected yet.
     fn sends(&self, number: u64, name: &str, to: &SendTo) -> OfferId {
-        self.places.send(document(number), file(name), to).unwrap().unwrap()
+        self.places.send(document(number), &file(name), to).unwrap().unwrap()
     }
 
     /// The states the pages show of what others offer, with the documents' names.
@@ -179,8 +179,7 @@ impl Joined {
                 let travels = match said {
                     ToSay::Message(message) => Travels::Message(message),
                     ToSay::Tags => Travels::Tags(sides[here].has.clone()),
-                    ToSay::AnotherCounts => Travels::Closing,
-                    ToSay::NoMoreToSay => Travels::Closing,
+                    ToSay::AnotherCounts | ToSay::LetGo => Travels::Closing,
                 };
                 if matches!(travels, Travels::Closing) {
                     self.ends[here].link = None;
@@ -234,6 +233,11 @@ async fn thesis_sent() -> (Side, Side, OfferId, Joined) {
     (ana, ben, offer, joined)
 }
 
+/// No offer.
+fn shows_nothing() -> Vec<(String, &'static str)> {
+    Vec::new()
+}
+
 fn shows(state: &'static str) -> Vec<(String, &'static str)> {
     vec![("Thesis".to_owned(), state)]
 }
@@ -275,7 +279,7 @@ async fn ben_accepts_and_each_becomes_a_place_of_the_other() {
     assert!(joined.is_up());
     ben.places.dismiss(offer).unwrap();
     ana.places.dismiss(offer).unwrap();
-    assert!(ana.sent().is_empty() && ben.received().is_empty());
+    assert_eq!((ana.sent(), ben.received()), (shows_nothing(), shows_nothing()));
 }
 
 #[tokio::test]
@@ -284,7 +288,7 @@ async fn ben_declines_and_neither_is_a_place() {
     ben.places.answer(offer, false).unwrap();
     joined.settle([&ana, &ben]).await;
     assert_eq!(ana.sent(), shows("declined"));
-    assert!(ben.received().is_empty());
+    assert_eq!(ben.received(), shows_nothing());
     assert!(!ana.places.is_place(ben.id()) && !ben.places.is_place(ana.id()));
     assert!(!joined.is_up(), "the two have nothing more to say");
     assert_eq!(ben.places.answer(offer, true), Err(NoLongerPossible));
@@ -297,7 +301,7 @@ async fn ana_takes_it_back_and_ben_is_told() {
     assert_eq!(ana.places.dismiss(offer), Err(NoLongerPossible));
     ana.places.take_back(offer).unwrap();
     joined.settle([&ana, &ben]).await;
-    assert!(ana.sent().is_empty());
+    assert_eq!(ana.sent(), shows_nothing());
     assert_eq!(ben.received(), shows("withdrawn"));
     assert_eq!(ben.places.answer(offer, true), Err(NoLongerPossible));
     assert_eq!(ana.places.take_back(offer), Err(NoLongerPossible));
@@ -365,5 +369,5 @@ async fn nobody_there_and_ones_own_address_are_told_apart() {
     ana.places.not_reached(offer);
     assert_eq!(ana.sent(), shows("not_reached"));
     let nowhere = SendTo::Place(DeviceId([1; 32]));
-    assert_eq!(ana.places.send(document(1), file("Thesis"), &nowhere).unwrap(), None);
+    assert_eq!(ana.places.send(document(1), &file("Thesis"), &nowhere).unwrap(), None);
 }

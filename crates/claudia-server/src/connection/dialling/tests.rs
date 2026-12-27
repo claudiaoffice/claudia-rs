@@ -181,7 +181,7 @@ async fn an_offer_to_an_address_where_no_claudia_is_ends_not_reached() {
         size: 1,
     };
     let to = crate::places::SendTo::Address(address);
-    let offer = this.places.send(LETTER, file, &to).unwrap().unwrap();
+    let offer = this.places.send(LETTER, &file, &to).unwrap().unwrap();
     timeout(Duration::from_secs(10), dial_for_offer(&this, offer))
         .await
         .unwrap();

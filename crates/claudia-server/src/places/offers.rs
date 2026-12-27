@@ -62,6 +62,8 @@ pub(super) struct Sent {
     /// Whether the other device has shown that it knows which document it accepted: until then the offer is made again on
     /// a new connection.
     pub(super) settled: bool,
+    /// Whether its being accepted made the other device a place.
+    pub(super) made_place: bool,
     /// Whether the person has read how it ended.
     pub(super) dismissed: bool,
 }

@@ -1,10 +1,5 @@
 //! A place of a device, played by a test: it stays connected, and so is dialled for the document it says it has.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "helpers of the tests, where a panic is the failure wanted"
-)]
-
 use std::net::SocketAddr;
 use std::time::Duration;
 

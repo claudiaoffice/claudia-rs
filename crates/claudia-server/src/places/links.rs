@@ -52,7 +52,7 @@ pub(crate) enum ToSay {
     /// Close: another connection to the device counts in its place.
     AnotherCounts,
     /// Close, once all before is sent: the device is no place, and nothing is open between the two.
-    NoMoreToSay,
+    LetGo,
 }
 
 /// How a connection to a device came about.
@@ -139,8 +139,8 @@ impl Link {
                 return Err(ClosingReason::Twice);
             }
             match message {
-                Message::DeviceHello(hello) => state.hello_again(device, hello),
-                Message::Offer(offer) => state.offer_came(device, offer),
+                Message::DeviceHello(hello) => state.hello_again(device, &hello),
+                Message::Offer(offer) => state.offer_came(device, &offer),
                 Message::OfferAnswer(answer) => {
                     state.answer_came(device, answer);
                     Ok(())
@@ -315,7 +315,7 @@ impl State {
         }
     }
 
-    fn hello_again(&mut self, device: DeviceId, hello: DeviceHello) -> Result<(), ClosingReason> {
+    fn hello_again(&mut self, device: DeviceId, hello: &DeviceHello) -> Result<(), ClosingReason> {
         if hello.device != device {
             return Err(ClosingReason::Malformed);
         }
@@ -329,7 +329,7 @@ impl State {
     }
 
     /// `device` offers a document, for the first time or again.
-    fn offer_came(&mut self, device: DeviceId, offer: Offer) -> Result<(), ClosingReason> {
+    fn offer_came(&mut self, device: DeviceId, offer: &Offer) -> Result<(), ClosingReason> {
         if let Some(received) = self.offers.received_from(device, offer.offer) {
             let accepted = match received.state {
                 ReceivedState::Asked => return Ok(()),
@@ -410,15 +410,24 @@ impl State {
             return;
         };
         if !accepted {
-            if sent.state == SentState::Waiting {
-                sent.state = SentState::Declined;
+            // Also one that was accepted: a long break came before the document was named, they were asked again, and
+            // changed their mind. It is no place then, as this device is none of theirs.
+            let forget = std::mem::take(&mut sent.made_place);
+            sent.state = SentState::Declined;
+            sent.dismissed = false;
+            if forget {
+                self.known.forget(device);
             }
             self.go_on_with(device);
             return;
         }
+        let was_place = self.known.has(device);
+        let Some(sent) = self.offers.sent_to(device, offer) else {
+            return;
+        };
+        sent.made_place |= !was_place;
         sent.state = SentState::Accepted;
         let (document, address) = (sent.document, sent.address.clone());
-        let was_place = self.known.has(device);
         if let Some(link) = self.links.get_mut(&device) {
             link.named.push(offer);
             let name = link.name.clone();

@@ -31,7 +31,7 @@ impl Places {
     /// # Errors
     ///
     /// When the system gives no random numbers. `Ok(None)` when `to` is no place of this device.
-    pub fn send(&self, document: DocumentId, file: OfferedFile, to: &SendTo) -> Result<Option<OfferId>, Error> {
+    pub fn send(&self, document: DocumentId, file: &OfferedFile, to: &SendTo) -> Result<Option<OfferId>, Error> {
         let offer = OfferId(claudia_crypto::random::bytes().map_err(Error::Cryptography)?);
         Ok(self.change(|state| state.send(offer, document, file, to)))
     }
@@ -120,7 +120,7 @@ impl Places {
 }
 
 impl State {
-    fn send(&mut self, offer: OfferId, document: DocumentId, file: OfferedFile, to: &SendTo) -> Option<OfferId> {
+    fn send(&mut self, offer: OfferId, document: DocumentId, file: &OfferedFile, to: &SendTo) -> Option<OfferId> {
         let (address, device, device_name) = match to {
             SendTo::Address(address) => (Some(address.clone()), None, String::new()),
             SendTo::Place(device) => {
@@ -141,7 +141,8 @@ impl State {
             document,
             file: OfferedFile {
                 name: shown_name(&file.name),
-                ..file
+                app: file.app,
+                size: file.size,
             },
             // A place that can't be dialled is there or not.
             state: match (connected, &address) {
@@ -153,6 +154,7 @@ impl State {
             device,
             device_name,
             settled: false,
+            made_place: false,
             dismissed: false,
         });
         if let (true, Some(device), Some(sent)) = (connected, device, self.offers.sent.last()) {
@@ -183,7 +185,7 @@ impl State {
             return;
         }
         if !self.offers.has_business_with(device) {
-            self.tell(device, ToSay::NoMoreToSay);
+            self.tell(device, ToSay::LetGo);
             return;
         }
         for offer in self.offers.to_make(device, false) {

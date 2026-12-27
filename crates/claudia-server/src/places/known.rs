@@ -98,6 +98,17 @@ impl KnownPlaces {
             return;
         }
         self.places.insert(device, place);
+        self.write();
+    }
+
+    /// Forgets `device`.
+    pub(super) fn forget(&mut self, device: DeviceId) {
+        if self.places.remove(&device).is_some() {
+            self.write();
+        }
+    }
+
+    fn write(&self) {
         let places = self.places.iter().map(|(device, place)| PlaceEntry {
             device: to_hex(&device.0),
             name: place.name.clone(),
@@ -107,7 +118,7 @@ impl KnownPlaces {
             places: places.collect(),
         };
         if let Err(error) = versioned::write_private(&self.file, &kept) {
-            tracing::error!(%error, "the places could not be written; a new one is known until claudia stops");
+            tracing::error!(%error, "the places could not be written; what changed holds until claudia stops");
         }
     }
 }
@@ -136,9 +147,12 @@ mod tests {
         known.keep(DeviceId([2; 32]), place("Studio PC", None));
         known.keep(DeviceId([1; 32]), place("Ben's laptop", Some("192.168.1.24:9000")));
         let again = KnownPlaces::load(&data).unwrap();
-        std::fs::remove_dir_all(&data).unwrap();
         assert!(again.places == known.places);
         assert_eq!(again.iter().count(), 2);
+        known.forget(DeviceId([2; 32]));
+        let again = KnownPlaces::load(&data).unwrap();
+        std::fs::remove_dir_all(&data).unwrap();
+        assert!(!again.has(DeviceId([2; 32])) && again.has(DeviceId([1; 32])));
     }
 
     #[test]

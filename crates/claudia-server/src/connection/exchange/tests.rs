@@ -423,11 +423,11 @@ async fn an_end_that_reached_itself_closes_self() {
         document: LETTER,
         device,
     };
-    let (dialled, listened) = tokio::join!(
+    let (this_end_ended, listened) = tokio::join!(
         run(reader, writer, somewhere(), &this, dialler),
         run(their_reader, their_writer, somewhere(), &this, listener()),
     );
-    assert_eq!(dialled, Ended::Closed(ClosingReason::ReachedItself));
+    assert_eq!(this_end_ended, Ended::Closed(ClosingReason::ReachedItself));
     assert_eq!(listened, Ended::Closed(ClosingReason::ReachedItself));
 }
 

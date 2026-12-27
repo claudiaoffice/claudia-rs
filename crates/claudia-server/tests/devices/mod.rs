@@ -240,7 +240,7 @@ impl Device {
             app: OfferedApp::Composes,
             size: 0,
         };
-        assert!(self.places.send(document, file, to).unwrap().is_some());
+        assert!(self.places.send(document, &file, to).unwrap().is_some());
     }
 
     /// Sends the document `id` to `other`, a place of this device or about to become one, whose person accepts: completes

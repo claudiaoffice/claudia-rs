@@ -166,7 +166,8 @@ impl Program {
         let (stopping, stopped) = watch::channel(false);
         let windows = Windows::new(Arc::clone(&self.documents), stopped);
         let port = listener.local_addr().map_err(Error::Serve)?.port();
-        let router = crate::web::router(self.web.as_deref(), Arc::clone(&self.documents), windows, debug, port);
+        let (documents, places) = (Arc::clone(&self.documents), Arc::clone(&self.places));
+        let router = crate::web::router(self.web.as_deref(), documents, places, windows, debug, port);
         let shutdown = async move {
             shutdown.await;
             stopping.send_replace(true);
@@ -237,12 +238,11 @@ fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Resu
             .map_err(|source| Error::Bind { address, source })?;
         let address = listener.local_addr().map_err(Error::Serve)?;
         tracing::info!(%address, "listening");
-        let devices = match program.listen() {
-            Some(address) => Some(bind_for_devices(address).await?),
-            None => {
-                tracing::info!("not listening for devices: the settings file turns it off");
-                None
-            }
+        let devices = if let Some(address) = program.listen() {
+            Some(bind_for_devices(address).await?)
+        } else {
+            tracing::info!("not listening for devices: the settings file turns it off");
+            None
         };
         tracing::info!(folder = %program.data().working_folder().display(), "keeping the documents");
         tracing::info!(folder = %program.data().path().display(), "keeping what belongs to this device");

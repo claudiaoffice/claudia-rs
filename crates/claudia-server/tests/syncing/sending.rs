@@ -16,8 +16,8 @@ use crate::steps::creating_step_of;
 /// Completes once the pages of `device` show what `wanted` accepts.
 async fn shows(device: &Device, wanted: impl Fn(&DeviceShown) -> bool) {
     let mut shown = device.places().shown();
-    let waited = shown.wait_for(|shown| wanted(shown));
-    tokio::time::timeout(Duration::from_secs(20), waited)
+    let told = shown.wait_for(|shown| wanted(shown));
+    tokio::time::timeout(Duration::from_secs(20), told)
         .await
         .unwrap()
         .unwrap();

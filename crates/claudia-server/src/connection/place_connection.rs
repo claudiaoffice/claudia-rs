@@ -107,40 +107,39 @@ where
     async fn run<R: AsyncRead + Unpin>(mut self, mut incoming: Incoming<R>, mut in_hello: Option<InHello>) -> Ended {
         let mut opened = self.this.documents.starts();
         let mut look_at = Instant::now() + LOOK_EVERY;
-        // Since when nothing holds the connection.
-        let mut idle_since = Instant::now();
+        // When a connection that nothing holds is closed.
+        let mut idle_until = Instant::now() + HELLO_WITHIN;
         loop {
             let has_a_reason = self.link.has_a_reason();
             if has_a_reason {
                 in_hello = None;
-                idle_since = Instant::now();
+                idle_until = Instant::now() + HELLO_WITHIN;
             }
-            // A stranger has no reason to send more than an offer has.
-            let limit = if self.this.places.is_place(self.link.device()) {
-                FRAME_LIMIT
-            } else {
-                HELLO_FRAME_LIMIT
-            };
+            let limit = self.frame_limit();
             let went = tokio::select! {
                 biased;
                 to_say = self.link.next() => self.say(to_say).await,
-                received = incoming.next_within(limit) => match received {
-                    Ok(received) => self.take(received),
-                    Err(ended) => Err(ended),
-                },
+                received = incoming.next_within(limit) => received.and_then(|received| self.take(received)),
                 _ = opened.changed() => self.look_at_documents().await,
                 () = sleep_until(look_at) => {
                     look_at = Instant::now() + LOOK_EVERY;
                     self.look_at_documents().await
                 }
                 () = has_to_go(&mut in_hello) => Err(Ended::Closed(ClosingReason::Limit)),
-                () = sleep_until(idle_since + HELLO_WITHIN), if !has_a_reason => {
-                    Err(Ended::Closed(ClosingReason::NoPlace))
-                }
+                () = sleep_until(idle_until), if !has_a_reason => Err(Ended::Closed(ClosingReason::NoPlace)),
             };
             if let Err(ended) = went {
                 return ended;
             }
+        }
+    }
+
+    /// The longest frame the other end may send: a stranger has no reason to send more than an offer has.
+    fn frame_limit(&self) -> usize {
+        if self.this.places.is_place(self.link.device()) {
+            FRAME_LIMIT
+        } else {
+            HELLO_FRAME_LIMIT
         }
     }
 
@@ -153,7 +152,7 @@ where
                 self.send_tags().await
             }
             ToSay::AnotherCounts => Err(Ended::Closed(ClosingReason::Twice)),
-            ToSay::NoMoreToSay => Err(Ended::Closed(ClosingReason::NoPlace)),
+            ToSay::LetGo => Err(Ended::Closed(ClosingReason::NoPlace)),
         }
     }
 

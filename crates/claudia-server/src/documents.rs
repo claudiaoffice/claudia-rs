@@ -363,6 +363,20 @@ where
         overviews
     }
 
+    /// What the list of documents says of the document `id`; `None` when it is not here, can't be opened, or does not answer
+    /// `within` that time. Never log it (coding standards §6).
+    pub(crate) async fn overview(&self, id: DocumentId, within: Duration) -> Option<DocumentOverview> {
+        let answered = self.ask_overview(id).await.ok()?;
+        tokio::time::timeout(within, answered).await.ok()?.ok()
+    }
+
+    /// How many bytes the file of the document `id` has; `None` when it is not in the working folder.
+    pub(crate) async fn file_size(&self, id: DocumentId) -> Option<u64> {
+        let file = self.data.working().file_of(id)?;
+        let read = blocking(move || std::fs::metadata(file)).await;
+        read.ok().map(|file| file.len())
+    }
+
     /// Asks the document host of `id` for its overview, started again if it has ended; or why the document is refused.
     async fn ask_overview(&self, id: DocumentId) -> Result<oneshot::Receiver<DocumentOverview>, Error> {
         loop {

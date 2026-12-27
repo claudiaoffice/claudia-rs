@@ -125,7 +125,9 @@ fn two_claudias_say_when_they_connect() {
     let id_of = |data: &Scratch| Places::open(data.path()).unwrap().this_device().id;
     let (anas, bens) = (id_of(&ana), id_of(&ben));
     let knows = |data: &Scratch, id: DeviceId, address: &str| {
-        let device: String = id.0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let device =
+            id.0.iter()
+                .fold(String::new(), |digits, byte| format!("{digits}{byte:02x}"));
         let place = format!("format = 1\n[[places]]\ndevice = \"{device}\"\nname = \"\"\n{address}");
         std::fs::write(data.path().join("places.toml"), place).unwrap();
     };

@@ -87,7 +87,7 @@ async fn another_device_at_a_places_address_is_offered_nothing() {
     assert_eq!(ana.sent(), [("Budget".to_owned(), "not_reached")]);
     let reached = Joined::new(&ana, &office, Reached::AsPlace(ben.id()));
     assert_eq!(reached.err(), Some(ClosingReason::NoPlace));
-    assert!(office.received().is_empty());
+    assert_eq!(office.received(), shows_nothing());
 }
 
 #[tokio::test]

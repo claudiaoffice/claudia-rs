@@ -13,7 +13,7 @@ use crate::connection::wire::{
     ClosingReason, ConnectionEnd, DeviceHello, DeviceId, DocumentNaming, HELLO_FRAME_LIMIT, Hello, Message, Received,
     encode, preamble,
 };
-use crate::documents::ConnectionSender;
+use crate::documents::{ConnectionSender, ProgramRunId};
 use crate::places::Reached;
 use crate::program::DocumentId;
 
@@ -200,7 +200,7 @@ where
 {
     // Fails only when the system gives no random numbers.
     let run = this.documents.program_run_id(document);
-    run.map(|run| run.to_bytes())
+    run.map(ProgramRunId::to_bytes)
         .map_err(|_| Ended::Closed(ClosingReason::NotHere))
 }
 
