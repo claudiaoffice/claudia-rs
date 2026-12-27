@@ -249,7 +249,11 @@ fn claudia_with_files(data: &std::path::Path, limits: &str) -> Command {
 #[test]
 fn claudia_started_with_few_open_files_asks_for_more() {
     let scratch = Scratch::new("claudia-files");
-    let mut running = Running(claudia_with_files(scratch.path(), "ulimit -Sn 256").spawn().unwrap());
+    let mut running = Running(
+        claudia_with_files(scratch.path(), "ulimit -n 1024; ulimit -Sn 256")
+            .spawn()
+            .unwrap(),
+    );
     let mut says = Vec::new();
     let lines = log_lines(&mut running);
     while !says.iter().any(|line: &String| line.contains("web build")) {
@@ -279,7 +283,8 @@ fn must_not_break_claudia_takes_connections_again_after_it_had_no_open_file_left
     let address = |line: String| line.rsplit("address=").next().unwrap().trim().to_owned();
     let pages = address(said(&says, "listening").unwrap());
     let devices = address(said(&says, "listening for devices").unwrap());
-    assert!(said(&says, "few open files").is_some(), "it takes fewer connections");
+    let fewer = said(&says, "few open files").unwrap();
+    assert!(fewer.contains("open=32"), "half of them: {fewer}");
     let answers = || {
         let mut device = TcpStream::connect(&devices).unwrap();
         device.set_read_timeout(Some(Duration::from_millis(500))).unwrap();

@@ -98,6 +98,9 @@ exclude_re = [
     # doc/implementation-notes/e18-14-sending.md.
     "replace (way_out|first_of_its_own) -> Option<IpAddr> with None",
     "replace computers_name -> String with",
+    # Linux hands over a connection that is gone already without an error, so no test here can make one: which errors are such a
+    # connection's is tested (`is_of_the_connection`). Without the guard, the listener only waits a second more.
+    "replace match guard is_of_the_connection\\(&error\\) with false in listen",
     # Rights that are not only the owner's are set to it either way: these only set again what is set already.
     "replace & with (\\^|\\|) in close_to_others",
 ]
