@@ -149,7 +149,7 @@ pub(super) struct Offers {
 pub(super) const OFFERS_OF_A_PLACE: usize = 16;
 
 /// How many offers that ended are remembered, the last ones.
-const ENDED_KEPT: usize = 64;
+pub(super) const ENDED_KEPT: usize = 64;
 
 impl Offers {
     pub(super) fn sent(&mut self, offer: OfferId) -> Option<&mut Sent> {

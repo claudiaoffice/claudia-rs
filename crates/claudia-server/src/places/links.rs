@@ -279,9 +279,7 @@ impl State {
             if sent.state == SentState::Connecting {
                 sent.state = SentState::Waiting;
             }
-            if !is_place {
-                name.clone_into(&mut sent.device_name);
-            }
+            name.clone_into(&mut sent.device_name);
         }
         for offer in self.offers.to_make(device, is_place) {
             self.say(device, Message::Offer(offer));

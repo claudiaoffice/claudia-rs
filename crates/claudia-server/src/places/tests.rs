@@ -355,6 +355,37 @@ async fn an_answer_given_during_a_break_reaches_ana_on_the_next_connection() {
     assert_eq!((ana.sent(), ben.received()), (shows("accepted"), shows("coming")));
 }
 
+/// Ben waits for two documents of Ana's: each ends on its own, and one that comes from a third device is not Ana's.
+#[tokio::test]
+async fn a_document_waited_for_arrives_or_could_not_be_kept_and_no_other_with_it() {
+    let (ana, ben, offer, mut joined) = thesis_sent().await;
+    ben.places.answer(offer, true).unwrap();
+    joined.settle([&ana, &ben]).await;
+    let letter = ana.sends(2, "Letter", &SendTo::Place(ben.id()));
+    joined.settle([&ana, &ben]).await;
+    ben.places.answer(letter, true).unwrap();
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ben.places.documents_to_fetch(), [document(1), document(2)]);
+    let is_over = async |number| {
+        let over = ben.places.no_longer_coming(document(number));
+        tokio::time::timeout(Duration::ZERO, over).await.is_ok()
+    };
+    let states = || {
+        let mut shown = ben.received();
+        shown.sort();
+        shown.into_iter().map(|(_, state)| state).collect::<Vec<_>>()
+    };
+    ben.places.arrived(document(1), Some(DeviceId([1; 32])));
+    assert_eq!(states(), ["coming", "coming"], "from a device that offered nothing");
+    assert!(!is_over(1).await && !is_over(2).await);
+    ben.places.could_not_keep(document(2));
+    assert_eq!(states(), ["failed", "coming"]);
+    assert!(!is_over(1).await && is_over(2).await);
+    ben.places.arrived(document(1), Some(ana.id()));
+    assert_eq!(states(), ["failed", "arrived"]);
+    assert!(is_over(1).await);
+}
+
 #[tokio::test]
 async fn nobody_there_and_ones_own_address_are_told_apart() {
     let ana = Side::new("Ana's laptop", 1);
@@ -378,8 +409,15 @@ async fn no_name_is_in_what_debug_prints() {
     let (ana, ben, _, _joined) = thesis_sent().await;
     for side in [&ana, &ben] {
         let shown = side.places.shown().borrow().clone();
-        let printed = format!("{:?} {shown:?} {:?}", side.places, file("Thesis"));
-        assert!(printed.contains("Places") && printed.contains("DeviceShown") && printed.contains("240000"));
+        let printed = format!(
+            "{:?} {:?} {shown:?} {:?}",
+            side.places,
+            side.places.state(),
+            file("Thesis")
+        );
+        for says in ["Places", "State", "DeviceShown", "240000"] {
+            assert!(printed.contains(says), "{printed}");
+        }
         assert!(!printed.contains("laptop") && !printed.contains("Thesis"), "{printed}");
     }
 }

@@ -3,7 +3,7 @@
 use super::*;
 
 /// A connection a stranger opened to `ben`, its hello said.
-fn stranger(ben: &Side, number: u8, ip: [u8; 4]) -> PlaceLink {
+pub(super) fn stranger(ben: &Side, number: u8, ip: [u8; 4]) -> PlaceLink {
     ben.places
         .met(Met {
             hello: DeviceHello {
@@ -17,7 +17,7 @@ fn stranger(ben: &Side, number: u8, ip: [u8; 4]) -> PlaceLink {
         .unwrap()
 }
 
-fn offer(number: u8) -> Message {
+pub(super) fn offer(number: u8) -> Message {
     Message::Offer(crate::connection::wire::Offer {
         offer: OfferId([number; 16]),
         name: format!("Offer {number}"),
@@ -93,6 +93,8 @@ fn must_not_break_nobody_becomes_a_place_by_saying_so() {
     assert!(!ben.places.is_place(DeviceId([1; 32])) && !ben.places.is_place(DeviceId([2; 32])));
     assert_eq!(link.came(named(1)), Ok(()));
     assert!(ben.places.is_place(DeviceId([1; 32])));
+    let place = ben.places.shown().borrow().places[0].clone();
+    assert_eq!(place.address, None, "nobody listens there");
 }
 
 #[test]
@@ -128,4 +130,18 @@ fn must_not_break_an_offer_made_again_needs_room_like_a_new_one() {
     assert_eq!(made_again.flatten().count(), 8);
     let asked = ben.received().into_iter().filter(|(_, state)| *state == "asked");
     assert_eq!(asked.count(), 8);
+}
+
+/// Of what a stranger took back, the last is shown; what another took back stays until it is read.
+#[test]
+fn a_question_taken_back_goes_with_the_next_of_the_same_device() {
+    let ben = Side::new("Ben's laptop", 2);
+    let (link, other) = (stranger(&ben, 1, [10, 0, 0, 9]), stranger(&ben, 2, [10, 0, 0, 8]));
+    link.came(offer(1)).unwrap();
+    link.came(Message::OfferWithdrawn(OfferId([1; 16]))).unwrap();
+    other.came(offer(2)).unwrap();
+    let (first, second) = (("Offer 1".to_owned(), "withdrawn"), ("Offer 2".to_owned(), "asked"));
+    assert_eq!(ben.received(), [first, second.clone()]);
+    link.came(offer(3)).unwrap();
+    assert_eq!(ben.received(), [second, ("Offer 3".to_owned(), "asked")]);
 }

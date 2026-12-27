@@ -118,8 +118,7 @@ fn way_out() -> Option<IpAddr> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     // An address kept for documentation (RFC 5737), which nobody has. Connecting a UDP socket only picks the way.
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), DEVICE_PORT)).ok()?;
-    let ip = socket.local_addr().ok()?.ip();
-    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+    first_reachable(std::iter::once(socket.local_addr().ok()?.ip()))
 }
 
 fn first_of_its_own() -> Option<IpAddr> {
@@ -128,7 +127,8 @@ fn first_of_its_own() -> Option<IpAddr> {
 
 /// The first of `addresses` at which another computer could reach this one.
 fn first_reachable(addresses: impl Iterator<Item = IpAddr>) -> Option<IpAddr> {
-    let reachable = |ip: &IpAddr| matches!(ip, IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_link_local());
+    let reachable =
+        |ip: &IpAddr| matches!(ip, IpAddr::V4(ip) if !ip.is_unspecified() && !ip.is_loopback() && !ip.is_link_local());
     addresses.filter(reachable).min()
 }
 
@@ -199,9 +199,16 @@ mod tests {
 
     #[test]
     fn a_computer_is_reached_at_no_loopback_and_no_link_local_address() {
-        let ips = ["127.0.0.1", "169.254.3.4", "fe80::1", "192.168.56.11", "10.0.2.15"];
+        let ips = [
+            "0.0.0.0",
+            "127.0.0.1",
+            "169.254.3.4",
+            "fe80::1",
+            "192.168.56.11",
+            "10.0.2.15",
+        ];
         let first = first_reachable(ips.iter().map(|ip| ip.parse().unwrap()));
         assert_eq!(first, Some("10.0.2.15".parse().unwrap()));
-        assert_eq!(first_reachable(ips[..3].iter().map(|ip| ip.parse().unwrap())), None);
+        assert_eq!(first_reachable(ips[..4].iter().map(|ip| ip.parse().unwrap())), None);
     }
 }

@@ -45,7 +45,11 @@ async fn must_not_break_one_too_many_in_their_hello_takes_the_place_of_the_one_l
         in_hello,
     } = second;
     drop(in_hello);
-    let _fourth = admissions.admit().unwrap();
+    let fourth = admissions.admit().unwrap();
+    assert!(!has_to_go(&mut third).await);
+    // Also one that came after the one longest in it.
+    drop(fourth);
+    let _fifth = admissions.admit().unwrap();
     assert!(!has_to_go(&mut third).await);
 }
 

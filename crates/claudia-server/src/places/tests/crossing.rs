@@ -68,6 +68,7 @@ async fn both_dial_and_the_offer_goes_over_the_connection_that_counts() {
     let refused = Joined::new(larger, smaller, Reached::AsPlace(smaller.id()));
     assert_eq!(refused.err(), Some(ClosingReason::Twice));
     counts.settle([smaller, larger]).await;
+    assert!(counts.is_up(), "both ends keep the same one");
     // Its device was not known to be Ben's until his address answered.
     let looked_for = Joined::new(&ana, &ben, Reached::ForOffer(budget));
     let sides = [smaller, larger];
@@ -222,6 +223,128 @@ proptest! {
     }
 }
 
+#[tokio::test]
+async fn the_connection_of_the_smaller_device_takes_the_place_of_the_others() {
+    let (ana, ben, first) = places_connected().await;
+    drop(first);
+    let (smaller, larger) = if ana.id() < ben.id() {
+        (&ana, &ben)
+    } else {
+        (&ben, &ana)
+    };
+    let mut there = Joined::new(larger, smaller, Reached::AsPlace(smaller.id())).unwrap();
+    there.settle([larger, smaller]).await;
+    let mut counts = Joined::new(smaller, larger, Reached::AsPlace(larger.id())).unwrap();
+    counts.settle([smaller, larger]).await;
+    there.settle([larger, smaller]).await;
+    assert!(counts.is_up() && !there.is_up());
+}
+
+/// A place is called as it calls itself, also where a document was sent to it before.
+#[tokio::test]
+async fn a_place_that_was_renamed_is_shown_with_its_new_name() {
+    let (ana, ben, joined) = places_connected().await;
+    drop(joined);
+    ana.sends(2, "Budget", &SendTo::Place(ben.id()));
+    let reached = Reached::ItDialled;
+    let hello = DeviceHello {
+        name: "Ben's desktop".into(),
+        ..ben.hello()
+    };
+    let address = SocketAddr::from((ben.ip, 50_000));
+    let _link = ana
+        .places
+        .met(Met {
+            hello,
+            address,
+            reached,
+        })
+        .unwrap();
+    let shown = ana.places.shown().borrow().clone();
+    assert_eq!(shown.places[0].name, "Ben's desktop");
+    assert_eq!(shown.sent[0].to, "Ben's desktop");
+}
+
+/// Ben sent Ana two documents, of which a stranger is asked about one; as he accepts hers, she is a place, and is asked about
+/// both.
+#[tokio::test]
+async fn one_who_becomes_a_place_is_asked_about_every_document_that_waited() {
+    let (ana, ben, thesis, mut joined) = thesis_sent().await;
+    for (number, name) in [(5, "Letter"), (6, "Minutes")] {
+        ben.places.send(document(number), &file(name), &ana.at()).unwrap();
+        let offer = ben.places.state().offers.sent.last().unwrap().offer;
+        joined = Joined::new(&ben, &ana, Reached::ForOffer(offer)).unwrap_or(joined);
+        joined.settle([&ben, &ana]).await;
+    }
+    assert_eq!(ana.received(), [("Letter".to_owned(), "asked")]);
+    ben.places.answer(thesis, true).unwrap();
+    joined.settle([&ben, &ana]).await;
+    assert_eq!(ana.received().len(), 2);
+}
+
+/// Two documents were accepted, and Ben's device shows it has the one and then the other: neither is offered again.
+#[tokio::test]
+async fn each_document_accepted_is_settled_once_the_other_device_has_it() {
+    let (ana, ben, joined) = places_connected().await;
+    drop(joined);
+    let sent = [(2, "Budget"), (3, "Letter")].map(|(number, name)| ana.sends(number, name, &SendTo::Place(ben.id())));
+    let link = ana
+        .places
+        .met(Met {
+            hello: ben.hello(),
+            address: (ben.ip, 50_000).into(),
+            reached: Reached::ItDialled,
+        })
+        .unwrap();
+    for offer in sent {
+        let accepted = crate::connection::wire::OfferAnswer { offer, accepted: true };
+        link.came(Message::OfferAnswer(accepted)).unwrap();
+    }
+    let settled = || {
+        let state = ana.places.state();
+        sent.map(|offer| state.offers.sent.iter().any(|sent| sent.offer == offer && sent.settled))
+    };
+    // This device's own documents changing says nothing of the other's.
+    link.own_documents_changed([document(2)].into());
+    assert_eq!(ana.places.common_with(), [(ben.id(), [document(2)].into())]);
+    assert_eq!(settled(), [false, false]);
+    link.tags_came([document(2)].into()).unwrap();
+    assert_eq!(settled(), [true, false]);
+    link.tags_came([document(2), document(3)].into()).unwrap();
+    assert_eq!(settled(), [true, true]);
+}
+
+/// Of an answer that comes too late, the other device is told that the offer no longer stands; but not when it was accepted
+/// and is over.
+#[tokio::test]
+async fn a_late_answer_is_told_that_the_offer_does_not_stand() {
+    let (ana, ben, joined) = places_connected().await;
+    drop(joined);
+    let mut link = ana
+        .places
+        .met(Met {
+            hello: ben.hello(),
+            address: (ben.ip, 50_000).into(),
+            reached: Reached::ItDialled,
+        })
+        .unwrap();
+    let thesis = ana.places.state().offers.sent[0].offer;
+    let answers = |link: &PlaceLink, offer| {
+        let answer = crate::connection::wire::OfferAnswer { offer, accepted: true };
+        link.came(Message::OfferAnswer(answer)).unwrap();
+    };
+    answers(&link, thesis);
+    let unknown = OfferId([9; 16]);
+    answers(&link, unknown);
+    let mut said = Vec::new();
+    while let Ok(to_say) = tokio::time::timeout(Duration::ZERO, link.next()).await {
+        if let ToSay::Message(message) = to_say {
+            said.push(message);
+        }
+    }
+    assert_eq!(said, [Message::OfferWithdrawn(unknown)]);
+}
+
 /// Must not break: E18.14. The key risk of making offers again: Ben is asked about a document he has, each time his claudia
 /// starts.
 #[tokio::test]
@@ -282,4 +405,70 @@ async fn a_place_is_made_sixteen_offers_at_once_and_the_next_once_one_is_answere
     joined.settle([&ana, &ben]).await;
     assert_eq!(ben.received().len(), 16);
     assert!(ben.received().contains(&("Document 26".to_owned(), "asked")));
+}
+
+/// One that is not honest is refused the seventeenth.
+#[tokio::test]
+async fn a_place_that_asks_about_more_than_sixteen_is_refused() {
+    let (ana, ben, joined) = places_connected().await;
+    drop(joined);
+    let link = ben
+        .places
+        .met(Met {
+            hello: ana.hello(),
+            address: (ana.ip, 50_000).into(),
+            reached: Reached::ItDialled,
+        })
+        .unwrap();
+    for number in 1..=16 {
+        assert_eq!(link.came(strangers::offer(number)), Ok(()), "{number}");
+    }
+    assert_eq!(link.came(strangers::offer(17)), Err(ClosingReason::Limit));
+}
+
+/// Of the offers that ended, only so many are remembered, the newest; one still open is never forgotten.
+#[tokio::test]
+async fn only_offers_that_ended_long_ago_are_forgotten() {
+    let (ana, ben) = (Side::new("Ana's laptop", 1), Side::new("Ben's laptop", 2));
+    let kept = u8::try_from(offers::ENDED_KEPT).unwrap();
+    let nowhere = |number: u8| SendTo::Address(DeviceAddress::typed(&format!("10.0.1.{number}")).unwrap());
+    let open = ana.sends(500, "Thesis", &ben.at());
+    let ended: Vec<OfferId> = (0..kept + 2)
+        .map(|number| {
+            let offer = ana.sends(u64::from(number), "Letter", &nowhere(number));
+            ana.places.not_reached(offer);
+            offer
+        })
+        .collect();
+    let remembered: Vec<OfferId> = ana.places.state().offers.sent.iter().map(|sent| sent.offer).collect();
+    assert_eq!(remembered.len(), offers::ENDED_KEPT);
+    assert_eq!((remembered[0], &remembered[1..]), (open, &ended[3..]));
+
+    let link = strangers::stranger(&ben, 1, [10, 0, 0, 9]);
+    link.came(strangers::offer(200)).unwrap();
+    ben.places.answer(OfferId([200; 16]), true).unwrap();
+    let coming = OfferedDocument {
+        offer: OfferId([200; 16]),
+        document: document(1).creating_step(),
+        access_key: document(1).access_key(),
+    };
+    link.came(Message::OfferedDocument(coming)).unwrap();
+    link.came(strangers::offer(201)).unwrap();
+    for number in 0..kept + 2 {
+        link.came(strangers::offer(number)).unwrap();
+        ben.places.answer(OfferId([number; 16]), false).unwrap();
+    }
+    let state = ben.places.state();
+    let remembered: Vec<u8> = state
+        .offers
+        .received
+        .iter()
+        .map(|received| received.offer.0[0])
+        .collect();
+    assert_eq!(remembered.len(), offers::ENDED_KEPT);
+    assert_eq!(
+        remembered[..3],
+        [200, 201, 4],
+        "what comes, what is asked, and the newest that ended"
+    );
 }
