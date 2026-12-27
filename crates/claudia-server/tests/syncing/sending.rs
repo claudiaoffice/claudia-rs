@@ -17,7 +17,8 @@ use crate::steps::creating_step_of;
 async fn shows(device: &Device, wanted: impl Fn(&DeviceShown) -> bool) {
     let mut shown = device.places().shown();
     let told = shown.wait_for(|shown| wanted(shown));
-    tokio::time::timeout(Duration::from_secs(20), told)
+    // A few hundred steps, each flushed on its own, take half a minute on a slow disk.
+    tokio::time::timeout(Duration::from_secs(60), told)
         .await
         .unwrap()
         .unwrap();

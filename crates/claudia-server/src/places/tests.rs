@@ -6,6 +6,8 @@ use std::net::SocketAddr;
 
 use proptest::prelude::*;
 
+use claudia_crypto::DeviceKey;
+
 use super::*;
 use crate::connection::wire::{ClosingReason, DeviceHello, Message, OfferedApp, OfferedDocument};
 use crate::program::random;
@@ -47,12 +49,11 @@ impl Side {
     fn new(name: &str, number: u8) -> Self {
         let folder = std::env::temp_dir().join(format!("claudia-server-places-{:016x}", random::draw().unwrap()));
         std::fs::create_dir_all(&folder).unwrap();
-        ThisDevice::load(&folder).unwrap();
-        let written = std::fs::read_to_string(folder.join("device.toml")).unwrap();
-        let key = written.lines().find(|line| line.starts_with("key")).unwrap();
+        // Written here and not by the device, which flushes it: the tests make a thousand of them, and others need the disk.
+        let key = DeviceKey::draw().unwrap().private().unwrap();
         std::fs::write(
             folder.join("device.toml"),
-            format!("format = 1\n{key}\nname = \"{name}\"\n"),
+            format!("format = 1\nkey = \"{}\"\nname = \"{name}\"\n", hex::to_hex(&key[..])),
         )
         .unwrap();
         Self {

@@ -210,6 +210,9 @@ brings the owner only the points that the story touches. Rules:
 - **Who has many addresses can fill the hellos.** Only 8 devices may be in their hello, and one address pushes out only its own
   (D3213), but eight addresses with one connection each can still push out an honest device, which tries again. *Matters when*
   devices prove who they are, E18.9, or claudia is used in networks of strangers. (#1216)
+- **Catching up is slow on a slow disk.** Each step that comes is flushed to the disk on its own: 240 steps take 19 seconds where a
+  flush takes 80 ms, and the document passes nothing on meanwhile. The steps that come together could be flushed together.
+  *Matters when* people send long documents, or use claudia on old disks or USB sticks. (#1216)
 - **A place that knows this device while this one doesn't.** It happens when claudia stops in the moment between accepting and
   naming the document. The one that knows tries every 30 s and is told "no place", which nobody sees. The next document sent
   either way heals it. *Matters when* places are on the front page, #1217: it could say "doesn't know this device".

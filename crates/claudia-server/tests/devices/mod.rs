@@ -44,12 +44,10 @@ pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
     counter: 1,
 });
 
-/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
-const AGREE_WITHIN: Duration = Duration::from_secs(20);
-
-/// How long a window waits here until it is attached: for all steps of a first replica, each synced to the disk on its
-/// own, so longer than [`AGREE_WITHIN`], for a slow disk.
-const ATTACHED_WITHIN: Duration = Duration::from_secs(60);
+/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs. Longer than the
+/// few hundred steps of a catch-up or a first replica take on a slow disk: each is flushed on its own, and a device that
+/// stores them says nothing meanwhile.
+const AGREE_WITHIN: Duration = Duration::from_secs(60);
 
 /// The creating step of the document, made by an author no device has: the first paragraph break of its text (D3111),
 /// so that the steps typed at its head show in a window, in the first paragraph (D3073).
@@ -316,7 +314,7 @@ impl Device {
                 }
             }
         };
-        timeout(ATTACHED_WITHIN, attached).await.unwrap()
+        timeout(AGREE_WITHIN, attached).await.unwrap()
     }
 
     /// The device's documents.
