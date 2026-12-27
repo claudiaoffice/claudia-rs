@@ -157,7 +157,8 @@ jobs:
           tool: cargo-fuzz@0.13.2
       - name: The frames of the protocol between devices
         working-directory: crates/claudia-server
-        run: cargo fuzz run frames --sanitizer none -- -max_total_time=60
+        # The ready-made cargo-fuzz is built for musl, and would build for it too.
+        run: cargo fuzz run frames --target x86_64-unknown-linux-gnu --sanitizer none -- -max_total_time=60
 
   # The scripts of the two Linux VMs (Taiga #1133), checked by ShellCheck; the VMs themselves run only by hand.
   vm-scripts:
