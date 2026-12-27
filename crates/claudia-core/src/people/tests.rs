@@ -1,0 +1,193 @@
+use std::collections::BTreeMap;
+
+use proptest::prelude::*;
+
+use super::*;
+use crate::replication::OpeningId;
+
+const THESIS: Dot = Dot {
+    opening: OpeningId::from_random(1),
+    counter: 1,
+};
+const ANA: AuthorId = AuthorId(0xa);
+const STRANGER: AuthorId = AuthorId(0xc);
+
+/// The keys of whoever is called `whose`, which nobody else has.
+fn keys(whose: &str) -> PublicKeys {
+    PublicKeys {
+        signing: PublicKey(format!("{whose} signs").into_bytes()),
+        receiving: PublicKey(format!("{whose} receives").into_bytes()),
+    }
+}
+
+/// The records of a document, each under an id that stands for its hash.
+#[derive(Default)]
+struct Records(BTreeMap<PeopleRecordId, PeopleRecord>);
+
+impl Records {
+    /// The record `number`, signed by `signer`, who knew the records `knew`.
+    fn add(&mut self, number: u8, signer: &str, knew: &[u8], change: PeopleChange) {
+        let record = PeopleRecord {
+            signer: keys(signer).signing,
+            knew: knew.iter().map(|&knew| id(knew)).collect(),
+            change,
+        };
+        self.0.insert(id(number), record);
+    }
+
+    /// Ana's document: record 1 makes her the owner, 2 names her slot.
+    fn of_anas_document() -> Self {
+        let mut records = Self::default();
+        records.add(1, "Ana", &[], founded("Ana", ANA));
+        records.add(2, "Ana", &[1], slot_made(2));
+        records
+    }
+
+    fn people(&self) -> People {
+        People::of(id(1), &self.0).unwrap()
+    }
+
+    fn anas_slot(&self) -> Option<KeySlotHash> {
+        self.people().user(ANA).unwrap().key_slot
+    }
+}
+
+fn id(number: u8) -> PeopleRecordId {
+    PeopleRecordId([number; 32])
+}
+
+fn slot(number: u8) -> KeySlotHash {
+    KeySlotHash([number; 32])
+}
+
+fn slot_made(number: u8) -> PeopleChange {
+    PeopleChange::KeySlotMade { key_slot: slot(number) }
+}
+
+fn founded(name: &str, user: AuthorId) -> PeopleChange {
+    PeopleChange::Founded {
+        document: THESIS,
+        user,
+        name: name.to_owned(),
+        keys: keys(name),
+    }
+}
+
+#[test]
+fn the_first_record_makes_the_owner_and_the_second_names_her_slot() {
+    let mut records = Records::default();
+    records.add(1, "Ana", &[], founded("Ana", ANA));
+    assert_eq!(records.anas_slot(), None);
+    records.add(2, "Ana", &[1], slot_made(2));
+    let people = records.people();
+    let ana = User {
+        name: "Ana".to_owned(),
+        role: Role::Owner,
+        keys: keys("Ana"),
+        key_slot: Some(slot(2)),
+    };
+    assert_eq!(people.users().collect::<Vec<_>>(), [(ANA, &ana)]);
+    assert_eq!((people.first_record(), people.document()), (id(1), THESIS));
+    assert_eq!((people.founder(), people.user(STRANGER)), (ANA, None));
+    assert!(people.sign_with(&keys("Ana").signing) && !people.sign_with(&keys("Ana").receiving));
+}
+
+/// Somebody with a changed claudia can add any record; only what builds on the first one, signed by whom it needs, counts.
+#[test]
+fn a_record_that_is_no_first_one_makes_no_people() {
+    let mut records = Records::of_anas_document();
+    records.add(8, "Stranger", &[], founded("Ana", STRANGER));
+    records.add(9, "Stranger", &[1], founded("Stranger", STRANGER));
+    assert_eq!(records.people(), Records::of_anas_document().people());
+    for no_first in [2, 7, 8, 9] {
+        assert_eq!(People::of(id(no_first), &records.0), None, "{no_first}");
+    }
+}
+
+#[test]
+fn what_somebody_else_signed_changes_nothing() {
+    let mut records = Records::default();
+    records.add(1, "Ana", &[], founded("Ana", ANA));
+    records.add(2, "Stranger", &[1], slot_made(1));
+    assert_eq!(records.anas_slot(), None);
+}
+
+#[test]
+fn a_record_waits_for_those_it_builds_on() {
+    let mut records = Records::default();
+    records.add(1, "Ana", &[], founded("Ana", ANA));
+    records.add(4, "Ana", &[], slot_made(4));
+    records.add(3, "Ana", &[1, 5], slot_made(3));
+    assert_eq!(records.anas_slot(), None);
+    records.add(5, "Ana", &[1], founded("Ana", ANA));
+    assert_eq!(records.anas_slot(), Some(slot(3)));
+}
+
+#[test]
+fn a_record_reads_back_as_it_was_written() {
+    let mut records = Records::of_anas_document();
+    records.add(3, "Ana", &[1, 2], slot_made(3));
+    for record in records.0.values() {
+        let bytes = record.to_bytes();
+        assert_eq!(bytes[0], 1);
+        assert_eq!(PeopleRecord::of_bytes(&bytes).as_ref(), Some(record));
+        assert_eq!(
+            PeopleRecord::of_bytes(&[&bytes[..], &[0]].concat()),
+            None,
+            "more than a record"
+        );
+        assert_eq!(PeopleRecord::of_bytes(&bytes[..bytes.len() - 1]), None, "less than one");
+        assert_eq!(
+            PeopleRecord::of_bytes(&[&[2], &bytes[1..]].concat()),
+            None,
+            "another version"
+        );
+    }
+}
+
+#[test]
+fn no_name_is_in_what_debug_prints() {
+    let records = Records::of_anas_document();
+    let printed = format!("{:?} {:?}", records.people(), records.0.values().collect::<Vec<_>>());
+    assert!(
+        printed.contains("Founded") && printed.contains("KeySlotMade"),
+        "{printed}"
+    );
+    assert!(printed.contains("Owner") && !printed.contains("Ana"), "{printed}");
+}
+
+/// Up to nine records after Ana's first, numbered from 2, that build on each other at random, signed by anybody.
+fn any_records() -> impl Strategy<Value = Vec<(u8, PeopleRecord)>> {
+    let change = (any::<bool>(), 1..11_u8).prop_map(
+        |(founds, number)| {
+            if founds { founded("Ana", ANA) } else { slot_made(number) }
+        },
+    );
+    let signer = prop_oneof![3 => Just("Ana"), 1 => Just("Stranger")];
+    let knew = proptest::collection::btree_set(1..11_u8, 0..3);
+    let record = (signer, knew, change).prop_map(|(signer, knew, change)| PeopleRecord {
+        signer: keys(signer).signing,
+        knew: knew.into_iter().map(id).collect(),
+        change,
+    });
+    proptest::collection::vec(record, 1..10).prop_map(|records| (2..).zip(records).collect())
+}
+
+proptest! {
+    /// Whatever else is there, Ana stays the owner; and a record that counts goes on counting whatever comes later, so that
+    /// devices agree once they have the same records.
+    #[test]
+    fn records_that_come_later_take_nothing_away(records in any_records()) {
+        let mut came = Records::default();
+        came.add(1, "Ana", &[], founded("Ana", ANA));
+        let mut had_slot = false;
+        for (number, record) in records {
+            came.0.insert(id(number), record);
+            let people = came.people();
+            let ana = people.user(ANA).unwrap();
+            prop_assert_eq!((people.users().count(), ana.role), (1, Role::Owner));
+            prop_assert!(!had_slot || ana.key_slot.is_some());
+            had_slot = ana.key_slot.is_some();
+        }
+    }
+}
