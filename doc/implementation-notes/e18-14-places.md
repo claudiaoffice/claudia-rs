@@ -1,0 +1,61 @@
+# E18.14 · Places on the front page
+
+Taiga #1217, the second half of track B in `doc/notes/e18-14-architecture.md`, after `e18-14-sending.md`. The decision is D3215, not yet
+agreed by the owner. The mock is `doc/notes/mockups/e18-14/5-places.png`.
+
+| Item | Where | What it is |
+| --- | --- | --- |
+| What the person does | `crates/claudia-server/src/places/managing.rs` | Renaming, changing the address, Connect, removing; and what the diallers find |
+| `KnownPlace` | `places/known.rs` | The person's own name and the common documents; what others tell is written at most once a second |
+| `Reached`, `CurrentLink::told` | `places/links.rs` | Why this device dialled, and whether the other end showed that it knows this one |
+| `Wanted::Check` | `connection/dialling.rs` | Dials an address before it is kept |
+| `Documents::stop_fetching` | `documents/first_replica.rs` | Ends the wait for a document that no longer comes |
+| Routes | `web/device.rs` | `/api/device/places`, `/api/device/name` |
+| `OtherPlaces`, `PlaceDialog`, `DeviceNameDialog` | `web/app/components/start` | Mock 5, boards A to H, and the pencil under "This place" |
+
+## Why it is so
+
+- *Everything between two devices ends when a place is removed.* An offer that was accepted and not finished is made again on the next
+  connection, and its answer makes a place. So removing ends the offers too, not only the connection.
+- *The state decides, not the page.* A new address is kept or refused where the other device says who it is. A window that is closed, or
+  a place removed meanwhile, changes nothing about that.
+- *Outcomes belong to the address dialled.* An attempt can end after the address was changed; what it found says nothing of the new one.
+
+## Threat note
+
+- *What a different device learns* that has the address of a place: this device's name, id and port, every 30 seconds as long as it answers
+  there. The page therefore says "No document is sent to it", where the mock says "Nothing".
+- *Somebody who passes for a place* (they need its id, which any stranger is told) is shown as "online", is told this device's new name, and
+  can say which documents are common, though only of those whose id they know. As in D3213; E18.9 ends it.
+- *Removing a place* takes nothing back that is on the other device. Changes can still come through a third place both know.
+- *`places.toml`* now says which documents are common, by their ids, without names. It can be read by its owner only.
+- *The disk:* a place that tells a new name or new documents without end causes one write a second.
+- *In the log:* nothing new, no names, addresses or ids.
+
+## Assumptions
+
+- Until #1214, Ben can't come in with a code of his own. The scenario "What Ben writes reaches Ana by itself" is tested with Ana signed in on
+  both laptops.
+- "Mine" stays on the page while another place is shown, as the mock leaves it out only for brevity.
+- The list shows the common documents that are on this device; one that was deleted here is not listed, though the place may still have it.
+- A place without an address connects by itself: it has no Connect button until the pencil gives it one.
+- An address where something answers that doesn't say who it is counts like one where nobody answers: it is kept.
+- After a removal, what each writes stays on their own branch, as whenever the other device is away (D3120).
+
+## Not as in the mock, and why
+
+- *H:* "No document is sent to it" for "Nothing is sent to it" (threat note).
+- *C, E:* "the other person" and "this device" for Ben and "your laptop", as claudia knows neither who has the device nor what it is.
+- *E:* "no longer pass directly between the two", as a third place can pass them on.
+- *C:* "Without one, the place is called as it calls itself" is added.
+- *F:* the pencil stays while claudia is connecting, so that the row doesn't jump.
+- *Added, without a mock:* the window that renames this device; "You have no document in common yet."; a notice when a document was sent to a
+  place and a different device answered; what is said when the new address is this device's own, or is none.
+
+## BITV
+
+- Everything works by keyboard. The buttons say which place they are for. The place shown is marked with `aria-current`.
+- The state is said in words, not by colour alone. How a Connect went, and that a different device answers, is said by a screen reader.
+- The focus is never left on what is gone: after Connect it moves to the place, after removing to "This place".
+- Removing asks first, and the focus is on "Cancel".
+- In dark mode the front page's side is as it was (Taiga #1241). Not tried with a screen reader.

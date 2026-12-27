@@ -218,10 +218,15 @@ brings the owner only the points that the story touches. Rules:
   flush takes 80 ms, and the document passes nothing on meanwhile. The steps that come together could be flushed together.
   *Matters when* people send long documents, or use claudia on old disks or USB sticks. (#1216)
 - **A place that knows this device while this one doesn't.** It happens when claudia stops in the moment between accepting and
-  naming the document. The one that knows tries every 30 s and is told "no place", which nobody sees. The next document sent
-  either way heals it. *Matters when* places are on the front page, #1217: it could say "doesn't know this device".
-- **The front page's code for servers.** `server-list.ts` still knows how to rename, manage and connect to servers of protocol 3;
-  the page no longer shows it, and what `connectFailed` says is shown nowhere. *Matters when* protocol 3 leaves the web UI. (#1138)
+  naming the document. Its page says "not online", as after being removed: the two can't be told apart without telling whoever was
+  removed (D3215). The next document sent either way heals it. *Matters when* devices prove who they are, E18.9. (#1216, #1217)
+- **After removing a place, the document waits for it.** Ana removed Ben's laptop, the only other one with "Thesis". Her window goes on
+  saying "Not connected to other devices: what you write is kept and shared when they are back", and what she writes stays on a
+  branch of its own. The document host could take up main again once no place is left that has the document. *Matters when* people
+  remove places. (#1217)
+- **The front page's code for servers.** `server-list.ts` still bookmarks this page as a server of protocol 3 and opens a document
+  of Mine that is on another one; `server-bookmarks.ts` still knows how to rename one. What `connectFailed` says is shown nowhere.
+  *Matters when* protocol 3 leaves the web UI. (#1138)
 - **Unused key slots hide nothing yet.** They are worked out from the first people record, which everybody with the file can read, and
   the file shows in which order slots came (D3194, D3203). They are also sent like the others, though D3194 says they are not
   (D3201). *Matters when* the people part is sealed, #1226.
