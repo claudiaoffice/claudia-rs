@@ -26,8 +26,10 @@ impl WordText<'_> {
     /// Reports a tracked change. Word cuts one into many where words look different or a paragraph ends, so those that follow
     /// each other count once if they are of one kind, author and date.
     pub(super) fn change(&mut self, kind: ChangeKind, author: Option<String>, date: Option<String>) {
+        // Without a date nobody can say that two belong together.
+        let has_date = date.is_some();
         let change = Some((kind, (author, date)));
-        if self.context.last_change.0 != change {
+        if !has_date || self.context.last_change.0 != change {
             self.context.last_change.0 = change;
             self.draft.lose(LossKind::TrackedChange, LossEffect::Changed);
         }

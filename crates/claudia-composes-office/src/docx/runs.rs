@@ -125,6 +125,9 @@ impl WordText<'_> {
     }
 
     fn end_field(&mut self) {
+        if let Some(words) = self.fields.words_in_code() {
+            self.say_as_read(&words);
+        }
         if let Some((paragraph, kind, effect)) = self.fields.end()
             && self.links == 0
         {
@@ -201,7 +204,10 @@ impl WordText<'_> {
             self.draft.end_page();
             self.draft.lose(LossKind::PageLayout, LossEffect::Changed);
         } else if let RunItem::Symbol(symbol) = &item {
-            self.symbol(symbol);
+            // One without a character has no words, and is something missing.
+            if !words.is_empty() || symbol.character().is_none() {
+                self.symbol(symbol);
+            }
         } else {
             self.say(&words);
         }
@@ -374,7 +380,7 @@ impl WordText<'_> {
         } = reference;
         let_go(LetGo::ItsWordsAreInTheText, has_own_sign);
         if let Some(note) = id.and_then(|id| self.context.notes.remove(&key(id))) {
-            self.context.referred_to.push(note);
+            self.context.referred_to.push_back(note);
             self.draft.lose(LossKind::Footnote, LossEffect::Changed);
         }
         self.all_unread(unread)

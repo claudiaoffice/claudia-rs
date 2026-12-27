@@ -1,6 +1,6 @@
 //! The parts of a Word file, put together into one text: what stands in it, and after it the words of its notes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use claudia_composes::ExchangeText;
 use claudia_docx::{
@@ -33,7 +33,7 @@ pub(super) struct FileContext {
     /// The notes that somebody wrote and that no place of the text referred to so far.
     pub(super) notes: BTreeMap<NoteKey, NoteToPlace>,
     /// Those that the text refers to, in its order.
-    pub(super) referred_to: Vec<NoteToPlace>,
+    pub(super) referred_to: VecDeque<NoteToPlace>,
     pub(super) last_change: LastChange,
 }
 
@@ -69,7 +69,8 @@ pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, Lo
     for body in bodies {
         text.append(read_body(&body, &mut context)?)?;
     }
-    for (note, words) in std::mem::take(&mut context.referred_to) {
+    // A note may refer to others. Each is referred to once only, so this ends.
+    while let Some((note, words)) = context.referred_to.pop_front() {
         text.append(read_note(note, words, &mut context)?)?;
     }
     // Those nothing refers to any more: a tracked change took the place out, or nobody could find them in Word either.

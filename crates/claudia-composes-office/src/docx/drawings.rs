@@ -35,7 +35,7 @@ impl DrawnThings {
                         things.shapes = things.shapes.saturating_sub(1);
                     }
                     "chart" => things.charts += 1,
-                    "wsp" | "cxnSp" | "relIds" | "contentPart" => things.shapes += 1,
+                    "wsp" | "sp" | "cxnSp" | "relIds" | "contentPart" => things.shapes += 1,
                     "shape" | "rect" | "roundrect" | "oval" | "line" | "polyline" | "arc" | "curve" | "image"
                         if name.is(&V, &name.local) =>
                     {
@@ -121,8 +121,9 @@ impl WordText<'_> {
             for found in inside(unread)? {
                 match found {
                     FoundInside::TextBox(blocks) => {
-                        let text = loose.text_of(blocks)?;
+                        let mut text = loose.text_of(blocks)?;
                         boxes += usize::from(text.has_words());
+                        text.drop_blank_since(0);
                         loose.draft.append(text)?;
                     }
                     FoundInside::Block(block) => loose.block_inside(block)?,
@@ -133,7 +134,8 @@ impl WordText<'_> {
                 }
             }
         }
-        let loose = loose.into_draft()?;
+        let mut loose = loose.into_draft()?;
+        loose.drop_blank_since(0);
         if loose.has_words() || loose.has_lost_a_thing() {
             boxes = boxes.max(usize::from(loose.has_words()));
             for _ in 0..boxes {

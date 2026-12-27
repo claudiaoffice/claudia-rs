@@ -10,6 +10,7 @@ mod corpus;
 mod export;
 mod losses;
 mod made_file;
+mod reviewed;
 mod scenarios;
 mod words;
 

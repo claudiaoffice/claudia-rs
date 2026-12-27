@@ -42,6 +42,16 @@ impl OpenFields {
         !self.0.is_empty()
     }
 
+    /// The words that the innermost field shows and has in its code: `MACROBUTTON NoMacro [Your name]` is a place to click and
+    /// write in, as letter templates have them.
+    pub(super) fn words_in_code(&self) -> Option<String> {
+        let code = self.0.last()?.code.trim();
+        let (name, after) = code.split_once(char::is_whitespace)?;
+        let is_button = ["MACROBUTTON", "GOTOBUTTON"].contains(&name.to_uppercase().as_str());
+        let (_, words) = after.trim_start().split_once(char::is_whitespace)?;
+        is_button.then(|| words.trim_start().to_owned())
+    }
+
     /// Ends the innermost field. A field inside another belongs to it, as the page numbers belong to a table of contents, and
     /// is not told of.
     pub(super) fn end(&mut self) -> Option<LostField> {
@@ -73,8 +83,8 @@ enum FieldMeaning {
 fn meaning_of(code: &str) -> FieldMeaning {
     let name = code.split_whitespace().next().unwrap_or_default().to_uppercase();
     match name.as_str() {
-        "HYPERLINK" => FieldMeaning::Known(LossKind::Link),
-        "FORMTEXT" | "FORMCHECKBOX" | "FORMDROPDOWN" => FieldMeaning::Known(LossKind::FormField),
+        "HYPERLINK" | "GOTOBUTTON" => FieldMeaning::Known(LossKind::Link),
+        "FORMTEXT" | "FORMCHECKBOX" | "FORMDROPDOWN" | "MACROBUTTON" => FieldMeaning::Known(LossKind::FormField),
         "EQ" => FieldMeaning::Known(LossKind::Formula),
         "SYMBOL" => FieldMeaning::Known(LossKind::Symbol),
         // Entries for an index or a list, which show nothing where they stand; a variable that is set.

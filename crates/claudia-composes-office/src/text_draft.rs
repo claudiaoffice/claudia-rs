@@ -85,11 +85,15 @@ impl TextDraft {
         Ok(())
     }
 
-    /// Ends the paragraph at hand if there is one.
+    /// Ends the paragraph at hand if there is anything in it. One that began and was left empty, as a tracked change took all
+    /// of it out, leaves no line.
     pub(crate) fn end_open_paragraph(&mut self) -> Result<(), ReadError> {
-        if self.open.is_some() || !self.boxes.is_empty() {
-            self.end_paragraph()?;
+        let has_words = self.open.as_deref().is_some_and(|words| !words.is_empty());
+        if has_words || !self.boxes.is_empty() {
+            return self.end_paragraph();
         }
+        self.open = None;
+        self.page_ended = false;
         Ok(())
     }
 

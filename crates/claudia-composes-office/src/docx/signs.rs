@@ -87,6 +87,10 @@ pub(super) fn is_sign_number(character: char) -> bool {
 
 /// What `character` shows in the sign font `font`, as a character that shows it in any font. `None` when none is known.
 pub(super) fn shown_in(font: Option<&str>, character: char) -> Option<char> {
+    if matches!(character, '\u{a0}' | '\u{ad}') {
+        // A blank or a hyphen that nobody sees, in whatever font.
+        return Some(character);
+    }
     let number = u32::from(character);
     let Ok(place) = u8::try_from(if is_sign_number(character) {
         number - 0xf000

@@ -13,8 +13,22 @@ impl WordText<'_> {
         unread.into_iter().try_for_each(|unread| self.unread(unread))
     }
 
-    /// Something unknown, in its place.
+    /// Something unknown between paragraphs, rows or cells. Its words are a paragraph of their own. Without any, such as a
+    /// bookmark, it does not part two paragraphs that a tracked change joins.
+    pub(super) fn unread_between(&mut self, unread: Unread) -> Result<(), ReadError> {
+        if self.unread_with_words(unread)? {
+            self.draft.end_open_paragraph()?;
+        }
+        Ok(())
+    }
+
+    /// Something unknown among words, in its place.
     pub(super) fn unread(&mut self, unread: Unread) -> Result<(), ReadError> {
+        self.unread_with_words(unread).map(|_| ())
+    }
+
+    /// Reads something unknown, and says whether it has words.
+    fn unread_with_words(&mut self, unread: Unread) -> Result<bool, ReadError> {
         let paragraph = self.draft.here();
         let mut has_words = false;
         for found in inside(&unread)? {
@@ -33,7 +47,7 @@ impl WordText<'_> {
                 self.draft.lose_at(paragraph, LossKind::SomethingUnknown, effect);
             }
         }
-        Ok(())
+        Ok(has_words)
     }
 
     /// Words found in something unknown.

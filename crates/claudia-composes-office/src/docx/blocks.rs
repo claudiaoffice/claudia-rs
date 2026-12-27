@@ -107,11 +107,7 @@ impl<'c> WordText<'c> {
                 let items = self.taken(content)?;
                 self.blocks(items)
             }
-            Block::Unread(unread) => {
-                self.unread(unread)?;
-                // Words that stand between paragraphs are one of their own.
-                self.draft.end_open_paragraph()
-            }
+            Block::Unread(unread) => self.unread_between(unread),
         }
     }
 
@@ -177,6 +173,7 @@ impl<'c> WordText<'c> {
         let joins_the_next = properties.as_deref().is_some_and(ParagraphProperties::joins_the_next);
         let look = ParagraphLook { is_special, properties };
         let around = std::mem::replace(&mut self.paragraph, look);
+        let start = self.draft.here();
         self.draft.begin_paragraph();
         self.all_unread(unread)?;
         self.paragraph_items(items)?;
@@ -184,10 +181,15 @@ impl<'c> WordText<'c> {
         if let Some(properties) = look.properties {
             self.paragraph_properties(*properties)?;
         }
-        if !joins_the_next {
-            self.draft.end_paragraph()?;
+        if joins_the_next {
+            return Ok(());
         }
-        Ok(())
+        if self.draft.here() == start {
+            self.draft.end_paragraph()
+        } else {
+            // Something in it had paragraphs of its own, so its first words have ended already.
+            self.draft.end_open_paragraph()
+        }
     }
 
     fn paragraph_properties(&mut self, properties: ParagraphProperties) -> Result<(), ReadError> {
@@ -304,10 +306,7 @@ impl<'c> WordText<'c> {
                     let items = self.taken(content)?;
                     self.rows(items)?;
                 }
-                TableItem::Unread(unread) => {
-                    self.unread(unread)?;
-                    self.draft.end_open_paragraph()?;
-                }
+                TableItem::Unread(unread) => self.unread_between(unread)?,
             }
         }
         Ok(())
@@ -366,10 +365,7 @@ impl<'c> WordText<'c> {
                     let items = self.taken(content)?;
                     self.cells(items)?;
                 }
-                RowItem::Unread(unread) => {
-                    self.unread(unread)?;
-                    self.draft.end_open_paragraph()?;
-                }
+                RowItem::Unread(unread) => self.unread_between(unread)?,
             }
         }
         Ok(())
