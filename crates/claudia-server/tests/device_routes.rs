@@ -233,18 +233,23 @@ async fn what_can_not_be_sent_is_refused_with_its_reason() {
     assert_eq!(ana.does(&"00".repeat(16), "accept").await.0, 409);
 }
 
-/// The names in it are nobody else's: a page of another site gets neither the events nor an answer (D3101).
+/// Must not break: E18.14. The key risk of telling pages about the device: a page of another site reads its names, or one
+/// whose name points at this computer. Neither gets a `WebSocket` (D3101).
 #[tokio::test]
-async fn a_page_of_another_site_is_refused() {
+async fn must_not_break_a_page_of_another_site_is_refused_before_the_upgrade() {
+    use tokio_tungstenite::tungstenite::Error;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let ana = Person::starts("foreign", "Ana's laptop", false).await;
-    let mut request = format!("ws://{}/api/device/events", ana.web)
-        .into_client_request()
-        .unwrap();
-    request
-        .headers_mut()
-        .insert("origin", "http://example.com".parse().unwrap());
-    assert!(connect_async(request).await.is_err());
+    for (header, foreign) in [("origin", "http://example.com"), ("host", "example.com:8765")] {
+        let mut request = format!("ws://{}/api/device/events", ana.web)
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(header, foreign.parse().unwrap());
+        let Err(Error::Http(answer)) = connect_async(request).await else {
+            panic!("a foreign {header} is refused with an answer");
+        };
+        assert_eq!(answer.status(), 403, "{header}");
+    }
 }
 
 /// A page that closes, or says something, is let go; and every page is as the program stops.

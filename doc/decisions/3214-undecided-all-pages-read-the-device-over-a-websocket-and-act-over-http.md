@@ -12,7 +12,8 @@ superseded-by: []
 # D3214 · Pages read the device over a WebSocket at /api/device/events, and act over HTTP
 
 `/api/device/events` is a `WebSocket`. It sends the whole state in JSON as the page connects, and again each time it changed: `device`
-(`name`, `address`, `reach`), `places`, `received` and `sent`. The page sends nothing.
+(`name`, `address`, `reach`), `places`, `received` and `sent`. The page sends nothing. When the `WebSocket` closes, as when claudia
+was stopped, the page connects again by itself every two seconds, and takes the whole state anew.
 
 | Request | Does |
 | --- | --- |
