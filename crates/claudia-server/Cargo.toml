@@ -43,6 +43,10 @@ whoami = { version = "2.1.3", default-features = false, features = ["std"] }
 # Where the system keeps a person's documents, in their language (D3222).
 dirs = "7.0.0"
 
+# How many files the program may have open, which macOS starts at 256 (D3213). The version the workspace already locks.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["resource"] }
+
 [dev-dependencies]
 # Property tests, as the kernel's (D3040): the peer protocol's decoder on random bytes (D3160, coding standards §7) and
 # saved lock sessions (#1044).

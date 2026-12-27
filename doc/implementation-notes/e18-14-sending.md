@@ -57,6 +57,7 @@ owner. The list of other places, renaming, Connect, removing, and a different de
   free to Ben, as a new connection sends the locks after the steps. What Ben types then waits, as any late claim does (D3012).
 - A document without a name is "Untitled" to the other person.
 - The size shown is the file's, history included.
+- On Unix, half of the open files is enough for the documents, the windows and what this device dials.
 - `Ctrl+Shift+Alt+J` is the last letter free for a menu entry's key; the owner is to confirm it.
 
 ## Not as in the mocks, and why
@@ -90,6 +91,8 @@ owner. The list of other places, renaming, Connect, removing, and a different de
 
 ## New dependencies
 
+- `nix` 0.32 (MIT), on Unix, of which only the limit on open files: the standard library can't raise it, and the workspace forbids
+  unsafe code of its own.
 - `if-addrs` 0.16 (MIT or BSD-3-Clause): the computer's addresses, on a network that leads nowhere else. The standard library can't list them.
 - `whoami` 2.1 (Apache-2.0, BSL-1.0 or MIT): what the person calls their computer. The standard library gives no name.
 - `libfuzzer-sys` 0.4, in the fuzz target only.

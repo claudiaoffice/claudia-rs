@@ -1,9 +1,10 @@
 //! The caps on the connections other devices open on the listener for devices (D3186, D3213): how many may be open at
 //! once, and how many of them may still be in their hello. A connection too many is refused; one too many in their hello
-//! takes the place of the one that is longest in its own: a device says its hello within moments, so whoever is still there
-//! never meant to, and can't keep the others out.
+//! takes the place of the one longest in its hello among those of the address that has the most: a device says its hello within
+//! moments, so whoever is still there never meant to, and whoever floods the listener pushes out their own.
 
 use std::collections::VecDeque;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
@@ -28,6 +29,20 @@ impl ListenerCaps {
     #[must_use]
     pub fn new(open: usize, in_hello: usize) -> Option<Self> {
         (in_hello > 0 && in_hello <= open && open <= Semaphore::MAX_PERMITS).then_some(Self { open, in_hello })
+    }
+
+    /// These caps, with at most `open` connections open, but always one: as when the system allows the program few files.
+    #[must_use]
+    pub(crate) fn within(self, open: usize) -> Self {
+        let open = self.open.min(open.max(1));
+        let in_hello = self.in_hello.min(open);
+        if open < self.open {
+            tracing::warn!(
+                open,
+                "fewer connections from other devices are taken, as the system allows this program few open files"
+            );
+        }
+        Self { open, in_hello }
     }
 
     /// How many connections may be open at once.
@@ -60,6 +75,8 @@ struct Hellos {
 /// A connection in its hello, as the others see it.
 #[derive(Debug)]
 struct Waiting {
+    /// The address it comes from.
+    from: IpAddr,
     /// Dropped, it tells the connection to make room; closed, the connection has left its hello.
     stays: oneshot::Sender<()>,
 }
@@ -91,16 +108,21 @@ impl Admissions {
         }
     }
 
-    /// Admits one more connection, for which the one longest in its hello may have to make room; `None` when as many as
-    /// the cap allows are open.
-    pub(super) fn admit(&self) -> Option<Admitted> {
+    /// Admits one more connection, which comes `from` that address and for which another in its hello may have to make room;
+    /// `None` when as many as the cap allows are open.
+    pub(super) fn admit(&self, from: IpAddr) -> Option<Admitted> {
         let open = Arc::clone(&self.open).try_acquire_owned().ok()?;
         let (told, stays) = oneshot::channel();
         let mut waiting = self.in_hello.waiting();
-        while waiting.len() >= self.in_hello.cap {
-            waiting.pop_front();
+        waiting.push_back(Waiting { from, stays: told });
+        while waiting.len() > self.in_hello.cap {
+            let of = |from| waiting.iter().filter(|other| other.from == from).count();
+            let most = waiting.iter().map(|other| of(other.from)).max();
+            // The new one is never the one that goes: it is the last, and another of its address is before it, or every address
+            // has one.
+            let goes = waiting.iter().position(|other| Some(of(other.from)) == most);
+            waiting.remove(goes.unwrap_or_default());
         }
-        waiting.push_back(Waiting { stays: told });
         drop(waiting);
         Some(Admitted {
             open,

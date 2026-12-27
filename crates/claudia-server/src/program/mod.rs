@@ -8,6 +8,7 @@ mod document_folder;
 mod document_id;
 mod durable;
 mod file_names;
+mod open_files;
 mod place;
 pub(crate) mod random;
 mod settings;
@@ -54,6 +55,8 @@ pub struct Program {
     listen: Option<SocketAddr>,
     web: Option<PathBuf>,
     debug: bool,
+    /// How many files and connections it may have open; `None` when that is not known, or has no limit.
+    open_files: Option<usize>,
 }
 
 impl Program {
@@ -89,6 +92,7 @@ impl Program {
             listen: line.listen.or(by_itself),
             web: line.web,
             debug: line.debug,
+            open_files: None,
         })
     }
 
@@ -176,6 +180,8 @@ impl Program {
             OtherDevices::None => Ok(None),
             OtherDevices::Connected(devices) => {
                 let caps = self.documents.data().settings().listener_caps();
+                // Half is for the documents, the windows and what this device dials.
+                let caps = self.open_files.map_or(caps, |files| caps.within(files / 2));
                 let (documents, places) = (Arc::clone(&self.documents), Arc::clone(&self.places));
                 Connections::start(documents, places, devices, caps).map(Some)
             }
@@ -228,7 +234,8 @@ pub fn run(mut line: CommandLine) -> Result<(), Error> {
 /// program says it listens, so that a stop from then on ends it cleanly.
 fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Result<(), Error> {
     let port = line.port;
-    let program = Program::start(line)?;
+    let mut program = Program::start(line)?;
+    program.open_files = open_files::raise();
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Serve)?;
     runtime.block_on(async move {
         let shutdown = shutdown().map_err(Error::Serve)?;

@@ -202,8 +202,14 @@ brings the owner only the points that the story touches. Rules:
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
 - **A place can fill a document with people records and key slots.** Slots over 1,024 are passed over (D3203), which also keeps
-  honest ones out until somebody drops the junk; the number of people records has no limit. A stranger can't: a document is only for
-  places, and only for those that know its id (D3213). *Matters when* people records are checked, #1215.
+  honest ones out until somebody drops the junk; the number of people records has no limit. Only a place can do it now, and
+  only one that knows the document's id: a stranger is told "not here" (D3213). *Matters when* people records are checked, #1215.
+- **Devices reach each other over IPv4 only.** Where a network has no IPv4, they don't, and Send Document… says that an IPv6
+  address is none it uses. IPv6 addresses are often reached from the whole internet, so claudia doesn't listen there while no
+  device proves who it is. *Matters when* devices do, E18.9: then listen on both, and count strangers by /64, not by address. (#1216)
+- **Who has many addresses can fill the hellos.** Only 8 devices may be in their hello, and one address pushes out only its own
+  (D3213), but eight addresses with one connection each can still push out an honest device, which tries again. *Matters when*
+  devices prove who they are, E18.9, or claudia is used in networks of strangers. (#1216)
 - **A place that knows this device while this one doesn't.** It happens when claudia stops in the moment between accepting and
   naming the document. The one that knows tries every 30 s and is told "no place", which nobody sees. The next document sent
   either way heals it. *Matters when* places are on the front page, #1217: it could say "doesn't know this device".

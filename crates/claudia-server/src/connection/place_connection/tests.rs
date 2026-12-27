@@ -65,7 +65,10 @@ struct Other {
 
 impl Other {
     async fn dials(this: &Arc<ThisEnd<JsonLinesStore>>) -> Self {
-        let in_hello = Admissions::new(ListenerCaps::default()).admit().unwrap().in_hello;
+        let in_hello = Admissions::new(ListenerCaps::default())
+            .admit([10, 0, 0, 9].into())
+            .unwrap()
+            .in_hello;
         let mut other = Self::meets(this, Side::Listener { in_hello }, ConnectionEnd::Dialler).await;
         other.says_hello().await;
         other

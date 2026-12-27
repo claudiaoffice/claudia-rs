@@ -24,7 +24,7 @@ the document file (CONTRIBUTING rule 5). Newest first.
   here is refused at once, unless the document is on its way.
 - New files in the data folder: `device.toml`, with the device's key and name, and `places.toml` (D3212).
 - The listener for devices holds 512 connections by default, no longer 64, and closes the one longest in its hello when there are
-  too many of those. A device that is no place is told "not here" for every document (D3213).
+  too many of those, of the address that has the most. claudia asks the system for 4,096 open files where it allows fewer. A device that is no place is told "not here" for every document (D3213).
 - HTTP: the `WebSocket` `/api/device/events` tells the device's name and address, its places and the offers;
   `POST /api/device/offers` and `/api/device/offers/{number}/{accept,decline,take-back,dismiss}` act on them (D3214).
 

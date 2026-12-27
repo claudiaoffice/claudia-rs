@@ -229,3 +229,78 @@ fn claudia_stops_cleanly_once_its_input_closes() {
     };
     assert!(ended.success(), "{ended}");
 }
+
+/// `claudia` on `data`, started with the limits on open files the shell sets with `limits`.
+#[cfg(unix)]
+fn claudia_with_files(data: &std::path::Path, limits: &str) -> Command {
+    let program = claudia(data, "0");
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(format!("{limits}; exec \"$0\" \"$@\""));
+    command.arg(program.get_program()).args(program.get_args());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// macOS often starts a program with 256: claudia asks for more, and then takes all the connections it is set to.
+#[cfg(unix)]
+#[test]
+fn claudia_started_with_few_open_files_asks_for_more() {
+    let scratch = Scratch::new("claudia-files");
+    let mut running = Running(claudia_with_files(scratch.path(), "ulimit -Sn 256").spawn().unwrap());
+    let mut says = Vec::new();
+    let lines = log_lines(&mut running);
+    while !says.iter().any(|line: &String| line.contains("web build")) {
+        says.push(lines.recv_timeout(std::time::Duration::from_secs(10)).unwrap());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let limits = std::fs::read_to_string(format!("/proc/{}/limits", running.0.id())).unwrap();
+        let files = limits.lines().find(|line| line.starts_with("Max open files")).unwrap();
+        let soft: u64 = files.split_whitespace().nth(3).unwrap().parse().unwrap();
+        assert!(soft > 256, "{files}");
+    }
+    assert!(!says.iter().any(|line| line.contains("few open files")), "{says:?}");
+}
+
+/// Must not break: E18.14. The key risk of a limit on open files: once it is reached, claudia never takes a connection again,
+/// or fills the log.
+#[cfg(unix)]
+#[test]
+fn must_not_break_claudia_takes_connections_again_after_it_had_no_open_file_left() {
+    use std::io::Read;
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let scratch = Scratch::new("claudia-no-files");
+    let mut running = Running(claudia_with_files(scratch.path(), "ulimit -n 64").spawn().unwrap());
+    let says = log_lines(&mut running);
+    let address = |line: String| line.rsplit("address=").next().unwrap().trim().to_owned();
+    let pages = address(said(&says, "listening").unwrap());
+    let devices = address(said(&says, "listening for devices").unwrap());
+    assert!(said(&says, "few open files").is_some(), "it takes fewer connections");
+    let answers = || {
+        let mut device = TcpStream::connect(&devices).unwrap();
+        device.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        device.read_exact(&mut [0; 4]).is_ok()
+    };
+    assert!(answers());
+    let open: Vec<_> = (0..80).map(|_| TcpStream::connect(&pages).unwrap()).collect();
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while answers() {
+        assert!(std::time::Instant::now() < until, "there are files left");
+    }
+    assert!(said(&says, "could not be taken").is_some());
+    std::thread::sleep(Duration::from_millis(2_500));
+    drop(open);
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !answers() {
+        assert!(std::time::Instant::now() < until, "it never takes one again");
+    }
+    let more = says
+        .try_iter()
+        .filter(|line| line.contains("could not be taken"))
+        .count();
+    assert_eq!(more, 0, "said once a minute");
+}

@@ -155,6 +155,28 @@ async fn must_not_break_connections_that_say_nothing_do_not_keep_an_honest_one_o
     );
 }
 
+/// Must not break: E18.14. The key risk of listening on the network: one address floods the listener, and a device from
+/// another doesn't get in. Linux only: there, every address of 127.0.0.0/8 is this computer's.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn must_not_break_a_device_gets_in_while_another_address_floods_the_listener() {
+    let scratch = Scratch::new("cap-flood");
+    let (address, _counts) = listening(&scratch, ListenerCaps::new(64, 2).unwrap()).await;
+    let mut honest = Other::open(&address).await;
+    let flood = async |number| {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind(([127, 0, 0, 66], 0).into()).unwrap();
+        let connection = socket.connect(address.parse().unwrap()).await;
+        connection.unwrap_or_else(|error| panic!("{number}: {error}"))
+    };
+    let mut connections = Vec::new();
+    for number in 0..20 {
+        connections.push(flood(number).await);
+    }
+    honest.hello(3).await;
+    assert!(matches!(honest.answer().await, Message::Hello(_)));
+}
+
 /// Must not break: E18.9. The key risk of Taiga #1131: connections that said hello and stay open pile up without end.
 #[tokio::test]
 async fn must_not_break_a_connection_over_the_cap_on_open_ones_is_refused_until_one_closes() {
@@ -202,6 +224,24 @@ async fn refused_connections_past_those_refused_at_once_are_dropped_without_the_
         .unwrap();
     // Dropped: its end, or a reset, and no byte.
     assert!(read.is_err() || bytes.is_empty(), "{bytes:?}");
+}
+
+/// Whoever connects and is gone at once must not make the others wait.
+#[test]
+fn only_an_error_of_the_listener_makes_it_wait() {
+    use std::io::{Error, ErrorKind};
+    for kind in [
+        ErrorKind::ConnectionAborted,
+        ErrorKind::ConnectionReset,
+        ErrorKind::ConnectionRefused,
+    ] {
+        assert!(is_of_the_connection(&Error::from(kind)), "{kind:?}");
+    }
+    #[cfg(unix)]
+    assert!(
+        !is_of_the_connection(&Error::from_raw_os_error(24)),
+        "no file handle left"
+    );
 }
 
 #[test]

@@ -53,7 +53,7 @@ fn somewhere() -> SocketAddr {
 fn listener() -> Side {
     let admissions = Admissions::new(ListenerCaps::default());
     Side::Listener {
-        in_hello: admissions.admit().unwrap().in_hello,
+        in_hello: admissions.admit([10, 0, 0, 9].into()).unwrap().in_hello,
     }
 }
 

@@ -22,7 +22,8 @@ const REFUSING_AT_ONCE: usize = 8;
 /// A refused connection is dropped this long after it was taken, at the latest (D3186).
 const REFUSAL_WITHIN: Duration = Duration::from_secs(1);
 
-/// Refusals are said in the log at most this often, so that a flood of connections does not fill it.
+/// Refusals, and connections that could not be taken, are said in the log at most this often, so that a flood of connections
+/// does not fill it.
 const SAY_REFUSALS_EVERY: Duration = Duration::from_secs(60);
 
 /// Takes every connection that comes on `listener`, each in a task of its own, until it is dropped; refuses one over
@@ -37,18 +38,24 @@ where
     let admissions = Admissions::new(caps);
     let refusing = Arc::new(Semaphore::new(REFUSING_AT_ONCE));
     let mut refusals = Refusals::default();
+    let mut not_taken = Refusals::default();
     loop {
         while connections.try_join_next().is_some() {}
         let (stream, address) = match listener.accept().await {
             Ok(taken) => taken,
+            // The other end is gone already: the next one waits for nobody.
+            Err(error) if is_of_the_connection(&error) => continue,
             Err(error) => {
-                // As when the program has no file handle left: said, and tried again after a while.
-                tracing::warn!(%error, "a connection from another device could not be taken");
+                // As when the program has no file handle left: said, and tried again after a while. Until then the system keeps
+                // those that come.
+                if let Some(count) = not_taken.one_more(Instant::now()) {
+                    tracing::warn!(%error, count, "connections from other devices could not be taken");
+                }
                 sleep(DIAL_AGAIN_AFTER).await;
                 continue;
             }
         };
-        let Some(admitted) = admissions.admit() else {
+        let Some(admitted) = admissions.admit(address.ip().to_canonical()) else {
             if let Some(count) = refusals.one_more(Instant::now()) {
                 tracing::warn!(%address, count, cap = caps.open(), "connections from other devices were refused: as many as the cap are open");
             }
@@ -73,6 +80,12 @@ where
             drop(admitted.open);
         });
     }
+}
+
+/// Whether `error`, met as a connection was taken, is that connection's own, and not the listener's.
+fn is_of_the_connection(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset};
+    matches!(error.kind(), ConnectionAborted | ConnectionRefused | ConnectionReset)
 }
 
 /// The refusals not said yet, and when they were last said.
