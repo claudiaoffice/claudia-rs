@@ -11,7 +11,7 @@ mod file_names;
 mod place;
 pub(crate) mod random;
 mod settings;
-mod versioned;
+pub(crate) mod versioned;
 mod working_folder;
 
 use std::future::Future;

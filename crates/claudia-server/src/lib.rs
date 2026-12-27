@@ -9,6 +9,7 @@ pub mod connection;
 pub mod documents;
 mod error;
 pub mod host;
+pub mod places;
 pub mod program;
 #[cfg(test)]
 #[path = "../tests/sign_in/mod.rs"]
