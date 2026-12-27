@@ -157,6 +157,6 @@ mappings both ways. The compiler names every place that is missing.
 - Conversions run off the document host's own task and can be stopped, so a long export blocks nobody.
 - Files are recognised by what is in them, not by their name. Encrypted files are refused with a message. Strict OOXML
   and flat ODF come later; the readers keep namespaces in one table so that they can.
-- The layering check of the coding standards (§3) is not built yet; E18.10 adds it for these crates.
+- The layering check of the coding standards (§3) knows all the crates above, also those not built yet.
 - The golden files hold features composes does not have yet. A case is compared once its features exist; until then the
   report must name what is missing.
