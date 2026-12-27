@@ -222,8 +222,8 @@ brings the owner only the points that the story touches. Rules:
   removed (D3215). The next document sent either way heals it. *Matters when* devices prove who they are, E18.9. (#1216, #1217)
 - **After removing a place, the document waits for it.** Ana removed Ben's laptop, the only other one with "Thesis". Her window goes on
   saying "Not connected to other devices: what you write is kept and shared when they are back", and what she writes stays on a
-  branch of its own. The document host could take up main again once no place is left that has the document. *Matters when* people
-  remove places. (#1217)
+  branch of its own. The document host could take up main again once no place is left that has the document. The owner
+  made it a task of its own, #1246. *Matters when* people remove places. (#1217)
 - **The front page's code for servers.** `server-list.ts` still bookmarks this page as a server of protocol 3 and opens a document
   of Mine that is on another one; `server-bookmarks.ts` still knows how to rename one. What `connectFailed` says is shown nowhere.
   *Matters when* protocol 3 leaves the web UI. (#1138)

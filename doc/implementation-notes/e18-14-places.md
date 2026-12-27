@@ -1,7 +1,7 @@
 # E18.14 · Places on the front page
 
-Taiga #1217, the second half of track B in `doc/notes/e18-14-architecture.md`, after `e18-14-sending.md`. The decision is D3215, not yet
-agreed by the owner. The mock is `doc/notes/mockups/e18-14/5-places.png`.
+Taiga #1217, the second half of track B in `doc/notes/e18-14-architecture.md`, after `e18-14-sending.md`. The decision is D3215, agreed
+with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png`.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -40,7 +40,8 @@ agreed by the owner. The mock is `doc/notes/mockups/e18-14/5-places.png`.
 - The list shows the common documents that are on this device; one that was deleted here is not listed, though the place may still have it.
 - A place without an address connects by itself: it has no Connect button until the pencil gives it one.
 - An address where something answers that doesn't say who it is counts like one where nobody answers: it is kept.
-- After a removal, what each writes stays on their own branch, as whenever the other device is away (D3120).
+- After a removal, what each writes stays on their own branch, as whenever the other device is away (D3120). Taiga #1246 changes that
+  for whoever removed the place.
 
 ## Not as in the mock, and why
 

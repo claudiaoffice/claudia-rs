@@ -1,7 +1,7 @@
 ---
 id: D3215
 title: "What a person does with a place, and how a different device at its address is told apart"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: places on the front page (Taiga #1217)"
@@ -55,4 +55,4 @@ document's name) looks like one that removed it, and is shown the same. Saying "
 person who was removed. *Rejected:* keeping a new address without looking who is there; following a place to whatever address it
 connects from, which one message could turn elsewhere (D3212). Second opinion: Fable, whose points on offers that would bring a removed
 place back, checks that end late, places that flicker online, and names told without end are folded in. A test plays 400 random orders of
-events before and after a removal. Proposed, not yet agreed by the owner.
+events before and after a removal. Agreed with the owner on 2026-12-27.
