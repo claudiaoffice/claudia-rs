@@ -159,22 +159,6 @@ where
     pub(super) fn has_another_file(&self, id: DocumentId) -> bool {
         self.data.working().file_now(id).is_some_and(|file| !file.vouched)
     }
-
-    /// Completes once a document host of `id` runs that did not run as this was asked: at once never, also when one runs
-    /// all along. For a dialler that waits, as the document was not here (D3164).
-    pub(crate) async fn opened_again(&self, id: DocumentId) {
-        let mut starts = self.starts.subscribe();
-        if self.connection(id).is_some() {
-            return std::future::pending().await;
-        }
-        // Fails only once these documents are gone.
-        while starts.changed().await.is_ok() {
-            if self.connection(id).is_some() {
-                return;
-            }
-        }
-        std::future::pending::<()>().await;
-    }
 }
 
 #[cfg(test)]

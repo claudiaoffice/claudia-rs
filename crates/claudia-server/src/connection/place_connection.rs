@@ -1,0 +1,215 @@
+//! A place connection after its first frames (D3202, D3212): says who this device is, carries what `places` has to say, and
+//! finds the documents both devices have, by their tags. A stranger's stays only for as long as an offer is open.
+
+use std::collections::{BTreeSet, HashSet};
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use claudia_core::storage::Store;
+use tokio::io::AsyncRead;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep_until};
+
+use super::caps::InHello;
+use super::exchange::{HELLO_WITHIN, ThisEnd, send};
+use super::link::{Ended, Incoming};
+use super::wire::{
+    ClosingReason, DeviceHello, DocumentNaming, DocumentTag, FRAME_LIMIT, HELLO_FRAME_LIMIT, Message, Received, encode,
+};
+use crate::places::{Link, Met, Reached, ToSay};
+use crate::program::DocumentId;
+
+/// How often this device's documents are looked at, beside each time one opens.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+/// What a place connection begins with: the other's hello, and what the first frames settled.
+pub(super) struct Opened {
+    pub(super) hello: DeviceHello,
+    pub(super) reached: Reached,
+    pub(super) naming: DocumentNaming,
+    /// The connection's room among those in their hello, which a stranger keeps until it offers something.
+    pub(super) in_hello: Option<InHello>,
+}
+
+/// What this device says of itself.
+pub(super) fn own_hello<S>(this: &ThisEnd<S>) -> Message {
+    let device = this.places.this_device();
+    Message::DeviceHello(DeviceHello {
+        device: device.id,
+        name: device.name.clone(),
+        port: this.port,
+    })
+}
+
+/// Runs the place connection to the device at `address` until it ends, and says how.
+pub(super) async fn run<R, S>(
+    incoming: Incoming<R>,
+    queue: &mpsc::Sender<Vec<u8>>,
+    address: SocketAddr,
+    this: &ThisEnd<S>,
+    opened: Opened,
+) -> Ended
+where
+    R: AsyncRead + Unpin,
+    S: Store + Send + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let Opened {
+        hello,
+        reached,
+        naming,
+        in_hello,
+    } = opened;
+    let was_dialled = matches!(reached, Reached::ItDialled);
+    let met = this.places.met(Met {
+        hello,
+        address,
+        reached,
+    });
+    // Also when it closes: the dialler has to learn who is here, to find the connection that counts.
+    if was_dialled && let Err(ended) = send(queue, encode(&own_hello(this))).await {
+        return ended;
+    }
+    let link = match met {
+        Ok(link) => link,
+        Err(reason) => return Ended::Closed(reason),
+    };
+    let connection = PlaceConnection {
+        this,
+        queue,
+        naming,
+        ours: this.documents.here(),
+        theirs: HashSet::new(),
+        tags_sent: false,
+        link,
+    };
+    connection.run(incoming, in_hello).await
+}
+
+struct PlaceConnection<'a, S> {
+    this: &'a ThisEnd<S>,
+    queue: &'a mpsc::Sender<Vec<u8>>,
+    naming: DocumentNaming,
+    /// This device's documents, as last looked at.
+    ours: BTreeSet<DocumentId>,
+    /// The other's tags, as last sent.
+    theirs: HashSet<DocumentTag>,
+    /// Whether this end sent its tags: from then on, each time they change.
+    tags_sent: bool,
+    link: Link,
+}
+
+impl<S> PlaceConnection<'_, S>
+where
+    S: Store + Send + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    async fn run<R: AsyncRead + Unpin>(mut self, mut incoming: Incoming<R>, mut in_hello: Option<InHello>) -> Ended {
+        let mut opened = self.this.documents.starts();
+        let mut look_at = Instant::now() + LOOK_EVERY;
+        // Since when nothing holds the connection.
+        let mut idle_since = Instant::now();
+        loop {
+            let has_a_reason = self.link.has_a_reason();
+            if has_a_reason {
+                in_hello = None;
+                idle_since = Instant::now();
+            }
+            // A stranger has no reason to send more than an offer has.
+            let limit = if self.this.places.is_place(self.link.device()) {
+                FRAME_LIMIT
+            } else {
+                HELLO_FRAME_LIMIT
+            };
+            let went = tokio::select! {
+                biased;
+                to_say = self.link.next() => self.say(to_say).await,
+                received = incoming.next_within(limit) => match received {
+                    Ok(received) => self.take(received),
+                    Err(ended) => Err(ended),
+                },
+                _ = opened.changed() => self.look_at_documents().await,
+                () = sleep_until(look_at) => {
+                    look_at = Instant::now() + LOOK_EVERY;
+                    self.look_at_documents().await
+                }
+                () = has_to_go(&mut in_hello) => Err(Ended::Closed(ClosingReason::Limit)),
+                () = sleep_until(idle_since + HELLO_WITHIN), if !has_a_reason => {
+                    Err(Ended::Closed(ClosingReason::NoPlace))
+                }
+            };
+            if let Err(ended) = went {
+                return ended;
+            }
+        }
+    }
+
+    async fn say(&mut self, to_say: ToSay) -> Result<(), Ended> {
+        match to_say {
+            ToSay::Message(message) => send(self.queue, encode(&message)).await,
+            ToSay::Tags => {
+                self.tags_sent = true;
+                self.ours = self.this.documents.here();
+                self.send_tags().await
+            }
+            ToSay::AnotherCounts => Err(Ended::Closed(ClosingReason::Twice)),
+            ToSay::NoMoreToSay => Err(Ended::Closed(ClosingReason::NoPlace)),
+        }
+    }
+
+    fn take(&mut self, received: Received) -> Result<(), Ended> {
+        let taken = match received {
+            Received::Message(Message::Ping) => Ok(()),
+            Received::Message(Message::Closing(reason)) => return Err(Ended::ClosedByOther(reason)),
+            Received::Message(Message::Tags(tags)) => {
+                self.theirs = tags.into_iter().collect();
+                self.link.tags_came(self.common())
+            }
+            Received::Message(message) => self.link.came(message),
+            Received::Unknown(kind) => {
+                // Not above debug: a peer could fill the log with them.
+                tracing::debug!(kind, "a frame of a kind this version does not know was passed over");
+                Ok(())
+            }
+        };
+        taken.map_err(Ended::Closed)
+    }
+
+    /// Looks at this device's documents: when they changed, the other is told, and what both have is worked out anew.
+    async fn look_at_documents(&mut self) -> Result<(), Ended> {
+        let ours = self.this.documents.here();
+        if ours == self.ours {
+            return Ok(());
+        }
+        self.ours = ours;
+        self.link.own_documents_changed(self.common());
+        if self.tags_sent {
+            self.send_tags().await?;
+        }
+        Ok(())
+    }
+
+    async fn send_tags(&self) -> Result<(), Ended> {
+        let mut tags: Vec<DocumentTag> = self.ours.iter().map(|&document| self.naming.ours(document)).collect();
+        // Their order would tell which document came first.
+        tags.sort_unstable();
+        send(self.queue, encode(&Message::Tags(tags))).await
+    }
+
+    /// The documents here whose tag the other sent.
+    fn common(&self) -> BTreeSet<DocumentId> {
+        let both = |document: &&DocumentId| self.theirs.contains(&self.naming.theirs(**document));
+        self.ours.iter().filter(both).copied().collect()
+    }
+}
+
+/// Completes once the connection has to make room for another in its hello; never once it left it.
+async fn has_to_go(in_hello: &mut Option<InHello>) {
+    match in_hello {
+        Some(in_hello) => in_hello.has_to_go().await,
+        None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests;

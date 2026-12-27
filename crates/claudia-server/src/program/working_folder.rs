@@ -34,9 +34,6 @@ const CUT_SHORT_SETTLED_AFTER: Duration = Duration::from_secs(10);
 /// from a look, and looks can follow each other closely (D3225).
 const GONE_AFTER: Duration = Duration::from_secs(1);
 
-/// How long a document counts as just gone, for windows that ask for it by themselves (D3225).
-const JUST_GONE: Duration = Duration::from_secs(5);
-
 /// The working folder, locked for this program until dropped.
 pub(crate) struct WorkingFolder {
     path: PathBuf,
@@ -58,8 +55,8 @@ struct Files {
     seen: BTreeMap<PathBuf, Seen>,
     /// The documents of which a file is there that does not count yet.
     coming: BTreeSet<DocumentId>,
-    /// The documents whose file went, and when; until one comes back.
-    gone: BTreeMap<DocumentId, Instant>,
+    /// The documents whose file went, until one comes back.
+    gone: BTreeSet<DocumentId>,
     /// The documents with several files, none of them in use: no document host opens one until the person has chosen
     /// (D3229).
     undecided: BTreeSet<DocumentId>,
@@ -216,13 +213,7 @@ impl WorkingFolder {
 
     /// Whether the file of the document `id` was here, and went.
     pub(crate) fn is_gone(&self, id: DocumentId) -> bool {
-        self.files().gone.contains_key(&id)
-    }
-
-    /// Whether the file of the document `id` went a moment ago.
-    pub(crate) fn is_just_gone(&self, id: DocumentId) -> bool {
-        let files = self.files();
-        files.gone.get(&id).is_some_and(|gone| gone.elapsed() < JUST_GONE)
+        self.files().gone.contains(&id)
     }
 
     /// Keeps that the file of the document `id` is known as `file` says: its document host wrote it so, or opens it so.
@@ -313,8 +304,8 @@ impl WorkingFolder {
         files
             .twice
             .retain(|id| found.get(id).is_some_and(|paths| paths.len() > 1));
-        files.gone.extend(gone.into_iter().map(|id| (id, Instant::now())));
-        files.gone.retain(|id, _| !here.contains_key(id));
+        files.gone.extend(gone);
+        files.gone.retain(|id| !here.contains_key(id));
         files.here = here;
         files.coming = coming;
         files.undecided = undecided;

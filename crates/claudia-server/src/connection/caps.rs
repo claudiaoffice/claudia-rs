@@ -1,9 +1,12 @@
-//! The caps on the connections other devices open on the listener for devices (D3186, Taiga #1131): how many may be
-//! open at once, and how many of them may still be in their hello. A connection over either cap is refused.
+//! The caps on the connections other devices open on the listener for devices (D3186, D3213): how many may be open at
+//! once, and how many of them may still be in their hello. A connection too many is refused; one too many in their hello
+//! takes the place of the one that is longest in its own: a device says its hello within moments, so whoever is still there
+//! never meant to, and can't keep the others out.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 /// How many connections the listener for devices holds at once: open, and of those still in their hello (D3186).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,9 +16,9 @@ pub struct ListenerCaps {
 }
 
 impl Default for ListenerCaps {
-    /// 64 open, 8 in their hello (D3186).
+    /// 512 open, as each document two devices both have takes one, and 8 in their hello (D3213).
     fn default() -> Self {
-        Self { open: 64, in_hello: 8 }
+        Self { open: 512, in_hello: 8 }
     }
 }
 
@@ -44,7 +47,21 @@ impl ListenerCaps {
 #[derive(Debug)]
 pub(super) struct Admissions {
     open: Arc<Semaphore>,
-    in_hello: Arc<Semaphore>,
+    in_hello: Arc<Hellos>,
+}
+
+/// The connections in their hello, the one that is longest in it first.
+#[derive(Debug)]
+struct Hellos {
+    cap: usize,
+    waiting: Mutex<VecDeque<Waiting>>,
+}
+
+/// A connection in its hello, as the others see it.
+#[derive(Debug)]
+struct Waiting {
+    /// Dropped, it tells the connection to make room; closed, the connection has left its hello.
+    stays: oneshot::Sender<()>,
 }
 
 /// A connection admitted under the caps: it counts as open until `open` is dropped, and as in its hello until
@@ -57,17 +74,9 @@ pub(super) struct Admitted {
 
 /// A connection's room among those in their hello, given back when it is dropped, as the hellos end.
 #[derive(Debug)]
-pub(super) struct InHello(
-    #[expect(dead_code, reason = "held for its drop, which gives the room back")] OwnedSemaphorePermit,
-);
-
-/// Which cap a refused connection would have gone over.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CapReached {
-    /// As many connections as the cap allows are open.
-    Open,
-    /// As many connections as the cap allows are in their hello.
-    InHello,
+pub(super) struct InHello {
+    hellos: Arc<Hellos>,
+    stays: oneshot::Receiver<()>,
 }
 
 impl Admissions {
@@ -75,24 +84,53 @@ impl Admissions {
     pub(super) fn new(caps: ListenerCaps) -> Self {
         Self {
             open: Arc::new(Semaphore::new(caps.open)),
-            in_hello: Arc::new(Semaphore::new(caps.in_hello)),
+            in_hello: Arc::new(Hellos {
+                cap: caps.in_hello,
+                waiting: Mutex::default(),
+            }),
         }
     }
 
-    /// Admits one more connection, or says which cap it would go over.
-    pub(super) fn admit(&self) -> Result<Admitted, CapReached> {
-        let open = take(&self.open).ok_or(CapReached::Open)?;
-        let in_hello = take(&self.in_hello).ok_or(CapReached::InHello)?;
-        Ok(Admitted {
+    /// Admits one more connection, for which the one longest in its hello may have to make room; `None` when as many as
+    /// the cap allows are open.
+    pub(super) fn admit(&self) -> Option<Admitted> {
+        let open = Arc::clone(&self.open).try_acquire_owned().ok()?;
+        let (told, stays) = oneshot::channel();
+        let mut waiting = self.in_hello.waiting();
+        while waiting.len() >= self.in_hello.cap {
+            waiting.pop_front();
+        }
+        waiting.push_back(Waiting { stays: told });
+        drop(waiting);
+        Some(Admitted {
             open,
-            in_hello: InHello(in_hello),
+            in_hello: InHello {
+                hellos: Arc::clone(&self.in_hello),
+                stays,
+            },
         })
     }
 }
 
-/// One unit of `room`, or `None` when none is left; the semaphores are never closed.
-fn take(room: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
-    Arc::clone(room).try_acquire_owned().ok()
+impl Hellos {
+    fn waiting(&self) -> MutexGuard<'_, VecDeque<Waiting>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl InHello {
+    /// Completes once the connection has to make room for another. Safe to cancel.
+    pub(super) async fn has_to_go(&mut self) {
+        // Nothing is ever sent: the other half is dropped.
+        let _ = (&mut self.stays).await;
+    }
+}
+
+impl Drop for InHello {
+    fn drop(&mut self) {
+        self.stays.close();
+        self.hellos.waiting().retain(|waiting| !waiting.stays.is_closed());
+    }
 }
 
 #[cfg(test)]

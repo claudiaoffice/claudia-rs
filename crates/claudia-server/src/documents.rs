@@ -26,6 +26,7 @@ mod following_files;
 mod several_files;
 
 use creating::{HostOpening, HostStart};
+pub use first_replica::Fetching;
 use first_replica::NotHere;
 use several_files::FilesRead;
 pub use several_files::{ChoiceRefusal, DocumentFile};
@@ -61,10 +62,7 @@ pub struct Documents<S = JsonLinesStore> {
     stopping: watch::Sender<bool>,
     /// Where new documents' ids come from, and when they are created (Taiga #1046).
     creating: creating::Sources,
-    /// Who is told each document opened in this run (Taiga #1132). Locked only while `known` is, so that no document
-    /// is told twice or missed.
-    opened: Mutex<Vec<mpsc::UnboundedSender<DocumentId>>>,
-    /// Told at each document host started, for a dialler that waits for its document to be open again (D3225).
+    /// Told at each document host started, for the place connections, which tell the places what is here.
     starts: watch::Sender<()>,
     /// Held while the working folder is looked at and its documents follow it, one look at a time.
     looking: tokio::sync::Mutex<()>,
@@ -72,9 +70,6 @@ pub struct Documents<S = JsonLinesStore> {
     files_read: Arc<FilesRead>,
     /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
     clock: WallClock,
-    /// How long a window of a first replica waits for its welcome (Taiga #1062); `None` when a window's hello for a
-    /// document not here is refused at once, as when no other device is dialled.
-    first_replicas: Option<Duration>,
 }
 
 /// What this program keeps of one document while it runs.
@@ -84,6 +79,8 @@ struct KnownDocument {
     program_run: Option<ProgramRunId>,
     /// Its document host, the last one started.
     host: Option<StartedHost>,
+    /// Whether its document host waits for it to come from another device (D3190): it is not here, but asked for.
+    fetched: bool,
 }
 
 /// A document host started, and the ends of its channels the others use.
@@ -173,11 +170,9 @@ where
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
-            opened: Mutex::new(Vec::new()),
             starts: watch::Sender::new(()),
             looking: tokio::sync::Mutex::new(()),
             files_read: Arc::default(),
-            first_replicas: None,
             clock: WallClock::SYSTEM,
         }
     }
@@ -238,8 +233,8 @@ where
     /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
     /// the program restarts or the file changes; [`Error::FileChanging`] when its file has just changed, or is still being
     /// written; [`Error::SeveralFiles`] when it has several files and the person has chosen none (D3229); [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
-    /// made; when these documents start first replicas, only once no connection caught up within the time they wait
-    /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
+    /// made; for a document that is being fetched, only once no connection caught up within
+    /// [`FIRST_REPLICA_WITHIN`] (D3190, D3212); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
     /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
     /// [`Error::Stopping`] once the program stops.
     pub async fn attach_window(&self, id: DocumentId) -> Result<AttachedWindow, Error> {
@@ -251,15 +246,7 @@ where
     async fn attach(&self, id: DocumentId, may_start_again: bool) -> Result<AttachedWindow, Error> {
         let mut started_again = !may_start_again;
         loop {
-            let not_here = if self.first_replicas.is_some() {
-                NotHere::FirstReplica
-            } else {
-                NotHere::Refuse
-            };
-            if matches!(not_here, NotHere::FirstReplica) {
-                self.look_before_fetching(id).await?;
-            }
-            let (windows, ended) = self.windows_channel(id, not_here)?;
+            let (windows, ended) = self.windows_channel(id, NotHere::Refuse)?;
             let (channels, ends) = host::window_channels();
             let (answer, answered) = oneshot::channel();
             if windows.send(WindowRequest::Attach { channels, answer }).is_ok()
@@ -406,20 +393,6 @@ where
         Ok(program_run)
     }
 
-    /// Every document opened in this run, and from then on each one opened, as it is: found in the working folder or created
-    /// (Taiga #1046). Each is told once, when its first document host starts; a document
-    /// host started again after a panic is not told again (Taiga #1132).
-    pub fn opened(&self) -> mpsc::UnboundedReceiver<DocumentId> {
-        let documents = self.documents();
-        let (tell, told) = mpsc::unbounded_channel();
-        for (&id, _) in documents.iter().filter(|(_, document)| document.host.is_some()) {
-            // Fails only once `told` is dropped, which it is not yet.
-            let _ = tell.send(id);
-        }
-        self.watchers().push(tell);
-        told
-    }
-
     /// How many documents this program keeps an entry for: opened, or asked for in this run.
     #[cfg(test)]
     pub(crate) fn known(&self) -> usize {
@@ -474,10 +447,6 @@ where
             if self.data.working().is_coming(id) {
                 return Err(Error::FileChanging);
             }
-            // Asked for by a window left open, which would bring back what the person just took away.
-            if self.data.working().is_just_gone(id) {
-                return Err(Error::NoSuchDocument);
-            }
         }
         if let Some(file) = self.data.working().file_now(id) {
             // Also while the whole working folder is away: opening it would fail, and be taken for a file that cannot be
@@ -494,13 +463,14 @@ where
             (false, NotHere::FirstReplica) => HostStart::FirstReplica,
             (false, NotHere::Refuse) => return Err(Error::NoSuchDocument),
         };
+        let fetched = matches!(opening, HostStart::FirstReplica);
+        documents.entry(id).or_default().fetched = fetched;
         let host = self.start(&mut documents, id, opening);
         Ok((host.windows.clone(), host.state.clone()))
     }
 
     /// Starts a document host for `id`, which gets it as `start` says, and keeps it among `documents` as the
-    /// document's; tells those who watch the documents opened when it is the document's first in this run (Taiga
-    /// #1132). Every document host starts here, so that none is missed.
+    /// document's; tells those who follow the [starts](Self::starts). Every document host starts here, so that none is missed.
     fn start<'a>(
         &self,
         documents: &'a mut HashMap<DocumentId, KnownDocument>,
@@ -508,11 +478,7 @@ where
         start: HostStart,
     ) -> &'a StartedHost {
         let started = self.spawn(id, start);
-        let document = documents.entry(id).or_default();
-        if document.host.is_none() {
-            self.watchers().retain(|tell| tell.send(id).is_ok());
-        }
-        let host = document.host.insert(started);
+        let host = documents.entry(id).or_default().host.insert(started);
         self.starts.send_replace(());
         host
     }
@@ -535,13 +501,18 @@ where
         };
         let task = match start {
             HostStart::FirstReplica => {
-                let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
                 let take_in = move |name: &str| {
                     creating::take_in(&data, id, name, open_store, clock.now())
                         .map(|(host, made)| (host.following_its_file(file_state, file_at), made))
                 };
                 let document = id.creating_step();
-                tokio::spawn(host::serve_first_replica(document, within, take_in, requests, clock))
+                tokio::spawn(host::serve_first_replica(
+                    document,
+                    FIRST_REPLICA_WITHIN,
+                    take_in,
+                    requests,
+                    clock,
+                ))
             }
             HostStart::Opening(opening) => {
                 let open = move || {
@@ -580,12 +551,6 @@ where
     /// The documents, also after a thread panicked holding them: each change to them is whole.
     fn documents(&self) -> MutexGuard<'_, HashMap<DocumentId, KnownDocument>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Who is told each document opened, also after a thread panicked holding them. Taken only with
-    /// [`documents`](Self::documents) held.
-    fn watchers(&self) -> MutexGuard<'_, Vec<mpsc::UnboundedSender<DocumentId>>> {
-        self.opened.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

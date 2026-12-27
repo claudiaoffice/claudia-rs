@@ -1,38 +1,70 @@
-//! First replicas (Taiga #1062, D3190, D3191): a document this device does not have, opened by its id, comes from the
-//! devices the diallers reach; its document host makes its folder only once its creating step came.
+//! First replicas (Taiga #1062, D3190, D3212): a document this device does not have, whose offer the person accepted, comes
+//! from the places that have it; its document host makes its file only once its creating step came.
 
-use std::time::Duration;
+use std::collections::BTreeSet;
 
 use claudia_core::storage::Store;
+use tokio::sync::watch;
 
-use super::Documents;
+use super::{Documents, HostState, wait_for_the_end};
 use crate::Error;
 use crate::program::DocumentId;
+
+/// How fetching a document ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fetching {
+    /// It was here already.
+    Here,
+    /// Its document host, or the program, ended by itself, or its file is being written: to be looked at again.
+    Came,
+    /// It can't be kept here, as when the disk is full.
+    Failed,
+}
 
 impl<S: Store + Send + 'static> Documents<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// These documents, a window's hello for a document not here starting a first replica of it, whose welcome waits
-    /// up to `within` for a connection to catch up (D3190): for a program that dials other devices (D3191).
-    #[must_use]
-    pub fn with_first_replicas(mut self, within: Duration) -> Self {
-        self.first_replicas = Some(within);
-        self
+    /// Fetches the document `id`: when it is not here, a document host waits for it (D3190), which makes its file only once
+    /// its creating step comes from a place, and this completes when that document host ends.
+    pub async fn fetch(&self, id: DocumentId) -> Fetching {
+        if self.data.has_document(id) {
+            return Fetching::Here;
+        }
+        // Its file may have been put back since the last look.
+        let opened = match self.look_before_fetching(id).await {
+            Ok(()) => self.windows_channel(id, NotHere::FirstReplica),
+            Err(error) => Err(error),
+        };
+        match opened {
+            Ok(_) if self.data.has_document(id) => Fetching::Here,
+            Ok((_, state)) => match wait_for_the_end(state).await {
+                HostState::OpenFailed(_) | HostState::StoreFailed => Fetching::Failed,
+                HostState::Running | HostState::Ended | HostState::FileChanged => Fetching::Came,
+            },
+            // Several of its files are here, of which the person chooses one as they open it (D3229).
+            Err(Error::SeveralFiles) => Fetching::Here,
+            Err(Error::FileChanging | Error::Stopping) => Fetching::Came,
+            Err(_) => Fetching::Failed,
+        }
     }
 
-    /// Opens the document `id`, which stays open until the program stops (D3091): when it is not here, as a first
-    /// replica (D3190), whose document host makes its folder only once its creating step comes from another device
-    /// that a dialler reaches, and whose windows wait as [`with_first_replicas`](Self::with_first_replicas) says, or
-    /// [`FIRST_REPLICA_WITHIN`](crate::host::FIRST_REPLICA_WITHIN). A window's hello for a document not here does the
-    /// same, in a program that starts first replicas.
-    ///
-    /// # Errors
-    ///
-    /// When the document is here but cannot be opened, or a write to its store failed in this run (D3093);
-    /// [`Error::Stopping`] once the program stops.
-    pub fn open_first_replica(&self, id: DocumentId) -> Result<(), Error> {
-        self.windows_channel(id, NotHere::FirstReplica).map(|_| ())
+    /// The documents of the working folder, and those that are being fetched into it: the ones this device tells its places
+    /// of (D3187).
+    #[must_use]
+    pub fn here(&self) -> BTreeSet<DocumentId> {
+        let documents = self.documents();
+        let fetched = documents.iter().filter(|(_, document)| {
+            let host = document.host.as_ref();
+            document.fetched && host.is_some_and(|host| host.state() == HostState::Running)
+        });
+        fetched.map(|(&id, _)| id).chain(self.data.working().ids()).collect()
+    }
+
+    /// Told at each document host started from now on.
+    #[must_use]
+    pub fn starts(&self) -> watch::Receiver<()> {
+        self.starts.subscribe()
     }
 }
 

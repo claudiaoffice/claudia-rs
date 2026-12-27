@@ -1,5 +1,6 @@
 //! The settings file, `<data>/settings.toml` (D3085): the lock times and the radius of a lock (D3028, D3069), the
-//! author's name, the working folder (D3222), and the caps on the listener for devices (D3186). Written with the defaults when it is missing; a value left out takes its default.
+//! author's name, the working folder (D3222), and whether other devices reach this one (D3212), with the caps on their
+//! connections (D3186). Written with the defaults when it is missing; a value left out takes its default.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,7 @@ use crate::connection::ListenerCaps;
 const FILE: &str = "settings.toml";
 
 /// The program's settings, as the settings file gives them.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// The name of the person who writes on this device, shown to the others in presence; empty when they have
@@ -22,8 +23,22 @@ pub struct Settings {
     author_name: String,
     /// Where the documents are, each as one claudia file; empty for the usual place (D3222).
     working_folder: PathBuf,
+    /// Whether other devices on the network reach this one (D3212).
+    listen: bool,
     locks: Locks,
     listener_for_devices: CapsSetting,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            author_name: String::new(),
+            working_folder: PathBuf::new(),
+            listen: true,
+            locks: Locks::default(),
+            listener_for_devices: CapsSetting::default(),
+        }
+    }
 }
 
 /// How locks behave: the times of D3069 in whole seconds, and the radius of D3028.
@@ -94,6 +109,7 @@ impl std::fmt::Debug for Settings {
     /// Leaves the author's name out, so that it reaches no log (coding standards §6).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Settings")
+            .field("listen", &self.listen)
             .field("locks", &self.locks)
             .field("listener_for_devices", &self.listener_for_devices)
             .finish_non_exhaustive()
@@ -144,6 +160,12 @@ impl Settings {
             longest: self.locks.longest,
             pause: self.locks.pause,
         }
+    }
+
+    /// Whether other devices on the network reach this one, where the command line does not say.
+    #[must_use]
+    pub fn listen(&self) -> bool {
+        self.listen
     }
 
     /// The caps on the connections other devices open on the listener for devices (D3186).

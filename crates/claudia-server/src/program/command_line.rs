@@ -26,14 +26,12 @@ pub struct CommandLine {
     /// document created here has the name typed then instead (D3098). Never logged.
     #[arg(long, value_name = "NAME")]
     pub author_name: Option<String>,
-    /// The address of another device to connect to, as host:port; may be given more than once. Each document is kept
-    /// connected to each (D3161, D3164).
-    #[arg(long = "device", value_name = "ADDRESS")]
-    pub devices: Vec<String>,
-    /// The address other devices connect to, as ip:port; port 0 takes any free one. Anyone who reaches it can read and
-    /// change the documents, as no device proves who it is yet (D3160).
-    #[arg(long, value_name = "ADDRESS", default_value = "127.0.0.1:8766")]
-    pub listen: SocketAddr,
+    /// The address other devices connect to, as ip:port, whatever the settings file says; port 0 takes any free one, and
+    /// 127.0.0.1 is reached from this computer only. Without it, every IPv4 address of this computer at port 8766, unless
+    /// the settings file has `listen = false` (D3212). Nothing sent between devices is encrypted yet, and none proves who
+    /// it is.
+    #[arg(long, value_name = "ADDRESS")]
+    pub listen: Option<SocketAddr>,
     /// The folder of the web build to serve at `/`. Without it, the web build of the checkout this program was built
     /// from (D3096).
     #[arg(long, value_name = "FOLDER")]

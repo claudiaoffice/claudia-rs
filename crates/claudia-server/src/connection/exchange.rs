@@ -4,10 +4,10 @@
 //! document host the other end's first have (Taiga #1063) and the other's caught up, and decides nothing about being
 //! connected. It never unseals (D3160).
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudia_core::replication::Dot;
 use claudia_core::storage::{SealedStep, Store};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
@@ -16,16 +16,19 @@ use tokio::time::timeout;
 use super::caps::InHello;
 use super::kept::{Keeping, KeptConnections};
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
+use super::place_connection;
 use super::wire::{ClosingReason, DeviceId, Message, Received, encode};
 use crate::documents::{ConnectionSender, Documents};
 use crate::host::{
     BODY_LIMIT, CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace,
     PeopleBytes, PeopleHave, PresenceOutbox, StepRefusal,
 };
+use crate::places::{Places, Reached};
+use crate::program::DocumentId;
 
 mod hellos;
 
-use hellos::hellos;
+use hellos::{DocumentMet, FirstFrames, hellos};
 
 /// The preamble and the hello must come within this long of the connection opening (D3163).
 pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
@@ -33,15 +36,48 @@ pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
 /// How many items wait to be written before the connection waits to queue more.
 const WRITES_WAITING: usize = 16;
 
-/// Which end of the connection this is.
+/// What every connection of this device needs.
+#[derive(Debug)]
+pub(super) struct ThisEnd<S> {
+    pub(super) documents: Arc<Documents<S>>,
+    pub(super) places: Arc<Places>,
+    /// The port other devices reach this one at; 0 when they can't.
+    pub(super) port: u16,
+    /// Of two connections to the same program run for one document, the one kept (D3161).
+    pub(super) kept: Arc<KeptConnections>,
+}
+
+#[cfg(test)]
+impl ThisEnd<claudia_document_file::JsonLinesStore> {
+    /// The end of the device that has `documents`, which knows the device `place`.
+    pub(super) fn knowing(documents: Arc<Documents>, place: DeviceId, address: Option<&str>) -> Arc<Self> {
+        let places = Arc::new(Places::open(documents.data().path()).unwrap());
+        places.know(place, address);
+        Arc::new(Self {
+            documents,
+            places,
+            port: 0,
+            kept: KeptConnections::new(),
+        })
+    }
+}
+
+/// Which end of the connection this is, and what it is for.
 #[derive(Debug)]
 pub(super) enum Side {
-    /// The end that dialled, for the document it names.
+    /// The end that dialled a place, for the document it names.
     Dialler {
-        /// The document: the dot of its creating step (D3161).
-        document: Dot,
+        /// The document (D3161).
+        document: DocumentId,
+        /// The place, which has to be who answers.
+        device: DeviceId,
     },
-    /// The end whose listener the other dialled: the other's hello names the document (D3161), by a tag (D3202).
+    /// The end that dialled for a place connection (D3202).
+    PlaceDialler {
+        /// Whom it looks for.
+        reached: Reached,
+    },
+    /// The end whose listener the other dialled: the other's first frame says what the connection is for (D3202).
     Listener {
         /// The connection's room among those in their hello under the listener's cap, given back as the hellos end
         /// (D3186).
@@ -49,17 +85,9 @@ pub(super) enum Side {
     },
 }
 
-/// Runs the connection whose bytes come from `reader` and go to `writer`, until it ends, and says how. Steps go to
-/// and come from the document host `documents` serves. `device` is this device's id, which its hello says. Of two
-/// connections to the same program run for one document, `kept` keeps one (D3161).
-pub(super) async fn run<R, W, S>(
-    reader: R,
-    writer: W,
-    documents: &Documents<S>,
-    side: Side,
-    device: DeviceId,
-    kept: &Arc<KeptConnections>,
-) -> Ended
+/// Runs the connection to the other end at `address`, whose bytes come from `reader` and go to `writer`, until it ends, and
+/// says how.
+pub(super) async fn run<R, W, S>(reader: R, writer: W, address: SocketAddr, this: &ThisEnd<S>, side: Side) -> Ended
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -69,7 +97,7 @@ where
     let (queue, queued) = mpsc::channel(WRITES_WAITING);
     let writing = write_queued(writer, queued);
     tokio::pin!(writing);
-    let exchange = exchange(Incoming::new(reader), queue, documents, (side, device), kept);
+    let exchange = exchange(Incoming::new(reader), queue, address, this, side);
     let ended = tokio::select! {
         ended = exchange => ended,
         written = &mut writing => return written.err().unwrap_or(Ended::Broken),
@@ -79,38 +107,24 @@ where
     ended
 }
 
-/// The hellos, then the exchange of steps; queues the closing when this end closes.
+/// The hellos, then what the connection is for; queues the closing when this end closes.
 async fn exchange<R, S>(
     mut incoming: Incoming<R>,
     queue: mpsc::Sender<Vec<u8>>,
-    documents: &Documents<S>,
-    (side, device): (Side, DeviceId),
-    kept: &Arc<KeptConnections>,
+    address: SocketAddr,
+    this: &ThisEnd<S>,
+    side: Side,
 ) -> Ended
 where
     R: AsyncRead + Unpin,
     S: Store + Send + 'static,
     S::Error: Send + Sync + 'static,
 {
-    let dialled_here = matches!(side, Side::Dialler { .. });
-    let met = match timeout(HELLO_WITHIN, hellos(&mut incoming, &queue, documents, side, device)).await {
-        Ok(met) => met,
-        Err(_) => Err(Ended::Closed(ClosingReason::Limit)),
-    };
-    let ended = match met {
-        Ok(met) => match kept.keep(met.document.creating_step(), met.ours, met.theirs, dialled_here) {
-            None => Ended::Closed(ClosingReason::Twice),
-            Some(keeping) => match Exchange::attach(met.host, incoming, queue.clone()).await {
-                Ok(exchange) => {
-                    // The connection's span names the other end's address.
-                    let document = met.document;
-                    let program_run = format!("{:016x}", u64::from_be_bytes(met.theirs));
-                    tracing::info!(%document, %program_run, "connected to another device");
-                    exchange.run(keeping).await
-                }
-                Err(ended) => ended,
-            },
-        },
+    let dialled_here = !matches!(side, Side::Listener { .. });
+    let opened = timeout(HELLO_WITHIN, hellos(&mut incoming, &queue, this, side)).await;
+    let ended = match opened.unwrap_or(Err(Ended::Closed(ClosingReason::Limit))) {
+        Ok(FirstFrames::Document(met)) => carry_document(incoming, &queue, this, met, dialled_here).await,
+        Ok(FirstFrames::Place(opened)) => place_connection::run(incoming, &queue, address, this, opened).await,
         Err(ended) => ended,
     };
     // Not to an end of another version, which may not read this version's frames (D3160).
@@ -122,8 +136,44 @@ where
     ended
 }
 
+/// Carries the document the hellos named, until the connection ends.
+async fn carry_document<R, S>(
+    incoming: Incoming<R>,
+    queue: &mpsc::Sender<Vec<u8>>,
+    this: &ThisEnd<S>,
+    met: DocumentMet,
+    dialled_here: bool,
+) -> Ended
+where
+    R: AsyncRead + Unpin,
+    S: Store + Send + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let document = met.document;
+    let kept = this
+        .kept
+        .keep(document.creating_step(), met.ours, met.theirs, dialled_here);
+    let Some(keeping) = kept else {
+        return Ended::Closed(ClosingReason::Twice);
+    };
+    let exchange = match Exchange::attach(met.host, incoming, queue.clone()).await {
+        Ok(exchange) => exchange,
+        Err(ended) => return ended,
+    };
+    // The connection's span names the other end's address.
+    let program_run = format!("{:016x}", u64::from_be_bytes(met.theirs));
+    tracing::info!(%document, %program_run, "connected to another device");
+    let whole = || {
+        // Said also by a device that has nothing yet.
+        if this.documents.data().has_document(document) {
+            this.places.arrived(document, Some(met.device));
+        }
+    };
+    exchange.run(keeping, whole).await
+}
+
 /// Queues `bytes` to be written.
-async fn send(queue: &mpsc::Sender<Vec<u8>>, bytes: Vec<u8>) -> Result<(), Ended> {
+pub(super) async fn send(queue: &mpsc::Sender<Vec<u8>>, bytes: Vec<u8>) -> Result<(), Ended> {
     queue.send(bytes).await.map_err(|_| Ended::Broken)
 }
 
@@ -187,8 +237,9 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     }
 
     /// Takes in what comes and passes on what the document host sends, until the connection ends, or another
-    /// connection to the same program run is kept in its place (D3161).
-    async fn run(mut self, mut keeping: Keeping) -> Ended {
+    /// connection to the same program run is kept in its place (D3161). Calls `whole` once all the other end had is taken in.
+    async fn run(mut self, mut keeping: Keeping, whole: impl Fn()) -> Ended {
+        let mut told_whole = false;
         loop {
             let went = tokio::select! {
                 biased;
@@ -202,6 +253,10 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             };
             if let Err(ended) = went {
                 return ended;
+            }
+            if self.caught_up_received && !told_whole {
+                told_whole = true;
+                whole();
             }
         }
     }
