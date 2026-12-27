@@ -29,8 +29,10 @@ test("What Ben writes in the words Ana held in his copy shows on Cleo's device t
     benWindow.close()
     expect(await ben.stop()).toBe(0)
 
-    ben.connectTo(cleo.peerAddress)
     await ben.start()
+    await ben.connectTo(cleo, mesh.doc)
+    // Nothing is made until he signs in (D3188): neither his words merged nor hers let go.
+    await mesh.connected(ben)
     await converge({ devices: [cleo, ben], doc: mesh.doc }, are([`${FIRST} by Ben`, ...REST]))
   } finally {
     await mesh.down()

@@ -4,18 +4,20 @@
 use claudia_core::storage::{MemoryStore, Store};
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::DocumentHost;
 use claudia_server::program::{DataFolder, DocumentFolder, Settings};
 
 use super::failing_store::{FailingStore, kept};
-use super::{LETTER, LONG, MEMO, NOW, SLOW, Scratch, data_with_documents, empty_document, shows, steps_of_a_peer};
+use super::{
+    LETTER, LONG, MEMO, NOW, SLOW, Scratch, data_with_documents, empty_document, shows, steps_of_a_peer,
+    with_a_document,
+};
 
 #[test]
 fn the_opening_is_on_the_list_before_the_store_is_opened() {
     let scratch = Scratch::new("listed-first");
     let mut opening = None;
     let mut listed_then = Vec::new();
-    let _host = DocumentHost::open(scratch.folder(), &Settings::default(), NOW, |folder| {
+    let _host = crate::signed_in::open_host("Ana", scratch.folder(), &Settings::default(), NOW, |folder| {
         opening = Some(folder.opening());
         listed_then = scratch.listed();
         Ok(FailingStore::default())
@@ -28,8 +30,8 @@ fn the_opening_is_on_the_list_before_the_store_is_opened() {
 #[test]
 fn a_store_that_cannot_be_opened_leaves_the_list_as_it_was() {
     let scratch = Scratch::new("store-refused");
-    let refused = DocumentHost::<FailingStore>::open(scratch.folder(), &Settings::default(), NOW, |_| {
-        Err(Error::NotADocumentId)
+    let refused = crate::signed_in::open_host("Ana", scratch.folder(), &Settings::default(), NOW, |_| {
+        Err::<FailingStore, _>(Error::NotADocumentId)
     });
     assert!(matches!(refused, Err(Error::NotADocumentId)));
     assert_eq!(scratch.listed(), []);
@@ -42,7 +44,7 @@ fn a_replica_that_cannot_be_opened_is_said_and_leaves_the_list_as_it_was() {
     // A step stored without the steps it follows cannot be replayed.
     let second = steps_of_a_peer(&["hello"]).pop().unwrap();
     kept(store.append(second));
-    let refused = DocumentHost::open(scratch.folder(), &Settings::default(), NOW, |_| Ok(store));
+    let refused = crate::signed_in::open_host("Ana", scratch.folder(), &Settings::default(), NOW, |_| Ok(store));
     assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
     assert_eq!(scratch.listed(), []);
 }
@@ -60,8 +62,11 @@ async fn a_document_that_cannot_be_opened_is_refused_to_every_request_until_the_
         Err(Error::Document("the disk is gone".into()))
     });
     documents.open_all().unwrap();
-    let (ana, ben) = tokio::join!(documents.attach_window(LETTER), documents.attach_window(LETTER));
-    let later = documents.attach_window(LETTER).await;
+    let (ana, ben) = tokio::join!(
+        crate::signed_in::window(&documents, LETTER),
+        crate::signed_in::window(&documents, LETTER)
+    );
+    let later = crate::signed_in::window(&documents, LETTER).await;
     for refused in [ana, ben, later] {
         let Err(Error::Document(reason)) = refused else {
             panic!("not refused: {refused:?}");
@@ -79,7 +84,7 @@ async fn a_document_host_that_panics_as_it_opens_is_said_to_the_window_and_not_s
     let documents: Documents<FailingStore> = Documents::with_stores(data_with_documents(&scratch), |_| {
         panic!("the store panics as it opens, as the test wants")
     });
-    let refused = documents.attach_window(LETTER).await;
+    let refused = crate::signed_in::window(&documents, LETTER).await;
     assert!(matches!(refused, Err(Error::DocumentHostEnded)), "{refused:?}");
 }
 
@@ -97,14 +102,14 @@ async fn must_not_break_a_document_slow_to_open_holds_up_no_other() {
         if is_slow(folder) {
             SLOW_OPENING.wait();
         }
-        Ok(FailingStore::default())
+        Ok(with_a_document(folder, |_| {}))
     });
-    let slow = documents.attach_window(SLOW);
+    let slow = crate::signed_in::window(&documents, SLOW);
     let letter = async {
-        let mut window = documents.attach_window(LETTER).await.unwrap();
-        let step = steps_of_a_peer(&[]).remove(0);
-        documents.connection(LETTER).unwrap().receive(step.clone()).await;
-        assert!(shows(window.next_event().await.as_ref(), "c"));
+        let mut window = crate::signed_in::window(&documents, LETTER).await.unwrap();
+        let step = steps_of_a_peer(&["a"]).remove(1);
+        documents.connection(LETTER).unwrap().receive(step).await;
+        assert!(shows(window.next_event().await.as_ref(), "a"));
         SLOW_OPENING.wait();
     };
     let (slow, ()) = tokio::join!(slow, letter);
@@ -128,12 +133,12 @@ async fn a_document_slow_to_open_is_listed_without_what_it_says_and_holds_up_no_
         if is_slow(folder) {
             SLOW_WHILE_LISTED.wait();
         }
-        Ok(FailingStore::default())
+        Ok(with_a_document(folder, |_| {}))
     });
     documents.open_all().unwrap();
     // Open, so that both answer at once.
-    let _letter = documents.attach_window(LETTER).await.unwrap();
-    let _memo = documents.attach_window(MEMO).await.unwrap();
+    let _letter = crate::signed_in::window(&documents, LETTER).await.unwrap();
+    let _memo = crate::signed_in::window(&documents, MEMO).await.unwrap();
     let listed = documents.overviews(std::time::Duration::from_millis(500)).await;
     SLOW_WHILE_LISTED.wait();
     let said: Vec<_> = listed

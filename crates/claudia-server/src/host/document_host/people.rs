@@ -1,11 +1,14 @@
 //! The document host's core, for people records and key slots between devices (D3203): it keeps what is new as it came, and
-//! passes it on once. Nobody judges them here: who is a user, and which slot a record drops, is Taiga #1215's.
+//! passes it on once, also while the document is locked. Once somebody is signed in, the people of the document are worked
+//! out anew from each new record.
 
-use claudia_core::storage::Store;
+use claudia_core::people::People;
+use claudia_core::storage::{KeptPeople, KeySlotHash, Store};
 
 use super::DocumentHost;
 use crate::host::connections::{ConnectionEvent, ConnectionKey, StepRefusal};
-use crate::host::people::{KEY_SLOTS_LIMIT, PeopleBytes, PeopleHave};
+use crate::host::people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
+use crate::people_records;
 
 impl<S: Store> DocumentHost<S>
 where
@@ -49,7 +52,17 @@ where
         people: PeopleBytes,
     ) -> Result<Vec<(ConnectionKey, ConnectionEvent)>, StepRefusal> {
         people.check_limits()?;
-        let most = if from.is_some() { KEY_SLOTS_LIMIT } else { usize::MAX };
+        let most = if from.is_some() {
+            Most {
+                records: PEOPLE_RECORDS_LIMIT,
+                key_slots: KEY_SLOTS_LIMIT,
+            }
+        } else {
+            Most {
+                records: usize::MAX,
+                key_slots: usize::MAX,
+            }
+        };
         let mut news = PeopleBytes::default();
         if self.keep_people(people, most, &mut news).is_err() {
             // Neither the error nor the document is logged: the error names the document's file (§6).
@@ -68,32 +81,80 @@ where
     }
 
     /// Stores what of `people` is new, and adds it to `news`: the records first, as they name the slots; and no slot once the
-    /// document has `most`.
-    fn keep_people(&mut self, people: PeopleBytes, most: usize, news: &mut PeopleBytes) -> Result<(), S::Error> {
+    /// document has as many as `most` allows. What a user of the document signed, and the slots it names, are kept beyond
+    /// that, so that nobody can keep them out with others (D3205).
+    fn keep_people(&mut self, people: PeopleBytes, most: Most, news: &mut PeopleBytes) -> Result<(), S::Error> {
+        let kept = self.replica.store().people()?;
+        let (mut records_here, mut slots_here) = (kept.records.len(), kept.key_slots.len());
         let (records, key_slots) = people.named();
         for record in records {
+            if records_here >= most.records && !self.is_a_users(&record.bytes) {
+                tracing::warn!("a people record is passed over: the document has as many as a device keeps");
+                continue;
+            }
             let bytes = record.bytes.clone();
             if self.replica.add_people_record(record)? {
+                records_here += 1;
                 news.records.push(bytes);
             }
         }
-        if key_slots.is_empty() {
-            return Ok(());
+        if !news.records.is_empty() {
+            self.work_out_the_people_anew();
         }
-        let mut here = self.replica.store().people()?.key_slots.len();
         for slot in key_slots {
-            if here >= most {
+            if slots_here >= most.key_slots && !self.names_slot(slot.hash) {
                 tracing::warn!("a key slot is passed over: the document has as many as a device keeps");
-                break;
+                continue;
             }
             let bytes = slot.bytes.clone();
             if self.replica.add_key_slot(slot)? {
-                here += 1;
+                slots_here += 1;
                 news.key_slots.push(bytes);
             }
         }
         Ok(())
     }
+
+    /// Whether a user of the document signed the people record in `bytes`, as far as is known: nobody is while it is locked.
+    fn is_a_users(&self, bytes: &[u8]) -> bool {
+        self.people()
+            .is_some_and(|people| people_records::read(bytes).is_some_and(|record| people.sign_with(&record.signer)))
+    }
+
+    /// Whether the slot whose hash is `slot` is a user's, by the people records.
+    fn names_slot(&self, slot: KeySlotHash) -> bool {
+        self.people()
+            .is_some_and(|people| people.users().any(|(_, user)| user.key_slot == Some(slot)))
+    }
+
+    /// Works out the people of the document from all its records, for who is signed in. A store that cannot be read leaves
+    /// them as they were: its next write fails too, and closes the document.
+    fn work_out_the_people_anew(&mut self) {
+        let Some(first) = self.people().map(People::first_record) else {
+            return;
+        };
+        if let Ok(Some(people)) = self.people_since(first)
+            && let Some(signed_in) = &mut self.signed_in
+        {
+            signed_in.people = people;
+        }
+    }
+
+    /// The people records and key slots here, for who wants to sign in.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    pub(crate) fn kept_people(&self) -> Result<KeptPeople, S::Error> {
+        self.replica.store().people()
+    }
+}
+
+/// How many people records and key slots a document may have before more are passed over.
+#[derive(Clone, Copy)]
+struct Most {
+    records: usize,
+    key_slots: usize,
 }
 
 #[cfg(test)]

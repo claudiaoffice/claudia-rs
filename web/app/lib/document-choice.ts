@@ -15,7 +15,7 @@ export function labelOf(document: NamedDocument): string {
 
 /** The document that `typed`, the text of the document field, means: the one chosen from the list, while the field still
  *  says what it is called; else the one of that id; else the only one of that name. A text the list does not know is
- *  passed on as an id: the device may fetch that document from another one. */
+ *  passed on as an id: the device then says that there is no such document. */
 export function documentToOpen(typed: string, chosen: string, documents: readonly NamedDocument[]): { id: string } | { error: string } {
   const text = typed.trim()
   const picked = documents.find((d) => d.id === chosen)

@@ -1,7 +1,7 @@
 # E18.10 · Word files
 
 Slice C of `doc/notes/e18-10-build-plan.md` (Taiga #1233, #1236, #1237), on `claudia-office-package`. The decisions are D3250
-and D3251, over D3240 to D3246.
+and D3251, both agreed by the owner on 2026-12-27, over D3240 to D3246.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ A paragraph's items are runs, links, fields, content controls and tracked change
 | 3 · What repeats is read one after the other | `a_very_long_text_is_read_one_paragraph_at_a_time`; a table is held whole |
 | 4 · Order counts | `special_characters_are_words_too`, `content_controls_are_seen_through_at_every_level`; `known_things_inside_something_unknown_are_found_whole_and_in_order`; the check of every part finds a changed order |
 | 5 · `Unread` sits where it was found | `must_not_break_nothing_is_lost_of_any_part_of_a_word_file`, `must_not_break_every_relationship_and_part_is_followed_or_unread`, `what_is_unknown_in_it_is_kept_in_its_place` |
-| 8 · Nothing of claudia's but each other | The two `Cargo.toml`: `claudia-office-package`, and `claudia-ooxml` for `claudia-docx`. The layering check comes with slice B |
+| 8 · Nothing of claudia's but each other | The gate's layering check (`crates/xtask/src/layering.rs`), which knows both crates |
 
 Points 2, 6 and 7 are about other crates.
 
@@ -156,8 +156,8 @@ to its place in whatever order it is given. Tests: `tests/hand_written_type.rs`.
 
 ## Mutants
 
-`cargo mutants` on the changes found eight without a test, which have one now. Two run into the time limit: loops that never
-end, which is how the tests notice them.
+`cargo mutants` on the changes found eight without a test, which have one now. One runs into the time limit: a loop that never
+ends, but takes no more memory. Runs need a cap all the same, as the note of the package crate says.
 
 ## Dependencies
 

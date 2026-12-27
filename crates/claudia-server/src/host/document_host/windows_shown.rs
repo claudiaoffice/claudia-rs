@@ -90,14 +90,17 @@ where
     /// What every window of the author should show but the live session's: the text of the author's branch as the
     /// author reads it, their own steps behind someone's claim shown (D3075). One read for every window.
     fn base(&mut self) -> ShouldShow {
-        let author = self.folder.author();
-        let branch = self.sessions.branch().clone();
-        let view = self.replica.author_branch_view(&branch, author);
+        let nothing = ShouldShow {
+            characters: Vec::new(),
+            first_paragraph: None,
+        };
+        let Some(user) = self.user() else {
+            return nothing;
+        };
+        let branch = self.branch().clone();
+        let view = self.replica.author_branch_view(&branch, user);
         let Some(text) = view.text(&creating::text()) else {
-            return ShouldShow {
-                characters: Vec::new(),
-                first_paragraph: None,
-            };
+            return nothing;
         };
         let characters: Vec<ShownChar> = text
             .elements()
@@ -123,7 +126,7 @@ where
     /// stretch, right after the character before it (Taiga #1117); for any other, `base` itself.
     fn should_show(&self, base: &[ShownChar], window: WindowId) -> Vec<ShownChar> {
         let mut characters = base.to_vec();
-        if let Some(live) = self.sessions.live_text().filter(|live| live.window == window) {
+        if let Some(live) = self.live_text().filter(|live| live.window == window) {
             let stretch: BTreeSet<Dot> = live.stretch.into_iter().collect();
             characters.retain(|shown| !matches!(shown.id, WindowCharId::Real(dot) if stretch.contains(&dot)));
             // The character before the stretch is one the session reads in this text, so it stands in it.

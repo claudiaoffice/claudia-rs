@@ -20,16 +20,19 @@ export class Refused extends Error {
   /** With `locked`: held in another window of this device, by its author (D3177). */
   readonly ownWindow: boolean
   readonly retryAfter: number | null
+  /** With `signed_in_as_another`: who has opened the document on this device. */
+  readonly signedIn: User | null
 
   constructor(
     readonly code: ErrorCode | 'closed',
     message: string,
-    error: Pick<ProtocolError, 'held_by' | 'own_window' | 'retry_after'> = {},
+    error: Pick<ProtocolError, 'held_by' | 'own_window' | 'retry_after' | 'signed_in'> = {},
   ) {
     super(message)
     this.heldBy = error.held_by ?? null
     this.ownWindow = error.own_window ?? false
     this.retryAfter = error.retry_after ?? null
+    this.signedIn = error.signed_in ?? null
   }
 }
 

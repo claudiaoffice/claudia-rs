@@ -12,6 +12,7 @@ import type { Handler, Handlers } from './assemble'
 export type FrameDialog =
   | 'checkpoint'
   | 'share'
+  | 'send'
   | 'shortcuts'
   | 'about'
   | 'my-role'
@@ -164,6 +165,7 @@ export function windowHandlers(c: WindowContext): Handlers {
     'file.print': { run: () => c.print() },
     // Share… has a sentence of its own for who may not (D1650)
     'file.manage.share': { ...dialog('share'), why: { role: t('Only an owner can share this document.') } },
+    'file.manage.send': dialog('send'),
     'file.manage.change-password': dialog('change-password'),
     'file.manage.export': dialog('export-format'),
     'file.manage.redact': dialog('redact'),

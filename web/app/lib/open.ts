@@ -17,10 +17,20 @@ export type ServerSession = Session | TextSession | SlideSession
 
 /** What `/api/docs` answers: the app this server serves (`null` on a server of several, D430), the apps it hosts,
  *  and the documents of all of them. */
+/** What the front page begins with once a document is left. */
+export interface LeaveOptions {
+  /** File ▸ New: with the name of a new document. */
+  startFresh?: boolean
+  /** With this document chosen, by its id, as one that has just come from another device. */
+  choose?: string
+}
+
 export interface ServerListing {
   app?: string | null
   apps?: string[]
   documents?: { app?: string }[]
+  /** What the files are called that an older version of claudia made: a claudia device can't open them. */
+  made_by_older_version?: unknown
 }
 
 /** One document as `/api/docs` lists it. */
@@ -42,6 +52,8 @@ export interface DocsListing {
   /** The apps the server hosts, in its order; an older server that does not say hosts the one `app`. */
   apps: string[]
   documents: Listed[]
+  /** The names of the documents an older version of claudia made, which this one can't open. */
+  madeByOlderVersion: string[]
 }
 
 /**
@@ -76,7 +88,8 @@ export async function fetchDocsListing(origin: string, fetchImpl: typeof fetch =
   const said = body as ServerListing | null
   if (!said || !Array.isArray(said.documents)) return { error: t('The server did not answer with a document list.') }
   const apps = Array.isArray(said.apps) ? said.apps.filter((a): a is string => typeof a === 'string') : said.app ? [said.app] : []
-  return { app: said.app ?? '', apps, documents: (said.documents as DeviceListed[]).map(withDate) }
+  const older = Array.isArray(said.made_by_older_version) ? said.made_by_older_version.filter((name): name is string => typeof name === 'string') : []
+  return { app: said.app ?? '', apps, documents: (said.documents as DeviceListed[]).map(withDate), madeByOlderVersion: older }
 }
 
 /** A document as a server lists it. A claudia device tells when it changed in seconds since 1970, and `null` when it

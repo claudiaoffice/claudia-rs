@@ -9,14 +9,20 @@ import { HarnessDevices } from './devices.js'
  *  the page, as the program serves protocol 3's presence on no socket; it goes with Taiga #1138 (protocol 3 removed). */
 export const EXPECTED_TODAY = ['/api/presence']
 
+/** What browsers log of a page whose device is gone: it follows its device at this address (D3214), and dials it every two
+ *  seconds; and the start page asks for its documents, of which Chromium names no address. */
+const DEVICE_GONE = ['/api/device/events', 'Failed to load resource: net::ERR_CONNECTION_REFUSED']
+
 /** What a window needs of the device it is opened on: a harness device, or a VM's claudia (`vms.ts`). */
 export interface WindowDevice {
   /** The device, as a failing test names it. */
   readonly name: string
-  /** Its author, whom the start page asks for. */
+  /** Whose device it is, for the test's own words. */
   readonly author: string
   /** The address of its page. */
   readonly url: string
+  /** Whether the test stopped it. */
+  readonly wasStopped?: boolean
 }
 
 /** A browser page on one device, with what its console said. */
@@ -57,7 +63,10 @@ export const test = base.extend<Fixtures>({
     const said = opened.map((window) => [`window on ${window.device.name}:`, ...window.console].join('\n')).join('\n')
     if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach('browser windows', { body: said })
     for (const window of opened) await window.page.close()
-    const unexpected = opened.flatMap((window) => unexpectedConsoleErrors(window.console, window.expectedErrors))
+    const unexpected = opened.flatMap((window) => {
+      const gone = window.device.wasStopped ? DEVICE_GONE : []
+      return unexpectedConsoleErrors(window.console, [...window.expectedErrors, ...gone])
+    })
     if (unexpected.length) throw new Error(`a window logged errors to its console:\n${unexpected.join('\n')}`)
   },
 })

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-// What the front page says above its lists: why a file was refused, and what was done.
+// What the front page says above its lists: what somebody wants to send, why a file was refused, and what was done.
 defineProps<{ refusal: string; notice: string }>()
+const emit = defineEmits<{ open: [document: string, app: string] }>()
 </script>
 
 <template>
+  <OfferNotices on-front-page @open="(document, app) => emit('open', document, app)" />
   <p v-if="refusal" class="error refusal" role="alert">{{ refusal }}</p>
   <div role="status">
     <p v-if="notice" class="notice">{{ notice }}</p>

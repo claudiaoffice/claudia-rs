@@ -10,6 +10,7 @@
 
 mod claudia_file;
 mod common;
+mod signed_in;
 #[expect(dead_code, reason = "the presence tests close no window and wait for no close")]
 mod window_client;
 

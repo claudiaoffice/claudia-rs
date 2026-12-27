@@ -62,6 +62,21 @@ describe('a composes window on a claudia device', () => {
     expect(refused.sockets).toHaveLength(1)
   })
 
+  it('gives the Share window the users the device names, and says so when it names none', async () => {
+    const d = device()
+    const session = await d.open()
+    const asked = session.account.roster()
+    const socket = d.sockets[0]!
+    const request = socket.sent.at(-1) as { id: number; method: string }
+    expect(request.method).toBe('roster')
+    socket.answer(request.id, [{ user: 'Ana', role: 'owner' }])
+    expect(await asked).toEqual([{ user: 'Ana', role: 'owner' }])
+    const refused = session.account.roster()
+    socket.refuse((socket.sent.at(-1) as { id: number }).id, 'restarted', 'the document closed')
+    expect(await refused).toBe(false)
+    expect(session.state.notice?.text).toBe('the document closed')
+  })
+
   it('throws any other refusal of the hello', async () => {
     const d = device()
     const opening = openOnDevice(d.opening)

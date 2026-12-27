@@ -10,12 +10,14 @@
 
 mod claudia_file;
 mod common;
+mod signed_in;
 #[expect(dead_code, reason = "the handshake tests send no ping after a hello")]
 mod window_client;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use claudia_server::host::{DocumentOverview, NewDocumentNames};
+use claudia_server::documents::DocumentToCreate;
+use claudia_server::host::DocumentOverview;
 use claudia_server::program::DocumentFolder;
 use common::Scratch;
 use serde_json::json;
@@ -141,23 +143,33 @@ async fn must_not_break_a_document_keeps_the_names_typed_as_it_was_created_after
     let doc = welcome["doc"].as_str().unwrap().to_owned();
     drop(stop);
     let (address, _stop) = serve_once_free(scratch.path()).await;
-    let (_window, again) = Client::welcomed(&address, &doc).await;
+    let mut window = Client::open(&address, &doc).await;
+    window.hello(json!({"user": "cleo "})).await;
+    let again = window.frame().await["result"].clone();
     assert_eq!((&again["name"], &again["user"]), (&json!("Thesis"), &json!("Cleo")));
     let (_window, other) = Client::welcomed(&address, LETTER).await;
-    assert_eq!(
-        (&other["name"], &other["user"]),
-        (&json!(""), &json!("Ana")),
-        "a document with no names of its own: the settings' author"
-    );
+    assert_eq!((&other["name"], &other["user"]), (&json!(""), &json!("Ana")));
 }
 
+/// Nobody could ever sign in to a document whose first user has no name, or a password too easy to guess is all that keeps
+/// others out: it is said, and nothing is made.
 #[tokio::test]
-async fn a_document_created_without_names_has_none_and_the_settings_author() {
-    let scratch = Scratch::new("window-no-names");
-    seed(scratch.path());
+async fn a_document_is_created_only_by_somebody_with_a_name_and_a_good_password() {
+    let scratch = Scratch::new("window-no-user");
+    std::fs::create_dir_all(scratch.path()).unwrap();
     let (address, _stop) = serve(scratch.path()).await;
-    let welcome = created(&address, json!({"create": true, "user": " ", "name": "  "})).await;
-    assert_eq!((&welcome["name"], &welcome["user"]), (&json!(""), &json!("Ana")));
+    for (hello, said) in [
+        (json!({"create": true, "user": " "}), (4400, "bad_request")),
+        (json!({"create": true, "password": "thesis"}), (4401, "weak_password")),
+    ] {
+        let mut window = Client::open(&address, "new").await;
+        window.hello(hello).await;
+        let (code, frames) = window.closed().await;
+        assert_eq!((code, frames[0]["error"]["code"].as_str()), (said.0, Some(said.1)));
+    }
+    assert!(!scratch.path().join("documents").exists());
+    let unnamed = created(&address, json!({"create": true, "name": "  "})).await;
+    assert_eq!((&unnamed["name"], &unnamed["user"]), (&json!(""), &json!("Ana")));
 }
 
 #[tokio::test]
@@ -240,27 +252,23 @@ async fn a_binary_first_frame_is_refused_with_4400() {
 #[test]
 fn must_not_break_no_name_is_in_what_debug_prints() {
     let scratch = Scratch::new("handshake-debug");
-    let names = NewDocumentNames {
-        document: "Thesis".to_owned(),
-        author: "Cleo".to_owned(),
+    let wanted = DocumentToCreate {
+        name: "Thesis".to_owned(),
+        user: "Cleo".to_owned(),
+        password: "Pass-2027".to_owned(),
     };
     let overview = DocumentOverview {
         name: Some("Thesis".to_owned()),
         changed: 7,
         windows: 1,
     };
-    std::fs::create_dir_all(scratch.path()).unwrap();
-    std::fs::write(
-        scratch.path().join("author.toml"),
-        "format = 1\nauthor = \"0000000000000007\"\nname = \"Cleo\"\n",
-    )
-    .unwrap();
     let folder = DocumentFolder::open(scratch.path(), scratch.path().join("Thesis.claudia")).unwrap();
-    assert_eq!(folder.author_name(), Some("Cleo"));
-    let printed = format!("{names:?} {overview:?} {folder:?}");
-    assert!(!printed.contains("Thesis") && !printed.contains("Cleo"), "{printed}");
+    let printed = format!("{wanted:?} {overview:?} {folder:?}");
+    for word in ["Thesis", "Cleo", "Pass-2027"] {
+        assert!(!printed.contains(word), "{printed}");
+    }
     // The rest is there, so that a log can still tell what it was.
-    for told in ["NewDocumentNames", "changed: 7", "DocumentFolder", "opening: "] {
+    for told in ["DocumentToCreate", "changed: 7", "DocumentFolder", "opening: "] {
         assert!(printed.contains(told), "{told} in {printed}");
     }
 }

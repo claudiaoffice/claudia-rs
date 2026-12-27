@@ -1,5 +1,5 @@
 //! What two devices decide when they meet again (the design skeleton's Q3 and §2.6, the owner, 2026-12-18; #1099,
-//! 2026-12-17): on the two first haves of the link, both wrote when each holds a step the other lacks. Then each stays
+//! 2026-12-17): both wrote when each made a step while they were apart (D3207). Then each stays
 //! on its branch, unmerged, and is told of the other's; otherwise each merges its own offline branch into main.
 
 use claudia_composes::StepDescription;

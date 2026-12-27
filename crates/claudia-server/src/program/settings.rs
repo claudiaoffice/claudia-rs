@@ -1,9 +1,11 @@
 //! The settings file, `<data>/settings.toml` (D3085): the lock times and the radius of a lock (D3028, D3069), the
-//! author's name, the working folder (D3222), and the caps on the listener for devices (D3186). Written with the defaults when it is missing; a value left out takes its default.
+//! working folder (D3222), and whether other devices reach this one (D3212), with the caps on their
+//! connections (D3186). Written with the defaults when it is missing; a value left out takes its default.
 
 use std::path::{Path, PathBuf};
 
 use claudia_core::replication::LockTimes;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use super::versioned;
@@ -14,16 +16,31 @@ use crate::connection::ListenerCaps;
 const FILE: &str = "settings.toml";
 
 /// The program's settings, as the settings file gives them.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    /// The name of the person who writes on this device, shown to the others in presence; empty when they have
-    /// given none. Never logged (coding standards §6).
-    author_name: String,
+    /// Every settings file written before users had names in the document has this (D3206): passed over, whatever it says,
+    /// so that claudia starts with it.
+    #[serde(rename = "author_name", skip_serializing)]
+    _author_name: IgnoredAny,
     /// Where the documents are, each as one claudia file; empty for the usual place (D3222).
     working_folder: PathBuf,
+    /// Whether other devices on the network reach this one (D3212).
+    listen: bool,
     locks: Locks,
     listener_for_devices: CapsSetting,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            _author_name: IgnoredAny,
+            working_folder: PathBuf::new(),
+            listen: true,
+            locks: Locks::default(),
+            listener_for_devices: CapsSetting::default(),
+        }
+    }
 }
 
 /// How locks behave: the times of D3069 in whole seconds, and the radius of D3028.
@@ -91,9 +108,10 @@ impl TryFrom<ListenerForDevices> for CapsSetting {
 }
 
 impl std::fmt::Debug for Settings {
-    /// Leaves the author's name out, so that it reaches no log (coding standards §6).
+    /// Leaves the working folder out, so that it reaches no log (coding standards §6).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Settings")
+            .field("listen", &self.listen)
             .field("locks", &self.locks)
             .field("listener_for_devices", &self.listener_for_devices)
             .finish_non_exhaustive()
@@ -146,6 +164,12 @@ impl Settings {
         }
     }
 
+    /// Whether other devices on the network reach this one, where the command line does not say.
+    #[must_use]
+    pub fn listen(&self) -> bool {
+        self.listen
+    }
+
     /// The caps on the connections other devices open on the listener for devices (D3186).
     #[must_use]
     pub fn listener_caps(&self) -> ListenerCaps {
@@ -162,16 +186,5 @@ impl Settings {
     #[must_use]
     pub fn working_folder(&self) -> Option<&Path> {
         (!self.working_folder.as_os_str().is_empty()).then_some(self.working_folder.as_path())
-    }
-
-    /// The author's name, empty when none is given. Never log it (coding standards §6).
-    #[must_use]
-    pub fn author_name(&self) -> &str {
-        &self.author_name
-    }
-
-    /// Names the author `name` in place of the name these settings were read with.
-    pub(crate) fn name_the_author(&mut self, name: String) {
-        self.author_name = name;
     }
 }

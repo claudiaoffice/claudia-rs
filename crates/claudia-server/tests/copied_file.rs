@@ -1,5 +1,5 @@
 //! A document's file copied to another program's data folder: it opens there as the same document, under a new
-//! opening id and the other program's author id, without the saved session (D3074, D3082, D3088, Taiga #1098).
+//! opening id, without the saved session (D3074, D3088, Taiga #1098).
 
 #![expect(
     clippy::unwrap_used,
@@ -8,8 +8,9 @@
 
 mod common;
 mod empty_document;
+mod signed_in;
 
-use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
+use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
 use claudia_core::storage::Store;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::program::{DataFolder, DocumentFolder, DocumentId};
@@ -20,6 +21,8 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
     opening: OpeningId::from_random(0x4d),
     counter: 1,
 });
+
+const BEN: AuthorId = AuthorId(0xbe2);
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
@@ -45,13 +48,15 @@ fn words(replica: &Replica<JsonLinesStore>) -> String {
 /// original's ids would give one id to two steps, and one that carried the saved session would publish another's
 /// unfinished typing (D3074, D3088).
 #[test]
-fn must_not_break_a_copied_file_opens_under_a_new_opening_and_author_without_the_saved_session() {
+fn must_not_break_a_copied_file_opens_under_a_new_opening_without_the_saved_session() {
     let scratch = Scratch::new("copied");
     empty_document::make(&scratch.path().join("ana"), LETTER);
     let ana_data = DataFolder::lock(scratch.path().join("ana")).unwrap();
     let ana = ana_data.open_document(LETTER).unwrap();
     let mut replica = open(&ana);
-    replica.make(ana.author(), 0, typing("hello"), &AllowAll).unwrap();
+    replica
+        .make(signed_in::founding_author(LETTER), 0, typing("hello"), &AllowAll)
+        .unwrap();
     drop(replica);
     JsonLinesStore::open(ana.file(), ana.session())
         .unwrap()
@@ -63,15 +68,11 @@ fn must_not_break_a_copied_file_opens_under_a_new_opening_and_author_without_the
     std::fs::copy(ana.file(), working.join("From Ana.claudia")).unwrap();
     let ben_data = DataFolder::lock(scratch.path().join("ben")).unwrap();
     let ben = ben_data.open_document(LETTER).unwrap();
-    assert_ne!(ben.author(), ana.author());
     assert_ne!(ben.opening(), ana.opening());
     let mut replica = open(&ben);
     assert!(words(&replica).starts_with("hello"));
-    let step = replica.make(ben.author(), 0, typing("dear "), &AllowAll).unwrap();
-    assert_eq!(
-        (step.id.opening, step.id.counter, step.author),
-        (ben.opening(), 1, ben.author())
-    );
+    let step = replica.make(BEN, 0, typing("dear "), &AllowAll).unwrap();
+    assert_eq!((step.id.opening, step.id.counter), (ben.opening(), 1));
     drop(replica);
     assert_eq!(
         JsonLinesStore::open(ben.file(), ben.session())

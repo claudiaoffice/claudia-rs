@@ -82,13 +82,13 @@ describe('reconnecting a window to its device', () => {
     await flush()
     await d.time.pass(1000)
     await d.welcome() // started again
-    // each attempt gives its socket 5 s to open, and once it opened a second to be welcomed; between them the waits
-    expect(d.time.asked).toEqual([5000, 1000, 250, 5000, 500, 5000, 1000, 5000, 1000])
+    // each attempt gives its socket 5 s to open, and once it opened as long to be welcomed; between them the waits
+    expect(d.time.asked).toEqual([5000, 5000, 250, 5000, 500, 5000, 1000, 5000, 5000])
     expect(d.state).toEqual({ status: 'open', error: '', fileLost: null })
     expect(d.welcomes).toHaveLength(2)
   })
 
-  it('gives up an attempt that is not welcomed within a second, and tries again', async () => {
+  it('gives up an attempt that is not welcomed within 5 seconds, time enough to check a password, and tries again', async () => {
     const d = device()
     const opening = d.link.open()
     await d.welcome()
@@ -97,7 +97,7 @@ describe('reconnecting a window to its device', () => {
     await d.time.pass(250)
     d.sockets[1]!.open() // the hello is not answered: the device is still recovering
     await flush()
-    await d.time.pass(1000)
+    await d.time.pass(5000)
     expect(d.sockets[1]!.closedWith).toBe(1000)
     await d.time.pass(500)
     await d.welcome()
@@ -232,14 +232,14 @@ describe('reconnecting a window to its device', () => {
     d.sockets[1]!.silentClose = true
     d.sockets[1]!.open()
     await flush()
-    await d.time.pass(1000)
+    await d.time.pass(5000)
     expect(d.sockets[1]!.closedWith).toBe(1000)
     await d.time.pass(500)
     await d.welcome()
     expect(d.state.status).toBe('open')
   })
 
-  it('gives a socket that is slow to open the time it needs: the second for the welcome starts when the hello goes', async () => {
+  it('gives a socket that is slow to open the time it needs: the time for the welcome starts when the hello goes', async () => {
     const d = device()
     const opening = d.link.open()
     await d.welcome()

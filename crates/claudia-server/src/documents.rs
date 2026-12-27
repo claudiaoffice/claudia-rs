@@ -7,25 +7,28 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{KeptPeople, SealedStep, Store};
 use claudia_document_file::{FileAt, FileState, JsonLinesStore};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
-    ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries,
-    MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, PresenceRequest,
-    StepRefusal, WallClock, WindowRequest,
+    ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostOutput, HostRequests,
+    LockEntries, MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox,
+    PresenceRequest, SlotHolder, StepRefusal, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, LastHost, NotToOpen, random};
+use crate::sign_in::SignIns;
 
 mod creating;
 mod first_replica;
 mod following_files;
 mod several_files;
 
+pub use creating::DocumentToCreate;
 use creating::{HostOpening, HostStart};
+pub use first_replica::FetchEnded;
 use first_replica::NotHere;
 use several_files::FilesRead;
 pub use several_files::{ChoiceRefusal, DocumentFile};
@@ -61,10 +64,7 @@ pub struct Documents<S = JsonLinesStore> {
     stopping: watch::Sender<bool>,
     /// Where new documents' ids come from, and when they are created (Taiga #1046).
     creating: creating::Sources,
-    /// Who is told each document opened in this run (Taiga #1132). Locked only while `known` is, so that no document
-    /// is told twice or missed.
-    opened: Mutex<Vec<mpsc::UnboundedSender<DocumentId>>>,
-    /// Told at each document host started, for a dialler that waits for its document to be open again (D3225).
+    /// Told at each document host started, for the place connections, which tell the places what is here.
     starts: watch::Sender<()>,
     /// Held while the working folder is looked at and its documents follow it, one look at a time.
     looking: tokio::sync::Mutex<()>,
@@ -72,9 +72,8 @@ pub struct Documents<S = JsonLinesStore> {
     files_read: Arc<FilesRead>,
     /// The wall clock the document hosts tell their cores the time from, and new documents are created at (D3185).
     clock: WallClock,
-    /// How long a window of a first replica waits for its welcome (Taiga #1062); `None` when a window's hello for a
-    /// document not here is refused at once, as when no other device is dialled.
-    first_replicas: Option<Duration>,
+    /// Who is signed in to which document, until the program stops (D3188).
+    pub(crate) sign_ins: SignIns,
 }
 
 /// What this program keeps of one document while it runs.
@@ -84,6 +83,8 @@ struct KnownDocument {
     program_run: Option<ProgramRunId>,
     /// Its document host, the last one started.
     host: Option<StartedHost>,
+    /// Whether its document host waits for it to come from another device (D3190): it is not here, but asked for.
+    fetched: bool,
 }
 
 /// A document host started, and the ends of its channels the others use.
@@ -129,7 +130,7 @@ impl HostState {
 }
 
 /// What `work` gives, on a thread for blocking work: a long file is read, or a slow folder changed.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     match tokio::task::spawn_blocking(work).await {
         Ok(done) => done,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
@@ -173,11 +174,10 @@ where
             known: Mutex::new(HashMap::new()),
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
-            opened: Mutex::new(Vec::new()),
             starts: watch::Sender::new(()),
             looking: tokio::sync::Mutex::new(()),
             files_read: Arc::default(),
-            first_replicas: None,
+            sign_ins: SignIns::default(),
             clock: WallClock::SYSTEM,
         }
     }
@@ -230,42 +230,55 @@ where
         }
     }
 
-    /// Attaches a window to the document `id`, starting its document host if it has none, as after a panic: the
-    /// window is told what is there and is sent what comes next.
+    /// Attaches a window of `user` to the document `id`, starting its document host if it has none, as after a panic: the
+    /// window is told what is there and is sent what comes next. A document host that ended before it answered is started
+    /// again only if `may_start_again`.
     ///
     /// # Errors
     ///
-    /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
-    /// the program restarts or the file changes; [`Error::FileChanging`] when its file has just changed, or is still being
-    /// written; [`Error::SeveralFiles`] when it has several files and the person has chosen none (D3229); [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
-    /// made; when these documents start first replicas, only once no connection caught up within the time they wait
-    /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
-    /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
-    /// [`Error::Stopping`] once the program stops.
-    pub async fn attach_window(&self, id: DocumentId) -> Result<AttachedWindow, Error> {
-        self.attach(id, true).await
+    /// As [`open_as`](Self::open_as).
+    pub(crate) async fn attach(
+        &self,
+        id: DocumentId,
+        user: SlotHolder,
+        may_start_again: bool,
+    ) -> Result<AttachedWindow, Error> {
+        let asked = self.ask(id, may_start_again, |answer| {
+            let (channels, ends) = host::window_channels();
+            (WindowRequest::Attach { user, channels, answer }, ends)
+        });
+        let (attached, ends, windows) = asked.await?;
+        Ok(host::attached_window(attached, id, ends, windows))
     }
 
-    /// Attaches a window to the document `id` as [`attach_window`](Self::attach_window) does; a document host that
-    /// ended before it answered is started again only if `may_start_again`.
-    async fn attach(&self, id: DocumentId, may_start_again: bool) -> Result<AttachedWindow, Error> {
+    /// The people records and key slots of the document `id`, for who wants to sign in; its document host is started if it has
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// As [`open_as`](Self::open_as).
+    pub(crate) async fn kept_people(&self, id: DocumentId) -> Result<KeptPeople, Error> {
+        let asked = self.ask(id, true, |answer| (WindowRequest::People { answer }, ()));
+        Ok(asked.await?.0)
+    }
+
+    /// Asks the document host of `id` what `request` makes, and returns its answer, what `request` kept beside it, and the
+    /// windows' channel. A document host that ended before it answered is started again only if `may_start_again`.
+    async fn ask<T, K>(
+        &self,
+        id: DocumentId,
+        may_start_again: bool,
+        request: impl Fn(oneshot::Sender<Result<T, Error>>) -> (WindowRequest, K),
+    ) -> Result<(T, K, mpsc::UnboundedSender<WindowRequest>), Error> {
         let mut started_again = !may_start_again;
         loop {
-            let not_here = if self.first_replicas.is_some() {
-                NotHere::FirstReplica
-            } else {
-                NotHere::Refuse
-            };
-            if matches!(not_here, NotHere::FirstReplica) {
-                self.look_before_fetching(id).await?;
-            }
-            let (windows, ended) = self.windows_channel(id, not_here)?;
-            let (channels, ends) = host::window_channels();
+            let (windows, ended) = self.windows_channel(id, NotHere::Refuse)?;
             let (answer, answered) = oneshot::channel();
-            if windows.send(WindowRequest::Attach { channels, answer }).is_ok()
-                && let Ok(attached) = answered.await
+            let (request, kept) = request(answer);
+            if windows.send(request).is_ok()
+                && let Ok(answer) = answered.await
             {
-                return Ok(host::attached_window(attached?, id, ends, windows));
+                return Ok((answer?, kept, windows));
             }
             // The document host ended before it answered: once it has, say why the document is refused, or start a
             // new one, once only, so that a document host that panics as it opens is not started again and again.
@@ -302,7 +315,7 @@ where
     ///
     /// # Errors
     ///
-    /// As [`attach_window`](Self::attach_window), but for [`Error::DocumentHostEnded`], said when the document host
+    /// As [`open_as`](Self::open_as), but for [`Error::DocumentHostEnded`], said when the document host
     /// ended as it was asked for.
     pub fn connect(&self, id: DocumentId) -> Result<ConnectionSender, Error> {
         self.windows_channel(id, NotHere::Refuse)?;
@@ -376,6 +389,20 @@ where
         overviews
     }
 
+    /// What the list of documents says of the document `id`; `None` when it is not here, can't be opened, or does not answer
+    /// `within` that time. Never log it (coding standards §6).
+    pub(crate) async fn overview(&self, id: DocumentId, within: Duration) -> Option<DocumentOverview> {
+        let answered = self.ask_overview(id).await.ok()?;
+        tokio::time::timeout(within, answered).await.ok()?.ok()
+    }
+
+    /// How many bytes the file of the document `id` has; `None` when it is not in the working folder.
+    pub(crate) async fn file_size(&self, id: DocumentId) -> Option<u64> {
+        let file = self.data.working().file_of(id)?;
+        let read = blocking(move || std::fs::metadata(file)).await;
+        read.ok().map(|file| file.len())
+    }
+
     /// Asks the document host of `id` for its overview, started again if it has ended; or why the document is refused.
     async fn ask_overview(&self, id: DocumentId) -> Result<oneshot::Receiver<DocumentOverview>, Error> {
         loop {
@@ -404,20 +431,6 @@ where
         let program_run = ProgramRunId(random::draw()?);
         document.program_run = Some(program_run);
         Ok(program_run)
-    }
-
-    /// Every document opened in this run, and from then on each one opened, as it is: found in the working folder or created
-    /// (Taiga #1046). Each is told once, when its first document host starts; a document
-    /// host started again after a panic is not told again (Taiga #1132).
-    pub fn opened(&self) -> mpsc::UnboundedReceiver<DocumentId> {
-        let documents = self.documents();
-        let (tell, told) = mpsc::unbounded_channel();
-        for (&id, _) in documents.iter().filter(|(_, document)| document.host.is_some()) {
-            // Fails only once `told` is dropped, which it is not yet.
-            let _ = tell.send(id);
-        }
-        self.watchers().push(tell);
-        told
     }
 
     /// How many documents this program keeps an entry for: opened, or asked for in this run.
@@ -462,32 +475,36 @@ where
                 HostState::StoreFailed => return Err(Error::StoreFailed),
                 HostState::Ended => LastHost::SaidNothing,
                 HostState::FileChanged => LastHost::FoundItChanged,
+                // The person accepted it again: there may be room for it by now.
+                HostState::OpenFailed(_) if matches!(not_here, NotHere::FirstReplica) => LastHost::SaidNothing,
                 HostState::OpenFailed(_) => LastHost::CouldNotOpenIt,
             };
             refusal = state.refusal();
         }
+        let fetched = documents.get(&id).is_some_and(|document| document.fetched);
         // Before anything is made: opening the folder of an id with no document would make one.
         let start = match (self.data.working().take_to_open(id, last), not_here) {
-            (Ok(()), _) => HostStart::Opening(HostOpening::Existing),
+            (Ok(()), _) => HostStart::Opening(HostOpening::Existing {
+                signed_in: self.sign_ins.of(id),
+            }),
             (Err(NotToOpen::NoOther), _) => return Err(refusal.unwrap_or(Error::DocumentHostEnded)),
             (Err(NotToOpen::Several), _) => return Err(Error::SeveralFiles),
-            // Fetching one that comes would drop what is kept of it here, which fits its file.
-            (Err(NotToOpen::Changing), _) | (Err(NotToOpen::Coming), NotHere::FirstReplica) => {
+            (Err(NotToOpen::Changing), _) => return Err(Error::FileChanging),
+            // Fetching one that comes would drop what is kept of it here, which fits its file; a window that waited for it
+            // comes again.
+            (Err(NotToOpen::Coming), _) if fetched || matches!(not_here, NotHere::FirstReplica) => {
                 return Err(Error::FileChanging);
             }
             (Err(NotToOpen::NotHere), NotHere::FirstReplica) => HostStart::FirstReplica,
-            // One just gone is asked for by a window left open, which would bring back what the person just took away.
-            (Err(NotToOpen::JustGone), _) | (Err(NotToOpen::Coming | NotToOpen::NotHere), NotHere::Refuse) => {
-                return Err(Error::NoSuchDocument);
-            }
+            (Err(NotToOpen::Coming | NotToOpen::NotHere), _) => return Err(Error::NoSuchDocument),
         };
+        documents.entry(id).or_default().fetched = matches!(start, HostStart::FirstReplica);
         let host = self.start(&mut documents, id, start);
         Ok((host.windows.clone(), host.state.clone()))
     }
 
     /// Starts a document host for `id`, which gets it as `start` says, and keeps it among `documents` as the
-    /// document's; tells those who watch the documents opened when it is the document's first in this run (Taiga
-    /// #1132). Every document host starts here, so that none is missed.
+    /// document's; tells those who follow the [starts](Self::starts). Every document host starts here, so that none is missed.
     fn start<'a>(
         &self,
         documents: &'a mut HashMap<DocumentId, KnownDocument>,
@@ -495,11 +512,7 @@ where
         start: HostStart,
     ) -> &'a StartedHost {
         let started = self.spawn(id, start);
-        let document = documents.entry(id).or_default();
-        if document.host.is_none() {
-            self.watchers().retain(|tell| tell.send(id).is_ok());
-        }
-        let host = document.host.insert(started);
+        let host = documents.entry(id).or_default().host.insert(started);
         self.starts.send_replace(());
         host
     }
@@ -522,13 +535,18 @@ where
         };
         let task = match start {
             HostStart::FirstReplica => {
-                let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
                 let take_in = move |name: &str| {
-                    creating::take_in(&data, id, name, open_store, clock.now())
-                        .map(|(host, made)| (host.following_its_file(file_state, file_at), made))
+                    creating::take_in(&data, id, name, open_store)
+                        .map(|host| (host.following_its_file(file_state, file_at), HostOutput::default()))
                 };
                 let document = id.creating_step();
-                tokio::spawn(host::serve_first_replica(document, within, take_in, requests, clock))
+                tokio::spawn(host::serve_first_replica(
+                    document,
+                    FIRST_REPLICA_WITHIN,
+                    take_in,
+                    requests,
+                    clock,
+                ))
             }
             HostStart::Opening(opening) => {
                 let open = move || {
@@ -567,12 +585,6 @@ where
     /// The documents, also after a thread panicked holding them: each change to them is whole.
     fn documents(&self) -> MutexGuard<'_, HashMap<DocumentId, KnownDocument>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Who is told each document opened, also after a thread panicked holding them. Taken only with
-    /// [`documents`](Self::documents) held.
-    fn watchers(&self) -> MutexGuard<'_, Vec<mpsc::UnboundedSender<DocumentId>>> {
-        self.opened.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

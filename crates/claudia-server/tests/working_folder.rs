@@ -8,7 +8,9 @@
 
 mod common;
 mod new_document;
+mod signed_in;
 
+use claudia_crypto::PasswordCost;
 use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{Dot, OpeningId};
@@ -21,7 +23,7 @@ use new_document::new_document;
 
 /// The documents of the data folder at `data`, opened as the program opens them at its start.
 fn started(data: &Path) -> Documents {
-    let documents = Documents::new(DataFolder::lock(data).unwrap());
+    let documents = Documents::new(DataFolder::lock(data).unwrap()).with_password_cost(PasswordCost::cheap());
     documents.open_all().unwrap();
     documents
 }
@@ -44,14 +46,18 @@ async fn must_not_break_a_new_document_is_exactly_one_file_called_as_the_documen
     let scratch = Scratch::new("one-file");
     let working = scratch.path().join("Claudia");
     let documents = started(scratch.path());
-    let id = documents.create(new_document("", "Thesis")).await.unwrap().document();
+    let id = documents
+        .create(new_document("Ana", "Thesis"))
+        .await
+        .unwrap()
+        .document();
     assert_eq!(seen_in(&working), ["Thesis.claudia"]);
     documents.stop().await;
     assert_eq!(seen_in(&working), ["Thesis.claudia"]);
     drop(documents);
     let documents = started(scratch.path());
     assert_eq!(documents.data().document_ids().unwrap(), [id]);
-    let window = documents.attach_window(id).await.unwrap();
+    let window = signed_in::window(&documents, id).await.unwrap();
     assert_eq!(window.document(), id);
     drop(window);
     documents.stop().await;
@@ -66,7 +72,7 @@ async fn a_name_that_is_taken_is_numbered_whatever_has_it_and_in_any_capitals() 
     std::fs::write(working.join("thesis.CLAUDIA"), "Ana's own words").unwrap();
     std::fs::create_dir(working.join("Thesis 2.claudia")).unwrap();
     for name in ["Thesis", "Thesis", "", ""] {
-        documents.create(new_document("", name)).await.unwrap();
+        documents.create(new_document("Ana", name)).await.unwrap();
     }
     documents.stop().await;
     assert_eq!(
@@ -98,7 +104,11 @@ async fn another_working_folder_shows_only_its_own_documents_and_moves_none() {
     let scratch = Scratch::new("one-file-elsewhere");
     let (data, texts) = (scratch.path().join("data"), scratch.path().join("My texts"));
     let documents = started(&data);
-    let thesis = documents.create(new_document("", "Thesis")).await.unwrap().document();
+    let thesis = documents
+        .create(new_document("Ana", "Thesis"))
+        .await
+        .unwrap()
+        .document();
     documents.stop().await;
     drop(documents);
 
@@ -107,10 +117,10 @@ async fn another_working_folder_shows_only_its_own_documents_and_moves_none() {
     assert_eq!(documents.data().working_folder(), texts);
     assert_eq!(documents.data().document_ids().unwrap(), []);
     assert!(matches!(
-        documents.attach_window(thesis).await,
+        signed_in::window(&documents, thesis).await,
         Err(Error::NoSuchDocument)
     ));
-    documents.create(new_document("", "Letter")).await.unwrap();
+    documents.create(new_document("Ana", "Letter")).await.unwrap();
     documents.stop().await;
     drop(documents);
     assert_eq!(seen_in(&texts), ["Letter.claudia"]);
@@ -166,7 +176,7 @@ fn a_working_folder_that_cannot_be_made_is_said() {
 /// Makes a document called `name` in the data folder at `data`, in a program of its own: its id.
 async fn made(data: &Path, name: &str) -> DocumentId {
     let documents = started(data);
-    let id = documents.create(new_document("", name)).await.unwrap().document();
+    let id = documents.create(new_document("Ana", name)).await.unwrap().document();
     documents.stop().await;
     id
 }
@@ -187,7 +197,7 @@ async fn only_claudia_files_with_a_document_in_them_are_documents() {
     let before = seen_in(&working);
     let documents = started(scratch.path());
     assert_eq!(documents.data().document_ids().unwrap(), [id]);
-    documents.attach_window(id).await.unwrap();
+    signed_in::window(&documents, id).await.unwrap();
     documents.stop().await;
     assert_eq!(seen_in(&working), before, "nothing of a person's is removed");
 }
@@ -248,7 +258,7 @@ fn crash(data: &Path, how: &Crashed) -> (PathBuf, PathBuf) {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(folder.join("file.toml"), "format = 1\nname = \"Half.claudia\"\n").unwrap();
     let openings = |opening: &str| {
-        let text = format!("format = 1\nnot_closed_cleanly = [\"{opening}\"]\n");
+        let text = format!("format = 1\n[[openings]]\nid = \"{opening}\"\nstate = \"running\"\n");
         std::fs::write(folder.join("openings.toml"), text).unwrap();
     };
     match how {
@@ -304,20 +314,20 @@ async fn must_not_break_a_document_whose_file_was_moved_away_loses_nothing() {
     let creating = id.to_string();
     let (creating, _) = creating.split_once('-').unwrap();
     // As after a crash in the opening that created it, once it had its creating step.
-    let openings = format!("format = 1\nnot_closed_cleanly = [\"{creating}\"]\n");
+    let openings = format!("format = 1\n[[openings]]\nid = \"{creating}\"\nstate = \"running\"\n");
     std::fs::write(folder.join("openings.toml"), openings).unwrap();
     let file = scratch.path().join("Claudia").join("Thesis.claudia");
     let away = scratch.path().join("Thesis.claudia");
     std::fs::rename(&file, &away).unwrap();
-    let author = std::fs::read(folder.join("author.toml")).unwrap();
+    let replica = std::fs::read(folder.join("replica.toml")).unwrap();
     let documents = started(scratch.path());
     assert_eq!(documents.data().document_ids().unwrap(), []);
     documents.stop().await;
     drop(documents);
-    assert_eq!(std::fs::read(folder.join("author.toml")).unwrap(), author);
+    assert_eq!(std::fs::read(folder.join("replica.toml")).unwrap(), replica);
     std::fs::rename(&away, &file).unwrap();
     let documents = started(scratch.path());
-    documents.attach_window(id).await.unwrap();
+    signed_in::window(&documents, id).await.unwrap();
     documents.stop().await;
 }
 
@@ -328,20 +338,20 @@ async fn must_not_break_a_create_that_did_not_finish_under_the_name_of_a_moved_f
     let scratch = Scratch::new("sweep-same-name");
     let (moved, file) = crash(scratch.path(), &Crashed::AsItWasCreated);
     std::fs::write(moved.join("session"), "typed and not finished").unwrap();
-    let (author, half) = ("format = 1\nauthor = \"0000000000000007\"\n", "00000000000000cc");
-    std::fs::write(moved.join("author.toml"), author).unwrap();
+    let (replica, half) = ("format = 1\nreplica = \"0000000000000007\"\n", "00000000000000cc");
+    std::fs::write(moved.join("replica.toml"), replica).unwrap();
     // Its own file is elsewhere; this one is the second document's.
     let second = scratch.path().join("documents").join(format!("{half}-1"));
     std::fs::create_dir_all(&second).unwrap();
     std::fs::copy(moved.join("file.toml"), second.join("file.toml")).unwrap();
     std::fs::write(
         second.join("openings.toml"),
-        format!("format = 1\nnot_closed_cleanly = [\"{half}\"]\n"),
+        format!("format = 1\n[[openings]]\nid = \"{half}\"\nstate = \"running\"\n"),
     )
     .unwrap();
     started(scratch.path()).stop().await;
     assert!(!file.exists());
-    assert!(moved.join("session").exists() && moved.join("author.toml").exists());
+    assert!(moved.join("session").exists() && moved.join("replica.toml").exists());
 }
 
 /// Unfinished typing is never cleaned up, whatever else says that the document's create did not finish.
