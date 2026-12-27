@@ -304,8 +304,12 @@ dependencies = [
 name = "claudia-office"
 version = "0.0.0"
 dependencies = [
+ "claudia-composes",
+ "claudia-core",
+ "claudia-exchange",
  "proptest",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
