@@ -9,6 +9,7 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+use claudia_crypto::PasswordCost;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,7 +50,7 @@ pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
 /// stores them says nothing meanwhile.
 const AGREE_WITHIN: Duration = Duration::from_secs(60);
 
-/// The creating step of the document, made by an author no device has: the first paragraph break of its text (D3111),
+/// The creating step of the document, made by Ana, whom every device signs in: the first paragraph break of its text (D3111),
 /// so that the steps typed at its head show in a window, in the first paragraph (D3073).
 pub(crate) fn creating_step() -> SealedStep {
     let mut replica = Replica::new(OpeningId::from_random(1));
@@ -58,7 +59,11 @@ pub(crate) fn creating_step() -> SealedStep {
         after: None,
         text: PARAGRAPH_BREAK.to_string(),
     }]);
-    SealedStep::seal(replica.create(AuthorId(1), 0, first_break, &AllowAll).unwrap())
+    SealedStep::seal(
+        replica
+            .create(crate::signed_in::founding_author(DOCUMENT), 0, first_break, &AllowAll)
+            .unwrap(),
+    )
 }
 
 /// The name of the test that runs, for a folder of its own: tests of one process (`cargo test`) run side by side, each
@@ -157,6 +162,7 @@ impl Device {
     ) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
         let mut store = crate::claudia_file::open(scratch.path(), &DOCUMENT.to_string()).unwrap();
+        crate::signed_in::add_people(&mut store, DOCUMENT);
         for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
             store.append(step).unwrap();
         }
@@ -166,11 +172,10 @@ impl Device {
             let copy = format!("A copy of {id}.claudia");
             std::fs::copy(file, scratch.path().join("Claudia").join(copy)).unwrap();
         }
-        // The device's author is named after the device, which their presence carries (D3162). The task runs
-        // on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
+        // The task runs on the wall clock: an hour of idle time keeps it from ending a lock session in a test.
         std::fs::write(
             scratch.path().join("settings.toml"),
-            format!("format = 1\nauthor_name = \"{name}\"\n[locks]\nidle = 3600\nlongest = 3600\n"),
+            "format = 1\n[locks]\nidle = 3600\nlongest = 3600\n",
         )
         .unwrap();
         Self::open(scratch, listener, dials)
@@ -179,7 +184,8 @@ impl Device {
     /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener` and dialling
     /// `dials`.
     fn open(scratch: Scratch, listener: TcpListener, dials: &[SocketAddr]) -> Self {
-        let documents = Arc::new(Documents::new(DataFolder::lock(scratch.path()).unwrap()));
+        let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
+        let documents = Arc::new(documents.with_password_cost(PasswordCost::cheap()));
         let places = Arc::new(Places::open(scratch.path()).unwrap());
         documents.open_all().unwrap();
         let mut device = Self {
@@ -281,7 +287,7 @@ impl Device {
 
     /// A window attached to the device's document.
     pub(crate) async fn window(&self) -> AttachedWindow {
-        self.documents.attach_window(DOCUMENT).await.unwrap()
+        crate::signed_in::window(&self.documents, DOCUMENT).await.unwrap()
     }
 
     /// The address the other devices dial.
@@ -297,7 +303,7 @@ impl Device {
 
     /// As [`create`](Self::create), the document called `name`.
     pub(crate) async fn create_called(&self, name: &str) -> (DocumentId, PathBuf) {
-        let names = new_document::new_document("", name);
+        let names = new_document::new_document("Ana", name);
         let id = self.documents.create(names).await.unwrap().document();
         let file = self.documents.data().open_document(id).unwrap().file();
         (id, file)
@@ -308,7 +314,7 @@ impl Device {
     pub(crate) async fn window_on(&self, id: DocumentId) -> AttachedWindow {
         let attached = async {
             loop {
-                match self.documents.attach_window(id).await {
+                match crate::signed_in::window(&self.documents, id).await {
                     Err(Error::NoSuchDocument) if self.documents.here().contains(&id) => {}
                     attached => return attached.unwrap(),
                 }

@@ -7,16 +7,26 @@
 mod claudia_file;
 pub mod connection;
 pub mod documents;
+#[cfg(test)]
+extern crate self as claudia_server;
 mod error;
 pub mod host;
 #[cfg(test)]
 mod logged;
+#[cfg(test)]
+#[path = "../tests/new_document/mod.rs"]
+mod new_document;
+pub mod people_records;
 pub mod places;
 pub mod program;
+pub mod sign_in;
 #[cfg(test)]
-#[path = "../tests/sign_in/mod.rs"]
-mod sign_in;
+#[path = "../tests/signed_in/mod.rs"]
+mod signed_in;
+#[cfg(test)]
+#[path = "../tests/signing_in/mod.rs"]
+mod signing_in;
 mod web;
 mod window;
 
-pub use error::Error;
+pub use error::{Error, UserName};

@@ -33,7 +33,7 @@ fn a_link_caught_up_makes_the_device_connected_and_the_document_met() {
     pair.ana.take_told();
     pair.link();
     assert_eq!(pair.ana.take_told(), [connected(true, false)]);
-    assert!(pair.ana.place().has_met);
+    assert!(pair.ana.met().has_met);
     assert!(!pair.ana.host().waits_to_go_apart());
 }
 
@@ -52,7 +52,10 @@ fn must_not_break_once_met_a_device_without_a_link_caught_up_goes_apart_after_th
     pair.grace_over(Who::Ana);
     assert_eq!(pair.ana.take_told(), [connected(false, true)]);
     assert!(!pair.ana.host().waits_to_go_apart(), "apart already");
-    let Some(ApartBranch::FromMain { from, started: None }) = pair.ana.place().apart else {
+    let Some(ApartBranch::FromMain {
+        from, started: None, ..
+    }) = pair.ana.place().apart
+    else {
         panic!("apart from main, not started: {:?}", pair.ana.place());
     };
     assert!(!from.is_empty(), "main's heads");

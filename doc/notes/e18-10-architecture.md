@@ -13,7 +13,7 @@ same parts.
 4. Our own libraries on `zip` and `quick-xml`, usable by others; we learn from `ooxmlsdk` and do not depend on it.
 5. Loss reporting is central, for import and for export.
 6. Printing stays in the window, with the layout library.
-7. The sealed download and the exit record go to E18.9. claudia's open export stays; `export_content` goes.
+7. The sealed download and the exit record go to a story of their own (the owner, 2026-12-27). claudia's open export stays; `export_content` goes.
 8. The six file libraries are licensed "MIT OR Apache-2.0", the rest stays GPL-3.0-or-later. They live in this
    repository and are published once docx and odt have proven themselves. Code ported into them from the GPL predecessor
    needs its copyright holders' consent.
@@ -163,6 +163,6 @@ mappings both ways. The compiler names every place that is missing.
 - Conversions run off the document host's own task and can be stopped, so a long export blocks nobody.
 - Files are recognised by what is in them, not by their name. Encrypted files are refused with a message. Strict OOXML
   and flat ODF come later; the readers keep namespaces in one table so that they can.
-- The layering check of the coding standards (§3) is not built yet; E18.10 adds it for these crates.
+- The layering check of the coding standards (§3) knows all the crates above, also those not built yet.
 - The golden files hold features composes does not have yet. A case is compared once its features exist; until then the
   report must name what is missing.

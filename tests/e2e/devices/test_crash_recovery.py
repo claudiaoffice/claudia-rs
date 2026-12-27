@@ -98,9 +98,12 @@ def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_
     assert shown([ana, ben], document) == "Hello world", "the session is live"
     ana.kill()
     ana.start()
-    assert shown([ana, ben], document) == "Hello red world"
-    # The crashed opening's claim is released: the next letter in its words is made, not refused as locked.
+    # What she typed waits until she signs in (D3188).
     window = windows(ana)
     on_the_device(window)
+    frames, _ = window.talk(document, [hello()])
+    assert "result" in answer(frames, 1), frames
+    assert shown([ana, ben], document) == "Hello red world"
+    # The crashed opening's claim is released: the next letter in its words is made, not refused as locked.
     typed = type_after(window, document, "red", "dish")
     assert "result" in typed, typed

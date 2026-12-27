@@ -307,3 +307,6 @@ the result waits for as the branch reports it (D3063), never with `not_found`; t
 above. So is an edit of another window of the device that names such a character. Rejected: taking the keystroke as a
 step on top of the pending result, waiting behind the same claim (#1116), since D3063 lets nothing be built on a hidden
 step until the release.
+
+Amended in part, 2026-12-27, by D3207: "both wrote" is no longer decided on the two first haves, as D3182 said, but on the steps that
+came from another device after the last one this device had as it went apart. What stands: the rest.

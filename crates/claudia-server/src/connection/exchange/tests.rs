@@ -3,9 +3,7 @@
 
 use std::path::PathBuf;
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, VersionVector,
-};
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica, VersionVector};
 use claudia_core::storage::{STEP_FORMAT, Store};
 use claudia_document_file::JsonLinesStore;
 use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split};
@@ -95,7 +93,7 @@ impl Drop for Scratch {
 /// Steps another device made, sealed: the creating step, then `more` steps after it.
 fn steps_of_a_peer(more: usize) -> Vec<SealedStep> {
     let mut other = Replica::new(OpeningId::from_random(77));
-    let author = AuthorId(7);
+    let author = crate::signed_in::founding_author(LETTER);
     let typing = || {
         Primitives(vec![Primitive::Insert {
             sequence: Key::of_document("body"),
@@ -494,7 +492,13 @@ async fn unknown_kinds_are_passed_over_and_the_connection_goes_on() {
 async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch_up() {
     let scratch = Scratch::new("presence-limit");
     let steps = steps_of_a_peer(1);
-    let (mut other, _ended) = listening(scratch.documents(&steps));
+    let mut store = crate::claudia_file::open(&scratch.0, &LETTER.to_string()).unwrap();
+    crate::signed_in::add_people(&mut store, LETTER);
+    drop(store);
+    let documents = std::sync::Arc::new(scratch.documents(&steps));
+    // Of who is signed in: a locked document has nobody in it.
+    let _window = crate::signed_in::window(&documents, LETTER).await.unwrap();
+    let (mut other, _ended) = listening_on(documents);
     other.met().await;
     other
         .write(&Message::Presence {

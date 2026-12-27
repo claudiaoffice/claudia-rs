@@ -10,6 +10,7 @@
 
 mod claudia_file;
 mod common;
+mod signed_in;
 #[expect(dead_code, reason = "these tests open no window")]
 mod window_client;
 

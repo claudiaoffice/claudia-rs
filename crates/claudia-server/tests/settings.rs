@@ -24,13 +24,12 @@ fn a_missing_file_is_written_with_the_defaults() {
     let settings = Settings::load(scratch.path()).unwrap();
     assert_eq!(settings.lock_times(), LockTimes::default());
     assert_eq!(settings.radius(), 5);
-    assert_eq!(settings.author_name(), "");
     assert_eq!(settings.listener_caps(), ListenerCaps::default());
     assert!(settings.listen(), "other devices reach this one from the start (D3212)");
     let written = std::fs::read_to_string(scratch.path().join("settings.toml")).unwrap();
     assert_eq!(
         written,
-        "format = 1\nauthor_name = \"\"\nworking_folder = \"\"\nlisten = true\n\n[locks]\nidle = 2\nlongest = 120\npause = 2\nradius = 5\n\n\
+        "format = 1\nworking_folder = \"\"\nlisten = true\n\n[locks]\nidle = 2\nlongest = 120\npause = 2\nradius = 5\n\n\
          [listener_for_devices]\nopen = 512\nin_hello = 8\n"
     );
     assert_eq!(Settings::load(scratch.path()).unwrap(), settings);
@@ -41,7 +40,7 @@ fn short_times_are_read_for_the_end_to_end_tests() {
     let scratch = Scratch::new("settings-short");
     write(
         &scratch,
-        "format = 1\nauthor_name = \"Ann\"\n[locks]\nidle = 1\nlongest = 3\npause = 1\nradius = 2\n",
+        "format = 1\n[locks]\nidle = 1\nlongest = 3\npause = 1\nradius = 2\n",
     )
     .unwrap();
     let settings = Settings::load(scratch.path()).unwrap();
@@ -52,7 +51,6 @@ fn short_times_are_read_for_the_end_to_end_tests() {
     };
     assert_eq!(settings.lock_times(), times);
     assert_eq!(settings.radius(), 2);
-    assert_eq!(settings.author_name(), "Ann");
 }
 
 #[test]
@@ -174,11 +172,32 @@ fn settings_of_a_newer_format_are_refused() {
     assert!(matches!(error, Error::NewerFormat { found: 2, .. }), "{error}");
 }
 
+/// Must not break: E18.14. Every settings file claudia wrote before users had names in the document has `author_name`: a
+/// claudia that refused it would start on no computer it ran on before.
 #[test]
-fn the_authors_name_is_left_out_of_what_is_logged() {
+fn must_not_break_settings_that_still_name_an_author_are_read_and_left_as_they_are() {
+    for name in ["\"\"", "\"Ann Example\"", "7"] {
+        let scratch = Scratch::new("settings-author");
+        let text = format!("format = 1\nauthor_name = {name}\n[locks]\nidle = 3\n");
+        let path = write(&scratch, &text).unwrap();
+        let settings = Settings::load(scratch.path()).unwrap();
+        assert_eq!(settings.lock_times().idle, 3);
+        assert!(!format!("{settings:?}").contains("Ann"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+}
+
+#[test]
+fn the_working_folder_is_left_out_of_what_is_logged() {
     let scratch = Scratch::new("settings-debug");
-    write(&scratch, "format = 1\nauthor_name = \"Ann Example\"\n").unwrap();
+    let folder = scratch.path().join("Ann Example");
+    write(
+        &scratch,
+        &format!("format = 1\nworking_folder = '{}'\n", folder.display()),
+    )
+    .unwrap();
     let settings = Settings::load(scratch.path()).unwrap();
+    assert_eq!(settings.working_folder(), Some(folder.as_path()));
     let logged = format!("{settings:?}");
     assert!(logged.contains("Settings") && !logged.contains("Ann"), "{logged}");
     assert!(logged.contains("idle: 2"), "{logged}");
@@ -197,11 +216,11 @@ fn a_settings_file_that_cannot_be_read_is_refused() {
 fn a_settings_file_the_program_may_not_read_is_refused_and_kept() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = Scratch::new("settings-forbidden");
-    let path = write(&scratch, "format = 1\nauthor_name = \"Ann\"\n").unwrap();
+    let path = write(&scratch, "format = 1\n").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     let result = Settings::load(scratch.path());
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let error = result.unwrap_err();
     assert!(matches!(error, Error::Io { .. }), "{error}");
-    assert!(std::fs::read_to_string(&path).unwrap().contains("Ann"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "format = 1\n");
 }

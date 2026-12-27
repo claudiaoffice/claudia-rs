@@ -7,6 +7,7 @@
 import { expect, test as base } from './fixtures.js'
 import type { HarnessDevice } from './devices.js'
 import { Network } from './network.js'
+import { USER } from './signing-in.js'
 import { ComposesWindow, IDLE_PASSED_MS, POLL, SHOW_MS, keptParagraphs, makeScenarioDevice } from './composes-window.js'
 
 /** The background's two paragraphs. */
@@ -100,13 +101,11 @@ export async function seeEachOther({ anaWindow, benWindow }: TwoDevices): Promis
   await anaWindow.caretAfter('lazy')
   await benWindow.caretAfter('Far')
   await expect.poll(() => benWindow.showsCaretAfter('Ana', 'lazy'), { message: "Ben's window draws Ana's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
-  await expect.poll(() => anaWindow.showsCaretAfter('Ben', 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
+  await expect.poll(() => anaWindow.showsCaretAfter(USER, 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
 }
 
-/** The note that `name` also wrote while the devices were apart (Q7). The scenarios say "his" or "her"; the window says
- *  "their" while the owner has not said how a name tells which (`web/app/lib/protocol-4/window-words.ts`). */
-export function alsoWroteBy(name: string): string {
-  return `${name} also wrote while you were apart, merging their work from their branch into yours becomes possible later`
-}
+/** The note that one also wrote on another device while the devices were apart: Ana is signed in on both, until others can be
+ *  invited (Taiga #1214), and the note names Ben again. */
+export const ALSO_WROTE_ELSEWHERE = 'You also wrote on another device while you were apart, merging that work from its branch into yours becomes possible later'
 
 export { expect }

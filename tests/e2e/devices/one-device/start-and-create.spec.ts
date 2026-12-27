@@ -51,7 +51,7 @@ test('The text is in the list and opens again after claudia was restarted', asyn
   await again.page.goto(`${device.url}/`)
   await again.page.getByTestId('server-documents').getByRole('button', { name: /^Thesis/ }).click()
   await expect(again.page.locator('input[name=document]')).toHaveValue('Thesis')
-  await fillInDocumentForm(again.page, 'Thesis', 'Ana')
+  await fillInDocumentForm(again.page, 'Thesis', 'Cleo')
   await again.page.getByRole('button', { name: 'Open', exact: true }).click()
   await waitForText(again)
   expect(await shownDocument(again)).toBe(doc)

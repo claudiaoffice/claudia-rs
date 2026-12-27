@@ -84,6 +84,12 @@ impl AttachedConnections {
         }
     }
 
+    /// The connections whose other end said caught up.
+    pub(super) fn caught_up(&self) -> impl Iterator<Item = ConnectionKey> + '_ {
+        let caught_up = self.attached.iter().filter(|(_, attached)| attached.caught_up_received);
+        caught_up.map(|(&key, _)| key)
+    }
+
     /// The connections whose other end said caught up, which are kept as not caught up from now on.
     fn take_caught_up(&mut self) -> Vec<ConnectionKey> {
         self.attached

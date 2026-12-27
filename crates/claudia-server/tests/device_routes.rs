@@ -49,7 +49,7 @@ impl Person {
         let program = Program::start(CommandLine::parse_from(["claudia", "--data", &data])).unwrap();
         let mut thesis = None;
         if has_thesis {
-            let names = new_document::new_document("", "Thesis");
+            let names = new_document::new_document("Ana", "Thesis");
             thesis = Some(program.documents().create(names).await.unwrap().document().to_string());
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -63,7 +63,7 @@ async fn must_not_break_a_caret_on_one_device_is_seen_on_the_other_with_its_auth
     let anas = a.window().await;
     anas.look(None);
     let seen = people_until(&mut bens, |places| !others(places).is_empty()).await;
-    assert_eq!(others(&seen), [(Some("ana".to_owned()), Some(TextAnchor::Start))]);
+    assert_eq!(others(&seen), [(Some("Ana".to_owned()), Some(TextAnchor::Start))]);
     drop(anas);
     people_until(&mut bens, |places| others(places).is_empty()).await;
     let anas = a.window().await;
@@ -98,7 +98,7 @@ async fn what_someone_types_on_one_device_is_previewed_on_the_other_under_their_
         panic!("one preview, not {previews:?}");
     };
     assert!(matches!(preview.id, PreviewId::Claim(_)));
-    assert_eq!(preview.typist, Typist::OtherDevice(Some("ana".to_owned())));
+    assert_eq!(preview.typist, Typist::OtherDevice(Some("Ana".to_owned())));
     assert_eq!((preview.text.as_str(), preview.caret), ("red", 3));
 }
 
@@ -126,7 +126,7 @@ async fn someones_window_on_another_device_is_listed_under_their_name_until_thei
     let WindowEvent::Joined(ana) = next_join_or_leave(&mut bens).await else {
         panic!("Ana's window joins first");
     };
-    assert_eq!(ana.name, "ana");
+    assert_eq!(ana.name, "Ana");
     let later = b.window().await;
     assert_eq!(later.welcome().peers, std::slice::from_ref(&ana));
     a.disconnect();

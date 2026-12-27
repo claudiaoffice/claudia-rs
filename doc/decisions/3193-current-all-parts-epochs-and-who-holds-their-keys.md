@@ -40,3 +40,7 @@ no numbers. HPKE is used only where nothing else works, since it is what a quant
 prove who sealed: without the hash, a removed Ben could send Carol a junk key, and what she then writes nobody could
 open (Fable). Without a new epoch at a confirmation, whoever has the code and an old copy could go on reading (Fable).
 Agreed with the owner on 2026-12-26.
+
+Superseded in part, 2026-12-27, by D3260: an epoch is usable when its holders are exactly those who count today, not
+when all of them still count; and when none is, the writer's own device begins one, so new steps no longer wait on it. The
+rest stands.

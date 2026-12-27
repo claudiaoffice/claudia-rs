@@ -1,7 +1,7 @@
 ---
 id: D3214
 title: "Pages read the device over a WebSocket at /api/device/events, and act over HTTP"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: sending a document (Taiga #1216)"
@@ -27,4 +27,4 @@ was stopped, the page connects again by itself every two seconds, and takes the 
 counted over all tabs, and each page would keep one: with six texts open, a seventh stays blank. A `WebSocket` doesn't count towards
 the six. *Rejected:* one tab that holds the stream and passes it on to the others, which has to be handed over whenever that tab
 closes. The state is sent whole, as it is small and a page that missed something needs no way to catch up. Second opinion: Fable.
-Proposed, not yet agreed by the owner.
+Agreed with the owner on 2026-12-27.

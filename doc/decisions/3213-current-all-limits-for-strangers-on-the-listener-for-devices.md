@@ -1,7 +1,7 @@
 ---
 id: D3213
 title: "What strangers can do to a device that is reached on the network is limited"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: sending a document (Taiga #1216)"
@@ -36,4 +36,4 @@ Its two costs, accepted while only this computer could reach the listener, are g
 devices with 70 common documents would refuse each other for good. *What stays possible until E18.9:* somebody with eight
 addresses can still push out devices in their hello, which try again; somebody on the network with
 four addresses can fill the eight questions, until Ben answers them; and whoever knows a place's id can pass for it. Second opinion:
-Fable. Proposed, not yet agreed by the owner.
+Fable. Agreed with the owner on 2026-12-27.

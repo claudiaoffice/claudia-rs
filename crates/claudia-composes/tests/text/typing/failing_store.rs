@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
 };
@@ -119,6 +119,11 @@ impl Store for Failing {
     fn people(&self) -> Result<KeptPeople, Failed> {
         let Ok(people) = self.inner.people();
         Ok(people)
+    }
+
+    fn use_session_of(&mut self, author: AuthorId) -> Result<(), Failed> {
+        let Ok(()) = self.inner.use_session_of(author);
+        Ok(())
     }
 
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {

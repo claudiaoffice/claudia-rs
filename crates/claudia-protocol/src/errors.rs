@@ -22,6 +22,13 @@ pub enum ErrorCode {
     Forbidden,
     /// Missing or wrong credentials.
     Unauthorized,
+    /// Somebody else has opened the document on this device since the core started: `signed_in` says who (D3188).
+    SignedInAsAnother,
+    /// The password chosen is too easy to guess: it needs at least 8 characters, with a capital letter, a small letter and a
+    /// digit.
+    WeakPassword,
+    /// An older version of the core made the document, which this one can't open.
+    MadeByOlderVersion,
     /// No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).
     NotFound,
     /// A limit of the core was reached.
@@ -66,6 +73,9 @@ pub struct ProtocolError {
     /// "you, in another window" by this alone, never by `held_by` being left out, as for `held` and `previews`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_window: Option<bool>,
+    /// With `signed_in_as_another`: who has opened the document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_in: Option<User>,
     /// With `too_many_tries`: the whole seconds to wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_after: Option<u32>,
@@ -94,6 +104,7 @@ mod tests {
             message: "Ana is typing here".to_owned(),
             held_by: Some(User("Ana".to_owned())),
             own_window: Some(false),
+            signed_in: None,
             retry_after: None,
         };
         let wire = json!({"code": "locked", "message": "Ana is typing here", "held_by": "Ana", "own_window": false});

@@ -10,7 +10,6 @@ use tokio::task::JoinHandle;
 use super::*;
 use crate::host::{
     CONNECTION_REQUESTS, DocumentHost, HostEnd, HostNow, HostOutput, WallClock, WindowRequest, serve_first_replica,
-    window_channels,
 };
 use crate::program::{DocumentFolder, Settings};
 
@@ -39,7 +38,8 @@ struct Running {
 fn open_in(folder: std::path::PathBuf) -> impl FnOnce(&str) -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> {
     move |_| {
         let now = HostNow { wall_seconds: 0 };
-        DocumentHost::open(
+        crate::signed_in::open_host(
+            "Ana",
             DocumentFolder::open(&folder, folder.join("Letter.claudia"))?,
             &Settings::default(),
             now,
@@ -118,11 +118,10 @@ impl Running {
         answered.await.ok()
     }
 
-    /// A window's attach, sent: its answer, once it comes.
-    fn window(&self) -> oneshot::Receiver<Result<Attached, Error>> {
-        let (channels, _ends) = window_channels();
+    /// What a window asks first, to sign in: its answer, once it comes.
+    fn window(&self) -> oneshot::Receiver<Result<KeptPeople, Error>> {
         let (answer, answered) = oneshot::channel();
-        self.windows.send(WindowRequest::Attach { channels, answer }).unwrap();
+        self.windows.send(WindowRequest::People { answer }).unwrap();
         answered
     }
 }
@@ -203,8 +202,7 @@ async fn a_first_replica_holds_nothing_until_its_creating_step_comes_and_then_ta
     let taken = host.steps(first, vec![creating.clone()]).await.unwrap().unwrap();
     assert!(taken.steps.contains(creating.id));
     assert!(host.folder.exists());
-    let welcome = waiting.await.unwrap().unwrap();
-    assert!(welcome.version_vector.contains(creating.id));
+    assert!(waiting.await.unwrap().is_ok());
     let (next, have, _next_events) = host.attach().await;
     assert_eq!(next.0, 3, "no key given before the document is given again");
     assert!(have.steps.contains(creating.id));
@@ -358,7 +356,7 @@ async fn a_window_waits_for_a_caught_up_from_a_connection_attached_here() {
         .send(ConnectionRequest::CaughtUpReceived(connection))
         .await
         .unwrap();
-    assert!(waiting.await.unwrap().unwrap().version_vector.contains(creating.id));
+    assert!(waiting.await.unwrap().is_ok());
 }
 
 /// D3191: lock entries and a lock catch-up before the document are answered as by a replica that holds nothing; a
@@ -406,14 +404,7 @@ async fn a_window_after_the_document_came_waits_for_a_caught_up_and_is_refused_a
         .send(ConnectionRequest::CaughtUpReceived(connection))
         .await
         .unwrap();
-    assert!(
-        host.window()
-            .await
-            .unwrap()
-            .unwrap()
-            .version_vector
-            .contains(creating.id)
-    );
+    assert!(host.window().await.unwrap().is_ok());
 }
 
 /// D3203: what a connection brought goes with it, as it sends it again on the next one; what the others brought is stored

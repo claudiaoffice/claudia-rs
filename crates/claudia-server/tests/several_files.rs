@@ -8,7 +8,9 @@
 
 mod common;
 mod new_document;
+mod signed_in;
 
+use claudia_crypto::PasswordCost;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,7 +28,7 @@ use new_document::new_document;
 const SETTLED: Duration = Duration::from_millis(1100);
 
 fn started(data: &Path) -> Documents {
-    let documents = Documents::new(DataFolder::lock(data).unwrap());
+    let documents = Documents::new(DataFolder::lock(data).unwrap()).with_password_cost(PasswordCost::cheap());
     documents.open_all().unwrap();
     documents
 }
@@ -63,7 +65,7 @@ async fn type_at_the_head(window: &AttachedWindow, text: &str) {
 }
 
 async fn text_of(documents: &Documents, id: DocumentId) -> String {
-    let window = documents.attach_window(id).await.unwrap();
+    let window = signed_in::window(documents, id).await.unwrap();
     let text = window.shown_text().await.unwrap();
     let chunks = text.paragraphs.iter().flat_map(|paragraph| &paragraph.chunks);
     chunks.map(|chunk| chunk.text.as_str()).collect()
@@ -81,9 +83,11 @@ async fn thesis_and_an_older_copy(data: &Path) -> DocumentId {
     let copy = data.join("copy");
     std::fs::copy(file(data, "Thesis.claudia"), &copy).unwrap();
     // A minute later, so that it is the one changed last.
-    let ana = Documents::new(DataFolder::lock(data).unwrap()).with_wall_clock(WallClock::set_off(60));
+    let ana = Documents::new(DataFolder::lock(data).unwrap())
+        .with_password_cost(PasswordCost::cheap())
+        .with_wall_clock(WallClock::set_off(60));
     ana.open_all().unwrap();
-    let window = ana.attach_window(id).await.unwrap();
+    let window = signed_in::window(&ana, id).await.unwrap();
     type_at_the_head(&window, "new ").await;
     drop(window);
     ana.stop().await;
@@ -135,7 +139,7 @@ async fn ana_changes_to_the_other_file_once_no_window_shows_the_one_in_use() {
     let data = scratch.path();
     let id = thesis_and_an_older_copy(data).await;
     let ana = started(data);
-    let window = ana.attach_window(id).await.unwrap();
+    let window = signed_in::window(&ana, id).await.unwrap();
     let change = || ana.go_on_with(id, "Thesis copy.claudia", owned(&["Thesis.claudia"]));
     assert_eq!(change().await, Err(ChoiceRefusal::OpenInAWindow));
     assert_eq!(names(&data.join("Claudia")), ["Thesis copy.claudia", "Thesis.claudia"]);
@@ -169,10 +173,10 @@ async fn must_not_break_of_ten_files_none_is_worked_on_until_ben_has_chosen() {
     std::fs::copy(file(&anas, "Thesis.claudia"), file(&data, "Newest.claudia")).unwrap();
     let before = std::fs::read(file(&data, "Newest.claudia")).unwrap();
 
-    let ben = Documents::new(DataFolder::lock(&data).unwrap());
+    let ben = Documents::new(DataFolder::lock(&data).unwrap()).with_password_cost(PasswordCost::cheap());
     ben.open_all().unwrap();
     looked(&ben).await;
-    let refused = ben.attach_window(id).await;
+    let refused = signed_in::window(&ben, id).await;
     assert!(matches!(refused, Err(Error::SeveralFiles)), "{refused:?}");
     assert_eq!(ben.fetch(id).await, FetchEnded::Here);
     assert!(matches!(ben.connect(id), Err(Error::SeveralFiles)));
@@ -306,7 +310,7 @@ async fn must_not_break_a_chosen_file_that_does_not_open_changes_nothing() {
     assert_eq!(names(&data.join("Claudia")), both);
     let files = fails_late.files_of(id).await.unwrap();
     assert!(files[0].in_use && files[0].name == both[1]);
-    assert!(fails_late.attach_window(id).await.is_ok());
+    assert!(signed_in::window(&fails_late, id).await.is_ok());
     fails_late.stop().await;
     drop(fails_late);
 
@@ -333,13 +337,13 @@ async fn when_the_file_in_use_goes_and_two_copies_stay_neither_is_taken_unasked(
     let id = thesis_and_an_older_copy(data).await;
     std::fs::copy(file(data, "Thesis copy.claudia"), file(data, "Another.claudia")).unwrap();
     let ana = started(data);
-    let mut window = ana.attach_window(id).await.unwrap();
+    let mut window = signed_in::window(&ana, id).await.unwrap();
     std::fs::remove_file(file(data, "Thesis.claudia")).unwrap();
     looked(&ana).await;
     let ended = async { while window.next_event().await.is_some() {} };
     tokio::time::timeout(Duration::from_secs(5), ended).await.unwrap();
     assert_eq!(window.why_gone().await, WindowGone::FileGone);
-    assert!(matches!(ana.attach_window(id).await, Err(Error::SeveralFiles)));
+    assert!(matches!(signed_in::window(&ana, id).await, Err(Error::SeveralFiles)));
     // One taken away by hand leaves one, which opens without a question.
     std::fs::remove_file(file(data, "Another.claudia")).unwrap();
     looked(&ana).await;
@@ -356,7 +360,7 @@ async fn a_first_replica_that_waits_ends_when_several_files_come() {
     let anas = scratch.path().join("ana");
     let id = thesis_and_an_older_copy(&anas).await;
     let data = scratch.path().join("ben");
-    let ben = Documents::new(DataFolder::lock(&data).unwrap());
+    let ben = Documents::new(DataFolder::lock(&data).unwrap()).with_password_cost(PasswordCost::cheap());
     let ben = Arc::new(ben);
     let fetching = tokio::spawn({
         let ben = Arc::clone(&ben);
@@ -388,7 +392,7 @@ async fn must_not_break_a_damaged_file_in_use_does_not_hide_its_good_copy() {
     damaged.extend_from_slice(b"damaged\nmore\n");
     std::fs::write(file(data, "Thesis.claudia"), damaged).unwrap();
     let ana = started(data);
-    assert!(ana.attach_window(id).await.is_err());
+    assert!(signed_in::window(&ana, id).await.is_err());
     let listed = ana.overviews(Duration::from_secs(5)).await;
     let listed: Vec<_> = listed
         .iter()
@@ -409,7 +413,7 @@ async fn a_file_that_still_changes_is_not_gone_on_with() {
     let data = scratch.path();
     let id = thesis_and_an_older_copy(data).await;
     let ana = started(data);
-    drop(ana.attach_window(id).await.unwrap());
+    drop(signed_in::window(&ana, id).await.unwrap());
     std::fs::copy(file(data, "Thesis copy.claudia"), file(data, "Thesis.claudia")).unwrap();
     let refused = ana
         .go_on_with(id, "Thesis.claudia", owned(&["Thesis copy.claudia"]))
@@ -446,7 +450,7 @@ async fn a_document_whose_only_file_is_damaged_is_not_listed() {
     damaged.extend_from_slice(b"damaged\nmore\n");
     std::fs::write(file(data, "Thesis.claudia"), damaged).unwrap();
     let ana = started(data);
-    assert!(ana.attach_window(id).await.is_err());
+    assert!(signed_in::window(&ana, id).await.is_err());
     assert_eq!(ana.overviews(Duration::from_secs(5)).await, []);
     ana.stop().await;
 }

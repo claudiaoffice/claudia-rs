@@ -8,7 +8,9 @@ mod document_folder;
 mod document_id;
 mod durable;
 mod file_names;
+mod met;
 mod open_files;
+mod openings;
 mod place;
 pub(crate) mod random;
 mod settings;
@@ -30,6 +32,7 @@ pub use document_folder::DocumentFolder;
 pub(crate) use document_folder::LastEntries;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
+pub use met::Met;
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 pub use settings::Settings;
 pub(crate) use working_folder::{FileInFolder, FileNow, FileOfDocument, LastHost, NotToOpen, SET_ASIDE};
@@ -49,7 +52,6 @@ const LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DE
 #[derive(Debug)]
 pub struct Program {
     documents: Arc<Documents>,
-    author_name: String,
     places: Arc<Places>,
     /// Where other devices are to reach this one; `None` when they are not.
     listen: Option<SocketAddr>,
@@ -69,26 +71,19 @@ impl Program {
     /// [`Error::NoDataFolder`] when the line gives no data folder and the system has no place for one; otherwise as
     /// [`DataFolder::lock`].
     pub fn start(line: CommandLine) -> Result<Self, Error> {
-        let mut data = match line.data {
+        let data = match line.data {
             Some(folder) => DataFolder::lock(folder)?,
             None => DataFolder::lock_with(
                 defaults::data_folder().ok_or(Error::NoDataFolder)?,
                 defaults::working_folder(),
             )?,
         };
-        // The name the command line gives goes to every document that has none of its own (D3098), whose presence
-        // carries it to other devices (D3161).
-        if let Some(name) = line.author_name {
-            data.name_the_author(name);
-        }
-        let author_name = data.settings().author_name().to_owned();
         let places = Places::open(data.path())?;
         let by_itself = data.settings().listen().then_some(LISTEN);
         let documents = Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset));
         Ok(Self {
             places: Arc::new(places),
             documents: Arc::new(documents),
-            author_name,
             listen: line.listen.or(by_itself),
             web: line.web,
             debug: line.debug,
@@ -106,12 +101,6 @@ impl Program {
     #[must_use]
     pub fn documents(&self) -> &Documents {
         &self.documents
-    }
-
-    /// The author's name: the command line's, else the settings file's. Never log it (coding standards §6).
-    #[must_use]
-    pub fn author_name(&self) -> &str {
-        &self.author_name
     }
 
     /// The places this device knows, and the offers.
@@ -367,7 +356,6 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
             listen: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             web: None,
             debug: false,
@@ -389,7 +377,6 @@ mod tests {
         let line = || CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
             listen: None,
             web: Some(data.clone()),
             debug: false,
@@ -401,31 +388,6 @@ mod tests {
         let stopped = run_until(line(), || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
         assert!(stopped.is_ok(), "{stopped:?}");
-    }
-
-    /// The author's name on the command line is the one each document's presence carries, not the settings' name.
-    #[test]
-    fn the_author_named_on_the_command_line_is_the_documents_author_too() {
-        let data = std::env::temp_dir().join(format!("claudia-server-name-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&data);
-        let line = CommandLine {
-            data: Some(data.clone()),
-            port: 0,
-            author_name: Some("Ana".to_owned()),
-            listen: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-            web: None,
-            debug: false,
-            debug_clock_offset: 0,
-            until_input_closes: false,
-        };
-        let program = Program::start(line).unwrap();
-        let named = (
-            program.author_name().to_owned(),
-            program.data().settings().author_name().to_owned(),
-        );
-        drop(program);
-        let _ = std::fs::remove_dir_all(&data);
-        assert_eq!(named, ("Ana".to_owned(), "Ana".to_owned()));
     }
 
     /// The handler of Ctrl-C can be put in place, on every system. It stays in this test's process, which nextest
@@ -490,7 +452,6 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
             listen: taken.local_addr().ok(),
             web: None,
             debug: false,
@@ -509,7 +470,6 @@ mod tests {
         let line = CommandLine {
             data: Some(data.clone()),
             port: 0,
-            author_name: None,
             listen: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             web: None,
             debug: false,

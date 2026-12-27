@@ -50,11 +50,13 @@ this computer only.
    `/tmp/claudia/ben/device.toml` to "Ana's laptop" and "Ben's laptop", and start them again.
 2. Open <http://127.0.0.1:8765/> and <http://127.0.0.1:8775/> side by side. Each front page shows its own name and address under
    "This place".
-3. In Ana's, create the document "Thesis" with her name and a password, and write a line or two.
+3. In Ana's, create the document "Thesis" as `Ana`, with a password of at least 8 characters with a capital letter, a
+   small letter and a digit, and write a line or two.
 4. Choose File ▸ Manage ▸ Send Document… (Ctrl+Shift+Alt+J), give Ben's address, `127.0.0.1:8776`, and press Send.
 5. Ben's front page asks "Ana's laptop wants to send you Thesis". Press Accept. Ana's window says that he has accepted, and
    `Thesis.claudia` is in `/tmp/claudia/ben/Claudia`.
-6. Press Open… in Ben's, and open it. Type in both windows.
+6. Press Open… in Ben's, and open it as `Ana` too, with her password: until others can be invited (Taiga #1214), she is the
+   document's only user, and both windows name her. Type in both. A device makes nothing in the document until somebody signed in on it.
 
 On Windows, give folders such as `C:\claudia\ana`, and run the same lines in PowerShell with `target\debug\claudia.exe`.
 

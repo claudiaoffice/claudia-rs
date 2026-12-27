@@ -1,6 +1,7 @@
 //! The welcome (Taiga #1046): what a window is told as it attaches, at the document host's level; the window turns it
 //! into protocol 4 (Taiga #1042, #1053).
 
+use claudia_core::people::Role;
 use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
@@ -13,8 +14,10 @@ use crate::host::TypingPreview;
 pub struct Welcome {
     /// What the document is called; `None` when it has no name (D3097).
     pub document_name: Option<String>,
-    /// The name of the device's author in this document (D3098), empty when they gave none.
+    /// The name of who is signed in, as the document's people records have it (D3197).
     pub author_name: String,
+    /// What they may do.
+    pub role: Role,
     /// The text the window is shown from now on (the design skeleton's Q4): main's text as the device's author reads
     /// it, their own steps behind someone's claim shown where the release will put them (D3075), in paragraphs of text
     /// chunks (D3124). A window just attached types in no lock session, so it holds no provisional id.
@@ -68,9 +71,13 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// The welcome for `window`, attached now: the text it is shown, which it holds from now on.
-    pub(super) fn welcome(&mut self, window: WindowId) -> Welcome {
-        let author = self.folder.author();
+    /// The welcome for `window`, attached now: the text it is shown, which it holds from now on. `None` while the document is
+    /// locked: no window is shown anything.
+    pub(super) fn welcome(&mut self, window: WindowId) -> Option<Welcome> {
+        let signed_in = self.signed_in.as_ref()?;
+        let author = signed_in.user;
+        let user = signed_in.people.user(author)?;
+        let (author_name, role) = (user.name.clone(), user.role);
         let text = self.shown_to_new(window);
         let previews = self.previews.welcome(window);
         let present = vec![PresentAuthor {
@@ -89,9 +96,10 @@ where
             })
             .collect();
         let shown = self.presence_to_new(window);
-        Welcome {
+        Some(Welcome {
             document_name: self.document_name().map(str::to_owned),
-            author_name: self.author_name.clone(),
+            author_name,
+            role,
             text,
             present,
             locks,
@@ -101,6 +109,6 @@ where
             previews,
             connected: self.connected(),
             apart: self.is_apart(),
-        }
+        })
     }
 }
