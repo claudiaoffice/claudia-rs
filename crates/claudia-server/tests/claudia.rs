@@ -5,6 +5,8 @@ mod common;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 
+use claudia_server::connection::wire::DeviceId;
+use claudia_server::places::Places;
 use common::Scratch;
 
 /// `claudia` on the data folder `data`, at `port`.
@@ -114,17 +116,26 @@ fn said(lines: &std::sync::mpsc::Receiver<String>, text: &str) -> Option<String>
     None
 }
 
-/// Taiga #1059: when two devices keep a connection, each says so, with the document and the other's address.
+/// Taiga #1059: when two places keep a connection, each says so, with the document and the other's address.
 #[test]
 fn two_claudias_say_when_they_connect() {
     let (ana, ben) = (Scratch::new("claudia-ana"), Scratch::new("claudia-ben"));
     seed_greeting(ana.path());
     seed_greeting(ben.path());
+    let id_of = |data: &Scratch| Places::open(data.path()).unwrap().this_device().id;
+    let (anas, bens) = (id_of(&ana), id_of(&ben));
+    let knows = |data: &Scratch, id: DeviceId, address: &str| {
+        let device: String = id.0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let place = format!("format = 1\n[[places]]\ndevice = \"{device}\"\nname = \"\"\n{address}");
+        std::fs::write(data.path().join("places.toml"), place).unwrap();
+    };
+    knows(&ana, bens, "");
     let mut listening = Running(claudia(ana.path(), "0").spawn().unwrap());
     let ana_says = log_lines(&mut listening);
     let for_devices = said(&ana_says, "listening for devices").unwrap();
     let address = for_devices.rsplit("address=").next().unwrap().trim().to_owned();
-    let mut dialling = Running(claudia(ben.path(), "0").args(["--device", &address]).spawn().unwrap());
+    knows(&ben, anas, &format!("address = \"{address}\"\n"));
+    let mut dialling = Running(claudia(ben.path(), "0").spawn().unwrap());
     let ben_says = log_lines(&mut dialling);
     let dialled = said(&ben_says, "connected to another device").expect("the dialler says it connected");
     assert!(dialled.contains(&format!("address={address}")), "{dialled}");

@@ -441,12 +441,14 @@ where
         if self.data.working().is_undecided(id) {
             return Err(Error::SeveralFiles);
         }
-        // Checked before anything is made: opening the folder of an id with no document would make one.
-        if matches!(not_here, NotHere::FirstReplica) && !self.data.has_document(id) {
-            // Fetching it would drop what is kept of it here, which fits its file.
-            if self.data.working().is_coming(id) {
-                return Err(Error::FileChanging);
-            }
+        // Its file is there and does not count yet, while it is fetched: fetching it further would drop what is kept of it
+        // here, which fits its file, and a window that waited for it comes again.
+        let fetched = documents.get(&id).is_some_and(|document| document.fetched);
+        if (fetched || matches!(not_here, NotHere::FirstReplica))
+            && !self.data.has_document(id)
+            && self.data.working().is_coming(id)
+        {
+            return Err(Error::FileChanging);
         }
         if let Some(file) = self.data.working().file_now(id) {
             // Also while the whole working folder is away: opening it would fail, and be taken for a file that cannot be
