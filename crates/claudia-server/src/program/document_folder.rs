@@ -533,7 +533,6 @@ mod tests {
         assert!(kept);
     }
 
-    /// Drawn anew it is another, kept from then on, also when somebody removed the one before (D3227).
     /// The last entries are written when one of them changed, and only then: a document opened to be read costs no write.
     #[test]
     fn the_last_entries_are_written_only_when_they_changed() {
@@ -563,6 +562,7 @@ mod tests {
         assert_eq!(written, [true, false, true, true]);
     }
 
+    /// Drawn anew it is another, kept from then on, also when somebody removed the one before (D3227).
     #[test]
     fn a_replica_id_drawn_anew_replaces_the_one_before() {
         let folder = std::env::temp_dir().join(format!("claudia-server-replica-anew-{}", std::process::id()));
@@ -578,5 +578,22 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         assert!(first != second && second != third);
         assert_eq!(next.replica(), third);
+    }
+
+    /// What everybody left unfinished is newer than a file that went back in time (D3227); nothing else goes with it.
+    #[test]
+    fn the_saved_sessions_of_everybody_are_forgotten_at_once() {
+        let path = std::env::temp_dir().join(format!("claudia-server-sessions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let folder = DocumentFolder::open(path.clone(), path.join("Letter.claudia")).unwrap();
+        for user in ["7", "8"] {
+            std::fs::write(path.join(format!("session-000000000000000{user}")), "").unwrap();
+        }
+        let had = has_session(&path);
+        folder.forget_sessions().unwrap();
+        let (has, replica) = (has_session(&path), path.join(REPLICA).exists());
+        std::fs::remove_dir_all(&path).unwrap();
+        assert!(had && !has && replica);
+        assert!(!has_session(&path), "no folder, no session");
     }
 }
