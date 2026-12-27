@@ -1,7 +1,7 @@
 ---
 id: D3247
 title: "An import leaves its file's name, format and losses as registers of the creating step"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: building the Word import (Taiga #1233)"
@@ -36,7 +36,7 @@ beside its name (D3097), so that everyone on it can read weeks later where it ca
 `claudia-office` writes and reads all of it (`ImportRecord`, `RecordedImport`). An engine never learns of losses: the host
 adds the registers to the creating step the engine made, as it adds the name.
 
-**Notes.** Not yet seen by the owner. The file's name goes to everyone on the document and stays in its history for good, like
+**Notes.** Agreed by the owner on 2026-12-27. The file's name goes to everyone on the document and stays in its history for good, like
 every step's content; until redaction is built, nobody can take it out.
 
 *Rejected.* (a) One register with everything: a report that cannot be read would take the file's name with it. (b) `postcard`, as

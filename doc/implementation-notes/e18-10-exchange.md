@@ -1,6 +1,6 @@
 # E18.10 · Exchange values, the loss report and the layering check
 
-Slice B of `doc/notes/e18-10-build-plan.md` (task #1233). What it settles is in D3247 to D3249, all undecided. Nothing calls it
+Slice B of `doc/notes/e18-10-build-plan.md` (task #1233). What it settles is in D3247 to D3249, all agreed by the owner on 2026-12-27. Nothing calls it
 yet: slice D maps Word files to these values, slice E makes documents of them.
 
 | Where | What |

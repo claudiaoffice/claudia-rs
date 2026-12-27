@@ -1,7 +1,7 @@
 ---
 id: D3248
 title: "A paragraph as a plain value has one form, and a creating step keeps room beside its text"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: building the Word import (Taiga #1233)"
@@ -29,7 +29,7 @@ included (`EXCHANGE_TEXT_LIMIT`). A longer one is refused with `TextTooLong` bef
 else in the step: the document's name, the record of D3247, and the step's own fields and sealing. So a person learns that a file is too long
 when they pick it, not after they typed a name and a password.
 
-**Notes.** Not yet seen by the owner. A line break inside a paragraph is new in a compose on Rust: in the window every
+**Notes.** Agreed by the owner on 2026-12-27. A line break inside a paragraph is new in a compose on Rust: in the window every
 line break typed or pasted makes a paragraph. The layout library draws it as a new line.
 
 *Rejected.* Splitting a paragraph at a U+2029 or a line break, as pasting does: a heading of two lines would become two
