@@ -372,6 +372,8 @@ async fn a_late_decline_forgets_no_place_that_accepted_another_document() {
     ben.places.answer(thesis, true).unwrap();
     joined.settle([&ana, &ben]).await;
     let budget = ana.sends(2, "Budget", &SendTo::Place(ben.id()));
+    let pressed_twice = ana.sends(2, "Budget", &SendTo::Place(ben.id()));
+    assert_eq!(pressed_twice, budget);
     joined.settle([&ana, &ben]).await;
     ben.places.answer(budget, true).unwrap();
     joined.settle([&ana, &ben]).await;

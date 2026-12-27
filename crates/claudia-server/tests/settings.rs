@@ -180,7 +180,7 @@ fn the_authors_name_is_left_out_of_what_is_logged() {
     write(&scratch, "format = 1\nauthor_name = \"Ann Example\"\n").unwrap();
     let settings = Settings::load(scratch.path()).unwrap();
     let logged = format!("{settings:?}");
-    assert!(!logged.contains("Ann"), "{logged}");
+    assert!(logged.contains("Settings") && !logged.contains("Ann"), "{logged}");
     assert!(logged.contains("idle: 2"), "{logged}");
 }
 

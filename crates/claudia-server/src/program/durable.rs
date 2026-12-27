@@ -17,11 +17,8 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 /// As [`write`], the file readable by its owner only, as one that holds a key: from the moment it is made. On Windows it
 /// is as the folder it is in, and a person's own folders are closed to others there.
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    // One left by a crash keeps the rights it was made with.
-    match std::fs::remove_file(temporary(path)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io_error(path)(error)),
-        _ => {}
-    }
+    // One left by a crash keeps the rights it was made with. If it can't be removed, making it anew fails.
+    let _ = std::fs::remove_file(temporary(path));
     write_with(only_the_owners().create_new(true), path, bytes)
 }
 

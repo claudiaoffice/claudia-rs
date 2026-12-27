@@ -89,8 +89,12 @@ fn private_key(digits: &str) -> Option<[u8; PRIVATE_KEY]> {
 
 /// What the person calls their computer.
 fn computers_name() -> String {
-    let name = whoami::devicename().or_else(|_| whoami::hostname()).unwrap_or_default();
-    match shown_name(&name) {
+    name_or_nameless(&whoami::devicename().or_else(|_| whoami::hostname()).unwrap_or_default())
+}
+
+/// `name` as it is shown, and what a computer without one is called.
+fn name_or_nameless(name: &str) -> String {
+    match shown_name(name) {
         name if name.is_empty() => NAMELESS.to_owned(),
         name => name,
     }
@@ -184,7 +188,14 @@ mod tests {
             id: DeviceId([1; 32]),
             name: "Ana's laptop".into(),
         };
-        assert!(!format!("{device:?}").contains("Ana"));
+        let printed = format!("{device:?}");
+        assert!(printed.contains("ThisDevice") && !printed.contains("Ana"), "{printed}");
+    }
+
+    #[test]
+    fn a_computer_without_a_name_is_called_something() {
+        assert_eq!(name_or_nameless("Ana's laptop"), "Ana's laptop");
+        assert_eq!(name_or_nameless(" "), NAMELESS);
         assert_ne!(computers_name(), "");
     }
 }
