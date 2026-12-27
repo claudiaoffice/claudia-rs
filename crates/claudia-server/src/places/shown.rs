@@ -5,6 +5,8 @@ use claudia_crypto::DeviceId;
 use serde::Serialize;
 
 use super::hex::to_hex;
+use super::known::KnownPlace;
+use super::managing::Try;
 use super::offers::{OfferedFile, ReceivedOffer, ReceivedState, Sent, SentState};
 use super::{DeviceAddress, OwnAddress, State, ThisDevice};
 use crate::connection::wire::{OfferId, OfferedApp};
@@ -43,8 +45,21 @@ pub struct PlaceShown {
     pub name: String,
     /// Where it is reached, if it can be.
     pub address: Option<String>,
-    /// Whether it is connected now.
-    pub online: bool,
+    /// `online`, `offline`, `connecting` or `not_reached` after the person pressed Connect, or `other_device`.
+    pub state: &'static str,
+    /// The different device that answers at its address.
+    pub other: Option<OtherShown>,
+    /// The ids of the documents both had when it last told; some may have gone here since.
+    pub documents: Vec<String>,
+}
+
+/// A different device than the place, at the place's address.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct OtherShown {
+    /// What it calls itself.
+    pub name: String,
+    /// Where it answers.
+    pub address: String,
 }
 
 /// A document that is offered, as a page shows it.
@@ -90,29 +105,50 @@ pub struct SentShown {
     pub to_address: Option<String>,
     /// What is offered.
     pub file: FileShown,
-    /// `connecting`, `waiting`, `accepted`, `declined`, `not_reached`, `busy` or `own_device`.
+    /// `connecting`, `waiting`, `accepted`, `declined`, `not_reached`, `busy`, `own_device` or
+    /// `other_device`.
     pub state: &'static str,
 }
 
 impl DeviceShown {
     /// What a page shows of `this` device now.
-    pub(super) fn of(this: &ThisDevice, state: &State) -> Self {
+    pub(super) fn of(state: &State) -> Self {
         let mut places: Vec<PlaceShown> = (state.known.iter())
-            .map(|(device, place)| PlaceShown {
-                id: to_hex(&device.0),
-                name: place.name.clone(),
-                address: place.address.as_ref().map(DeviceAddress::shown),
-                online: state.links.contains_key(&device),
-            })
+            .map(|(device, place)| PlaceShown::of(device, place, state))
             .collect();
         places.sort_by(|one, other| (&one.name, &one.id).cmp(&(&other.name, &other.id)));
         let received = state.offers.received.iter().filter(|received| !received.dismissed);
         let sent = state.offers.sent.iter().filter(|sent| !sent.dismissed);
         Self {
-            device: OwnDeviceShown::of(this, &state.own_address),
+            device: OwnDeviceShown::of(&state.this, &state.own_address),
             places,
             received: received.filter_map(ReceivedShown::of).collect(),
             sent: sent.map(SentShown::of).collect(),
+        }
+    }
+}
+
+impl PlaceShown {
+    fn of(device: DeviceId, place: &KnownPlace, state: &State) -> Self {
+        let online = state.is_online(device);
+        let other = state.others.get(&device).filter(|_| !online);
+        let state = match state.tries.get(&device) {
+            _ if online => "online",
+            Some(Try::Asked | Try::Running) => "connecting",
+            _ if other.is_some() => "other_device",
+            Some(Try::NotReached) => "not_reached",
+            None => "offline",
+        };
+        Self {
+            id: to_hex(&device.0),
+            name: place.shown_name().to_owned(),
+            address: place.address.as_ref().map(DeviceAddress::shown),
+            state,
+            other: other.map(|other| OtherShown {
+                name: other.name.clone(),
+                address: other.address.shown(),
+            }),
+            documents: place.documents.iter().map(ToString::to_string).collect(),
         }
     }
 }
@@ -186,6 +222,7 @@ impl SentShown {
                 SentState::NotReached => "not_reached",
                 SentState::Busy => "busy",
                 SentState::OwnDevice => "own_device",
+                SentState::OtherDevice => "other_device",
             },
         }
     }

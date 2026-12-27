@@ -87,6 +87,8 @@ impl Connections {
         let mut tasks = JoinSet::new();
         places.reached_at(OwnAddress::of(address));
         tasks.spawn(look_at_address(Arc::clone(&places), address));
+        let writing = Arc::clone(&places);
+        tasks.spawn(async move { writing.write_what_is_told().await });
         tasks.spawn(async move { places.give_up_after_a_break().await });
         tasks.spawn(dial_all(Arc::clone(&this)));
         if let Some(listener) = listener {
@@ -125,6 +127,8 @@ async fn look_at_address(places: Arc<Places>, listening: Option<SocketAddr>) {
 enum Wanted {
     Place(DeviceId),
     Offer(OfferId),
+    /// An address the person gave a place, to see who answers there.
+    Check(u64),
     Document(DeviceId, DocumentId),
     /// No connection, but the file of a document that comes.
     Fetch(DocumentId),
@@ -141,6 +145,7 @@ fn wanted(places: &Places) -> Vec<Wanted> {
     });
     (places.to_dial().into_iter().map(Wanted::Place))
         .chain(places.offers_to_dial().into_iter().map(Wanted::Offer))
+        .chain(places.addresses_to_check().into_iter().map(Wanted::Check))
         .chain(places.documents_to_fetch().into_iter().map(Wanted::Fetch))
         .chain(documents)
         .collect()
@@ -183,6 +188,7 @@ where
     match wanted {
         Wanted::Place(device) => dial_place(&this, device).await,
         Wanted::Offer(offer) => dial_for_offer(&this, offer).await,
+        Wanted::Check(number) => check_address(&this, number).await,
         Wanted::Document(device, document) => dial_document(&this, device, document).await,
         Wanted::Fetch(document) => fetch(&this, document).await,
     }
@@ -196,19 +202,46 @@ where
 {
     let mut wait = at_once(draw());
     while this.places.place_away(device).await.is_some() {
-        sleep(wait).await;
+        tokio::select! {
+            () = sleep(wait) => {}
+            // The person pressed Connect.
+            () = this.places.wanted_now(device) => {}
+        }
         // It may have connected by itself meanwhile, or be known by another address.
         let Some(address) = this.places.place_away(device).await else {
             return;
         };
-        let side = Side::PlaceDialler {
-            reached: Reached::AsPlace(device),
+        let within = if this.places.attempt_begins(device) {
+            SEARCH_WITHIN
+        } else {
+            ATTEMPT_WITHIN
         };
-        wait = match attempt(&address, ATTEMPT_WITHIN).await {
-            Some(stream) => wait_after(connect(stream, this, side).await, draw()),
-            None => again(draw()),
+        wait = if let Some(stream) = attempt(&address, within).await {
+            let reached = Reached::AsPlace(device, address);
+            wait_after(connect(stream, this, Side::PlaceDialler { reached }).await, draw())
+        } else {
+            this.places.nobody_at(device, &address);
+            again(draw())
         };
+        this.places.attempt_ended(device);
     }
+}
+
+/// Dials the address of the check `number`, which the person gave a place: who answers decides whether it is kept. The
+/// connection stays as the place's own when it is the place.
+async fn check_address<S>(this: &ThisEnd<S>, number: u64)
+where
+    S: Store + Send + Sync + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let Some(address) = this.places.address_to_check(number) else {
+        return;
+    };
+    if let Some(stream) = attempt(&address, SEARCH_WITHIN).await {
+        let reached = Reached::ToCheck(number);
+        connect(stream, this, Side::PlaceDialler { reached }).await;
+    }
+    this.places.nobody_said_who(number);
 }
 
 /// Looks for the device of `offer` at its address, and then again after a break, until the offer needs it no more. The
@@ -279,7 +312,7 @@ where
     loop {
         let ended = tokio::select! {
             // Told by the connection that brought it; its document host goes on.
-            () = this.places.no_longer_coming(document) => return,
+            () = this.places.no_longer_coming(document) => return this.documents.stop_fetching(document),
             ended = this.documents.fetch(document) => ended,
         };
         match ended {

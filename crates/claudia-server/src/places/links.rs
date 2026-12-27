@@ -8,7 +8,6 @@ use claudia_crypto::DeviceId;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::known::KnownPlace;
 use super::names::shown_name;
 use super::offers::{OFFERS_OF_A_PLACE, OfferedFile, ReceivedOffer, ReceivedState, SentState};
 use super::{DeviceAddress, Places, State};
@@ -35,6 +34,8 @@ pub(super) struct CurrentLink {
     pub(super) to_say: mpsc::UnboundedSender<ToSay>,
     /// The documents both have, as far as told.
     pub(super) common: BTreeSet<DocumentId>,
+    /// Whether the other end sent tags on it: only a device that knows this one as its place does.
+    pub(super) told: bool,
     /// The offers whose document was named on it: the other's next tags show that it knows.
     named: Vec<OfferId>,
 }
@@ -46,6 +47,8 @@ pub(crate) enum ToSay {
     Message(Message),
     /// Send the tags of this device's documents: the other device is a place.
     Tags,
+    /// Say again who this device is: it has another name now.
+    Hello,
     /// Close: another connection to the device counts in its place.
     AnotherCounts,
     /// Close, once all before is sent: the device is no place, and nothing is open between the two.
@@ -59,8 +62,10 @@ pub(crate) enum Reached {
     ItDialled,
     /// This device dialled, to look for the device this offer is for.
     ForOffer(OfferId),
-    /// This device dialled, to reach this place.
-    AsPlace(DeviceId),
+    /// This device dialled, to reach this place at this address.
+    AsPlace(DeviceId, DeviceAddress),
+    /// This device dialled an address the person gave a place, to see who answers there.
+    ToCheck(u64),
 }
 
 /// The other end of a connection, as its hello says.
@@ -90,13 +95,20 @@ impl Places {
     /// connection to the device counts.
     pub(crate) fn met(self: &Arc<Self>, met: Met) -> Result<PlaceLink, ClosingReason> {
         let device = met.hello.device;
-        if device == self.this.id {
-            if let Reached::ForOffer(offer) = met.reached {
-                self.reached_itself(offer);
+        if device == self.id {
+            match met.reached {
+                Reached::ForOffer(offer) => self.reached_itself(offer),
+                Reached::ToCheck(number) => self.change(|state| state.checked_itself(number)),
+                // This device has the address now that the place had.
+                Reached::AsPlace(place, address) => self.change(|state| {
+                    let own = state.this.name.clone();
+                    state.other_answered(place, &address, &own);
+                }),
+                Reached::ItDialled => {}
             }
             return Err(ClosingReason::ReachedItself);
         }
-        let (number, to_say) = self.change(|state| state.met(met, self.this.id))?;
+        let (number, to_say) = self.change(|state| state.met(met, self.id))?;
         Ok(PlaceLink {
             places: Arc::clone(self),
             device,
@@ -178,8 +190,15 @@ impl PlaceLink {
             let Some(link) = state.links.get_mut(&self.device) else {
                 return;
             };
+            link.told |= told;
+            if link.told {
+                state
+                    .known
+                    .told(self.device, |place| place.documents.clone_from(&common));
+            }
             link.common = common;
             if told {
+                state.tries.remove(&self.device);
                 for sent in &mut state.offers.sent {
                     // The first tags after it was named may lack it: the other device says it once it begins to fetch it.
                     if link.named.contains(&sent.offer) && link.common.contains(&sent.document) {
@@ -222,15 +241,23 @@ impl State {
         ours: DeviceId,
     ) -> Result<(u64, mpsc::UnboundedReceiver<ToSay>), ClosingReason> {
         let device = hello.device;
-        let name = match shown_name(&hello.name) {
-            name if name.is_empty() => address.ip().to_canonical().to_string(),
-            name => name,
-        };
+        let name = name_or_address(&hello.name, address.ip());
         let dialled_here = !matches!(reached, Reached::ItDialled);
         match reached {
-            Reached::AsPlace(wanted) if wanted != device => return Err(ClosingReason::NoPlace),
+            Reached::AsPlace(wanted, address) if wanted != device => {
+                self.other_answered(wanted, &address, &name);
+                return Err(ClosingReason::NoPlace);
+            }
+            Reached::AsPlace(..) => {
+                self.others.remove(&device);
+            }
+            Reached::ToCheck(number) => {
+                if !self.answered_check(number, device, &name) {
+                    return Err(ClosingReason::NoPlace);
+                }
+            }
             Reached::ForOffer(offer) => self.bind(offer, device, &name)?,
-            _ => {}
+            Reached::ItDialled => {}
         }
         if let Some(link) = self.links.get(&device)
             && !new_one_counts(link, dialled_here, ours < device)
@@ -253,6 +280,7 @@ impl State {
                 name: name.clone(),
                 to_say,
                 common: BTreeSet::new(),
+                told: false,
                 named: Vec::new(),
             },
         );
@@ -275,6 +303,11 @@ impl State {
     /// Makes `device`, connected and called `name`, the offers for it that are not finished.
     fn make_offers(&mut self, device: DeviceId, name: &str) {
         let is_place = self.known.has(device);
+        let name = self
+            .known
+            .get(device)
+            .map_or(name, |place| place.shown_name())
+            .to_owned();
         for sent in self.offers.sent.iter_mut().filter(|sent| sent.device == Some(device)) {
             if sent.state == SentState::Connecting {
                 sent.state = SentState::Waiting;
@@ -288,13 +321,13 @@ impl State {
 
     /// `offer` is for `device`, which answered at its address: from now on for no other.
     fn bind(&mut self, offer: OfferId, device: DeviceId, name: &str) -> Result<(), ClosingReason> {
-        let place = self.known.get(device).map(|place| place.name.clone());
+        let place = self.known.get(device).map(|place| place.shown_name().to_owned());
         let sent = self.offers.sent(offer).filter(|sent| sent.is_open());
         // Taken back while it was looked for.
         let sent = sent.ok_or(ClosingReason::NoPlace)?;
         if sent.device.is_some_and(|wanted| wanted != device) {
             // Nothing further is said to another device than the one meant.
-            sent.state = SentState::NotReached;
+            self.other_for_offer(offer, name);
             return Err(ClosingReason::NoPlace);
         }
         sent.device = Some(device);
@@ -304,22 +337,20 @@ impl State {
 
     /// `device` calls itself `name` now: so does its place here.
     fn name_place(&mut self, device: DeviceId, name: &str) {
-        if let Some(place) = self.known.get(device) {
-            let address = place.address.clone();
-            let name = name.to_owned();
-            self.known.keep(device, KnownPlace { name, address });
-        }
+        self.known.told(device, |place| name.clone_into(&mut place.name));
+        self.name_in_offers(device);
     }
 
     fn hello_again(&mut self, device: DeviceId, hello: &DeviceHello) -> Result<(), ClosingReason> {
         if hello.device != device {
             return Err(ClosingReason::Malformed);
         }
-        let name = shown_name(&hello.name);
-        if let Some(link) = self.links.get_mut(&device) {
-            link.port = hello.port;
-            link.name.clone_from(&name);
-        }
+        let Some(link) = self.links.get_mut(&device) else {
+            return Ok(());
+        };
+        let name = name_or_address(&hello.name, link.ip);
+        link.port = hello.port;
+        link.name.clone_from(&name);
         self.name_place(device, &name);
         Ok(())
     }
@@ -350,7 +381,7 @@ impl State {
         let superseded =
             |received: &ReceivedOffer| received.device == device && received.state == ReceivedState::Withdrawn;
         self.offers.received.retain(|received| !superseded(received));
-        let from_a_place = self.known.get(device).map(|place| place.name.clone());
+        let from_a_place = self.known.get(device).map(|place| place.shown_name().to_owned());
         self.offers.received.push(ReceivedOffer {
             offer: offer.offer,
             file: OfferedFile {
@@ -450,7 +481,7 @@ impl State {
             let name = link.name.clone();
             // The address that was typed just now is the one that works.
             let address = address.or_else(|| self.known.get(device)?.address.clone());
-            self.known.keep(device, KnownPlace { name, address });
+            self.known.meet(device, name, address);
         }
         let access_key = document.access_key();
         let document = document.creating_step();
@@ -495,11 +526,7 @@ impl State {
         }
         received.state = ReceivedState::Coming(DocumentId::of_creating_step(offered.document));
         if let Some(link) = self.links.get(&device) {
-            let place = KnownPlace {
-                name: link.name.clone(),
-                address: link.address(),
-            };
-            self.known.keep(device, place);
+            self.known.meet(device, link.name.clone(), link.address());
         }
         self.became_place(device);
         Ok(())
@@ -514,7 +541,22 @@ impl State {
     }
 }
 
+/// What a device that calls itself `name` is called here: as it is reached, at `ip`, when it has no name.
+fn name_or_address(name: &str, ip: IpAddr) -> String {
+    match shown_name(name) {
+        name if name.is_empty() => ip.to_canonical().to_string(),
+        name => name,
+    }
+}
+
 impl CurrentLink {
+    /// Where the other device is dialled for a document, given the address `kept` for it: there when this device reached it
+    /// there, or it is on that computer; else where it connected from.
+    pub(super) fn reached_at(&self, kept: Option<&DeviceAddress>) -> Option<DeviceAddress> {
+        let is_there = self.dialled_here || kept.is_some_and(|kept| kept.is_on(self.ip));
+        if is_there { kept.cloned() } else { self.address() }
+    }
+
     /// Where the other device is reached: the address it connected from, at the port it says. None when it says none, or
     /// connected over IPv6, at which no claudia listens by itself.
     fn address(&self) -> Option<DeviceAddress> {

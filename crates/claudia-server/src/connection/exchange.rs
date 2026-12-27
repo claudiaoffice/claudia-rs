@@ -169,7 +169,11 @@ where
             this.places.arrived(document, Some(met.device));
         }
     };
-    exchange.run(keeping, whole).await
+    tokio::select! {
+        ended = exchange.run(keeping, whole) => ended,
+        // Its person removed the place: the other device is told what a stranger is.
+        () = this.places.no_place_any_more(met.device) => Ended::Closed(ClosingReason::NotHere),
+    }
 }
 
 /// Queues `bytes` to be written.

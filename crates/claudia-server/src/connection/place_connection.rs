@@ -36,7 +36,7 @@ pub(super) fn own_hello<S>(this: &ThisEnd<S>) -> Message {
     let device = this.places.this_device();
     Message::DeviceHello(DeviceHello {
         device: device.id,
-        name: device.name.clone(),
+        name: device.name,
         port: this.port,
     })
 }
@@ -159,6 +159,7 @@ where
                 self.ours = self.this.documents.here();
                 self.send_tags().await
             }
+            ToSay::Hello => send(self.queue, encode(&own_hello(self.this))).await,
             ToSay::AnotherCounts => Err(Ended::Closed(ClosingReason::Twice)),
             ToSay::LetGo => Err(Ended::Closed(ClosingReason::NoPlace)),
         }

@@ -80,6 +80,21 @@ impl ThisDevice {
         versioned::write_private(&path, &kept)?;
         Ok(Self { id: key.id(), name })
     }
+
+    /// Calls the device `name` from now on, also after a restart: its file, in the data folder `data`, keeps its key.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read or written; the name holds until the program stops all the same.
+    pub(super) fn rename(&mut self, data: &Path, name: String) -> Result<(), Error> {
+        self.name.clone_from(&name);
+        let path = data.join(FILE);
+        let kept = versioned::read::<DeviceFile>(&path)?.ok_or_else(|| Error::Corrupt {
+            path: path.clone(),
+            reason: "it is gone".into(),
+        })?;
+        versioned::write_private(&path, &DeviceFile { name, ..kept })
+    }
 }
 
 /// The private key `digits` writes in hexadecimal.

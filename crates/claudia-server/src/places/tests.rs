@@ -13,6 +13,7 @@ use crate::connection::wire::{ClosingReason, DeviceHello, Message, OfferedApp, O
 use crate::program::random;
 
 mod crossing;
+mod managing;
 mod strangers;
 
 /// A device of a test, with a data folder of its own.
@@ -73,10 +74,23 @@ impl Side {
         SendTo::Address(DeviceAddress::typed(&format!("{a}.{b}.{c}.{d}")).unwrap())
     }
 
+    /// Reached as a place at its address.
+    fn as_place(&self) -> Reached {
+        let SendTo::Address(address) = self.at() else {
+            unreachable!()
+        };
+        Reached::AsPlace(self.id(), address)
+    }
+
+    /// The state the pages show of its only place.
+    fn place(&self) -> PlaceShown {
+        self.places.shown().borrow().places[0].clone()
+    }
+
     fn hello(&self) -> DeviceHello {
         DeviceHello {
             device: self.id(),
-            name: self.places.this_device().name.clone(),
+            name: self.places.this_device().name,
             port: DEVICE_PORT,
         }
     }
@@ -180,6 +194,7 @@ impl Joined {
                 let travels = match said {
                     ToSay::Message(message) => Travels::Message(message),
                     ToSay::Tags => Travels::Tags(sides[here].has.clone()),
+                    ToSay::Hello => Travels::Message(Message::DeviceHello(sides[here].hello())),
                     ToSay::AnotherCounts | ToSay::LetGo => Travels::Closing,
                 };
                 if matches!(travels, Travels::Closing) {
@@ -273,7 +288,7 @@ async fn ben_accepts_and_each_becomes_a_place_of_the_other() {
             (places[0].name.as_str(), places[0].address.as_deref()),
             (name, Some(address))
         );
-        assert!(places[0].online);
+        assert_eq!(places[0].state, "online");
         let again = Places::open(&side.folder).unwrap();
         assert_eq!(again.shown().borrow().places[0].name, name);
     }

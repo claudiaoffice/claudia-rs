@@ -47,6 +47,8 @@ pub enum SentState {
     Busy,
     /// The address is this device's own.
     OwnDevice,
+    /// It was for a place, and a different device answered at its address: nothing was offered to it.
+    OtherDevice,
 }
 
 /// An offer this person made.

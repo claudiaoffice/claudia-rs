@@ -162,7 +162,7 @@ async fn two_places_find_each_other_and_the_document_both_have() {
         let connected = counts.wait_for(|counts| counts.kept == 1);
         timeout(Duration::from_secs(10), connected).await.unwrap().unwrap();
         let mut shown = device.places.shown();
-        let online = shown.wait_for(|shown| shown.places.iter().any(|place| place.online));
+        let online = shown.wait_for(|shown| shown.places.iter().any(|place| place.state == "online"));
         timeout(Duration::from_secs(10), online).await.unwrap().unwrap();
     }
 }

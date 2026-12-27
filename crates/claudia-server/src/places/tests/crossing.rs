@@ -3,7 +3,7 @@
 use super::*;
 
 /// Ana's and Ben's devices, places of each other, connected by the one Ana dialled.
-async fn places_connected() -> (Side, Side, Joined) {
+pub(super) async fn places_connected() -> (Side, Side, Joined) {
     let (ana, mut ben, offer, mut joined) = thesis_sent().await;
     ben.places.answer(offer, true).unwrap();
     joined.settle([&ana, &ben]).await;
@@ -64,8 +64,8 @@ async fn both_dial_and_the_offer_goes_over_the_connection_that_counts() {
     } else {
         (&ben, &ana)
     };
-    let mut counts = Joined::new(smaller, larger, Reached::AsPlace(larger.id())).unwrap();
-    let refused = Joined::new(larger, smaller, Reached::AsPlace(smaller.id()));
+    let mut counts = Joined::new(smaller, larger, larger.as_place()).unwrap();
+    let refused = Joined::new(larger, smaller, smaller.as_place());
     assert_eq!(refused.err(), Some(ClosingReason::Twice));
     counts.settle([smaller, larger]).await;
     assert!(counts.is_up(), "both ends keep the same one");
@@ -77,20 +77,6 @@ async fn both_dial_and_the_offer_goes_over_the_connection_that_counts() {
         newer.settle([&ana, &ben]).await;
     }
     assert_eq!(ben.received(), [("Budget".to_owned(), "asked")]);
-}
-
-#[tokio::test]
-async fn another_device_at_a_places_address_is_offered_nothing() {
-    let (ana, ben, joined) = places_connected().await;
-    drop(joined);
-    let office = Side::new("Office PC", 2);
-    let budget = ana.sends(2, "Budget", &SendTo::Place(ben.id()));
-    let reached = Joined::new(&ana, &office, Reached::ForOffer(budget));
-    assert_eq!(reached.err(), Some(ClosingReason::NoPlace));
-    assert_eq!(ana.sent(), [("Budget".to_owned(), "not_reached")]);
-    let reached = Joined::new(&ana, &office, Reached::AsPlace(ben.id()));
-    assert_eq!(reached.err(), Some(ClosingReason::NoPlace));
-    assert_eq!(office.received(), shows_nothing());
 }
 
 #[tokio::test]
@@ -141,7 +127,7 @@ fn dial(joined: &mut Vec<Joined>, dialler: &Side, other: &Side) {
     let offer = dialler.places.offers_to_dial().first().copied();
     let reached = match offer {
         Some(offer) => Reached::ForOffer(offer),
-        None if dialler.places.is_place(other.id()) => Reached::AsPlace(other.id()),
+        None if dialler.places.is_place(other.id()) => other.as_place(),
         None => return,
     };
     if let Ok(new) = Joined::new(dialler, other, reached) {
@@ -149,6 +135,41 @@ fn dial(joined: &mut Vec<Joined>, dialler: &Side, other: &Side) {
         let [ours, its] = new.ends;
         let ends = if dialler.ip[3] == 1 { [ours, its] } else { [its, ours] };
         joined.push(Joined { ends });
+    }
+}
+
+/// Lets one thing happen: `offer` is Ana's, the first of `sides`.
+async fn happen(happens: Happens, offer: OfferId, joined: &mut Vec<Joined>, [ana, ben]: [&Side; 2]) {
+    match happens {
+        Happens::Goes => {
+            for each in joined.iter_mut() {
+                each.step([ana, ben]).await;
+            }
+        }
+        Happens::AnaDials => dial(joined, ana, ben),
+        Happens::BenDials => dial(joined, ben, ana),
+        Happens::OldestBreaks => {
+            (!joined.is_empty()).then(|| joined.remove(0));
+        }
+        Happens::NewestBreaks => {
+            joined.pop();
+        }
+        Happens::Accepts => {
+            ben.asked().map(|asked| ben.places.answer(asked, true));
+        }
+        Happens::Declines => {
+            ben.asked().map(|asked| ben.places.answer(asked, false));
+        }
+        Happens::TakesBack => {
+            let _ = ana.places.take_back(offer);
+        }
+        Happens::LongBreak => {
+            joined.clear();
+            tokio::time::sleep(SHORT_BREAK).await;
+            for side in [ana, ben] {
+                side.places.change(State::give_up);
+            }
+        }
     }
 }
 
@@ -166,25 +187,7 @@ proptest! {
             let offer = ana.sends(1, "Thesis", &ben.at());
             let mut joined: Vec<Joined> = Vec::new();
             for happens in happened {
-                match happens {
-                    Happens::Goes => for each in &mut joined {
-                        each.step([&ana, &ben]).await;
-                    },
-                    Happens::AnaDials => dial(&mut joined, &ana, &ben),
-                    Happens::BenDials => dial(&mut joined, &ben, &ana),
-                    Happens::OldestBreaks => { (!joined.is_empty()).then(|| joined.remove(0)); }
-                    Happens::NewestBreaks => { joined.pop(); }
-                    Happens::Accepts => { ben.asked().map(|asked| ben.places.answer(asked, true)); }
-                    Happens::Declines => { ben.asked().map(|asked| ben.places.answer(asked, false)); }
-                    Happens::TakesBack => { let _ = ana.places.take_back(offer); }
-                    Happens::LongBreak => {
-                        joined.clear();
-                        tokio::time::sleep(SHORT_BREAK).await;
-                        for side in [&ana, &ben] {
-                            side.places.change(State::give_up);
-                        }
-                    }
-                }
+                happen(happens, offer, &mut joined, [&ana, &ben]).await;
                 ben.fetches();
             }
             // Then the network is there for good, and Ben answers whatever he is asked.
@@ -221,6 +224,35 @@ proptest! {
             Ok(())
         })?;
     }
+
+    /// Must not break: E18.14. The key risk of removing a place: something that was on its way makes it one again.
+    #[test]
+    fn must_not_break_whatever_happened_before_a_place_removed_stays_removed(
+        happened in proptest::collection::vec(anything(), 0..40),
+        after in proptest::collection::vec(anything(), 0..40),
+    ) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+        runtime.block_on(async {
+            let (mut ana, mut ben) = (Side::new("Ana's laptop", 1), Side::new("Ben's laptop", 2));
+            ana.has.insert(document(1));
+            let offer = ana.sends(1, "Thesis", &ben.at());
+            let mut joined: Vec<Joined> = Vec::new();
+            for happens in happened {
+                happen(happens, offer, &mut joined, [&ana, &ben]).await;
+                ben.fetches();
+            }
+            if ana.places.remove(ben.id()).is_err() {
+                return Ok(());
+            }
+            for happens in after {
+                happen(happens, offer, &mut joined, [&ana, &ben]).await;
+                ben.fetches();
+                prop_assert!(!ana.places.is_place(ben.id()));
+                prop_assert!(ana.places.to_dial().is_empty() && ana.places.offers_to_dial().is_empty());
+            }
+            Ok(())
+        })?;
+    }
 }
 
 #[tokio::test]
@@ -232,9 +264,9 @@ async fn the_connection_of_the_smaller_device_takes_the_place_of_the_others() {
     } else {
         (&ben, &ana)
     };
-    let mut there = Joined::new(larger, smaller, Reached::AsPlace(smaller.id())).unwrap();
+    let mut there = Joined::new(larger, smaller, smaller.as_place()).unwrap();
     there.settle([larger, smaller]).await;
-    let mut counts = Joined::new(smaller, larger, Reached::AsPlace(larger.id())).unwrap();
+    let mut counts = Joined::new(smaller, larger, larger.as_place()).unwrap();
     counts.settle([smaller, larger]).await;
     there.settle([larger, smaller]).await;
     assert!(counts.is_up() && !there.is_up());
@@ -360,7 +392,7 @@ async fn must_not_break_a_document_that_ben_has_is_not_offered_again() {
     drop(joined);
     // Started again, it knows of no offer.
     ben.places.change(|state| state.offers = Offers::default());
-    let mut joined = Joined::new(&ana, &ben, Reached::AsPlace(ben.id())).unwrap();
+    let mut joined = Joined::new(&ana, &ben, ben.as_place()).unwrap();
     joined.settle([&ana, &ben]).await;
     assert_eq!(ben.received(), shows_nothing());
 }
