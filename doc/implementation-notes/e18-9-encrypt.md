@@ -51,7 +51,7 @@ note. The hashes and derived keys of D3263 were worked out apart from the code, 
 
 ## Assumptions
 
-- Whoever types a recovery key may leave the dashes out and use small letters.
+- Whoever types a recovery key may leave the dashes out, use small letters, and use any dash a text program makes of them.
 - `claudia` as the name in TLS stays the same in later versions; the versions of the protocol are told apart after it.
 
 ## Mutants that survive
