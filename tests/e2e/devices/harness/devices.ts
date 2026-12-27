@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { once } from 'node:events'
+import { sendAndAccept } from './sending.js'
 
 /** The top of the repository. */
 export const ROOT = resolve(import.meta.dirname, '..', '..', '..', '..')
@@ -51,8 +52,6 @@ export class HarnessDevice {
   web: string | null = null
   /** How many seconds its wall clock is set ahead of the system's, or behind for a negative number (D3185). */
   clockOffset = 0
-  /** The addresses of the other devices it dials, at every start. */
-  private readonly dialled: string[] = []
   private process: ChildProcess | null = null
   private starts = 0
   /** What its program has said in this start so far, without colours. */
@@ -77,6 +76,14 @@ export class HarnessDevice {
     writeFileSync(join(this.data, 'settings.toml'), settings)
   }
 
+  /** Its computer is called `name`, instead of as this one is: said before a test starts it. */
+  async isCalled(name: string): Promise<void> {
+    await this.start()
+    await this.stop()
+    const file = join(this.data, 'device.toml')
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/^name = .*$/m, `name = ${JSON.stringify(name)}`))
+  }
+
   /** Where the program keeps its documents: in the data folder, as one is named with `--data` (D3222). */
   get workingFolder(): string {
     return join(this.data, 'Claudia')
@@ -99,12 +106,12 @@ export class HarnessDevice {
     copyFileSync(join(other.workingFolder, file), join(this.workingFolder, file))
   }
 
-  /** Connects it, from its next start on, to the device reached at `address`: another's `peerAddress`, or that of a relay
-   *  before it. The one way tests connect two devices (E18.14): today `--device`; once claudia has places, as a person
-   *  does it. */
-  connectTo(address: string | null): void {
+  /** Connects it to `other`, both running, as two people do it: this one sends the document `doc`, which it has, to `other`
+   *  at `address`, its own or that of a relay before it, and `other`'s person accepts. They stay places of each other also
+   *  after a restart. The one way tests connect two devices (E18.14). */
+  async connectTo(other: HarnessDevice, doc: string, address = other.peerAddress): Promise<void> {
     if (!address) throw new Error(`${this.name} cannot reach a device that was never started`)
-    this.dialled.push(address)
+    await sendAndAccept(this, other, address, doc)
   }
 
   /** Starts its program and returns once it says where it listens: on any free ports the first time, the same after. */
@@ -112,7 +119,6 @@ export class HarnessDevice {
     if (this.process) throw new Error(`${this.name} runs already`)
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
     line.push('--listen', this.peerAddress ?? '127.0.0.1:0', '--author-name', this.author)
-    for (const peer of this.dialled) line.push('--device', peer)
     if (this.clockOffset !== 0) line.push('--debug-clock-offset', String(this.clockOffset))
     if (this.web !== null) line.push('--web', this.web)
     this.starts += 1

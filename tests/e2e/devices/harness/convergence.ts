@@ -74,8 +74,8 @@ export class Mesh {
 
 /** `count` devices that share a new document holding `START`, dialling each other as `dials` says, all started and
  *  every link caught up both ways; `prepare` is told of each device before its first start. Ana creates the document and
- *  writes it, then stops; the others get its file, as a person copies a claudia file, since a device dials others only
- *  for the documents it has (D3161). */
+ *  writes it, then stops; the others get its file, as a person copies a claudia file, and send it to those they dial, so
+ *  that they are places of each other. */
 export async function startMesh(devices: HarnessDevices, count: number, dials: Dials, prepare: (device: HarnessDevice) => void = () => undefined): Promise<Mesh> {
   const all = Array.from({ length: count }, () => {
     const device = devices.make()
@@ -90,15 +90,17 @@ export async function startMesh(devices: HarnessDevices, count: number, dials: D
   const mesh = new Mesh(all, doc, links)
   for (const [index, device] of all.entries()) {
     if (device !== ana) device.copyDocumentFrom(ana, doc)
-    for (const [, dialled] of dials.filter(([dialling]) => dialling === index)) {
-      const target = all[dialled]
-      if (!target?.peerAddress || dialled >= index) throw new Error(`device ${String(index)} dials one not started before it`)
+    const dialled: [HarnessDevice, FaultyLink][] = []
+    for (const [, before] of dials.filter(([dialling]) => dialling === index)) {
+      const target = all[before]
+      if (!target?.peerAddress || before >= index) throw new Error(`device ${String(index)} dials one not started before it`)
       const link = new FaultyLink(target.peerAddress)
       await link.up()
       links.set(linkKey(device, target), link)
-      device.connectTo(link.address)
+      dialled.push([target, link])
     }
     await device.start()
+    for (const [target, link] of dialled) await device.connectTo(target, doc, link.address)
   }
   await Promise.all(all.map((device) => mesh.connected(device)))
   // Each link, not one of each device's: what is typed before a link is up reaches its end another way, and never takes it.
