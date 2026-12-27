@@ -5,6 +5,7 @@ claudia-composes = 98.0
 claudia-core = 98.0
 claudia-crypto = 98.0
 claudia-document-file = 98.0
+claudia-exchange = 98.0
 claudia-golden = 99.0
 claudia-protocol = 98.0
 claudia-server = 98.0

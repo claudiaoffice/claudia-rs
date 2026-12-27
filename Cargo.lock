@@ -248,6 +248,7 @@ name = "claudia-composes"
 version = "0.0.0"
 dependencies = [
  "claudia-core",
+ "claudia-exchange",
  "proptest",
 ]
 
@@ -282,6 +283,13 @@ dependencies = [
  "serde",
  "serde_json",
  "winapi-util",
+]
+
+[[package]]
+name = "claudia-exchange"
+version = "0.0.0"
+dependencies = [
+ "proptest",
 ]
 
 [[package]]
