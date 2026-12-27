@@ -1,7 +1,7 @@
 # E18.10 · A Word file becomes a document on this device
 
 Slice E of `doc/notes/e18-10-build-plan.md` (Taiga #1233, #1237), over the mapping (`e18-10-mapping.md`) and the exchange values
-(`e18-10-exchange.md`). The decisions are D3254, with every limit and its reason, and D3255.
+(`e18-10-exchange.md`). The decisions are D3254, with every limit and its reason, and D3255, both agreed by the owner on 2026-12-27.
 
 | Where | What |
 | --- | --- |

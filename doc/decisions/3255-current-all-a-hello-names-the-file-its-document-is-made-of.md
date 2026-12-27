@@ -1,7 +1,7 @@
 ---
 id: D3255
 title: "The hello that creates a document can name the file it is made of, and the document host learns of no file"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: slice E (Taiga #1233)"
@@ -40,3 +40,5 @@ what was read. Second opinion (Fable): agreed, asked for a token that cannot be 
 stale one names nothing after a restart.
 
 Workbooks over 4 MiB will need several steps (D3240): `ImportedPiece::start` then has to give more than one.
+
+Agreed by the owner on 2026-12-27.

@@ -1,7 +1,7 @@
 ---
 id: D3254
 title: "A picked file is read at once, and held as long as the page keeps the answer open"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: slice E (Taiga #1233, #1237)"
@@ -63,3 +63,5 @@ Second opinion (Fable): preferred the open answer, and asked for the last line, 
 for four held instead of eight, and for `imports` instead of the predecessor's `uploads`, as nothing leaves the computer. It would
 have refused requests without an `Origin`. They are let through as everywhere (D3101): a browser names one with every `POST` to
 another site, and the header with the name makes it ask first.
+
+Agreed by the owner on 2026-12-27.
