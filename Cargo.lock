@@ -262,18 +262,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "claudia-crypto"
-version = "0.0.0"
-dependencies = [
- "argon2",
- "aws-lc-rs",
- "proptest",
- "serde",
- "unicode-normalization",
- "zeroize",
-]
-
-[[package]]
 name = "claudia-document-file"
 version = "0.0.0"
 dependencies = [
@@ -282,6 +270,18 @@ dependencies = [
  "serde",
  "serde_json",
  "winapi-util",
+]
+
+[[package]]
+name = "claudia-encrypt"
+version = "0.0.0"
+dependencies = [
+ "argon2",
+ "aws-lc-rs",
+ "proptest",
+ "serde",
+ "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]
@@ -317,8 +317,8 @@ dependencies = [
  "clap",
  "claudia-composes",
  "claudia-core",
- "claudia-crypto",
  "claudia-document-file",
+ "claudia-encrypt",
  "claudia-protocol",
  "dirs",
  "futures-util",

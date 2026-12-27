@@ -1,5 +1,5 @@
 [package]
-name = "claudia-crypto"
+name = "claudia-encrypt"
 description = "claudia's cryptography, version 1 (D3192): the only crate that depends on cryptographic ones"
 version.workspace = true
 edition.workspace = true

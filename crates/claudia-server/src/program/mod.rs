@@ -19,7 +19,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use claudia_crypto::DeviceKey;
+use claudia_encrypt::DeviceKey;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 

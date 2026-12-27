@@ -18,7 +18,7 @@ use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_core::storage::{KeptPeople, SealedStep, Store};
-use claudia_crypto::DeviceKey;
+use claudia_encrypt::DeviceKey;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{

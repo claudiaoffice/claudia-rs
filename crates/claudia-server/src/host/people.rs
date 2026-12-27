@@ -2,7 +2,7 @@
 //! bytes. Hashes never travel beside the bytes they name: whoever gets the bytes works them out.
 
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, SEALED_LIMIT, SealedKeySlot, SealedPeopleRecord};
-use claudia_crypto::sha256;
+use claudia_encrypt::sha256;
 use serde::{Deserialize, Serialize};
 
 use super::{PART_BYTES, StepRefusal};

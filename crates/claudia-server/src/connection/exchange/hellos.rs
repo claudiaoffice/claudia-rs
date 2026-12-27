@@ -36,7 +36,7 @@ where
         Side::Listener { in_hello } => (None, Some(in_hello)),
     };
     // Fails only when the system gives no random numbers.
-    let ours = claudia_crypto::random::bytes().map_err(|_| Ended::Broken)?;
+    let ours = claudia_encrypt::random::bytes().map_err(|_| Ended::Broken)?;
     send(queue, preamble(&ours)).await?;
     let end = match dialled {
         Some(_) => ConnectionEnd::Dialler,

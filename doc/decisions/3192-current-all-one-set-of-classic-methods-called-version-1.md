@@ -24,7 +24,7 @@ negotiated.
 | Connections | TLS 1.3 only |
 
 Argon2id comes from the crate `argon2`, TLS and HPKE from `rustls`, the rest from `aws-lc-rs`. Only the new crate
-`claudia-crypto` depends on them. Every method is tested against its standard's test vectors.
+`claudia-encrypt` depends on them. Every method is tested against its standard's test vectors.
 
 No key of a part seals anything itself: HKDF derives from it a key for each kind of object and each opening, or each
 record or view. So a key never seals so much that a nonce could come twice, and an object of one kind can't pass for
@@ -38,3 +38,6 @@ without breaking old files. P-384 instead of X25519 and Ed25519 stays from the p
 no HPKE of its own; the one in `rustls` is made for another purpose (hiding names in TLS), so it needs a check with test
 vectors for P-384 before we rely on it. Building needs a C compiler, and NASM or its prebuilt files on Windows. Second
 opinion (Fable). Agreed with the owner on 2026-12-26.
+
+Amended 2026-12-27, at the owner's word: the crate is called `claudia-encrypt`, no longer `claudia-crypto`, which sounded like
+cryptocurrencies. Older decisions and notes still use the first name.

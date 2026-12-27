@@ -66,7 +66,7 @@ fn what_is_new_goes_once_to_every_other_connection_that_was_sent_the_rest() {
 fn a_dropped_slot_is_not_taken_in_again_nor_asked_for() {
     let mut host = host("dropped");
     let connection = subscribed(&mut host);
-    let hash = KeySlotHash(claudia_crypto::sha256(b"used code"));
+    let hash = KeySlotHash(claudia_encrypt::sha256(b"used code"));
     host.replica.drop_key_slots(&[hash]).unwrap();
     assert_eq!(host.take_people(Some(connection), slots(&[b"used code"])).unwrap(), []);
     assert_eq!(host.people_have().unwrap().key_slots, [hash]);
@@ -109,7 +109,7 @@ fn a_slot_is_named_by_the_hash_of_its_bytes() {
     let mut host = host("hash");
     host.take_people(None, slots(&[b"abc"])).unwrap();
     let kept = SealedKeySlot {
-        hash: KeySlotHash(claudia_crypto::sha256(b"abc")),
+        hash: KeySlotHash(claudia_encrypt::sha256(b"abc")),
         bytes: b"abc".to_vec(),
     };
     assert_eq!(host.replica.store().people().unwrap().key_slots, [kept]);

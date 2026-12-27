@@ -16,7 +16,7 @@ publish = false
 [workspace.dependencies]
 claudia-composes = { path = "crates/claudia-composes", version = "0.0.0" }
 claudia-core = { path = "crates/claudia-core", version = "0.0.0" }
-claudia-crypto = { path = "crates/claudia-crypto", version = "0.0.0" }
+claudia-encrypt = { path = "crates/claudia-encrypt", version = "0.0.0" }
 claudia-document-file = { path = "crates/claudia-document-file", version = "0.0.0" }
 claudia-protocol = { path = "crates/claudia-protocol", version = "0.0.0" }
 

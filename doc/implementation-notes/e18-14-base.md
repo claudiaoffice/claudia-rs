@@ -5,7 +5,7 @@ undecided. The fourth number kept for this step is unused.
 
 | Item | Where | What it is |
 | --- | --- | --- |
-| `claudia-crypto` | `crates/claudia-crypto` | The only crate that depends on cryptography (D3192); `deny.toml` stops any other that tries |
+| `claudia-encrypt` | `crates/claudia-encrypt` | The only crate that depends on cryptography (D3192); `deny.toml` stops any other that tries |
 | `KeySlotKey`, `open_key_slot`, `unused_key_slots` | `key_slot.rs` there | Making, opening and filling up key slots, for a password and a one-time code alike |
 | `SigningKeyPair`, `VerifyingKey`, `SignedKind` | `key_pairs.rs` there | Signatures; a kind for people records is there |
 | `DeviceKey`, `DeviceId`, `AccessKey`, `DocumentTag` | `device.rs` there | A device's lasting id, and naming a document on a connection |
