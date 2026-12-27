@@ -768,3 +768,33 @@ The key pair of one opening, from which its id is made, and which signs what the
 
 **Secure connection**
 A connection to a device that has proved its id by TLS (`SecureConnection`, D3187).
+
+## Office files
+
+The words of `claudia-office-package`, which knows no format (D3241).
+
+**Package part**
+One file inside an office file, which is a zip: `word/document.xml`, a picture (`PackagePart`).
+_not_: part (glossary), a sealed part of a document.
+
+**Read limits**
+How much of a file is read before it is refused, and the signal that stops reading (`ReadLimits`, `StopSignal`).
+
+**Declared type**
+A Rust type for what an XML element holds, declared once for reading and writing (`xml_type!`, D3244).
+
+**Unread**
+What a reader did not know, kept whole in the value it was found in (`Unread`, D3242). Whether it is a loss is for the
+mapping to say.
+_not_: loss (glossary), which a person is told.
+
+**File position**
+Where in an office file something stands: the package part, and the elements around it (`FilePosition`).
+_not_: place (glossary), a device; position key, which orders sequences in the kernel.
+
+**Streamed item**
+A child that repeats without end, handed out one after the other (`Streaming`, D3245).
+
+**Conservation check**
+The test that what was read and what is unread is together everything a package part holds; what is not the same is a
+finding (`conservation`, D3246).

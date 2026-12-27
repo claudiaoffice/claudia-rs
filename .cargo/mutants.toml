@@ -98,6 +98,15 @@ exclude_re = [
     "replace \\| with \\^ in RecoveryKey::to_text",
     # Another empty list is still an empty list.
     "root_hint_subjects -> &\\[DistinguishedName\\] with Vec::leak\\(Vec::new\\(\\)\\)",
+    # These make a part or a text of an office file never end: the tests notice them, but only after they took all the
+    # memory there is, which killed the CI runner (pull request 115) and programs on a developer's machine. Tried under a
+    # cap of 6 GB on 2026-12-27, none survived. Goes away if mutants run under a memory cap. See
+    # doc/implementation-notes/e18-10-package.md.
+    "PackagePart<'_>>::fill_buf -> io::Result<&\\[u8\\]> with Ok\\(Vec::leak\\(vec!",
+    "PackagePart<'_>>::consume with \\(\\)",
+    "PackagePart<'_>>::read -> io::Result<usize> with Ok\\(1\\)",
+    "replace match guard !text.is_empty\\(\\) with true in XmlReader<'a>::next_child",
+    "delete ! in XmlReader<'a>::next_child",
     # The computer's addresses are those of the network the tests happen to run on, and its name is what its owner gave it.
     # Which address counts (`first_reachable`) and what is shown for no name (`name_or_nameless`) are tested. See
     # doc/implementation-notes/e18-14-sending.md.
