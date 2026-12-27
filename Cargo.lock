@@ -301,6 +301,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-office"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "serde",
+]
+
+[[package]]
 name = "claudia-protocol"
 version = "0.0.0"
 dependencies = [
