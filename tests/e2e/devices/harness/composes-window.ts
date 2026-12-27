@@ -17,6 +17,10 @@ export const LONGEST_SECONDS = 10
 const SCENARIO_SETTINGS = `format = 1\n[locks]\nidle = ${String(IDLE_SECONDS)}\nlongest = ${String(LONGEST_SECONDS)}\nradius = 3\n`
 /** How long a window or the device may take to show what a test waits for, when no lock time is involved. */
 export const SHOW_MS = 10_000
+/** How long a window may take to open its document. No scenario measures it, and it holds what is slow once: a browser that has
+ *  just started loads the page for the first time, which takes a cold Windows runner over 10 seconds, and signing in is slow on
+ *  purpose. */
+const OPENS_MS = 30_000
 /** How often a test reads a window or the device again while it waits: often enough that a time it measures is not
  *  the poll's back-off. */
 export const POLL = [50]
@@ -366,5 +370,5 @@ export async function shownDocument(window: HarnessWindow): Promise<string> {
 
 /** Waits until the window has opened its document and loaded its text. */
 export async function waitForText(window: HarnessWindow): Promise<void> {
-  await window.page.waitForSelector('[data-testid=text][aria-busy=false]', { timeout: SHOW_MS })
+  await window.page.waitForSelector('[data-testid=text][aria-busy=false]', { timeout: OPENS_MS })
 }
