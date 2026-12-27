@@ -2,7 +2,8 @@
 //! anybody could. Nothing is made there until then, and then the meeting ends as if she had been there.
 
 use claudia_core::replication::AuthorId;
-use claudia_server::host::{Have, WindowEvent};
+use claudia_server::Error;
+use claudia_server::host::{EditRefusal, Have, HostOutput, KnownBranches, RequestToken, TextEdit, WindowEvent};
 use claudia_server::program::{AuthorPlace, PlaceBranch};
 
 use crate::pair::{Pair, Who};
@@ -113,6 +114,56 @@ fn a_locked_document_passes_on_and_makes_nothing() {
     assert_eq!(hold_everything(&mut pair), 0);
     pair.signs_in(Who::Ana);
     assert_eq!(hold_everything(&mut pair), 1);
+}
+
+/// A window that was there before the document was locked, and asks all the same, gets nothing and changes nothing.
+#[test]
+fn a_locked_document_tells_a_window_nothing_and_takes_nothing_from_it() {
+    let mut pair = Pair::met("locked-window", &[DOG]);
+    pair.start_again_locked(Who::Ana);
+    let (window, now) = (pair.ana.window, pair.time());
+    let host = pair.ana.host();
+    let steps = host.version_vector().clone();
+    let edit = TextEdit {
+        after: None,
+        remove: None,
+        text: "Oh ".to_owned(),
+    };
+    let edited = host.replace_text(window, RequestToken("1".to_owned()), edit, now);
+    assert!(matches!(edited, (Err(EditRefusal::DocumentClosing), _)), "{edited:?}");
+    assert_eq!(host.shown_text_now(window, now), (None, HostOutput::default()));
+    let nothing = [
+        host.look(window, None, now),
+        host.undo(window, now),
+        host.detach(window, now),
+        host.device_apart(now),
+    ];
+    assert_eq!(nothing, [(); 4].map(|()| HostOutput::default()));
+    assert_eq!(host.branches(), KnownBranches::default());
+    assert_eq!(host.users(), []);
+    assert_eq!((host.version_vector(), host.is_apart()), (&steps, false));
+}
+
+/// Only a user of the document unlocks it.
+#[test]
+fn a_document_stays_locked_for_who_is_none_of_its_people() {
+    let mut pair = Pair::met("locked-nobody", &[DOG]);
+    pair.start_again_locked(Who::Ana);
+    let now = pair.time();
+    let (ben, anas) = (crate::signed_in::author_called("Ben"), crate::signed_in::only("Ana"));
+    let refused = pair.ana.host().unlock(ben, anas, now);
+    assert!(matches!(refused, Err(Error::WrongNameOrPassword)), "{refused:?}");
+    assert_eq!(pair.ana.host().user(), None);
+}
+
+/// A device that met another and could not keep it would type on into main after a kill, and never go apart: the document
+/// closes, as when its store fails (D3093).
+#[test]
+fn a_meeting_that_cannot_be_kept_closes_the_document() {
+    let mut pair = Pair::new("locked-met-blocked", &[DOG]);
+    pair.ana.block_met();
+    pair.link();
+    assert!(pair.ana.host().store_failed());
 }
 
 /// D3226, D3228: Ben's file is a copy made while somebody typed, and he meets Ana before he signs in. Once he does, also

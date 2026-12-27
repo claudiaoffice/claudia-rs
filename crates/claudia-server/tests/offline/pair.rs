@@ -343,6 +343,12 @@ impl Pair {
     }
 }
 
+/// Puts a folder in place of `file`.
+fn block(file: &std::path::Path) {
+    let _ = std::fs::remove_file(file);
+    std::fs::create_dir_all(file.join("blocked")).unwrap();
+}
+
 fn other(who: Who) -> Who {
     match who {
         Who::Ana => Who::Ben,
@@ -420,9 +426,12 @@ impl Side {
 
     /// Puts a folder in place of the place file, so that it cannot be written.
     pub(crate) fn block_place(&self) {
-        let place = self.place_file();
-        let _ = std::fs::remove_file(&place);
-        std::fs::create_dir_all(place.join("blocked")).unwrap();
+        block(&self.place_file());
+    }
+
+    /// Puts a folder in place of the file that keeps whom the document met, so that it cannot be written.
+    pub(crate) fn block_met(&self) {
+        block(&self.scratch.path().join("document").join("met.toml"));
     }
 
     /// The place file as it is.
