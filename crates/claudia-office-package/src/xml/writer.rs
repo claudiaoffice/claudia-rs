@@ -151,7 +151,8 @@ impl<'a> XmlWriter<'a> {
 
     /// Takes what the value of the element just started did not know. It is left out: what a program does not know has no
     /// place in a file it makes. Only the writer of [`conservation`](crate::conservation) puts it back, so an
-    /// [`XmlType`](crate::XmlType) written by hand has to give it here, after its attributes and before its children.
+    /// [`XmlType`](crate::XmlType) written by hand has to give it here, after its attributes and before its children. A
+    /// type with several lists of it gives one after the other; each piece goes to where it was found.
     ///
     /// # Errors
     ///
@@ -166,6 +167,11 @@ impl<'a> XmlWriter<'a> {
             } else if let Some(open) = self.open.last_mut() {
                 open.put_back.push_back(unread.clone());
             }
+        }
+        if let Some(open) = self.open.last_mut() {
+            // Characters come before the child that has as many before it.
+            let place = |unread: &Unread| (unread.elements_before, unread.kind == UnreadKind::Element);
+            open.put_back.make_contiguous().sort_by_key(place);
         }
         Ok(())
     }

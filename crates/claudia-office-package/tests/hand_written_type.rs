@@ -110,6 +110,33 @@ fn a_type_written_by_hand_keeps_what_it_does_not_know_in_its_place() {
     assert!(lost.is_empty(), "{lost:?}");
 }
 
+/// A box that keeps the children named `a` apart from the others.
+#[derive(Debug)]
+struct SortedBox {
+    others: Vec<Unread>,
+    a: Vec<Unread>,
+}
+
+impl XmlType for SortedBox {
+    fn read(element: OpenElement, xml: &mut XmlReader<'_>) -> Result<Self, Error> {
+        let all = PrefixedBox::read(element, xml)?.unread;
+        let (a, others) = all.into_iter().partition(|unread| unread.name.local == "a");
+        Ok(Self { others, a })
+    }
+
+    fn write_content(&self, xml: &mut XmlWriter<'_>) -> Result<(), Error> {
+        xml.unread(&self.others)?;
+        xml.unread(&self.a)
+    }
+}
+
+#[test]
+fn what_is_kept_in_several_lists_goes_back_to_where_it_was_found() {
+    let xml = "<n:box xmlns:n='urn:notes'><n:a/>first<n:b/><n:a/>second<n:a/><n:c/>last</n:box>";
+    let lost = conservation::check::<SortedBox>(xml.as_bytes(), BOX, &[N]).unwrap();
+    assert!(lost.is_empty(), "{lost:?}");
+}
+
 #[test]
 fn a_real_file_gets_nothing_of_what_a_type_written_by_hand_does_not_know() {
     let value = read("<n:box xmlns:n='urn:notes' for='n' colour='red'>loose<n:a/></n:box>");
