@@ -166,3 +166,25 @@ fn undo_goes_on_over_judging_again() {
     assert!(ana.undo(HER, 0, &Branch::Main, &WITH_HIM).is_ok());
     assert_eq!(text(&ana), "hello red world");
 }
+
+#[test]
+fn a_claim_is_unreleased_until_somebody_who_may_releases_it() {
+    let (mut ana, mut ben, _) = hello_world();
+    assert_eq!(ana.unreleased_claims(), []);
+    let holds = stretch(&ana, 0, 4);
+    let hers = claim(&mut ana, HER, holds);
+    receive_lock(&mut ben, &hers);
+    let holds = stretch(&ben, 6, 10);
+    let his = claim(&mut ben, HIM, holds);
+    let released = release(&mut ben, HIM, hers.id);
+    for entry in [&his, &released] {
+        let Ok(_) = ana.receive_lock(entry.clone(), &WITHOUT_HIM);
+    }
+    assert_eq!(
+        ana.unreleased_claims(),
+        [hers.id],
+        "neither his claim nor his release counts"
+    );
+    ana.judge_again(&WITH_HIM);
+    assert_eq!(ana.unreleased_claims(), [his.id]);
+}

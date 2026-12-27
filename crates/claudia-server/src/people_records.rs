@@ -258,4 +258,84 @@ mod tests {
         let record = founding_as(AuthorId(7), &ana, &ana);
         assert_eq!(read(&record.bytes), None);
     }
+
+    /// `change` as a record that builds on nothing, signed with `signer`.
+    fn record_of(change: PeopleChange, signer: &SigningKeyPair) -> SealedPeopleRecord {
+        let record = PeopleRecord {
+            signer: public_key(signer),
+            knew: [].into(),
+            change,
+        };
+        let bytes = signed(&record, signer).unwrap();
+        SealedPeopleRecord {
+            id: id_of(&bytes),
+            bytes,
+        }
+    }
+
+    fn invited_with(name: &str, compared_name: &str, keys: PublicKeys, locator: u8) -> PeopleChange {
+        PeopleChange::Invited {
+            name: name.to_owned(),
+            compared_name: compared_name.to_owned(),
+            role: claudia_core::people::Role::Editor,
+            user: None,
+            keys,
+            key_slot: claudia_core::storage::KeySlotHash([1; 32]),
+            locator: [locator; 32],
+            replaces: [].into(),
+        }
+    }
+
+    /// Whoever connects can send records that are signed as they should be, and say what can't be.
+    #[test]
+    fn a_record_that_says_what_can_not_be_is_passed_over() {
+        let (ana, ben) = (SigningKeyPair::draw().unwrap(), SigningKeyPair::draw().unwrap());
+        let keys = public_keys(&ben, &ReceivingKeyPair::draw().unwrap()).unwrap();
+        let short = PublicKeys {
+            receiving: PublicKey(vec![4; PUBLIC_KEY - 1]),
+            ..keys.clone()
+        };
+        let long = "n".repeat(LONGEST_NAME + 1);
+        let taken = |change| read(&record_of(change, &ana).bytes).is_some();
+        assert!(taken(invited_with("Ben", "ben", keys.clone(), 1)));
+        assert!(!taken(invited_with("Ben", "bob", keys.clone(), 1)));
+        assert!(!taken(invited_with(&long, &long, keys.clone(), 1)));
+        assert!(!taken(invited_with(" ", "", keys.clone(), 1)));
+        assert!(!taken(invited_with("Ben", "ben", short.clone(), 1)));
+
+        let invitation = PeopleRecordId([3; 32]);
+        let accepted = |keys: &PublicKeys, user, signer: &SigningKeyPair| PeopleChange::Accepted {
+            invitation,
+            user,
+            keys: keys.clone(),
+            key_slot: claudia_core::storage::KeySlotHash([1; 32]),
+            proof: signer.sign(SignedKind::Acceptance, &invitation.0).unwrap().to_vec(),
+        };
+        let user = user_of(&keys.signing);
+        assert!(taken(accepted(&keys, user, &ben)));
+        assert!(!taken(accepted(&keys, user, &ana)), "without the key it names");
+        assert!(!taken(accepted(&keys, AuthorId(7), &ben)));
+        assert!(!taken(accepted(&short, user, &ben)));
+    }
+
+    #[test]
+    fn only_who_invited_with_a_code_is_asked_what_became_of_it() {
+        let (ana, stranger) = (SigningKeyPair::draw().unwrap(), SigningKeyPair::draw().unwrap());
+        let document = Dot {
+            opening: OpeningId::from_random(1),
+            counter: 1,
+        };
+        let keys = public_keys(&ana, &ReceivingKeyPair::draw().unwrap()).unwrap();
+        let invitation = record_of(invited_with("Ben", "ben", keys, 5), &ana);
+        let hers = founding(&ana, &ana);
+        let kept = [hers.clone(), founding(&stranger, &stranger), invitation];
+        let asked = |document, locator| -> Vec<PeopleRecordId> {
+            let people = who_invited_with(document, &kept, &[[locator; 32]]);
+            people.iter().map(People::first_record).collect()
+        };
+        assert_eq!(asked(document, 5), [hers.id]);
+        assert_eq!(asked(document, 6), []);
+        let other = Dot { counter: 2, ..document };
+        assert_eq!(asked(other, 5), []);
+    }
 }

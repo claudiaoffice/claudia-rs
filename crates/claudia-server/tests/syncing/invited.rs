@@ -11,6 +11,7 @@ use std::time::Duration;
 use claudia_core::people::{InvitationState, Role, WhyOut};
 use claudia_server::host::{
     AttachedWindow, EditRefusal, Invitee, ListedPerson, RequestToken, ShownText, TextEdit, WindowCharId, WindowEvent,
+    WindowGone,
 };
 use claudia_server::{Error, UserName};
 
@@ -268,7 +269,7 @@ async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_
         assert_eq!(types(window, "More").await, Err(EditRefusal::NotAllowed));
     }
     // With his password he still gets at his text, and is told why.
-    let again = opens(&b).await.unwrap();
+    let mut again = opens(&b).await.unwrap();
     assert_eq!(
         (again.welcome().out, again.welcome().role),
         (Some(WhyOut::UsedTwice), Role::Editor)
@@ -277,6 +278,8 @@ async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_
     let new = code_for(&a, &anas, Invitee::Again("Ben".to_owned())).await;
     let bens = comes_in(&b, &new).await.unwrap();
     assert_eq!(bens.welcome().out, None);
+    while again.next_event().await.is_some() {}
+    assert_eq!(again.why_gone().await, WindowGone::HostEnded, "made way for him");
     lists(&anas, &[person("Ben", Role::Editor, None)]).await;
     types(&bens, "Hello Ana").await.unwrap();
     reads(&anas, "Hello Ana").await;

@@ -241,6 +241,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_code_made_is_not_printed() {
+        let code = "K7QM-4PXR".to_owned();
+        assert_eq!(format!("{:?}", CodeMade { code }), "CodeMade { .. }");
+    }
+
+    #[test]
     fn undo_with_nothing_to_undo_names_no_version() {
         let undone = Undone {
             applied: false,

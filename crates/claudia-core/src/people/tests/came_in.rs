@@ -393,6 +393,47 @@ fn records_of_coming_in_read_back_and_name_nobody() {
         assert!(printed.contains(said), "{printed}");
     }
     assert!(!printed.contains("Ben") && !printed.contains("ben"), "{printed}");
+    let printed = format!("{:?}", records.people().invited());
+    assert!(
+        printed.contains("InvitedPerson") && !printed.contains("Ben"),
+        "{printed}"
+    );
+}
+
+/// What a device keeps the number of slots by (D3194): those the records ever named, and those still of use.
+#[test]
+fn slots_are_counted_as_ever_named_and_as_of_use() {
+    let mut records = Records::of_anas_document();
+    assert_eq!(records.people().slots_named(), (1, 1), "Ana's");
+    records.add(3, "Ana", &[2], invited("Ben", Role::Editor, "code 1", &[]));
+    assert_eq!(records.people().slots_named(), (2, 2));
+    records.add(4, "code 1", &[3], accepted(3, BEN, "Ben"));
+    assert_eq!(records.people().slots_named(), (3, 3));
+    records.add(5, "Ana", &[3], confirmed(3, 4));
+    assert_eq!(records.people().slots_named(), (3, 2), "the code's is spent");
+    records.add(6, "Ana", &[5], invited("Ben", Role::Editor, "code 2", &[3]));
+    assert_eq!(
+        records.people().slots_named(),
+        (4, 3),
+        "Ana's, that of Ben who is out, and the new code's"
+    );
+}
+
+#[test]
+fn everybody_whose_steps_count_is_told_with_their_locks() {
+    let mut records = Records::with_ben_come_in();
+    let opening = OpeningId::from_random(5);
+    let all = |records: &Records, own| Writers::new(&records.people(), own).all();
+    assert_eq!(all(&records, None), [(ANA, BTreeMap::new())].into());
+    assert_eq!(all(&records, Some(BEN)).keys().copied().collect::<Vec<_>>(), [ANA, BEN]);
+    let change = PeopleChange::Confirmed {
+        invitation: id(3),
+        acceptance: id(4),
+        locks_until: [(opening, 2)].into(),
+    };
+    records.add(5, "Ana", &[3], change);
+    let bens = BTreeMap::from([(opening, 2)]);
+    assert_eq!(all(&records, None), [(ANA, BTreeMap::new()), (BEN, bens)].into());
 }
 
 /// What anybody might do with two codes for Ben and one for Carol, by records numbered from 3: those of the owner build on what

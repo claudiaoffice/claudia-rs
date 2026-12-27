@@ -424,3 +424,6 @@ impl<P: Payload> History<P> {
         self.delivered.push(step);
     }
 }
+
+#[cfg(test)]
+mod tests;

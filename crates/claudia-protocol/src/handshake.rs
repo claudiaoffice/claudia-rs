@@ -170,6 +170,13 @@ mod tests {
     }
 
     #[test]
+    fn a_hello_prints_neither_who_nor_with_what() {
+        let hello = json!({"protocol": 4, "user": "ann", "password": "pw-1", "one_time_code": "K7QM-4PXR"});
+        let hello: Hello = serde_json::from_value(hello).unwrap();
+        assert_eq!(format!("{hello:?}"), "Hello { .. }");
+    }
+
+    #[test]
     fn a_hello_in_another_protocol_is_refused_with_a_reason() {
         let error = serde_json::from_value::<Hello>(json!({"protocol": 3, "user": "ann", "password": "pw"}))
             .unwrap_err()
