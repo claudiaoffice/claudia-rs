@@ -10,7 +10,9 @@ of the repo. Arrives with E18.0 (M0).
 | `claudia-composes`      | The engine of composes: the text model, read from the kernel's content (D3124)     |
 | `claudia-crypto`        | The only crate that depends on cryptography: key slots, signatures, tags (D3192)   |
 | `claudia-document-file` | Where a document is kept on disk: one file of JSON Lines (D3087, D3203)      |
+| `claudia-exchange`      | What two apps share of a document as plain values, for import and export (D3241)   |
 | `claudia-golden`        | The golden files of import and export: the corpus and its comparison (D3018)       |
+| `claudia-office`        | The loss report, and what an import leaves in its document (D3242, D3247)          |
 | `claudia-protocol`      | Protocol 4's types, with their JSON Schema (D3014)                                 |
 | `claudia-py`            | The PyO3 shims of the transition (D3016)                                           |
 | `xtask`                 | The gate and the project's other tasks                                             |

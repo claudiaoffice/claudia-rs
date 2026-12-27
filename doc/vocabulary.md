@@ -75,6 +75,10 @@ What a step did, as its line in the history says it: the kind of change and, for
 The words a step typed or deleted, at most 40 characters from their start, and whether there were more (`StepWords`,
 D3109).
 
+**Import record**
+What an import leaves in its document for everyone on it: the file's name, its file format and the losses, as registers of
+the creating step (`ImportRecord`, D3247). What a version of claudia can read of one is a `RecordedImport`.
+
 **History line**
 A step's line in the history of a document: who, when and the step description (`HistoryLine`, D3119). A step gets it once
 the branch of the device's author shows the step.
@@ -97,6 +101,19 @@ _not_: command (glossary), which says what a person did, in the app's terms.
 
 **Lowering**
 Turning a command into merge primitives. The app does it; the kernel never reads the command.
+
+**Exchange value**
+A part of a document as a plain value, without ids, history or branches: what an import makes and an export takes
+(`ExchangeParagraph`, D3241). The whole of a compose is an `ExchangeText`.
+_not_: text chunk, whose characters have ids.
+
+**Loss report**
+The losses (glossary) of one import or export, one line for each kind and effect, with how many there were (`LossReport`,
+D3242).
+
+**Loss spot**
+Where in the document a loss was, such as the number of a paragraph (`LossSpot`, D3247).
+_not_: place (glossary), a device where replicas are kept.
 
 **Sequence**
 An ordered list of characters (a text) or of ids (rows, columns), each named by its dot, that several people can
