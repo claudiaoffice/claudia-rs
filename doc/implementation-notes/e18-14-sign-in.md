@@ -36,8 +36,8 @@ owner agrees; the last four numbers kept for this task are unused.
 
 ## Measured
 
-A sign-in with version 1's cost takes MEASURED on the development machine, in a debug build. The next window with the same
-password: MEASURED2.
+A sign-in with version 1's cost takes 0.43 s on the idle development machine, in a debug build, from the hello to the answer, and
+creating a document 0.46 s. The next window with the same password is welcomed in 2 to 6 ms.
 
 ## Deviations from BITV
 
@@ -55,4 +55,5 @@ carries nothing alone.
 
 ## Mutants that survive
 
-MUTANTS
+Of the 500 in the changed lines, one that no test can tell apart is excluded with its reason in `.cargo/mutants.toml`
+(`HostOutput::extend`, the successor of `absorb`). Eleven make the tests wait until they are stopped, which counts as noticed.
