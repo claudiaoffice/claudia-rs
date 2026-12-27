@@ -5,7 +5,8 @@
 //! a run, a tracked change, a field. Three things know what Word makes of them:
 //!
 //! - [`ShownWords`] says which words a person sees, across fields;
-//! - [`inside`] finds the words in something this library does not know, text boxes among them;
+//! - [`inside`] finds the words in something this library does not know, text boxes among them, and [`names_inside`] says
+//!   what it is made of;
 //! - [`StyleRules`] says whether words look special, and whether they are hidden.
 //!
 //! Whatever is not declared is [`Unread`](claudia_office_package::Unread) in the value it was found in, or in
@@ -37,6 +38,7 @@
 mod block;
 mod drawing;
 mod error;
+mod formula;
 mod inside;
 mod namespaces;
 mod paragraph;
@@ -54,7 +56,7 @@ pub use block::{
 };
 pub use drawing::{Drawing, DrawingFrame, DrawingItem, Graphic, GraphicData, VmlDrawing};
 pub use error::OpenError;
-pub use inside::{FoundInside, inside};
+pub use inside::{FoundInside, inside, names_inside};
 pub use namespaces::{NAMESPACES, W};
 pub use paragraph::{
     ContentControlProperties, InlineContentControl, Link, MarkedItems, Paragraph, ParagraphItem, SimpleField,
@@ -65,8 +67,8 @@ pub use parts::{
     PartRoot,
 };
 pub use properties::{
-    Alignment, Fonts, HeaderReference, Languages, NamedValue, ParagraphAlignment, ParagraphProperties, RunProperties,
-    SectionProperties, Toggle, TrackedMark,
+    Alignment, Fonts, HeaderReference, Languages, NamedValue, PageSize, ParagraphAlignment, ParagraphProperties,
+    RunProperties, SectionColumns, SectionProperties, Toggle, TrackedMark,
 };
 pub use run::{
     Break, BreakKind, CheckBox, CommentReference, DropDown, FieldCharacter, FieldCharacterKind, FormField,

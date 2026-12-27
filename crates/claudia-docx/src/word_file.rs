@@ -241,7 +241,6 @@ pub struct BodyReader<'f> {
 
 /// What the main part has beside its paragraphs and tables.
 #[derive(Debug, Clone, PartialEq, Default)]
-#[non_exhaustive]
 pub struct BodyEnd {
     /// How many texts the part has: one, unless a program made a mistake. The paragraphs of all are handed out.
     pub bodies: usize,

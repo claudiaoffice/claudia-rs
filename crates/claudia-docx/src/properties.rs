@@ -126,12 +126,32 @@ xml_type! {
     }
 }
 xml_type! {
-    /// The pages of a section. Their size and margins are `unread`.
+    /// The size of a page, in twentieths of a point.
+    pub struct PageSize {
+        /// From left to right.
+        attribute width: i64 = W "w",
+        /// From top to bottom.
+        attribute height: i64 = W "h",
+    }
+}
+xml_type! {
+    /// The columns of a section's text.
+    pub struct SectionColumns {
+        /// How many; one, if it does not say.
+        attribute count: i64 = W "num",
+    }
+}
+xml_type! {
+    /// The pages of a section. Their margins and borders are `unread`.
     pub struct SectionProperties {
         /// Its headers.
         children headers: HeaderReference = W "headerReference",
         /// Its footers.
         children footers: HeaderReference = W "footerReference",
+        /// How large a page is.
+        child page: PageSize = W "pgSz",
+        /// The columns of its text.
+        child columns: SectionColumns = W "cols",
     }
 }
 xml_type! {

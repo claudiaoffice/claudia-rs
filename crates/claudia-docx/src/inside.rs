@@ -6,6 +6,7 @@ use claudia_office_package::{
 use claudia_ooxml::namespaces::{A, M, MC, V};
 use claudia_ooxml::read_alternatives;
 
+use crate::formula::find_in_formula;
 use crate::namespaces::{UNDERSTOOD, W};
 use crate::{Block, Blocks, ParagraphItem, RunItem};
 
@@ -29,6 +30,8 @@ pub enum FoundInside {
 /// Everything with words inside `unread`, in order: the outermost things this library knows, however deep they are, each
 /// whole. It is empty when there are no words.
 ///
+/// A formula is a line of words, with `/`, `^`, `_`, `√` and brackets for what its structure says.
+///
 /// Of alternate content exactly one form is taken, as everywhere. What a tracked change took out and the code of fields are
 /// no words. What was found may again have something `Unread`, whose words are found in the same way.
 ///
@@ -49,7 +52,46 @@ pub fn inside(unread: &Unread) -> Result<Vec<FoundInside>, Error> {
     Ok(found)
 }
 
-fn find(element: OpenElement, xml: &mut XmlReader<'_>, found: &mut Vec<FoundInside>) -> Result<(), Error> {
+/// The names of `unread` and of the elements in it, from the outside in, as far as this library does not know them: the
+/// words of a text box are for [`inside`]. Of alternate content one form is taken, as there. It says what a drawing shows.
+///
+/// # Errors
+///
+/// As [`inside`].
+pub fn names_inside(unread: &Unread) -> Result<Vec<XmlName>, Error> {
+    let mut names = Vec::new();
+    if unread.kind == UnreadKind::Element {
+        let mut xml = XmlReader::inside(unread)?;
+        let root = xml.root()?;
+        collect_names(root, &mut xml, &mut names)?;
+    }
+    Ok(names)
+}
+
+fn collect_names(element: OpenElement, xml: &mut XmlReader<'_>, names: &mut Vec<XmlName>) -> Result<(), Error> {
+    if element.name.is(&MC, "AlternateContent") {
+        let content = read_alternatives(element, xml, UNDERSTOOD, |child, xml| match child {
+            XmlChild::Element(child) => collect_names(child, xml, names).map(Some),
+            XmlChild::Text(_) => Ok(None),
+        })?;
+        for unread in &content.unread {
+            names.extend(names_inside(unread)?);
+        }
+        return Ok(());
+    }
+    names.push(element.name.clone());
+    if element.name.is(&W, &element.name.local) {
+        return xml.capture(element).map(drop);
+    }
+    while let Some(child) = xml.next_child(&element)? {
+        if let XmlChild::Element(child) = child {
+            collect_names(child, xml, names)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn find(element: OpenElement, xml: &mut XmlReader<'_>, found: &mut Vec<FoundInside>) -> Result<(), Error> {
     let name = &element.name;
     if name.is(&MC, "AlternateContent") {
         return find_in_alternatives(element, xml, found);
@@ -66,17 +108,20 @@ fn find(element: OpenElement, xml: &mut XmlReader<'_>, found: &mut Vec<FoundInsi
     } else if name.is(&W, "p") || name.is(&W, "tbl") || name.is(&W, "altChunk") {
         found.push(FoundInside::Block(Block::read(element, xml)?));
     } else {
-        return find_among_children(&element, xml, found);
+        return find_among_children(element, xml, found);
     }
     Ok(())
 }
 
 /// Finds what is among the children of something unknown, which may stand around blocks, runs or anything else.
 fn find_among_children(
-    element: &OpenElement,
+    element: OpenElement,
     xml: &mut XmlReader<'_>,
     found: &mut Vec<FoundInside>,
 ) -> Result<(), Error> {
+    let Some(element) = &find_in_formula(element, xml, found)? else {
+        return Ok(());
+    };
     let has_words = element.name.is(&M, "t") || element.name.is(&A, "t");
     if element.name.is(&V, "textpath") {
         // Letters drawn as a picture have their words in an attribute.
