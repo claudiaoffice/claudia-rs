@@ -44,3 +44,6 @@ only, to be revisited with known peers: every refusal is logged, so a flood of c
 connections that never say hello, opened again every 5 s, keep every honest dialler out, each told "limit" and so
 waiting 30 s. The 8 refused at once and the 1 s are the program's own, not settings: they only bound what a refusal
 costs.
+
+Proposed to be superseded in part, 2026-12-27, by D3213, not yet agreed: a connection too many in their hello takes the place of
+the one longest in it; `open` is 512 by default; refusals are logged once a minute. What stands: everything else.

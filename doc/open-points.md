@@ -60,8 +60,6 @@ brings the owner only the points that the story touches. Rules:
   for on 2026-12-18. *Matters when* the coding standards are next edited. (#1107)
 - **Protocol 3 leaves the web UI.** `base-session.ts` (about 1,600 lines) and what hangs on it go once no window needs them.
   *Matters when* computes and creates move to protocol 4, or are switched off in the web UI until then. (#1138)
-- **The example settings file** in D3085 lacks the section `[listener_for_devices]` (D3186). *Matters when* D3085 or the
-  settings are next touched. (#1131)
 - **Only the files a person can open are offered.** When a document has several files, claudia tries the name and password
   on each, and lists only those that open; the others stay in the working folder (the owner, 2026-12-24). If one opens,
   there is no question; if none does, the usual message about name or password. All the tries count as one login. Drawn on
@@ -166,9 +164,6 @@ brings the owner only the points that the story touches. Rules:
 - **Devices behind different routers.** Plain TCP (D3160) works on one network. Between home networks it needs a relay, or QUIC,
   which helps to get through routers; only the module that reads and writes frames would change. *Matters when* devices find
   each other by their id, or through a relay. (#1092)
-- **How a first replica waits** (D3191, not agreed yet): a window waits 10 s for a document that isn't here, and the device
-  goes on asking for it until claudia stops. *Matters when* #1216 is built, where Ana sends the document and Ben accepts it;
-  much of D3191 may then go. (#1062)
 - **The encoding between devices.** Messages are `postcard` (D3165): small, but a new field needs a new version, and other
   languages need a `postcard` of their own. The owner wants to look at CBOR again, which is larger but describes itself.
   *Matters when* the protocol between devices gets its next major version, which E18.9 brings. (#1196)
@@ -206,18 +201,17 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
-- **No fuzzer for what other devices send.** D3160 and the coding standards (§7) ask for one; so far only property tests feed
-  random bytes to the reader of frames. Wanted: a `cargo-fuzz` target for `FrameReader`, run in CI for a fixed time, its corpus
-  committed. *Matters when* the protocol between devices next changes, and at the latest before claudia listens on the network
-  by default. (#1130)
-- **A connected device can fill a document with people records and key slots.** Slots over 1,024 are passed over (D3203), which also
-  keeps honest ones out until somebody drops the junk; the number of people records has no limit. *Matters when* people records are
-  checked, #1215, and before claudia listens on the network by default, #1216.
+- **A place can fill a document with people records and key slots.** Slots over 1,024 are passed over (D3203), which also keeps
+  honest ones out until somebody drops the junk; the number of people records has no limit. A stranger can't: a document is only for
+  places, and only for those that know its id (D3213). *Matters when* people records are checked, #1215.
+- **A place that knows this device while this one doesn't.** It happens when claudia stops in the moment between accepting and
+  naming the document. The one that knows tries every 30 s and is told "no place", which nobody sees. The next document sent
+  either way heals it. *Matters when* places are on the front page, #1217: it could say "doesn't know this device".
+- **The front page's code for servers.** `server-list.ts` still knows how to rename, manage and connect to servers of protocol 3;
+  the page no longer shows it, and what `connectFailed` says is shown nowhere. *Matters when* protocol 3 leaves the web UI. (#1138)
 - **Unused key slots hide nothing yet.** They are worked out from the first people record, which everybody with the file can read, and
   the file shows in which order slots came (D3194, D3203). They are also sent like the others, though D3194 says they are not
   (D3201). *Matters when* the people part is sealed, #1226.
-- **Strangers can keep honest devices out.** Eight connections that never say hello fill the listener (D3186), and every refusal
-  is logged, so a flood fills the log. *Matters when* claudia listens on the network by default, #1216. (#1131)
 - **The rarer two-device scenarios have no browser tests**: the rules tagged `@extended` in
   `doc/specs/p2p-cut/two-devices.feature`. *Matters when* locks or offline work are next touched. (#1065)
 - **Trying two devices by hand is still work.** Two claudias on one machine take two terminals and five flags each; one script

@@ -41,3 +41,6 @@ The readings the cut takes of D3190, where it leaves them open:
 when its time limit passes, which would end its diallers too (#1132 starts them once per document and run) and make a
 later window wait on a dialler resting 30 s after "not here"; refusing a caught up from a device that had nothing,
 which would leave a third device of a chain unable to welcome a window until a new connection.
+
+Proposed to be superseded in part, 2026-12-27, by D3212, not yet agreed: gone is the first point, the tie to `--device`. The ten
+seconds are for a window that asks for a document while it is being fetched. The rest stands.

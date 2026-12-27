@@ -13,7 +13,20 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Protocol between devices 0.2 (D3202, D3203). The preamble ends with 32 random bytes, and ends of different minor versions
   close "version". A hello names its device, and the document by a tag instead of its id. New kinds: device hello, tags,
   offer, offer answer, offer withdrawn, offered document, people have, people; new closing reason: no place. People records and
-  key slots travel, before any step. A place connection is closed "no place" until places are built.
+  key slots travel, before any step.
+- **Sending a document** (D3212, #1216). File ▸ Manage ▸ Send Document… offers it to another device by its address, or to a place;
+  the person there accepts or declines in any of their windows. Once accepted, the two are places of each other, and what both have
+  is kept the same by itself, also after a restart.
+- **claudia is reached on the network from the start**, at port 8766 of its IPv4 addresses (D3212). `listen = false` in
+  `settings.toml` turns it off; `--listen` wins over the settings. Nothing sent between devices is encrypted yet, and no device
+  proves who it is.
+- The option `--device` is gone: a document is sent, and places connect by themselves (D3212). A window's `hello` for a document not
+  here is refused at once, unless the document is on its way.
+- New files in the data folder: `device.toml`, with the device's key and name, and `places.toml` (D3212).
+- The listener for devices holds 512 connections by default, no longer 64, and closes the one longest in its hello when there are
+  too many of those. A device that is no place is told "not here" for every document (D3213).
+- HTTP: the `WebSocket` `/api/device/events` tells the device's name and address, its places and the offers;
+  `POST /api/device/offers` and `/api/device/offers/{number}/{accept,decline,take-back,dismiss}` act on them (D3214).
 
 ### A document is a single file (E18.13)
 

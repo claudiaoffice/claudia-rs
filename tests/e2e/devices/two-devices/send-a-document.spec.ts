@@ -79,6 +79,13 @@ test('[must not break: E18.14] Ben accepts', async ({ devices, openWindow }) => 
   await anas.press('End')
   await anas.type('!')
   await expect.poll(() => keptParagraphs(ben, anas.doc), { timeout: IDLE_PASSED_MS }).toEqual(['Hello world!'])
+  // The next time, his laptop is there to be chosen.
+  const again = await sendDocument(anas)
+  const place = again.getByRole('radio', { name: /^Ben’s laptop.*online$/ })
+  await expect(place).toBeChecked()
+  await expect(place).toBeFocused()
+  await again.press('Escape')
+  await expect(again).toBeHidden()
 })
 
 test('Ben declines', async ({ devices, openWindow }) => {
