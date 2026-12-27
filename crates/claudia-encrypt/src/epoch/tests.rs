@@ -192,6 +192,27 @@ const ALL_KINDS: [SealedKind; 9] = [
     SealedKind::View,
 ];
 
+/// The part each kind belongs to (D3193). None of them is the chat's.
+#[test]
+fn each_kind_is_sealed_with_the_key_of_its_part() {
+    let keys = EpochKeys::draw().unwrap();
+    let (steps, _) = keys.steps_and_chat.as_ref().unwrap();
+    for kind in ALL_KINDS {
+        let part = match kind {
+            SealedKind::PeopleRecord => &keys.people,
+            SealedKind::View => &keys.view,
+            _ => steps,
+        };
+        let sealed = keys.object_key(kind, b"1").unwrap().seal(b"", b"content").unwrap();
+        let opened = ObjectKey::derive(part, kind.label(), b"1").open(b"", &sealed);
+        assert_eq!(
+            opened.as_deref().map(Vec::as_slice),
+            Some(b"content".as_slice()),
+            "{kind:?}"
+        );
+    }
+}
+
 /// Someone who may only look has the keys of the people and the view (D3193), and of nothing else.
 #[test]
 fn a_viewers_keys_seal_only_people_and_view() {
