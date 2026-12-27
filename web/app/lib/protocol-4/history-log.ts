@@ -29,12 +29,15 @@ export class HistoryLog {
   constructor(private state: HistoryLogState) {}
 
   /** A welcome, the first or after connecting again: the lines known stay until the device gives them anew. */
-  welcome(_welcome: Welcome, socket: WindowSocket): void {
+  welcome(welcome: Welcome, socket: WindowSocket): void {
+    if (welcome.role === 'viewer') return // who may only look gets no history
     socket.on('command', (event) => this.add(lineOf(event)))
     // whoever joins brings their name, which the lines of theirs may have lacked (D3130)
     socket.on('joined', () => {
       if (this.state.historyLines.some((line) => line.author === null)) void this.ask(socket)
     })
+    // what somebody wrote who is out since has no line any more (D3197)
+    socket.on('roster_changed', () => void this.ask(socket))
     void this.ask(socket)
   }
 

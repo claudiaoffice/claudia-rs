@@ -44,6 +44,8 @@ const EVENT_NAMES: Record<EventName, true> = {
   previews: true,
   held: true,
   people: true,
+  roster_changed: true,
+  out: true,
 }
 
 function isEventName(name: unknown): name is EventName {
