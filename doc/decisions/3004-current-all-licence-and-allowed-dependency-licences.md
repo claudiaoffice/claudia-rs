@@ -19,3 +19,6 @@ and crates from anywhere but crates.io.
 
 **Notes.** "Or later" lets claudia move to a later GPL version without asking every contributor. Each allowed licence
 is compatible with GPL-3.0. Confirmed by the owner, 2026-12-15.
+
+Superseded in part, 2026-12-27, by D3243: the six file libraries of import and export are licensed "MIT OR Apache-2.0".
+Every other crate stays GPL-3.0-or-later, and the list of allowed dependency licences stands.
