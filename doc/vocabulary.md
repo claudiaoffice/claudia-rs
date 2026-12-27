@@ -364,6 +364,14 @@ _not_: server (glossary), a device run as a shared service.
 The task of the host that owns one open replica, its store with it: the only code that touches them (D3081). The code
 always says "document host", never "host" alone, for the task.
 
+**File in folder** (`FileInFolder`)
+How a document's claudia file stands in the working folder, as last looked at, always exactly one of: ready, changing, undecided,
+just gone, gone, or not here (D3225, D3229).
+
+**Vouch**
+A document host vouches for a file as it is when it opened it so, tried to, or wrote it so. A file nobody vouches for was changed,
+or came, from outside claudia (D3225).
+
 **Connection**
 A connection between two devices, over which they pass each other the steps of their documents (D3080). A window's
 `WebSocket` is called the window's, never "a connection" alone.

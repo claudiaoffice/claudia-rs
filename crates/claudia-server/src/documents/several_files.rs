@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 use super::{Documents, HostState, blocking, wait_for_the_end};
 use crate::Error;
 use crate::host::{DocumentOverview, WindowRequest, read_overview};
-use crate::program::{DocumentId, FileOfDocument};
+use crate::program::{DocumentId, FileInFolder, FileOfDocument};
 
 /// How long the person's question waits for files still being copied: longer than a copy that stalled does until it counts
 /// (D3225).
@@ -102,7 +102,7 @@ where
         loop {
             self.look_again().await?;
             let working = self.data.working();
-            let waits = working.is_undecided(id) && working.has_a_file_settling(id);
+            let waits = working.file_in_folder(id) == FileInFolder::Undecided && working.has_a_file_settling(id);
             if !waits || tokio::time::Instant::now() >= deadline {
                 break;
             }

@@ -134,30 +134,98 @@ struct Seen {
     older: bool,
 }
 
-impl FileNow {
-    /// Whether the file is there.
-    pub(crate) fn is_there(&self) -> bool {
-        self.path.exists()
-    }
-
-    /// Whether the file is still as the last look, or claudia's making it, found it.
-    pub(crate) fn is_as_seen(&self) -> bool {
-        self.stamp.is_some() && Stamp::of(&self.path) == self.stamp
-    }
+/// How the file of a document stands in the working folder, as last looked at: always exactly one of these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FileInFolder {
+    /// It is there and may be opened.
+    Ready(FileNow),
+    /// It is still being written to, or out of sight for a moment, as in the middle of a rename. With the file when it is in
+    /// its place and changed: its document host can say whether it wrote that itself.
+    Changing(Option<FileNow>),
+    /// There are several, none of them in use: the person has yet to choose one (D3229).
+    Undecided,
+    /// It went a moment ago.
+    JustGone,
+    /// It went earlier in this run.
+    Gone,
+    /// None was seen in this run: not the same as gone, as a first replica waits for a document that has no file yet.
+    NotHere,
 }
 
-/// A document's file as its document host is asked about it.
+/// A document's file as last looked at, to ask its document host about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FileNow {
     /// Where it is.
     pub(crate) path: PathBuf,
-    /// Whether its document host vouches for it as it is.
+    /// Whether a document host vouches for it as it is: it opened it so, or tried to, or wrote it so.
     pub(crate) vouched: bool,
-    /// Whether it may be opened.
-    pub(crate) settled: bool,
-    /// Whether the last look did not find it.
-    pub(crate) missed: bool,
-    stamp: Option<Stamp>,
+    /// By what it is known whether it has changed.
+    pub(crate) stamp: Option<Stamp>,
+}
+
+impl FileNow {
+    /// Whether the file is still as the last look, or claudia's making it, found it.
+    fn is_as_seen(&self) -> bool {
+        self.stamp.is_some() && Stamp::of(&self.path) == self.stamp
+    }
+}
+
+/// What the last document host of a document said of its file, for [`WorkingFolder::take_to_open`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LastHost {
+    /// Nothing: there was none, or it ended for another reason.
+    SaidNothing,
+    /// That somebody else changed it, which it can find before a look does.
+    FoundItChanged,
+    /// That it cannot be opened.
+    CouldNotOpenIt,
+}
+
+/// Why a document's file is not to be opened now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotToOpen {
+    /// There is no other than the one that could not be opened.
+    NoOther,
+    /// There are several, none of them in use (D3229).
+    Several,
+    /// The document's file is changing, or out of sight for a moment.
+    Changing,
+    /// The document had no file, and one that is still being written comes.
+    Coming,
+    /// It went a moment ago.
+    JustGone,
+    /// There is none.
+    NotHere,
+}
+
+impl Files {
+    /// How the file of the document `id` stands.
+    fn of(&self, id: DocumentId) -> FileInFolder {
+        if self.undecided.contains(&id) {
+            return FileInFolder::Undecided;
+        }
+        if let Some(here) = self.here.get(&id) {
+            let file = FileNow {
+                path: here.path.clone(),
+                vouched: here.vouched,
+                stamp: here.stamp,
+            };
+            return match here.missed_since {
+                Some(_) => FileInFolder::Changing(None),
+                None if here.settled => FileInFolder::Ready(file),
+                None => FileInFolder::Changing(Some(file)),
+            };
+        }
+        // Before whether one went: another that comes takes its place.
+        if self.coming.contains(&id) {
+            return FileInFolder::Changing(None);
+        }
+        match self.gone.get(&id) {
+            Some(gone) if gone.elapsed() < JUST_GONE => FileInFolder::JustGone,
+            Some(_) => FileInFolder::Gone,
+            None => FileInFolder::NotHere,
+        }
+    }
 }
 
 impl std::fmt::Debug for WorkingFolder {
@@ -200,31 +268,45 @@ impl WorkingFolder {
         self.files().here.get(&id).map(|here| here.path.clone())
     }
 
-    /// The file of the document `id`, as last known.
-    pub(crate) fn file_now(&self, id: DocumentId) -> Option<FileNow> {
-        self.files().here.get(&id).map(|here| FileNow {
-            path: here.path.clone(),
-            vouched: here.vouched,
-            settled: here.settled && here.missed_since.is_none(),
-            missed: here.missed_since.is_some(),
-            stamp: here.stamp,
-        })
+    /// How the file of the document `id` stands, as last looked at. Changes nothing.
+    pub(crate) fn file_in_folder(&self, id: DocumentId) -> FileInFolder {
+        self.files().of(id)
     }
 
-    /// Whether a file of the document `id` is there that does not count yet, as it is still being written to (D3225).
-    pub(crate) fn is_coming(&self, id: DocumentId) -> bool {
-        self.files().coming.contains(&id)
-    }
-
-    /// Whether the file of the document `id` was here, and went.
-    pub(crate) fn is_gone(&self, id: DocumentId) -> bool {
-        self.files().gone.contains_key(&id)
-    }
-
-    /// Whether the file of the document `id` went a moment ago.
-    pub(crate) fn is_just_gone(&self, id: DocumentId) -> bool {
-        let files = self.files();
-        files.gone.get(&id).is_some_and(|gone| gone.elapsed() < JUST_GONE)
+    /// Takes the file of the document `id` to open it, and vouches for it, so that one that cannot be opened is not tried again
+    /// at every look. `last` is what the document's last document host said of its file.
+    ///
+    /// # Errors
+    ///
+    /// Why it is not to be opened now; nothing is changed then.
+    pub(crate) fn take_to_open(&self, id: DocumentId, last: LastHost) -> Result<(), NotToOpen> {
+        let (stands, vouched) = {
+            let files = self.files();
+            (files.of(id), files.here.get(&id).map(|here| here.vouched))
+        };
+        if last == LastHost::CouldNotOpenIt && vouched != Some(false) {
+            return Err(NotToOpen::NoOther);
+        }
+        let file = match stands {
+            FileInFolder::Ready(file) => file,
+            FileInFolder::Changing(_) if vouched.is_none() => return Err(NotToOpen::Coming),
+            FileInFolder::Changing(_) => return Err(NotToOpen::Changing),
+            FileInFolder::Undecided => return Err(NotToOpen::Several),
+            FileInFolder::JustGone => return Err(NotToOpen::JustGone),
+            FileInFolder::Gone | FileInFolder::NotHere => return Err(NotToOpen::NotHere),
+        };
+        // Also while the whole working folder is away: opening it would fail, and be taken for a file that cannot be opened,
+        // though it comes back as it was. What a document host found changed before a look did may be half a copy; any other
+        // is not checked, as claudia itself may have written to it since the look.
+        let may_be_opened = match last {
+            LastHost::FoundItChanged => file.is_as_seen(),
+            LastHost::SaidNothing | LastHost::CouldNotOpenIt => file.path.exists(),
+        };
+        if !may_be_opened {
+            return Err(NotToOpen::Changing);
+        }
+        self.vouch(id, &file);
+        Ok(())
     }
 
     /// Keeps that the file of the document `id` is known as `file` says: its document host wrote it so, or opens it so.
@@ -606,6 +688,148 @@ mod tests {
         assert_eq!(followed(None, &[&file]).path, copy, "renamed");
         // Renamed over a copy, where the system says that it is the same file.
         assert_eq!(followed(Some((1, 2)), &[&file, &copy]).path, copy);
+    }
+
+    /// Every way a document's file can stand, with everything its last document host can have said of it: whether it is taken to
+    /// be opened, or why not. Only one that is taken is vouched for.
+    #[tokio::test(start_paused = true)]
+    async fn a_file_is_taken_to_be_opened_only_when_it_is_ready() {
+        let path = std::env::temp_dir().join(format!("claudia-server-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let folder = WorkingFolder::lock(path.join("Claudia")).unwrap();
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        let file = folder.path().join("Thesis.claudia");
+        std::fs::write(&file, "as it was seen").unwrap();
+        let here = |vouched, settled, missed: bool| Files {
+            here: BTreeMap::from([(
+                id,
+                Here {
+                    path: file.clone(),
+                    stamp: Stamp::of(&file),
+                    vouched,
+                    settled,
+                    missed_since: missed.then(Instant::now),
+                },
+            )]),
+            // A look counts one it missed among those that come.
+            coming: missed.then_some(id).into_iter().collect(),
+            ..Files::default()
+        };
+        // Its stamp is another than the file's now, as after claudia, or somebody else, wrote to it since the look.
+        let written_since = |vouched| {
+            let mut files = here(vouched, true, false);
+            files.here.get_mut(&id).unwrap().stamp.as_mut().unwrap().length += 1;
+            files
+        };
+        let away = |vouched| {
+            let mut files = here(vouched, true, false);
+            files.here.get_mut(&id).unwrap().path = folder.path().join("Away.claudia");
+            files
+        };
+        let gone = |ago, comes: bool| Files {
+            gone: BTreeMap::from([(id, Instant::now() - ago)]),
+            coming: comes.then_some(id).into_iter().collect(),
+            ..Files::default()
+        };
+        let coming = Files {
+            coming: BTreeSet::from([id]),
+            ..Files::default()
+        };
+        let undecided = Files {
+            undecided: BTreeSet::from([id]),
+            ..Files::default()
+        };
+        tokio::time::advance(JUST_GONE).await;
+        let just = JUST_GONE.checked_sub(Duration::from_millis(1)).unwrap();
+        let no = |why| [Err(why), Err(why), Err(NotToOpen::NoOther)];
+        let changing = Err(NotToOpen::Changing);
+        let no_other = Err(NotToOpen::NoOther);
+        // For a last document host that said nothing, that found the file changed, and that could not open it.
+        for (case, files, expected) in [
+            ("ready", here(true, true, false), [Ok(()), Ok(()), no_other]),
+            ("ready, another", here(false, true, false), [Ok(()), Ok(()), Ok(())]),
+            ("written since", written_since(true), [Ok(()), changing, no_other]),
+            (
+                "another, written since",
+                written_since(false),
+                [Ok(()), changing, Ok(())],
+            ),
+            ("away since", away(true), [changing, changing, no_other]),
+            ("another, away since", away(false), [changing; 3]),
+            ("changed", here(false, false, false), [changing; 3]),
+            ("out of sight", here(true, true, true), no(NotToOpen::Changing)),
+            ("another, out of sight", here(false, true, true), [changing; 3]),
+            ("coming", coming, no(NotToOpen::Coming)),
+            ("gone, another coming", gone(JUST_GONE, true), no(NotToOpen::Coming)),
+            ("undecided", undecided, no(NotToOpen::Several)),
+            ("just gone", gone(just, false), no(NotToOpen::JustGone)),
+            ("gone", gone(JUST_GONE, false), no(NotToOpen::NotHere)),
+            ("not here", Files::default(), no(NotToOpen::NotHere)),
+        ] {
+            let known = files.here.get(&id).cloned();
+            *folder.files() = files;
+            let hosts = [
+                LastHost::SaidNothing,
+                LastHost::FoundItChanged,
+                LastHost::CouldNotOpenIt,
+            ];
+            for (last, expected) in hosts.into_iter().zip(expected) {
+                // As it was, not vouched for by the one before.
+                folder.files().here.extend(known.clone().map(|here| (id, here)));
+                assert_eq!(folder.take_to_open(id, last), expected, "{case}, {last:?}");
+                let vouched = folder.files().here.get(&id).map(|here| here.vouched);
+                let before = known.as_ref().map(|here| here.vouched);
+                assert_eq!(
+                    vouched,
+                    before.map(|before| before || expected.is_ok()),
+                    "{case}, {last:?}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    /// Each document's file stands in exactly one way, whatever else is known of it.
+    #[tokio::test(start_paused = true)]
+    async fn a_file_stands_in_exactly_one_way() {
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(7),
+            counter: 1,
+        });
+        let known = |settled, missed: bool| Files {
+            here: BTreeMap::from([(
+                id,
+                Here {
+                    path: PathBuf::from("Thesis.claudia"),
+                    stamp: None,
+                    vouched: false,
+                    settled,
+                    missed_since: missed.then(Instant::now),
+                },
+            )]),
+            ..Files::default()
+        };
+        let file = FileNow {
+            path: PathBuf::from("Thesis.claudia"),
+            vouched: false,
+            stamp: None,
+        };
+        assert_eq!(known(true, false).of(id), FileInFolder::Ready(file.clone()));
+        assert_eq!(known(false, false).of(id), FileInFolder::Changing(Some(file)));
+        assert_eq!(known(true, true).of(id), FileInFolder::Changing(None), "out of sight");
+        let mut files = Files::default();
+        assert_eq!(files.of(id), FileInFolder::NotHere);
+        files.gone.insert(id, Instant::now());
+        assert_eq!(files.of(id), FileInFolder::JustGone);
+        tokio::time::advance(JUST_GONE).await;
+        assert_eq!(files.of(id), FileInFolder::Gone);
+        files.coming.insert(id);
+        assert_eq!(files.of(id), FileInFolder::Changing(None), "another comes");
+        files.undecided.insert(id);
+        assert_eq!(files.of(id), FileInFolder::Undecided);
     }
 
     /// A name that is taken only once the folder was listed, or that the file system holds for another's, is passed over

@@ -6,7 +6,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use super::document_folder::{self, Opened};
-use super::working_folder::WorkingFolder;
+use super::working_folder::{FileInFolder, WorkingFolder};
 use super::{DocumentFolder, DocumentId, Settings, durable};
 use crate::Error;
 use crate::error::io_error;
@@ -293,11 +293,10 @@ impl DataFolder {
         if self.has_document(id) {
             return Ok(());
         }
-        if self.working.is_undecided(id) {
-            return Err(Error::SeveralFiles);
-        }
-        if self.working.is_coming(id) {
-            return Err(Error::FileChanging);
+        match self.working.file_in_folder(id) {
+            FileInFolder::Undecided => return Err(Error::SeveralFiles),
+            FileInFolder::Changing(_) => return Err(Error::FileChanging),
+            FileInFolder::Ready(_) | FileInFolder::JustGone | FileInFolder::Gone | FileInFolder::NotHere => {}
         }
         document_folder::file_name(&self.folder_of(id))?.map_or(Ok(()), |name| self.working.can_be_read(&name))
     }
