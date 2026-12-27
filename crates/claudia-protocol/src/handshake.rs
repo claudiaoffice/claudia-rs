@@ -65,6 +65,10 @@ pub struct Hello {
     /// What the new document is called, when this hello makes it (D3097).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Create it from this file, as [`FileToImport::import`](crate::imports::FileToImport) names it; with `create` only
+    /// (D3255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<String>,
     /// The language of the window's interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
