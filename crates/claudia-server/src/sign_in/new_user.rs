@@ -8,17 +8,17 @@ use claudia_crypto::{
     unused_key_slots,
 };
 
-use crate::host::PeopleBytes;
+use crate::host::{PeopleBytes, SlotHolder};
 use crate::people_records;
 use crate::program::DocumentId;
 
 /// The first user of a new document, who owns it.
 #[derive(Debug)]
 pub struct Founder {
-    /// Their id: the author id of what they write.
-    pub user: AuthorId,
     /// What their key slot holds.
     pub content: KeySlotContent,
+    /// The slot that opens with their name and password.
+    pub key_slot: KeySlotHash,
     /// The document's first two people records, which make them the owner and name their slot, and its key slots: theirs, and
     /// the unused ones that bring their number up to a multiple of 8.
     pub people: PeopleBytes,
@@ -68,13 +68,22 @@ impl Founder {
         let mut key_slots = vec![slot];
         key_slots.extend(unused_key_slots(&first.0, cost, key_slots.len()));
         Ok(Self {
-            user,
             content,
+            key_slot,
             people: PeopleBytes {
                 records: vec![founded, slot_made],
                 key_slots,
             },
         })
+    }
+
+    /// Who they are, by what their slot holds.
+    #[must_use]
+    pub fn holder(&self) -> SlotHolder {
+        SlotHolder {
+            user: AuthorId(self.content.user),
+            first_people_record: PeopleRecordId(self.content.first_people_record),
+        }
     }
 }
 
@@ -138,8 +147,9 @@ mod tests {
         assert_eq!(people.document(), THESIS.creating_step());
         assert_eq!((ana.name.as_str(), ana.role), ("Ana", Role::Owner));
         assert_eq!(ana.keys.signing.0, content.signing.public().0);
-        assert_eq!(ana.key_slot, Some(KeySlotHash(sha256(&slots[slot]))));
-        assert_eq!(founder.user, AuthorId(content.user));
+        assert_eq!(ana.key_slot, Some(founder.key_slot));
+        assert_eq!(founder.key_slot, KeySlotHash(sha256(&slots[slot])));
+        assert_eq!(founder.holder().user, AuthorId(content.user));
     }
 
     #[test]

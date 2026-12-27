@@ -21,7 +21,7 @@ impl Scratch {
     fn host(&self) -> DocumentHost<MemoryStore> {
         let folder = DocumentFolder::open(&self.0, self.0.join("Letter.claudia")).unwrap();
         let now = HostNow { wall_seconds: 0 };
-        DocumentHost::open(folder, &Settings::default(), now, |_| Ok(MemoryStore::default()))
+        crate::signed_in::open_host("Ana", folder, &Settings::default(), now, |_| Ok(MemoryStore::default()))
             .unwrap()
             .0
     }
@@ -224,7 +224,7 @@ fn a_frame_from_a_connection_dropped_for_falling_behind_is_not_taken_in() {
 fn the_windows_are_told_at_once_when_the_last_connection_caught_up_closes() {
     let scratch = Scratch::new("closed-told");
     let mut host = scratch.host();
-    let (attached, _) = host.attach(HostNow { wall_seconds: 0 });
+    let (attached, _) = host.attach(HostNow { wall_seconds: 0 }).unwrap();
     let mut channels = ConnectionChannels::default();
     let (connection, _receiver) = subscribed(&mut channels, &mut host, 8);
     let caught_up = channels.serve(&mut host, ConnectionRequest::CaughtUpReceived(connection));

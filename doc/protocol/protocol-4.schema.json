@@ -4247,6 +4247,17 @@
             "null"
           ]
         },
+        "signed_in": {
+          "description": "With `signed_in_as_another`: who has opened the document.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/User"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "retry_after": {
           "description": "With `too_many_tries`: the whole seconds to wait.",
           "type": [
@@ -4294,6 +4305,21 @@
           "description": "Missing or wrong credentials.",
           "type": "string",
           "const": "unauthorized"
+        },
+        {
+          "description": "Somebody else has opened the document on this device since the core started: `signed_in` says who (D3188).",
+          "type": "string",
+          "const": "signed_in_as_another"
+        },
+        {
+          "description": "The password chosen is too easy to guess: it needs at least 8 characters, with a capital letter, a small letter and a\ndigit.",
+          "type": "string",
+          "const": "weak_password"
+        },
+        {
+          "description": "An older version of the core made the document, which this one can't open.",
+          "type": "string",
+          "const": "made_by_older_version"
         },
         {
           "description": "No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).",

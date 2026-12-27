@@ -16,8 +16,9 @@ mod presence_outbox;
 mod wall_clock;
 mod window_event;
 
+use claudia_core::people::Role;
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::Store;
+use claudia_core::storage::{KeptPeople, Store};
 use claudia_document_file::FileState;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -28,10 +29,10 @@ pub use connections::{
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
     AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
-    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, MadeHere, NewDocumentNames, PRESENCE_KEPT,
+    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, MadeHere, PRESENCE_KEPT,
     PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson, PeerWindow, PlaceWindow, PresentAuthor,
-    ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText, ShownTextOperation, TextEdit, TextLock,
-    Welcome, WindowCharId, WindowPlace,
+    ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText, ShownTextOperation, SlotHolder, TextEdit,
+    TextLock, Welcome, WindowCharId, WindowPlace,
 };
 pub use first_replica::FIRST_REPLICA_WITHIN;
 pub(crate) use first_replica::serve_first_replica;
@@ -42,7 +43,7 @@ pub use peer_bodies::{
     BODY_FORMAT, BODY_LIMIT, PeerWindowPlace, PresenceBody, PresenceBranch, PresenceCaret, PreviewBody, ReadBody,
     author_colour,
 };
-pub use people::{KEY_SLOTS_LIMIT, PeopleBytes, PeopleHave};
+pub use people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
 pub use presence_outbox::{PeerPlace, PresenceOutbox};
 pub use wall_clock::WallClock;
 pub use window_event::{
@@ -93,9 +94,17 @@ pub struct Attached {
 /// route's one read, which changes nothing (Taiga #1049).
 #[derive(Debug)]
 pub(crate) enum WindowRequest {
-    /// Attach a window, which is answered with what is there and then sent its events on `events`: snapshot and
-    /// subscribe in one request (D3081).
+    /// Tell the people records and key slots here, for who wants to sign in: which user a name and a password are is not the
+    /// document host's to find out.
+    People {
+        /// Where they go, or why the document cannot be opened.
+        answer: oneshot::Sender<Result<KeptPeople, Error>>,
+    },
+    /// Attach a window of `user`, who is signed in with it if nobody is yet (D3188). It is answered with what is there and then
+    /// sent its events on `events`: snapshot and subscribe in one request (D3081).
     Attach {
+        /// Whose window it is.
+        user: SlotHolder,
         /// The window's channel of events, and where it is told why it was let go.
         channels: WindowChannels,
         /// Where the answer goes: what is there, or why the document cannot be opened.
@@ -134,6 +143,11 @@ pub(crate) enum WindowRequest {
     Branches {
         /// Where they go.
         answer: oneshot::Sender<KnownBranches>,
+    },
+    /// The users of the document, for the Share window (protocol 4's `roster`).
+    Users {
+        /// Where they go: what each is called and may do, the owner first.
+        answer: oneshot::Sender<Vec<(String, Role)>>,
     },
     /// The newest lines of the history (protocol 4's `log`, D3119).
     HistoryLines {
@@ -194,13 +208,12 @@ pub struct AttachedWindow {
     events: mpsc::Receiver<WindowEvent>,
     gone: oneshot::Receiver<WindowGone>,
     requests: mpsc::UnboundedSender<WindowRequest>,
-    /// The name of the device's author in this document (D3098), whose own windows' presence the window is shown under
-    /// it (D3107).
+    /// The name of who is signed in, under which the window is shown the presence of their other windows (D3107).
     author_name: std::sync::Arc<str>,
 }
 
 impl AttachedWindow {
-    /// The name of the device's author in this document (D3098), empty when they gave none.
+    /// The name of who is signed in, as the document's people records have it.
     #[must_use]
     pub(crate) fn author_name(&self) -> std::sync::Arc<str> {
         std::sync::Arc::clone(&self.author_name)
@@ -309,6 +322,10 @@ pub(crate) enum HostEnd {
     FileChanged,
 }
 
+/// A document host just opened, and what somebody signing in at once made, as when a document is created; nothing for one that
+/// is locked.
+pub(crate) type OpenedHost<S> = (DocumentHost<S>, HostOutput);
+
 /// Runs a document host: opens its core with `open`, serves the windows' requests first, then the connections'
 /// presence and previews, then the connections' other requests (D3162), and stays open, with or without windows, until
 /// the program stops (D3091), or until a write to its store fails (D3093) or its file is changed by others (D3225). It closes the core before its channels, so
@@ -316,7 +333,7 @@ pub(crate) enum HostEnd {
 /// the core cannot be opened, it ends at once with the reason, and every request sent to it is dropped with its
 /// channels.
 pub(crate) async fn serve<S: Store + Send + 'static>(
-    open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
+    open: impl FnOnce() -> Result<OpenedHost<S>, Error> + Send + 'static,
     mut requests: HostRequests,
     clock: WallClock,
 ) -> HostEnd
@@ -331,10 +348,10 @@ where
     close(task, requests)
 }
 
-/// Opens a document host's core with `open`, on a thread for blocking work, and sends what recovering made; the core
+/// Opens a document host's core with `open`, on a thread for blocking work, and sends what that made; the core
 /// is told the time from `clock` from then on. How the document host ends when it cannot be opened.
 async fn open_core<S: Store + Send + 'static>(
-    open: impl FnOnce() -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
+    open: impl FnOnce() -> Result<OpenedHost<S>, Error> + Send + 'static,
     clock: WallClock,
 ) -> Result<HostTask<S>, HostEnd>
 where
@@ -481,18 +498,16 @@ where
 
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
-            WindowRequest::Attach { channels, answer } => {
+            WindowRequest::People { answer } => {
                 if let Some(waiting) = &mut self.waiting {
-                    waiting.wait(channels, answer);
+                    waiting.wait(answer);
                     return;
                 }
-                let (attached, output) = self.host.attach(self.clock.now());
-                self.windows.insert(attached.window, channels);
-                // Events before the answer (D3005).
-                self.send(output);
-                // A window that stopped waiting has dropped its channel of events: the first event detaches it.
-                let _ = answer.send(Ok(attached));
+                let people = self.host.kept_people();
+                // Whoever asked stopped waiting: nothing to do.
+                let _ = answer.send(people.map_err(|error| Error::Document(Box::new(error))));
             }
+            WindowRequest::Attach { user, channels, answer } => self.attach(user, channels, answer),
             WindowRequest::Detach(window) => self.detach(window),
             WindowRequest::ReplaceText {
                 window,
@@ -522,6 +537,10 @@ where
             WindowRequest::Branches { answer } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.branches());
+            }
+            WindowRequest::Users { answer } => {
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(self.host.users());
             }
             WindowRequest::HistoryLines { limit, answer } => {
                 // A window that stopped waiting is gone: its detach follows.
@@ -562,6 +581,31 @@ where
                 let _ = answer.send(self.host.main_fingerprint());
             }
         }
+    }
+
+    /// Attaches the window of `channels`, whose user `user` is signed in first if nobody is.
+    fn attach(&mut self, user: SlotHolder, channels: WindowChannels, answer: oneshot::Sender<Result<Attached, Error>>) {
+        let now = self.clock.now();
+        match self.host.sign_in(user, now) {
+            Ok(output) => self.send(output),
+            Err(refused) => {
+                // A window that stopped waiting is told nothing.
+                let _ = answer.send(Err(refused));
+                return;
+            }
+        }
+        // A store that failed while recovering closes the document before it is shown (D3093): dropping the answer says so.
+        if self.host.store_failed() {
+            return;
+        }
+        let Some((attached, output)) = self.host.attach(now) else {
+            return;
+        };
+        self.windows.insert(attached.window, channels);
+        // Events before the answer (D3005).
+        self.send(output);
+        // A window that stopped waiting has dropped its channel of events: the first event detaches it.
+        let _ = answer.send(Ok(attached));
     }
 
     fn serve_connection(&mut self, request: ConnectionRequest) {

@@ -1,5 +1,5 @@
 //! Protocol 4's welcome (part 3b) for the first P2P cut, made from the document host's (Taiga #1046, D3113): the
-//! names of the document and its author (D3097, D3098), the window's id, the colour, and the other windows of the author.
+//! name of the document (D3097), who is signed in and what they may do (D3197), the window's id, the colour, and the other windows of the author.
 
 use claudia_core::replication::{AuthorId, VersionVector};
 use claudia_protocol::handshake::{App, Limits, PROTOCOL, ProtocolVersion, Welcome};
@@ -14,8 +14,7 @@ pub(super) const MAX_TEXT: u32 = 32_767;
 /// The language the device speaks to a window that names none.
 const LOCALE: &str = "en";
 
-/// The welcome for `window`, as the hello with `locale` asked; `created` when that hello made the document. Every
-/// window of this device is the author's (D3086).
+/// The welcome for `window`, as the hello with `locale` asked; `created` when that hello made the document.
 pub(super) fn welcome(window: &AttachedWindow, locale: Option<String>, created: bool) -> Welcome {
     let host = window.welcome();
     let user = User(host.author_name.clone());
@@ -37,7 +36,7 @@ pub(super) fn welcome(window: &AttachedWindow, locale: Option<String>, created: 
         protocol: ProtocolVersion,
         supported: vec![PROTOCOL],
         user,
-        role: Role::Owner,
+        role: role(host.role),
         doc: window.document().to_string(),
         name: host.document_name.clone().unwrap_or_default(),
         app: App::Composes,
@@ -53,6 +52,15 @@ pub(super) fn welcome(window: &AttachedWindow, locale: Option<String>, created: 
         created,
         connected: host.connected,
         apart: host.apart,
+    }
+}
+
+/// `role` as protocol 4 names it.
+pub(super) fn role(role: claudia_core::people::Role) -> Role {
+    match role {
+        claudia_core::people::Role::Owner => Role::Owner,
+        claudia_core::people::Role::Editor => Role::Editor,
+        claudia_core::people::Role::Viewer => Role::Viewer,
     }
 }
 

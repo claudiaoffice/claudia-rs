@@ -10,6 +10,8 @@ pub(super) enum Close {
     BadHello,
     /// The hello names a document this device does not have, or the file of the window's document is gone: final.
     NotFound,
+    /// The hello's name and password open the document for nobody, or somebody else is signed in to it: final.
+    NotSignedIn,
     /// No hello came in time: final.
     HelloLate,
     /// The hello speaks another version of the protocol: final, the page is to be reloaded.
@@ -44,6 +46,7 @@ impl Close {
     pub(super) fn code(self) -> u16 {
         match self {
             Self::BadHello => 4400,
+            Self::NotSignedIn => 4401,
             Self::NotFound => 4404,
             Self::HelloLate => 4408,
             Self::OtherProtocol => 4426,
@@ -60,6 +63,7 @@ impl Close {
         match self {
             Self::BadHello => "the first message must be a hello this device understands",
             Self::NotFound => "no document by that id is here",
+            Self::NotSignedIn => "nobody is signed in",
             Self::HelloLate => "no hello came in time",
             Self::OtherProtocol => "this device speaks protocol 4",
             Self::FellBehind => "the window fell behind",
@@ -96,6 +100,7 @@ mod tests {
     fn every_close_has_its_code_and_a_reason_of_its_own() {
         let closes = [
             (Close::BadHello, 4400),
+            (Close::NotSignedIn, 4401),
             (Close::NotFound, 4404),
             (Close::HelloLate, 4408),
             (Close::OtherProtocol, 4426),

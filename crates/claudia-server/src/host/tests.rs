@@ -36,7 +36,8 @@ fn on_hi(test: &str) -> (std::path::PathBuf, HostTask<MemoryStore>, Dot) {
         .expect("nothing holds it")
         .id;
     let store = replica.store().clone();
-    let (host, _) = DocumentHost::open(
+    let (host, _) = crate::signed_in::open_host(
+        "Ana",
         DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens"),
         &Settings::default(),
         HostNow { wall_seconds: 0 },
@@ -108,7 +109,7 @@ fn a_window_that_fell_behind_is_detached_and_what_ending_its_session_made_is_sen
     let (path, mut task, hi) = on_hi("fell-behind");
     let mut connection = subscribed(&mut task);
     let (channels, (kept_open, mut why)) = window_channels();
-    let window = task.host.attach(HostNow { wall_seconds: 1 }).0.window;
+    let window = task.host.attach(HostNow { wall_seconds: 1 }).unwrap().0.window;
     task.windows.insert(window, channels);
     type_after(&mut task.host, window, hi, 1);
     let event = WindowEvent::Connected {
@@ -175,7 +176,8 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
     let mut peer = Replica::new(OpeningId::from_random(9));
     peer.receive(created.clone(), &AllowAll).expect("the creating step");
     let store = replica.store().clone();
-    let (host, _) = DocumentHost::open(
+    let (host, _) = crate::signed_in::open_host(
+        "Ana",
         DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens"),
         &Settings::default(),
         HostNow { wall_seconds: 0 },
@@ -184,7 +186,7 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
     .expect("the document opens");
     let mut task = HostTask::new(host, WallClock::SYSTEM);
     let (channels, (mut window_events, _why)) = window_channels();
-    let window = task.host.attach(HostNow { wall_seconds: 0 }).0.window;
+    let window = task.host.attach(HostNow { wall_seconds: 0 }).unwrap().0.window;
     task.windows.insert(window, channels);
     let (connection_events, _connection) = mpsc::channel(4);
     let (answer, mut answered) = oneshot::channel();
@@ -247,7 +249,8 @@ fn lock_entries_from_a_connection_not_attached_are_not_taken_in() {
     store
         .append(SealedStep::seal(&created))
         .expect("a store in memory takes it");
-    let (host, _) = DocumentHost::open(
+    let (host, _) = crate::signed_in::open_host(
+        "Ana",
         DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens"),
         &Settings::default(),
         HostNow { wall_seconds: 0 },
@@ -366,6 +369,8 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     // An opening that crashed in a lock session on "Hi": its session is saved, its claim stored.
     let mut crashed = DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens");
     crashed.add_this_opening().expect("the list is written");
+    let ana = crate::signed_in::author_called("Ana");
+    crashed.signed_in(ana).expect("the list is written");
     let mut replica = Replica::new(crashed.opening());
     let created = replica
         .create(AuthorId(3), 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
@@ -374,8 +379,9 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     replica
         .make(AuthorId(3), 0, insert(Some(created), "Hi"), &AllowAll)
         .expect("nothing holds it");
+    replica.use_session_of(ana).expect("a store in memory takes it");
     replica
-        .begin_session(AuthorId(3), 0, &Branch::Main, Key::of_document("body"), 0..2, 2)
+        .begin_session(ana, 0, &Branch::Main, Key::of_document("body"), 0..2, 2)
         .expect("the session begins");
     let store = LocksFail(replica.store().clone());
     let (windows, windows_requests) = mpsc::unbounded_channel();
@@ -388,7 +394,8 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
         .expect("the document host takes requests");
     let folder = path.clone();
     let open = move || {
-        DocumentHost::open(
+        crate::signed_in::open_host(
+            "Ana",
             DocumentFolder::open(&folder, folder.join("Letter.claudia"))?,
             &Settings::default(),
             HostNow { wall_seconds: 0 },

@@ -9,8 +9,9 @@ use axum::Router;
 use axum::extract::Path;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::routing::get;
-use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica};
 use claudia_core::storage::{SealedStep, Store};
+use claudia_crypto::PasswordCost;
 use claudia_document_file::JsonLinesStore;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -22,8 +23,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::Windows;
 use crate::documents::Documents;
-use crate::host::{NewDocumentNames, RequestToken, TextEdit, WindowCharId, WindowEvent};
+use crate::host::{RequestToken, TextEdit, WindowCharId, WindowEvent};
+use crate::new_document::new_document;
 use crate::program::{DataFolder, DocumentId};
+use crate::signed_in;
 
 #[path = "../../tests/failing_store/mod.rs"]
 mod failing_store;
@@ -57,11 +60,9 @@ impl Scratch {
         Self(path)
     }
 
-    /// The data folder, locked, its author named Ana.
+    /// The data folder, locked.
     fn data(&self) -> DataFolder {
-        let mut data = DataFolder::lock(&self.0).unwrap_or_else(|error| panic!("{error}"));
-        data.name_the_author("Ana".to_owned());
-        data
+        DataFolder::lock(&self.0).unwrap_or_else(|error| panic!("{error}"))
     }
 }
 
@@ -89,7 +90,7 @@ fn serve<S: Store + Send + 'static>(
 where
     S::Error: Send + Sync + 'static,
 {
-    let documents = Arc::new(documents);
+    let documents = Arc::new(documents.with_password_cost(PasswordCost::cheap()));
     let (stop, stopped) = watch::channel(false);
     let windows = windows(Windows::new(Arc::clone(&documents), stopped.clone()));
     let router = Router::new().route(
@@ -208,10 +209,20 @@ fn steps_of_a_peer(more: usize, size: usize) -> Vec<SealedStep> {
             text,
         }])
     };
-    let created = peer.create(AuthorId(7), 0, typing("\u{2029}".to_owned()), &AllowAll);
+    let created = peer.create(
+        signed_in::founding_author(LETTER),
+        0,
+        typing("\u{2029}".to_owned()),
+        &AllowAll,
+    );
     let mut steps = vec![created.unwrap_or_else(|error| panic!("{error:?}")).clone()];
     for _ in 0..more {
-        let step = peer.make(AuthorId(7), 0, typing("x".repeat(size)), &AllowAll);
+        let step = peer.make(
+            signed_in::founding_author(LETTER),
+            0,
+            typing("x".repeat(size)),
+            &AllowAll,
+        );
         steps.push(step.unwrap_or_else(|error| panic!("{error:?}")).clone());
     }
     steps.iter().map(SealedStep::seal).collect()
@@ -222,12 +233,13 @@ fn steps_of_a_peer(more: usize, size: usize) -> Vec<SealedStep> {
 async fn letter(scratch: &Scratch, small: bool) -> Served<JsonLinesStore> {
     let mut store =
         crate::claudia_file::open(&scratch.0, &LETTER.to_string()).unwrap_or_else(|error| panic!("{error}"));
+    signed_in::add_people(&mut store, LETTER);
     let stored = store.append(steps_of_a_peer(0, 0).remove(0));
     stored.unwrap_or_else(|error| panic!("{error}"));
     drop(store);
     let served = serve(Documents::new(scratch.data()), small, |windows| windows);
     // Attaching starts the document host.
-    drop(served.documents.attach_window(LETTER).await);
+    drop(signed_in::window(&served.documents, LETTER).await);
     served
 }
 
@@ -394,13 +406,13 @@ async fn a_window_that_reads_nothing_ends_its_task_after_the_stop() {
 async fn the_events_another_windows_edit_made_are_waiting_once_the_edit_is_answered() {
     let scratch = Scratch::new("window-event-now");
     let documents = Documents::with_stores(scratch.data(), |_| Ok(FailingStore::default()));
+    let documents = documents.with_password_cost(PasswordCost::cheap());
     let typing = documents
-        .create(NewDocumentNames::default())
+        .create(new_document("Ana", ""))
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     let id = typing.document();
-    let mut other = documents
-        .attach_window(id)
+    let mut other = signed_in::window(&documents, id)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     let text = typing.shown_text().await.unwrap_or_else(|| panic!("the text"));

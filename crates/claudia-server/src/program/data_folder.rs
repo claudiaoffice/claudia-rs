@@ -133,13 +133,13 @@ impl DataFolder {
     }
 
     /// Makes the folder and the claudia file of the new document `id`, called `name`, for the opening that creates it
-    /// (D3110), its author named `author_name` there if that is not empty (D3098).
+    /// (D3110).
     ///
     /// # Errors
     ///
     /// When the document's folder exists already, so that no document is ever created in another's; when it or the file
     /// cannot be made, or the system gives no random numbers. Then nothing of the document is left.
-    pub(crate) fn create_document(&self, id: DocumentId, name: &str, author_name: &str) -> Result<NewDocument, Error> {
+    pub(crate) fn create_document(&self, id: DocumentId, name: &str) -> Result<NewDocument, Error> {
         let folder = self.folder_of(id);
         let documents = self.path.join(DOCUMENTS);
         durable::make_folder(&documents)?;
@@ -149,13 +149,13 @@ impl DataFolder {
         durable::sync_folder(&documents)
             .map_err(io_error(&documents))
             .and_then(|()| self.make_file(id, name))
-            .and_then(|file| DocumentFolder::open_new(folder, file, id, author_name))
+            .and_then(|file| DocumentFolder::open_new(folder, file, id))
             .map(|folder| NewDocument { folder, undo })
             .inspect_err(|_| self.undo(undo))
     }
 
     /// Makes the claudia file of the document `id`, called `name`, which comes from another device (D3190), and opens its
-    /// folder for an opening of this device's own. A folder left from when the document was here before keeps its author.
+    /// folder for an opening of this device's own. A folder left from when the document was here before keeps the openings made here.
     ///
     /// # Errors
     ///
@@ -390,7 +390,7 @@ mod tests {
             opening: OpeningId::from_random(7),
             counter: 1,
         });
-        data.create_document(id, "Thesis", "").unwrap();
+        data.create_document(id, "Thesis").unwrap();
         let printed = format!("{data:?}");
         std::fs::remove_dir_all(&path).unwrap();
         assert!(

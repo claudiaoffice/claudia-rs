@@ -1,5 +1,5 @@
 //! The methods of the first P2P cut (Taiga #1042): `ping`, `replace_text`, `look`, `presence`, `paragraphs`,
-//! `snapshot`, `branches` (Taiga #1063) and `log` (D3119), each with protocol 4's parameters, checks, answer and errors.
+//! `snapshot`, `branches` (Taiga #1063), `roster` (Taiga #1215) and `log` (D3119), each with protocol 4's parameters, checks, answer and errors.
 //! A method's answer is its result or its refusal; [`Gone`] when the window went while it was served.
 
 use axum::extract::ws::WebSocket;
@@ -8,10 +8,10 @@ use claudia_protocol::composes::{AppState, ComposesState, Orientation, PageSetup
 use claudia_protocol::empty::Empty;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
 use claudia_protocol::handshake::App;
-use claudia_protocol::ids::Version;
+use claudia_protocol::ids::{User, Version};
 use claudia_protocol::later::TypedLater;
 use claudia_protocol::region::Region;
-use claudia_protocol::session_methods::{LogLimit, Regions, Snapshot, Where};
+use claudia_protocol::session_methods::{LogLimit, Regions, RosterEntry, Snapshot, Where};
 use claudia_protocol::text::TextParagraph;
 use claudia_protocol::text_methods::{Look, Paragraphs, ReplaceText, Written};
 use serde::Serialize;
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use super::dispatch::{Gone, awaiting, error};
 use super::history_to_protocol;
 use super::host_to_protocol::{self, BadCharId};
-use super::welcome::{MAX_TEXT, main_branch, version};
+use super::welcome::{MAX_TEXT, main_branch, role, version};
 use crate::host::{AttachedWindow, WindowCharId};
 
 /// A method's answer: its result, or why it was refused.
@@ -130,6 +130,19 @@ pub(super) async fn branches(socket: &mut WebSocket, window: &mut AttachedWindow
         return Ok(Err(error(ErrorCode::Restarted, "the document closed; connect again")));
     };
     Ok(result(&host_to_protocol::branches(&known, &window.author_name())))
+}
+
+/// `roster`: the users of the document, the owner first, as its people records have them (D3197).
+pub(super) async fn roster(socket: &mut WebSocket, window: &mut AttachedWindow) -> Result<Answer, Gone> {
+    let users = window.users();
+    let Some(users) = awaiting(socket, window, users).await? else {
+        return Ok(Err(error(ErrorCode::Restarted, "the document closed; connect again")));
+    };
+    let entries = users.into_iter().map(|(name, may)| RosterEntry {
+        user: User(name),
+        role: role(may),
+    });
+    Ok(result(&entries.collect::<Vec<_>>()))
 }
 
 /// `log` (D3119): the newest lines of the history, oldest first, 200 when it names no limit. A live session goes on: what

@@ -11,7 +11,7 @@ use claudia_document_file::{FileAt, FileState};
 
 use super::{Attached, MainFingerprint, RequestToken, WindowGone, WindowId};
 use crate::Error;
-use crate::program::{AuthorPlace, DocumentFolder, Settings};
+use crate::program::{DocumentFolder, Met, Settings};
 
 mod history_lines;
 mod peer_places;
@@ -25,11 +25,11 @@ pub use history_lines::HistoryLine;
 use history_lines::ListedSteps;
 use presence::Presences;
 pub use presence::{HeldBy, HeldWords, PeerPerson, PeerWindow, PlaceWindow, WindowPlace};
+use sessions::HostParts;
 pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
 };
-use sessions::{HostParts, Sessions};
 pub use shown_text::{ShownChunk, ShownParagraph, ShownText, ShownTextOperation};
 use windows_shown::WindowsShown;
 
@@ -81,8 +81,10 @@ pub struct DocumentHost<S> {
     next_window: u64,
     /// A write to the store failed in this opening, so it does not close cleanly (D3074, Taiga #1088).
     write_failed: bool,
-    /// The device's lock sessions in the document's text (Taiga #1044).
-    sessions: Sessions,
+    /// Who signed in, and what is theirs; `None` while the document is locked (D3188).
+    signed_in: Option<signing_in::SignedIn>,
+    /// How many words on each side of the caret a lock session holds, by the settings.
+    radius: usize,
     /// Where each window is, and what each is shown of the others (D3107).
     presences: Presences,
     /// The text each window holds (the design skeleton's Q4).
@@ -97,12 +99,10 @@ pub struct DocumentHost<S> {
     buffer_shares: buffer_shares::BufferShares,
     /// The acknowledgements known, this device's own among them once sent (D3162).
     acknowledgements: acknowledgements::Acknowledgements,
-    /// Where the device's author works, as the document's folder keeps it (Taiga #1063).
-    place: AuthorPlace,
+    /// What this device knows of the document meeting others, as its folder keeps it.
+    met: Met,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
-    /// The name of the device's author: the document's own (D3098), else the settings', which its presence gives the others (D3162).
-    author_name: String,
     /// How the store says how the document's file stands (D3225).
     file_state: fn(&S) -> FileState,
     /// What the store sees at a path where the document's file may be (D3230); `None` when it cannot be told.
@@ -114,48 +114,44 @@ where
     S::Error: Send + Sync + 'static,
 {
     /// Opens the replica of the document in `folder` from the store `open_store` opens, with the lock times and the
-    /// radius of `settings` (D3028, D3069), and recovers from crashes at `now` (D3095). This opening goes on the
-    /// document's list of openings not closed cleanly first, on the disk before the store is opened, so that a crash at
-    /// any later point leaves it to be recovered (D3074, D3090); it comes off again if the store or the replica cannot
-    /// be opened, as it made nothing. Returns the document host, and what recovering made, before any window or
-    /// connection is attached.
+    /// radius of `settings` (D3028, D3069), locked: it takes in, stores and passes on what comes, and makes nothing until
+    /// somebody [signs in](Self::sign_in) (D3188). This opening goes on the document's list of openings first, on the disk
+    /// before the store is opened (D3074, D3090); it comes off again if the store or the replica cannot be opened, as it made
+    /// nothing. What the device keeps beside the file is made to fit it (D3227).
     ///
     /// # Errors
     ///
-    /// When the list cannot be written, the store cannot be opened, or the replica cannot be opened from it. A store
-    /// that fails while recovering is no error here: the document host is returned with
-    /// [`store_failed`](Self::store_failed), and its opening stays on the list (D3093).
+    /// When the list cannot be written, the store cannot be opened, or the replica cannot be opened from it.
     pub fn open(
         mut folder: DocumentFolder,
         settings: &Settings,
-        now: HostNow,
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
-    ) -> Result<(Self, HostOutput), Error> {
+    ) -> Result<Self, Error> {
         folder.add_this_opening()?;
-        // Read before the store opens, so that a place this build cannot read keeps the document closed and is never
-        // written over (D3183), as for the folder's other files.
-        let opened = folder.place().and_then(|place| {
+        let opened = folder.met().and_then(|met| {
             let store = open_store(&folder)?;
             let replica =
                 Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))?;
-            Ok((place, creating::named_by_its_folder(&folder, replica)?))
+            Ok((met, creating::named_by_its_folder(&folder, replica)?))
         });
-        let (place, mut replica) = match opened {
+        let (met, mut replica) = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                take_off_the_list(&mut folder);
+                if folder.forget_this_opening().is_err() {
+                    tracing::warn!("{LIST_NOT_WRITTEN}");
+                }
                 return Err(error);
             }
         };
         replica.set_lock_times(settings.lock_times());
         let mut host = Self {
-            sessions: sessions(&folder, settings),
-            author_name: folder.author_name().unwrap_or(settings.author_name()).to_owned(),
             folder,
             replica,
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
+            signed_in: None,
+            radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
             presences: Presences::default(),
             shown: WindowsShown::default(),
             listed: ListedSteps::default(),
@@ -163,20 +159,14 @@ where
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
-            place: AuthorPlace::default(),
+            met,
             places: peer_places::PeerPlaces::default(),
             file_state: |_| FileState::AsItWas,
             file_at: |_, _| None,
         };
-        let place = host.fit_to_the_file(&place)?;
-        let mut output = host.recover(now);
-        let resumed = host.resume_place(place, now);
-        output.windows.extend(resumed.windows);
-        output.connections.extend(resumed.connections);
-        output.made.extend(resumed.made);
-        host.list_steps();
+        host.fit_to_the_file()?;
         host.keep_last_entries();
-        Ok((host, output))
+        Ok(host)
     }
 
     /// This document host, its store asked with `file_state` how the document's file stands (D3225), and with `file_at` what
@@ -219,20 +209,21 @@ where
         }
     }
 
-    /// Attaches a new window at `now`: it is sent every event from now on, and is told what is there now, so that it
+    /// Attaches a new window of who is signed in at `now`; `None` while the document is locked. It is sent every event from now on, and is told what is there now, so that it
     /// misses nothing and is sent nothing twice. The window's answer comes with the command's output, which goes first
     /// (D3005).
-    pub fn attach(&mut self, now: HostNow) -> (Attached, HostOutput) {
+    pub fn attach(&mut self, now: HostNow) -> Option<(Attached, HostOutput)> {
+        self.user()?;
         let window = WindowId(self.next_window);
         self.next_window += 1;
         self.windows.insert(window);
         let attached = Attached {
             window,
             version_vector: self.replica.history().version_vector().clone(),
-            welcome: self.welcome(window),
+            welcome: self.welcome(window)?,
         };
         let output = self.finish(HostOutput::default(), now, ShownTextChange::OnlyByWhatIsMade);
-        (attached, output)
+        Some((attached, output))
     }
 
     /// Detaches `window`: it is sent nothing more, and its live session ends (D3120). A window not attached is passed
@@ -242,7 +233,9 @@ where
         self.forget_presence(window);
         self.forget_shown(window);
         self.previews.forget(window);
-        let (sessions, mut parts) = self.parts();
+        let Some((sessions, mut parts)) = self.parts() else {
+            return HostOutput::default();
+        };
         let output = sessions.detach(&mut parts, window, now);
         self.finish(output, now, ShownTextChange::Any { cause: None })
     }
@@ -256,7 +249,9 @@ where
         edit: TextEdit,
         now: HostNow,
     ) -> (Result<EditDone, EditRefusal>, HostOutput) {
-        let (sessions, mut parts) = self.parts();
+        let Some((sessions, mut parts)) = self.parts() else {
+            return (Err(EditRefusal::DocumentClosing), HostOutput::default());
+        };
         let (mut done, output) = sessions.replace_text(&mut parts, window, edit, now);
         if let Err(EditRefusal::Locked {
             holder: Holder::Person { opening, name },
@@ -271,7 +266,9 @@ where
     /// The text `window` is shown, from now on what it holds: its live session ends first, so that no provisional id
     /// is in it (D3120); `None` for a window not attached. What ending the session made comes with it.
     pub fn shown_text_now(&mut self, window: WindowId, now: HostNow) -> (Option<ShownText>, HostOutput) {
-        let (sessions, mut parts) = self.parts();
+        let Some((sessions, mut parts)) = self.parts() else {
+            return (None, HostOutput::default());
+        };
         let output = sessions.end_for(&mut parts, window, now);
         let output = self.finish(output, now, ShownTextChange::Any { cause: None });
         (self.shown_to(window), output)
@@ -280,14 +277,18 @@ where
     /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).
     pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
         self.told_caret(window, at);
-        let (sessions, mut parts) = self.parts();
+        let Some((sessions, mut parts)) = self.parts() else {
+            return HostOutput::default();
+        };
         let output = sessions.look(&mut parts, window, at, now);
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
     /// Ctrl-Z in `window`, inside its live session.
     pub fn undo(&mut self, window: WindowId, now: HostNow) -> HostOutput {
-        let (sessions, mut parts) = self.parts();
+        let Some((sessions, mut parts)) = self.parts() else {
+            return HostOutput::default();
+        };
         let output = sessions.undo(&mut parts, window, now);
         self.finish(output, now, ShownTextChange::Any { cause: None })
     }
@@ -295,8 +296,10 @@ where
     /// The time is `now`: what is due by then is done, such as a session that is idle, or a connection asked anew for
     /// what the steps it brought, which wait, follow (Taiga #1201).
     pub fn tick(&mut self, now: HostNow) -> HostOutput {
-        let (sessions, mut parts) = self.parts();
-        let mut output = sessions.tick(&mut parts, now);
+        let mut output = HostOutput::default();
+        if let Some((sessions, mut parts)) = self.parts() {
+            output = sessions.tick(&mut parts, now);
+        }
         let acknowledged = self.own_acknowledgement_if_due(now);
         output.connections.extend(acknowledged);
         let asked_anew = self.ask_anew_for_waiting(now);
@@ -308,7 +311,8 @@ where
     /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201).
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
-        let sessions = self.sessions.deadline(&self.replica);
+        let signed_in = self.signed_in.as_ref();
+        let sessions = signed_in.and_then(|signed_in| signed_in.sessions.deadline(&self.replica));
         let acknowledgement = self.acknowledgements.deadline();
         let places = self.places_deadline();
         let asking = self
@@ -332,14 +336,18 @@ where
     /// each window the new lines of the history (D3119), and the previews that came or changed, after the text and the
     /// held words they may hold, as at a hand-over; and routes what this device made to the connections, after what
     /// the command passed on itself, and then its presence and preview when they changed or are due (D3162). Returns
-    /// the command's whole output.
+    /// the command's whole output. While the document is locked, only what is due to be forgotten is.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
-        let (sessions, mut parts) = self.parts();
+        let Some((sessions, mut parts)) = self.parts() else {
+            self.forget_due_places(now);
+            return output;
+        };
         sessions.settle(&mut parts, &mut output, now);
         self.keep_started();
         self.merge_if_waiting(now, &mut output);
         self.forget_due_places(now);
-        self.previews.own(self.sessions.live_text().as_ref());
+        let live = self.live_text();
+        self.previews.own(live.as_ref());
         self.previews.peers(self.peer_previews());
         self.previews.retire(&mut output.windows);
         let asked = match &change {
@@ -358,16 +366,6 @@ where
         output.connections.extend(made);
         self.share_places(&mut output, now);
         output
-    }
-
-    /// The sessions, and the parts of the document host they act on.
-    fn parts(&mut self) -> (&mut Sessions, HostParts<'_, S>) {
-        let parts = HostParts {
-            replica: &mut self.replica,
-            windows: &self.windows,
-            write_failed: &mut self.write_failed,
-        };
-        (&mut self.sessions, parts)
     }
 
     /// What the replica has now.
@@ -397,11 +395,15 @@ where
         self.shown = WindowsShown::default();
         self.previews = previews::Previews::default();
         self.forget_windows();
-        let (sessions, mut parts) = self.parts();
-        let output = sessions.close(&mut parts, now);
+        let ended = self
+            .parts()
+            .map(|(sessions, mut parts)| sessions.close(&mut parts, now));
+        let output = ended.unwrap_or_default();
         let output = self.finish(output, now, ShownTextChange::OnlyByWhatIsMade);
-        if closes_cleanly(&self.replica, self.write_failed) {
-            take_off_the_list(&mut self.folder);
+        let opening = self.folder.opening();
+        if closes_cleanly(&self.replica, self.write_failed) && self.folder.close_openings(&[opening]).is_err() {
+            // It counts as crashed, and recovery releases nothing for it.
+            tracing::warn!("{LIST_NOT_WRITTEN}");
         }
         // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks.
         self.keep_last_entries();
@@ -412,12 +414,6 @@ where
             output,
         }
     }
-}
-
-/// The lock sessions of the author of `folder` in the document's text, of the radius `settings` give.
-fn sessions(folder: &DocumentFolder, settings: &Settings) -> Sessions {
-    let radius = usize::try_from(settings.radius()).unwrap_or(usize::MAX);
-    Sessions::new(folder.author(), creating::text(), radius)
 }
 
 /// Whether the opening of `replica` closes cleanly (D3074, Taiga #1088): no write to its store failed, and every claim
@@ -441,14 +437,8 @@ fn closes_cleanly<S: Store>(replica: &Replica<S>, write_failed: bool) -> bool {
         .all(|claim| released.contains(&claim.id))
 }
 
-/// Takes this opening off the list of `folder`. When the list cannot be written, the opening stays on it, and crash
-/// recovery releases nothing for it: it is said, and passed over.
-fn take_off_the_list(folder: &mut DocumentFolder) {
-    let opening = folder.opening();
-    if folder.remove_openings(&[opening]).is_err() {
-        tracing::warn!("the list of openings not closed cleanly could not be written");
-    }
-}
+/// What is said when the list of the openings made here cannot be written.
+const LIST_NOT_WRITTEN: &str = "the list of a document's openings could not be written";
 
 mod acknowledgements;
 mod apart;
@@ -460,15 +450,16 @@ mod lock_sync;
 mod overview;
 mod people;
 mod recovery;
+mod signing_in;
 #[cfg(test)]
 mod tests;
 mod welcome;
 
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
 pub use connections::AttachedConnections;
-pub use creating::NewDocumentNames;
 pub(super) use creating::name_given_in;
 pub use overview::DocumentOverview;
 pub(crate) use overview::read_overview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};
+pub use signing_in::SlotHolder;
 pub use welcome::{PresentAuthor, TextLock, Welcome};

@@ -14,22 +14,6 @@ const TEXT: &str = "body";
 /// The register of the document that holds its name (D3097).
 const NAME: &str = "name";
 
-/// The names a person gives as they create a document, each empty when they give none.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct NewDocumentNames {
-    /// What the document is called, kept in the document, so that it travels with it (D3097).
-    pub document: String,
-    /// The author's name, kept beside the document on this device (D3098).
-    pub author: String,
-}
-
-impl std::fmt::Debug for NewDocumentNames {
-    /// Leaves the names out, so that they reach no log (coding standards §6).
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NewDocumentNames").finish_non_exhaustive()
-    }
-}
-
 /// The key of the text the device's windows read and type in (D3111).
 pub(crate) fn text() -> Key {
     Key::of_document(TEXT)
@@ -59,7 +43,7 @@ where
     S::Error: Send + Sync + 'static,
 {
     /// Creates the document in this document host's empty replica: makes its creating step, of the first paragraph
-    /// break of its text (D3045) and its name `name`, if that is not empty (D3097), by the device's author at `time`, in
+    /// break of its text (D3045) and its name `name`, if that is not empty (D3097), by who is signed in at `time`, in
     /// whole seconds since 1970 (D3055). Its dot is
     /// the document's id, as the opening that creates it makes no other dot first (D3110).
     ///
@@ -79,8 +63,10 @@ where
                 replaces: Vec::new(),
             });
         }
+        // Only who signed in makes something.
+        let user = self.user().ok_or(Error::WrongNameOrPassword)?;
         self.replica
-            .create(self.folder.author(), time, Primitives(primitives), &AllowAll)
+            .create(user, time, Primitives(primitives), &AllowAll)
             .map_err(|error| Error::Document(Box::new(error)))?;
         self.list_steps();
         Ok(())

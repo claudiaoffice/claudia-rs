@@ -12,16 +12,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_core::replication::Dot;
-use claudia_core::storage::SealedStep;
+use claudia_core::storage::{KeptPeople, SealedStep};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use claudia_core::storage::Store;
 
 use super::{
-    Attached, AttachedConnections, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, DocumentHost,
-    HostEnd, HostOutput, HostRequests, HostTask, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox,
-    PresenceRequest, StepRefusal, WallClock, WindowChannels, WindowRequest, close, open_core, serve_until_stopped,
+    AttachedConnections, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, HostEnd, HostRequests,
+    HostTask, OpenedHost, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, PresenceRequest,
+    StepRefusal, WallClock, WindowRequest, close, open_core, serve_until_stopped,
 };
 use crate::Error;
 
@@ -34,19 +34,21 @@ pub const FIRST_REPLICA_WITHIN: Duration = Duration::from_secs(10);
 pub(super) struct WaitingWindows {
     /// How long each waits.
     within: Duration,
-    /// Each window's attach, in the order they came, with when it is refused.
+    /// Each window's request, in the order they came, with when it is refused.
     windows: Vec<WaitingWindow>,
     /// Whether the other end of a connection said caught up: from then on, once no frame of steps waits, the windows
     /// are welcomed (D3191).
     caught_up: bool,
 }
 
-/// A window that waits for a first replica's welcome.
+/// Where the people records and key slots of a document go, for who wants to sign in.
+type PeopleAnswer = oneshot::Sender<Result<KeptPeople, Error>>;
+
+/// Somebody who wants to sign in to a first replica: it is known who may once the document came.
 #[derive(Debug)]
 struct WaitingWindow {
     refused_at: Instant,
-    channels: WindowChannels,
-    answer: oneshot::Sender<Result<Attached, Error>>,
+    answer: PeopleAnswer,
 }
 
 impl WaitingWindows {
@@ -68,11 +70,10 @@ impl WaitingWindows {
         self.caught_up
     }
 
-    /// Lets the window of `channels` wait, answered on `answer`.
-    pub(super) fn wait(&mut self, channels: WindowChannels, answer: oneshot::Sender<Result<Attached, Error>>) {
+    /// Lets a window wait, answered on `answer`.
+    pub(super) fn wait(&mut self, answer: PeopleAnswer) {
         self.windows.push(WaitingWindow {
             refused_at: Instant::now() + self.within,
-            channels,
             answer,
         });
     }
@@ -98,12 +99,11 @@ impl WaitingWindows {
         }
     }
 
-    /// Each window's attach, in the order they came, to be served now.
-    pub(super) fn into_attaches(self) -> impl Iterator<Item = WindowRequest> {
-        self.windows.into_iter().map(|window| WindowRequest::Attach {
-            channels: window.channels,
-            answer: window.answer,
-        })
+    /// Each window's request, in the order they came, to be served now.
+    pub(super) fn into_requests(self) -> impl Iterator<Item = WindowRequest> {
+        self.windows
+            .into_iter()
+            .map(|window| WindowRequest::People { answer: window.answer })
     }
 }
 
@@ -168,7 +168,7 @@ enum Waited {
 pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
     document: Dot,
     within: Duration,
-    take_in: impl FnOnce(&str) -> Result<(DocumentHost<S>, HostOutput), Error> + Send + 'static,
+    take_in: impl FnOnce(&str) -> Result<OpenedHost<S>, Error> + Send + 'static,
     mut requests: HostRequests,
     clock: WallClock,
 ) -> HostEnd
@@ -232,15 +232,17 @@ async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut H
 impl Awaiting {
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
-            WindowRequest::Attach { channels, answer } => self.windows.wait(channels, answer),
-            // No window is attached, and there is no document yet to tell of: dropping the answer says so.
-            WindowRequest::Detach(_)
+            WindowRequest::People { answer } => self.windows.wait(answer),
+            // Nobody is signed in, no window is attached, and there is no document yet to tell of: dropping the answer says so.
+            WindowRequest::Attach { .. }
+            | WindowRequest::Detach(_)
             | WindowRequest::ReplaceText { .. }
             | WindowRequest::Look { .. }
             | WindowRequest::ShownTextNow { .. }
             | WindowRequest::VersionVectorNow { .. }
             | WindowRequest::Select { .. }
             | WindowRequest::Branches { .. }
+            | WindowRequest::Users { .. }
             | WindowRequest::HistoryLines { .. }
             | WindowRequest::Overview { .. }
             | WindowRequest::CheckFile { .. }
@@ -454,8 +456,8 @@ where
             return;
         }
         if let Some(waiting) = self.waiting.take() {
-            for attach in waiting.into_attaches() {
-                self.serve_window(attach);
+            for request in waiting.into_requests() {
+                self.serve_window(request);
             }
         }
     }

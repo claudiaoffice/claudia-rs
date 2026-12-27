@@ -66,8 +66,22 @@ fn write_text(path: &Path, body: &str) -> Result<(), Error> {
     durable::write(path, format!("format = {FORMAT}\n{body}").as_bytes())
 }
 
+/// An id as 16 hexadecimal digits, from its 8 bytes, the most significant first.
+pub(super) fn hex_of(bytes: [u8; 8]) -> String {
+    format!("{:016x}", u64::from_be_bytes(bytes))
+}
+
+/// The number written as 16 hexadecimal digits in the file at `path`.
+pub(super) fn hex(path: &Path, digits: &str) -> Result<u64, Error> {
+    let not_an_id = || corrupt(path, format!("not an id of 16 hexadecimal digits: {digits:?}"));
+    if digits.len() != 16 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        return Err(not_an_id());
+    }
+    u64::from_str_radix(digits, 16).map_err(|_| not_an_id())
+}
+
 /// The file at `path` is not what the program reads or writes, for `reason`.
-fn corrupt(path: &Path, reason: String) -> Error {
+pub(super) fn corrupt(path: &Path, reason: String) -> Error {
     Error::Corrupt {
         path: path.to_path_buf(),
         reason,

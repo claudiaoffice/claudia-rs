@@ -219,7 +219,7 @@ where
     /// here: a place that names a character not here yet is shown once its step comes (D3162).
     pub(super) fn peer_window_places(&self) -> Vec<super::WindowPlace> {
         let here = self.replica.history().version_vector();
-        let branch = self.sessions.branch();
+        let branch = self.branch();
         self.places
             .presences
             .iter()
@@ -252,7 +252,7 @@ where
     /// The previews of other devices the device's windows are to show: only on main, where claims are made (D3061),
     /// and only once every character a preview names is here, as it often comes before its claim's steps (D3162).
     pub(super) fn peer_previews(&self) -> Vec<TypingPreview> {
-        if *self.sessions.branch() != Branch::Main {
+        if *self.branch() != Branch::Main {
             return Vec::new();
         }
         self.places
@@ -277,7 +277,7 @@ where
     /// (D3065) and was first seen here less than that long ago (D3164): [`Self::forget_due_places`] forgets its
     /// preview then. A claim whose preview is not here is not shown, as its words cannot be placed without it.
     pub(super) fn peer_held_words(&self) -> Vec<super::HeldWords> {
-        if *self.sessions.branch() != Branch::Main {
+        if *self.branch() != Branch::Main {
             return Vec::new();
         }
         let longest = self.replica.lock_times().longest;
@@ -446,7 +446,7 @@ where
     /// The windows of other devices that "Who is here" lists: those of each presence on the device's branch, as
     /// carets are shown (D3061, D3178), with their author's name and colour.
     pub(super) fn peer_people(&self) -> Vec<super::PeerPerson> {
-        let branch = self.sessions.branch();
+        let branch = self.branch();
         let mut people: Vec<super::PeerPerson> = self
             .places
             .presences
@@ -618,7 +618,7 @@ where
     /// This device's live session's preview, numbered anew, when it changed since it was last sent; `None` for a
     /// session that claimed nothing, as on an offline branch (D3061).
     fn own_preview_to_send(&mut self, now: u64) -> Option<PeerPlace> {
-        let (Some(claim), Some(live)) = (self.sessions.live_claim(), self.sessions.live_text()) else {
+        let (Some(claim), Some(live)) = (self.live_claim(), self.live_text()) else {
             // Its session ended: a connection that subscribes later is not given its preview.
             self.places.own_preview = None;
             return None;
@@ -650,21 +650,21 @@ where
         Some(PeerPlace::Preview { claim, number, body })
     }
 
-    /// This device's presence: its author, where each window is, and the branch they are on; `None` on a branch not
-    /// started yet.
+    /// This device's presence: who is signed in, where each window is, and the branch they are on; `None` while the document
+    /// is locked, and on a branch not started yet.
     fn own_presence_body(&self) -> Option<PresenceBody> {
-        let branch = match self.sessions.branch() {
+        let branch = match self.branch() {
             Branch::Main => PresenceBranch::Main,
             Branch::Id(dot) => PresenceBranch::Started(*dot),
             Branch::From(_) => return None,
         };
-        let author = self.folder.author();
+        let author = self.user()?;
         Some(PresenceBody {
             author,
-            name: self.author_name.clone(),
+            name: self.user_name().to_owned(),
             colour: author_colour(author).to_owned(),
             branch,
-            windows: self.own_peer_places(self.sessions.live_claim()),
+            windows: self.own_peer_places(self.live_claim()),
         })
     }
 

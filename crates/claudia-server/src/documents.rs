@@ -7,24 +7,26 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{KeptPeople, SealedStep, Store};
 use claudia_document_file::{FileAt, FileState, JsonLinesStore};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
-    ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries,
-    MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, PresenceRequest,
-    StepRefusal, WallClock, WindowRequest,
+    ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostOutput, HostRequests,
+    LockEntries, MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox,
+    PresenceRequest, SlotHolder, StepRefusal, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
+use crate::sign_in::SignIns;
 
 mod creating;
 mod first_replica;
 mod following_files;
 mod several_files;
 
+pub use creating::DocumentToCreate;
 use creating::{HostOpening, HostStart};
 use first_replica::NotHere;
 use several_files::FilesRead;
@@ -75,6 +77,8 @@ pub struct Documents<S = JsonLinesStore> {
     /// How long a window of a first replica waits for its welcome (Taiga #1062); `None` when a window's hello for a
     /// document not here is refused at once, as when no other device is dialled.
     first_replicas: Option<Duration>,
+    /// Who is signed in to which document, until the program stops (D3188).
+    pub(crate) sign_ins: SignIns,
 }
 
 /// What this program keeps of one document while it runs.
@@ -129,7 +133,7 @@ impl HostState {
 }
 
 /// What `work` gives, on a thread for blocking work: a long file is read, or a slow folder changed.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     match tokio::task::spawn_blocking(work).await {
         Ok(done) => done,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
@@ -178,6 +182,7 @@ where
             looking: tokio::sync::Mutex::new(()),
             files_read: Arc::default(),
             first_replicas: None,
+            sign_ins: SignIns::default(),
             clock: WallClock::SYSTEM,
         }
     }
@@ -230,25 +235,46 @@ where
         }
     }
 
-    /// Attaches a window to the document `id`, starting its document host if it has none, as after a panic: the
-    /// window is told what is there and is sent what comes next.
+    /// Attaches a window of `user` to the document `id`, starting its document host if it has none, as after a panic: the
+    /// window is told what is there and is sent what comes next. A document host that ended before it answered is started
+    /// again only if `may_start_again`.
     ///
     /// # Errors
     ///
-    /// When the document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
-    /// the program restarts or the file changes; [`Error::FileChanging`] when its file has just changed, or is still being
-    /// written; [`Error::SeveralFiles`] when it has several files and the person has chosen none (D3229); [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is
-    /// made; when these documents start first replicas, only once no connection caught up within the time they wait
-    /// (D3190); [`Error::StoreFailed`] when a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`]
-    /// when the document host ended before it answered, and a new one did too, as when it panics as it opens;
-    /// [`Error::Stopping`] once the program stops.
-    pub async fn attach_window(&self, id: DocumentId) -> Result<AttachedWindow, Error> {
-        self.attach(id, true).await
+    /// As [`open_as`](Self::open_as).
+    pub(crate) async fn attach(
+        &self,
+        id: DocumentId,
+        user: SlotHolder,
+        may_start_again: bool,
+    ) -> Result<AttachedWindow, Error> {
+        let asked = self.ask(id, may_start_again, |answer| {
+            let (channels, ends) = host::window_channels();
+            (WindowRequest::Attach { user, channels, answer }, ends)
+        });
+        let (attached, ends, windows) = asked.await?;
+        Ok(host::attached_window(attached, id, ends, windows))
     }
 
-    /// Attaches a window to the document `id` as [`attach_window`](Self::attach_window) does; a document host that
-    /// ended before it answered is started again only if `may_start_again`.
-    async fn attach(&self, id: DocumentId, may_start_again: bool) -> Result<AttachedWindow, Error> {
+    /// The people records and key slots of the document `id`, for who wants to sign in; its document host is started if it has
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// As [`open_as`](Self::open_as).
+    pub(crate) async fn kept_people(&self, id: DocumentId) -> Result<KeptPeople, Error> {
+        let asked = self.ask(id, true, |answer| (WindowRequest::People { answer }, ()));
+        Ok(asked.await?.0)
+    }
+
+    /// Asks the document host of `id` what `request` makes, and returns its answer, what `request` kept beside it, and the
+    /// windows' channel. A document host that ended before it answered is started again only if `may_start_again`.
+    async fn ask<T, K>(
+        &self,
+        id: DocumentId,
+        may_start_again: bool,
+        request: impl Fn(oneshot::Sender<Result<T, Error>>) -> (WindowRequest, K),
+    ) -> Result<(T, K, mpsc::UnboundedSender<WindowRequest>), Error> {
         let mut started_again = !may_start_again;
         loop {
             let not_here = if self.first_replicas.is_some() {
@@ -260,12 +286,12 @@ where
                 self.look_before_fetching(id).await?;
             }
             let (windows, ended) = self.windows_channel(id, not_here)?;
-            let (channels, ends) = host::window_channels();
             let (answer, answered) = oneshot::channel();
-            if windows.send(WindowRequest::Attach { channels, answer }).is_ok()
-                && let Ok(attached) = answered.await
+            let (request, kept) = request(answer);
+            if windows.send(request).is_ok()
+                && let Ok(answer) = answered.await
             {
-                return Ok(host::attached_window(attached?, id, ends, windows));
+                return Ok((answer?, kept, windows));
             }
             // The document host ended before it answered: once it has, say why the document is refused, or start a
             // new one, once only, so that a document host that panics as it opens is not started again and again.
@@ -302,7 +328,7 @@ where
     ///
     /// # Errors
     ///
-    /// As [`attach_window`](Self::attach_window), but for [`Error::DocumentHostEnded`], said when the document host
+    /// As [`open_as`](Self::open_as), but for [`Error::DocumentHostEnded`], said when the document host
     /// ended as it was asked for.
     pub fn connect(&self, id: DocumentId) -> Result<ConnectionSender, Error> {
         self.windows_channel(id, NotHere::Refuse)?;
@@ -490,7 +516,9 @@ where
             self.data.working().vouch(id, &file);
         }
         let opening = match (self.data.has_document(id), not_here) {
-            (true, _) => HostStart::Opening(HostOpening::Existing),
+            (true, _) => HostStart::Opening(HostOpening::Existing {
+                signed_in: self.sign_ins.of(id),
+            }),
             (false, NotHere::FirstReplica) => HostStart::FirstReplica,
             (false, NotHere::Refuse) => return Err(Error::NoSuchDocument),
         };
@@ -537,8 +565,8 @@ where
             HostStart::FirstReplica => {
                 let within = self.first_replicas.unwrap_or(FIRST_REPLICA_WITHIN);
                 let take_in = move |name: &str| {
-                    creating::take_in(&data, id, name, open_store, clock.now())
-                        .map(|(host, made)| (host.following_its_file(file_state, file_at), made))
+                    creating::take_in(&data, id, name, open_store)
+                        .map(|host| (host.following_its_file(file_state, file_at), HostOutput::default()))
                 };
                 let document = id.creating_step();
                 tokio::spawn(host::serve_first_replica(document, within, take_in, requests, clock))

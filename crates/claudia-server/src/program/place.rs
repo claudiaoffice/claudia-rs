@@ -1,6 +1,6 @@
 //! Where this device's author works in a document (D3057; the design skeleton's Q5, agreed by the owner on 2026-12-18,
-//! Taiga #1063): their branch, whether the device is apart, and whether the document ever met another device here.
-//! It is this device's, so it lives in the document's folder as `place.toml`, never in the document's file.
+//! Taiga #1063): their branch, and whether the device is apart. Each user who signs in here
+//! has one, in the document's folder as `place-<user>.toml`, never in the document's file (D3206).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -9,7 +9,7 @@ use std::str::FromStr;
 use claudia_core::replication::{AuthorId, Dot};
 use serde::{Deserialize, Serialize};
 
-use super::{DocumentId, DotText};
+use super::{DocumentId, DotText, versioned};
 use crate::Error;
 
 /// Where this device's author works in a document.
@@ -19,13 +19,6 @@ pub struct AuthorPlace {
     pub branch: PlaceBranch,
     /// Set while the device is apart (the design skeleton's Q1).
     pub apart: Option<ApartBranch>,
-    /// Whether a connection of this document ever caught up here, or it came as a first replica (Q1): a document that
-    /// met no other device cannot be on one, so it never counts itself apart.
-    pub has_met: bool,
-    /// Whether the document's file came from elsewhere, or went back in time, and the document has met no other device
-    /// since: it may hold claims of people who type in them no more, or elsewhere, which are let go at the first meeting
-    /// (D3228).
-    pub came_as_a_file: bool,
     /// The branches other devices wrote while apart, told at a meeting where both wrote (#1099, the design skeleton's
     /// Q7), in the order told: kept so that the note survives a reload and a restart (the owner, 2026-12-20).
     pub others: Vec<OtherBranch>,
@@ -70,6 +63,9 @@ pub enum ApartBranch {
     FromMain {
         /// Main's heads and the author's own steps pending on main as the device went apart.
         from: BTreeSet<Dot>,
+        /// The last step this device had as it went apart, whoever made it: what came after it from another device was
+        /// written meanwhile (D3207).
+        after: Dot,
         /// The offline branch's first step, once made.
         started: Option<Dot>,
     },
@@ -77,8 +73,8 @@ pub enum ApartBranch {
     OnKept,
 }
 
-/// The file of the author's place, in a document's folder.
-pub(super) const PLACE: &str = "place.toml";
+/// What the name of the file of a user's place begins with, in a document's folder; then comes the user's id.
+pub(super) const PLACE: &str = "place-";
 
 /// The place file: dots written as D3110 writes them.
 #[derive(Serialize, Deserialize)]
@@ -89,9 +85,6 @@ struct PlaceFile {
     /// The offline branch waiting to be merged into main.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     merging: Option<String>,
-    has_met: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    came_as_a_file: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     apart: Option<ApartFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -116,6 +109,7 @@ struct OtherFile {
 enum ApartFile {
     Main {
         from: Vec<String>,
+        after: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         started: Option<String>,
     },
@@ -128,27 +122,28 @@ const MAIN: &str = "main";
 impl AuthorPlace {
     /// The place as the file at `path` keeps it; the default when there is none.
     pub(super) fn read(path: &Path) -> Result<Self, Error> {
-        let Some(file) = super::versioned::read::<PlaceFile>(path)? else {
+        let Some(file) = versioned::read::<PlaceFile>(path)? else {
             return Ok(Self::default());
         };
         let dot = |text: &str| -> Result<Dot, Error> {
             DocumentId::from_str(text)
                 .map(DocumentId::creating_step)
-                .map_err(|_| corrupt(path, format!("not a dot: {text:?}")))
+                .map_err(|_| versioned::corrupt(path, format!("not a dot: {text:?}")))
         };
         let branch = match (file.branch.as_str(), file.merging) {
             (MAIN, None) => PlaceBranch::Main,
             (MAIN, Some(offline)) => PlaceBranch::Merging {
                 offline: dot(&offline)?,
             },
-            (_, Some(_)) => return Err(corrupt(path, "a kept branch merging".to_owned())),
+            (_, Some(_)) => return Err(versioned::corrupt(path, "a kept branch merging".to_owned())),
             (branch, None) => PlaceBranch::Kept { branch: dot(branch)? },
         };
         let apart = match file.apart {
             None => None,
             Some(ApartFile::Kept) => Some(ApartBranch::OnKept),
-            Some(ApartFile::Main { from, started }) => Some(ApartBranch::FromMain {
+            Some(ApartFile::Main { from, after, started }) => Some(ApartBranch::FromMain {
                 from: from.iter().map(|text| dot(text)).collect::<Result<_, _>>()?,
+                after: dot(&after)?,
                 started: started.as_deref().map(dot).transpose()?,
             }),
         };
@@ -158,18 +153,16 @@ impl AuthorPlace {
             .map(|other| {
                 Ok(OtherBranch {
                     branch: dot(&other.branch)?,
-                    author: other.author.as_deref().map(|digits| author(path, digits)).transpose()?,
+                    author: other
+                        .author
+                        .as_deref()
+                        .map(|digits| versioned::hex(path, digits).map(AuthorId))
+                        .transpose()?,
                     author_name: other.name.clone(),
                 })
             })
             .collect::<Result<_, Error>>()?;
-        Ok(Self {
-            branch,
-            apart,
-            has_met: file.has_met,
-            came_as_a_file: file.came_as_a_file,
-            others,
-        })
+        Ok(Self { branch, apart, others })
     }
 
     /// Writes the place to `path`, atomically.
@@ -181,8 +174,9 @@ impl AuthorPlace {
             PlaceBranch::Kept { branch } => (text(branch), None),
         };
         let apart = self.apart.as_ref().map(|apart| match apart {
-            ApartBranch::FromMain { from, started } => ApartFile::Main {
+            ApartBranch::FromMain { from, after, started } => ApartFile::Main {
                 from: from.iter().map(text).collect(),
+                after: text(after),
                 started: started.as_ref().map(text),
             },
             ApartBranch::OnKept => ApartFile::Kept,
@@ -190,36 +184,17 @@ impl AuthorPlace {
         let file = PlaceFile {
             branch,
             merging,
-            has_met: self.has_met,
-            came_as_a_file: self.came_as_a_file,
             apart,
             others: self
                 .others
                 .iter()
                 .map(|other| OtherFile {
                     branch: text(&other.branch),
-                    author: other.author.map(|author| format!("{:016x}", author.0)),
+                    author: other.author.map(|author| versioned::hex_of(author.0.to_be_bytes())),
                     name: other.author_name.clone(),
                 })
                 .collect(),
         };
-        super::versioned::write(path, &file)
-    }
-}
-
-/// The author the 16 hexadecimal `digits` write.
-fn author(path: &Path, digits: &str) -> Result<AuthorId, Error> {
-    if digits.len() != 16 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
-        return Err(corrupt(path, format!("an author: {digits}")));
-    }
-    u64::from_str_radix(digits, 16)
-        .map(AuthorId)
-        .map_err(|_| corrupt(path, format!("an author: {digits}")))
-}
-
-fn corrupt(path: &Path, reason: String) -> Error {
-    Error::Corrupt {
-        path: path.to_path_buf(),
-        reason,
+        versioned::write(path, &file)
     }
 }
