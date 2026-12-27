@@ -55,7 +55,7 @@ impl Drop for Scratch {
     }
 }
 
-/// The other end, scripted: it dialled, and said its hello.
+/// The other end, scripted.
 struct Other {
     incoming: Incoming<ReadHalf<DuplexStream>>,
     writer: WriteHalf<DuplexStream>,
@@ -65,31 +65,40 @@ struct Other {
 
 impl Other {
     async fn dials(this: &Arc<ThisEnd<JsonLinesStore>>) -> Self {
+        let in_hello = Admissions::new(ListenerCaps::default()).admit().unwrap().in_hello;
+        let mut other = Self::meets(this, Side::Listener { in_hello }, ConnectionEnd::Dialler).await;
+        other.says_hello().await;
+        other
+    }
+
+    /// The other end, `end`, of a connection whose end `side` is under test, the preambles exchanged.
+    async fn meets(this: &Arc<ThisEnd<JsonLinesStore>>, side: Side, end: ConnectionEnd) -> Self {
         let (ours, theirs) = duplex(1 << 20);
         let (reader, writer) = split(ours);
         let this = Arc::clone(this);
         let ended = tokio::spawn(async move {
-            let in_hello = Admissions::new(ListenerCaps::default()).admit().unwrap().in_hello;
             let address = SocketAddr::from(([10, 0, 0, 9], 50_000));
-            run_connection(reader, writer, address, &this, Side::Listener { in_hello }).await
+            run_connection(reader, writer, address, &this, side).await
         });
         let (reader, mut writer) = split(theirs);
         let mut incoming = Incoming::new(reader);
         writer.write_all(&preamble(&[7; 32])).await.unwrap();
         let random = incoming.preamble().await.unwrap();
-        let mut other = Self {
+        Self {
             incoming,
             writer,
-            naming: DocumentNaming::new(ConnectionEnd::Dialler, &[7; 32], &random),
+            naming: DocumentNaming::new(end, &[7; 32], &random),
             ended,
-        };
+        }
+    }
+
+    async fn says_hello(&mut self) {
         let hello = DeviceHello {
             device: OTHER,
             name: "Ana's laptop".into(),
             port: 9000,
         };
-        other.says(&Message::DeviceHello(hello)).await;
-        other
+        self.says(&Message::DeviceHello(hello)).await;
     }
 
     async fn says(&mut self, message: &Message) {
@@ -216,4 +225,51 @@ async fn a_place_is_told_again_when_the_documents_here_change() {
     assert_eq!(tags.len(), 2);
     assert!(tags.contains(&other.naming.theirs(created)));
     this.documents.stop().await;
+}
+
+/// Must not break: E18.14. The key risk of the limits: a stranger that never stops sending never has to go, and strangers
+/// take every connection there is.
+#[tokio::test(start_paused = true)]
+async fn must_not_break_a_stranger_that_never_stops_sending_is_let_go_all_the_same() {
+    let scratch = Scratch::new("flood");
+    let this = scratch.device(DeviceId([1; 32]));
+    let Other { mut writer, ended, .. } = Other::dials(&this).await;
+    let pings = encode(&Message::Ping).repeat(4096);
+    // The stream's buffer is full whenever the connection reads.
+    let flood = tokio::spawn(async move { while writer.write_all(&pings).await.is_ok() {} });
+    for _ in 0..60 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+    }
+    assert!(ended.is_finished(), "it is still there after a minute");
+    flood.abort();
+}
+
+/// A device that still knows this one says at once which documents it has, however many: this one dialled it, and is about to
+/// send it something.
+#[tokio::test]
+async fn a_stranger_this_device_dialled_may_send_the_tags_of_many_documents() {
+    let scratch = Scratch::new("many-tags");
+    let this = scratch.device(DeviceId([1; 32]));
+    let file = crate::places::OfferedFile {
+        name: "Thesis".into(),
+        app: OfferedApp::Composes,
+        size: 1,
+    };
+    let to = crate::places::SendTo::Address(crate::places::DeviceAddress::typed("10.0.0.9").unwrap());
+    let offer = this.places.send(LETTER, &file, &to).unwrap().unwrap();
+    let side = Side::PlaceDialler {
+        reached: Reached::ForOffer(offer),
+    };
+    let mut other = Other::meets(&this, side, ConnectionEnd::Listener).await;
+    assert!(matches!(other.hears().await, Message::DeviceHello(_)));
+    other.says_hello().await;
+    assert!(matches!(other.hears().await, Message::Offer(_)));
+    let tags = vec![crate::connection::wire::DocumentTag([1; 32]); 1000];
+    other.says(&Message::Tags(tags)).await;
+    let accepted = OfferAnswer { offer, accepted: true };
+    other.says(&Message::OfferAnswer(accepted)).await;
+    assert!(matches!(other.hears().await, Message::OfferedDocument(_)));
 }

@@ -51,6 +51,7 @@ const problem = computed(() => {
   if (refusal.value === 'no_address') return { title: t('That is no address of a device.'), more: t('An address looks like 192.168.1.23.') }
   if (refusal.value) return { title: t('The document could not be sent.'), more: t('Close this window and try again.') }
   if (state.value === 'own_device') return { title: t('That is the address of this device.'), more: t('Ask the other person for the address on their front page.') }
+  if (state.value === 'busy') return { title: t('{device} can’t be asked right now.', { device: shown.value?.to || where }), more: t('Too many questions wait for an answer there. Try again later.') }
   if (state.value !== 'not_reached') return null
   return {
     title: where ? t('No claudia can be reached at {address}.', { address: where }) : t('{device} can’t be reached.', { device: shown.value?.to ?? '' }),

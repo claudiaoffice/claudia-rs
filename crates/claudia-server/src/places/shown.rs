@@ -90,7 +90,7 @@ pub struct SentShown {
     pub to_address: Option<String>,
     /// What is offered.
     pub file: FileShown,
-    /// `connecting`, `waiting`, `accepted`, `declined`, `not_reached` or `own_device`.
+    /// `connecting`, `waiting`, `accepted`, `declined`, `not_reached`, `busy` or `own_device`.
     pub state: &'static str,
 }
 
@@ -184,6 +184,7 @@ impl SentShown {
                 SentState::Accepted => "accepted",
                 SentState::Declined => "declined",
                 SentState::NotReached => "not_reached",
+                SentState::Busy => "busy",
                 SentState::OwnDevice => "own_device",
             },
         }

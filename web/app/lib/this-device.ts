@@ -36,7 +36,7 @@ export interface SentOffer {
   to: string
   to_address: string | null
   file: OfferedFile
-  state: 'connecting' | 'waiting' | 'accepted' | 'declined' | 'not_reached' | 'own_device'
+  state: 'connecting' | 'waiting' | 'accepted' | 'declined' | 'not_reached' | 'busy' | 'own_device'
 }
 
 /** Another device this one knows. */
@@ -157,6 +157,6 @@ export function receivedToTell(told: DeviceTold | null): ReceivedOffer[] {
 
 /** The offers of this person a page shows a notice for: those that ended, but for the ones a dialog shows. */
 export function sentToTell(told: DeviceTold | null, inDialog: ReadonlySet<string>): SentOffer[] {
-  const ended = ['accepted', 'declined', 'not_reached']
+  const ended = ['accepted', 'declined', 'not_reached', 'busy']
   return (told?.sent ?? []).filter((offer) => ended.includes(offer.state) && !inDialog.has(offer.offer))
 }

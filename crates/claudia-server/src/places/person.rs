@@ -106,6 +106,15 @@ impl Places {
         self.end_connecting(offer, SentState::OwnDevice);
     }
 
+    /// The device `offer` is for takes no more questions now.
+    pub(crate) fn other_is_busy(&self, offer: OfferId) {
+        self.change(|state| {
+            if let Some(sent) = state.offers.sent(offer).filter(|sent| sent.is_open()) {
+                sent.state = SentState::Busy;
+            }
+        });
+    }
+
     fn end_connecting(&self, offer: OfferId, how: SentState) {
         self.change(|state| {
             if let Some(sent) = state
@@ -158,8 +167,10 @@ impl State {
             dismissed: false,
         });
         if let (true, Some(device), Some(sent)) = (connected, device, self.offers.sent.last()) {
-            let made = Message::Offer(sent.to_wire());
-            self.say(device, made);
+            let made = sent.to_wire();
+            if self.offers.to_make(device, self.known.has(device)).contains(&made) {
+                self.say(device, Message::Offer(made));
+            }
         }
         Some(offer)
     }
@@ -178,17 +189,16 @@ impl State {
         }
     }
 
-    /// An offer to `device` ended: a stranger is made the next one that waits for it, or let go. Whoever offers closes the
-    /// connection, as the other can't know whether more comes.
+    /// An offer to `device` ended: it is made the next one that waits for it, and a stranger for whom there is none is let
+    /// go. Whoever offers closes the connection, as the other can't know whether more comes.
     pub(super) fn go_on_with(&mut self, device: DeviceId) {
-        if self.known.has(device) {
-            return;
-        }
-        if !self.offers.has_business_with(device) {
+        let is_place = self.known.has(device);
+        if !is_place && !self.offers.has_business_with(device) {
             self.tell(device, ToSay::LetGo);
             return;
         }
-        for offer in self.offers.to_make(device, false) {
+        // Those made already are passed over there.
+        for offer in self.offers.to_make(device, is_place) {
             self.say(device, Message::Offer(offer));
         }
     }

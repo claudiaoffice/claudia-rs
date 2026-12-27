@@ -41,8 +41,10 @@ fn a_stranger_has_one_question_open_and_learns_of_no_document() {
     );
     // The same again, as after a break.
     assert_eq!(link.came(offer(1)), Ok(()));
-    assert_eq!(link.came(offer(2)), Err(ClosingReason::Limit));
-    assert_eq!(ben.received().len(), 1);
+    // Another takes its place, as after that device was started again: there is one question at a time.
+    assert_eq!(link.came(offer(2)), Ok(()));
+    assert_eq!(ben.received(), [("Offer 2".to_owned(), "asked")]);
+    assert_eq!(ben.places.answer(OfferId([1; 16]), true), Err(NoLongerPossible));
     assert_eq!(ben.places.common_with().len(), 0);
 }
 
@@ -109,4 +111,21 @@ fn a_stranger_says_who_it_is_once() {
     assert_eq!(link.came(Message::CaughtUp), Err(ClosingReason::Malformed));
     link.came(offer(1)).unwrap();
     assert_eq!(ben.places.shown().borrow().received[0].from, "Renamed");
+}
+
+/// Must not break: E18.14. The key risk of the limits: a stranger gets around them, and fills the page with questions.
+#[test]
+fn must_not_break_an_offer_made_again_needs_room_like_a_new_one() {
+    let ben = Side::new("Ben's laptop", 2);
+    let mut links = Vec::new();
+    for number in 1..=20 {
+        let link = stranger(&ben, number, [10, 0, 0, number]);
+        link.came(offer(number)).unwrap();
+        link.came(Message::OfferWithdrawn(OfferId([number; 16]))).unwrap();
+        links.push(link);
+    }
+    let made_again = links.iter().zip(1..).map(|(link, number)| link.came(offer(number)));
+    assert_eq!(made_again.flatten().count(), 8);
+    let asked = ben.received().into_iter().filter(|(_, state)| *state == "asked");
+    assert_eq!(asked.count(), 8);
 }

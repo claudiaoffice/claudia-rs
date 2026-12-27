@@ -8,6 +8,8 @@ async fn places_connected() -> (Side, Side, Joined) {
     ben.places.answer(offer, true).unwrap();
     joined.settle([&ana, &ben]).await;
     ben.fetches();
+    ben.places.change(|state| state.tell(ana.id(), ToSay::Tags));
+    joined.settle([&ana, &ben]).await;
     ana.places.dismiss(offer).unwrap();
     ben.places.dismiss(offer).unwrap();
     (ana, ben, joined)
@@ -218,4 +220,66 @@ proptest! {
             Ok(())
         })?;
     }
+}
+
+/// Must not break: E18.14. The key risk of making offers again: Ben is asked about a document he has, each time his claudia
+/// starts.
+#[tokio::test]
+async fn must_not_break_a_document_that_ben_has_is_not_offered_again() {
+    let (ana, ben, offer, mut joined) = thesis_sent().await;
+    ben.places.answer(offer, true).unwrap();
+    // His device says what it has before it begins to fetch, and once more when it did.
+    joined.settle([&ana, &ben]).await;
+    let mut ben = ben;
+    ben.fetches();
+    ben.places.change(|state| state.tell(ana.id(), ToSay::Tags));
+    joined.settle([&ana, &ben]).await;
+    drop(joined);
+    // Started again, it knows of no offer.
+    ben.places.change(|state| state.offers = Offers::default());
+    let mut joined = Joined::new(&ana, &ben, Reached::AsPlace(ben.id())).unwrap();
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ben.received(), shows_nothing());
+}
+
+/// A place whose other document was accepted stays one, whatever becomes of the offer that made it a place.
+#[tokio::test]
+async fn a_late_decline_forgets_no_place_that_accepted_another_document() {
+    let (ana, ben, thesis, mut joined) = thesis_sent().await;
+    ben.places.answer(thesis, true).unwrap();
+    joined.settle([&ana, &ben]).await;
+    let budget = ana.sends(2, "Budget", &SendTo::Place(ben.id()));
+    joined.settle([&ana, &ben]).await;
+    ben.places.answer(budget, true).unwrap();
+    joined.settle([&ana, &ben]).await;
+    // As if "Thesis" had never been named to Ben's device, and he was asked again.
+    let declined = |offer| {
+        let answer = crate::connection::wire::OfferAnswer { offer, accepted: false };
+        joined.ends[0]
+            .link
+            .as_ref()
+            .unwrap()
+            .came(Message::OfferAnswer(answer))
+            .unwrap();
+    };
+    declined(thesis);
+    assert!(ana.places.is_place(ben.id()));
+    declined(budget);
+    assert!(!ana.places.is_place(ben.id()));
+}
+
+/// An honest device never asks more than a place takes.
+#[tokio::test]
+async fn a_place_is_made_sixteen_offers_at_once_and_the_next_once_one_is_answered() {
+    let (ana, ben, mut joined) = places_connected().await;
+    for number in 10..30 {
+        ana.sends(number, &format!("Document {number}"), &SendTo::Place(ben.id()));
+    }
+    joined.settle([&ana, &ben]).await;
+    assert!(joined.is_up());
+    assert_eq!(ben.received().len(), 16);
+    ben.places.answer(ben.asked().unwrap(), false).unwrap();
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ben.received().len(), 16);
+    assert!(ben.received().contains(&("Document 26".to_owned(), "asked")));
 }

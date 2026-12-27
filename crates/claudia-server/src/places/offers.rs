@@ -43,6 +43,8 @@ pub enum SentState {
     Declined,
     /// No claudia could be reached, or it was away for longer than a short break.
     NotReached,
+    /// The other device takes no more questions now.
+    Busy,
     /// The address is this device's own.
     OwnDevice,
 }
@@ -143,6 +145,9 @@ pub(super) struct Offers {
     pub(super) away: Vec<(DeviceId, Instant)>,
 }
 
+/// How many unanswered offers a place may have (D3213).
+pub(super) const OFFERS_OF_A_PLACE: usize = 16;
+
 /// How many offers that ended are remembered, the last ones.
 const ENDED_KEPT: usize = 64;
 
@@ -175,11 +180,11 @@ impl Offers {
         self.sent.iter().any(to_be_made) || self.received.iter().any(open)
     }
 
-    /// The offers to be made on a new connection to `device`: all for a place, and one after the other for a stranger, who
-    /// may have only one open.
+    /// The offers that `device` is asked now: as many as a place takes at once, and one after the other for a stranger, which
+    /// this device may be to it.
     pub(super) fn to_make(&self, device: DeviceId, is_place: bool) -> Vec<Offer> {
         let for_device = |sent: &&Sent| sent.device == Some(device) && sent.is_to_be_made();
-        let at_once = if is_place { usize::MAX } else { 1 };
+        let at_once = if is_place { OFFERS_OF_A_PLACE } else { 1 };
         let made = self.sent.iter().filter(for_device).take(at_once);
         made.map(Sent::to_wire).collect()
     }

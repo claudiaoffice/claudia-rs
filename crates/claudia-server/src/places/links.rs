@@ -10,7 +10,7 @@ use tokio::time::Instant;
 
 use super::known::KnownPlace;
 use super::names::shown_name;
-use super::offers::{OfferedFile, ReceivedOffer, ReceivedState, SentState};
+use super::offers::{OFFERS_OF_A_PLACE, OfferedFile, ReceivedOffer, ReceivedState, SentState};
 use super::{DeviceAddress, Places, State};
 use crate::connection::wire::{ClosingReason, DeviceHello, Message, Offer, OfferAnswer, OfferId, OfferedDocument};
 use crate::program::DocumentId;
@@ -20,9 +20,6 @@ pub(super) const STRANGERS_WAITING: usize = 8;
 
 /// How many of them from one address, so that one computer can't keep all others out.
 pub(super) const STRANGERS_WAITING_FROM_ONE: usize = 2;
-
-/// How many unanswered offers a place may have.
-pub(super) const OFFERS_OF_A_PLACE: usize = 16;
 
 /// The connection to a device that counts, as the state keeps it.
 pub(super) struct CurrentLink {
@@ -183,11 +180,12 @@ impl PlaceLink {
             };
             link.common = common;
             if told {
-                let named = std::mem::take(&mut link.named);
-                let settled =
-                    |sent: &super::offers::Sent| named.contains(&sent.offer) && link.common.contains(&sent.document);
-                for sent in state.offers.sent.iter_mut().filter(|sent| settled(sent)) {
-                    sent.settled = true;
+                for sent in &mut state.offers.sent {
+                    // The first tags after it was named may lack it: the other device says it once it begins to fetch it.
+                    if link.named.contains(&sent.offer) && link.common.contains(&sent.document) {
+                        sent.settled = true;
+                        link.named.retain(|&named| named != sent.offer);
+                    }
                 }
             }
         });
@@ -334,11 +332,7 @@ impl State {
             let accepted = match received.state {
                 ReceivedState::Asked => return Ok(()),
                 // Given up here a moment before the other came back.
-                ReceivedState::Withdrawn => {
-                    received.state = ReceivedState::Asked;
-                    received.dismissed = false;
-                    return Ok(());
-                }
+                ReceivedState::Withdrawn => return self.ask_again(device, offer.offer),
                 ReceivedState::Declined => false,
                 _ => true,
             };
@@ -353,7 +347,7 @@ impl State {
             // Another device's number: drawn at random, it comes twice only on purpose.
             return Err(ClosingReason::Malformed);
         }
-        self.check_room_for(device, from)?;
+        self.make_room_for(device, from)?;
         // Of the offers a device took back, the last one is said.
         let superseded =
             |received: &ReceivedOffer| received.device == device && received.state == ReceivedState::Withdrawn;
@@ -376,24 +370,41 @@ impl State {
         Ok(())
     }
 
-    /// Checks that `device`, at `from`, may make one more offer: a stranger one at a time, and only so many of them at once
-    /// (D3202, D3213).
-    fn check_room_for(&self, device: DeviceId, from: IpAddr) -> Result<(), ClosingReason> {
+    /// Asks the person again about `offer` of `device`, which was given up a moment before the device came back.
+    fn ask_again(&mut self, device: DeviceId, offer: OfferId) -> Result<(), ClosingReason> {
+        if let Some(from) = self.links.get(&device).map(|link| link.ip) {
+            self.make_room_for(device, from)?;
+        }
+        if let Some(received) = self.offers.received_from(device, offer) {
+            received.state = ReceivedState::Asked;
+            received.dismissed = false;
+        }
+        Ok(())
+    }
+
+    /// Makes room for one more offer of `device`, at `from`: a stranger's takes the place of its last one, as of a run before,
+    /// since it makes one at a time, and only so many strangers' are open at once (D3202, D3213).
+    fn make_room_for(&mut self, device: DeviceId, from: IpAddr) -> Result<(), ClosingReason> {
         let asked = || (self.offers.received.iter()).filter(|received| received.state == ReceivedState::Asked);
-        let its_own = asked().filter(|received| received.device == device).count();
-        let has_room = if self.known.has(device) {
-            its_own < OFFERS_OF_A_PLACE
+        let is_place = self.known.has(device);
+        let has_room = if is_place {
+            asked().filter(|received| received.device == device).count() < OFFERS_OF_A_PLACE
         } else {
-            let of_strangers = || asked().filter(|received| !self.known.has(received.device));
-            its_own == 0
-                && of_strangers().count() < STRANGERS_WAITING
+            let of_others = || asked().filter(|received| received.device != device);
+            let of_strangers = || of_others().filter(|received| !self.known.has(received.device));
+            of_strangers().count() < STRANGERS_WAITING
                 && of_strangers().filter(|received| received.from == from).count() < STRANGERS_WAITING_FROM_ONE
         };
-        if has_room {
-            return Ok(());
+        if !has_room {
+            tracing::info!("an offer was refused: too many wait for an answer");
+            return Err(ClosingReason::Limit);
         }
-        tracing::info!("an offer was refused: too many wait for an answer");
-        Err(ClosingReason::Limit)
+        if !is_place {
+            let replaced =
+                |received: &ReceivedOffer| received.device == device && received.state == ReceivedState::Asked;
+            self.offers.received.retain(|received| !replaced(received));
+        }
+        Ok(())
     }
 
     fn answer_came(&mut self, device: DeviceId, OfferAnswer { offer, accepted }: OfferAnswer) {
@@ -412,11 +423,16 @@ impl State {
         if !accepted {
             // Also one that was accepted: a long break came before the document was named, they were asked again, and
             // changed their mind. It is no place then, as this device is none of theirs.
-            let forget = std::mem::take(&mut sent.made_place);
+            let made_place = std::mem::take(&mut sent.made_place);
             sent.state = SentState::Declined;
             sent.dismissed = false;
-            if forget {
-                self.known.forget(device);
+            if made_place {
+                let mut to_it = self.offers.sent.iter_mut().filter(|sent| sent.device == Some(device));
+                // Another that was accepted keeps it a place, from now on on its own account.
+                match to_it.find(|sent| sent.state == SentState::Accepted) {
+                    Some(other) => other.made_place = true,
+                    None => self.known.forget(device),
+                }
             }
             self.go_on_with(device);
             return;

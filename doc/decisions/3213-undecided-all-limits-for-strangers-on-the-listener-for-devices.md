@@ -16,8 +16,9 @@ superseded-by: []
 - **Open.** At most 512 connections, no longer 64, as each document that two devices both have has a connection of its own. One
   more is refused, as before.
 - **A stranger** counts as in its hello until it offers something, for five seconds at most, and is then closed "no place". It may
-  have one question open, at most 8 strangers may at once, and 2 from one address. Its frames have 4 KiB at most until it is a
-  place. A place may have 16 questions open.
+  have one question open, and a new one takes the place of its last; at most 8 strangers may at once, and 2 from one address. Its frames have 4 KiB at most until it is a
+  place. A
+  place may have 16 questions open. Whoever is refused is told so: "Ben's laptop can't be asked right now".
 - **Documents** are only for places. A stranger that asks for one is told "not here", whether it is here or not, and one that
   sends tags is closed "no place".
 - **The log** says refusals once a minute, with their number, and nothing else a stranger can cause at a level that is written.

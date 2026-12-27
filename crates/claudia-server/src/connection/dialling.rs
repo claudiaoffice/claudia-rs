@@ -223,11 +223,13 @@ where
             let side = Side::PlaceDialler {
                 reached: Reached::ForOffer(offer),
             };
-            connect(stream, this, side).await;
+            let ended = connect(stream, this, side).await;
+            if let Ended::ClosedByOther(ClosingReason::Limit) = ended {
+                return this.places.other_is_busy(offer);
+            }
         }
         // Says so only when no device ever answered: one that did may come back within a short break.
         this.places.not_reached(offer);
-        // Also after a refusal: the person waits, and it is over after a short break.
         sleep(at_once(draw())).await;
         if this.places.dial_for(offer).is_some() {
             sleep(again(draw())).await;
@@ -275,15 +277,15 @@ where
     S::Error: Send + Sync + 'static,
 {
     loop {
-        match this.documents.fetch(document).await {
+        let ended = tokio::select! {
+            // Told by the connection that brought it; its document host goes on.
+            () = this.places.no_longer_coming(document) => return,
+            ended = this.documents.fetch(document) => ended,
+        };
+        match ended {
             FetchEnded::Here => return this.places.arrived(document, None),
             FetchEnded::Failed => return this.places.could_not_keep(document),
-            // The connection that brought it tells once all of it came.
-            FetchEnded::LookAgain => {}
-        }
-        tokio::select! {
-            () = this.places.no_longer_coming(document) => return,
-            () = sleep(DIAL_AGAIN_AFTER) => {}
+            FetchEnded::LookAgain => sleep(DIAL_AGAIN_AFTER).await,
         }
     }
 }

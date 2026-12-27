@@ -56,10 +56,12 @@ async fn a_document_that_is_there_already_arrives_at_once_and_stays_one_file() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
     let b = Device::start("b", &[], &[a.address()]).await;
-    for _ in 0..2 {
+    let id = Some(thesis.to_string());
+    for times in 1..=3 {
         a.sends(thesis, &b).await;
         shows(&b, |shown| {
-            shown.received.iter().all(|received| received.state == "arrived")
+            let arrived = shown.received.iter().filter(|received| received.document == id);
+            arrived.count() == times
         })
         .await;
     }

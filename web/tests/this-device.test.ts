@@ -118,11 +118,12 @@ describe('the notices', () => {
     expect(await after({ state: 'arrived', document: 'd-1' })).toMatch(/Thesis is on Ben’s laptop now\. .*Open… Later/)
     expect(await after({ state: 'withdrawn' })).toMatch(/Ana’s laptop is no longer sending Thesis ?\. Close/)
     expect(await after({ state: 'failed', file: { ...thesis, name: '' } })).toContain('Untitled could not be kept on Ben’s laptop')
-    const answers = (['accepted', 'declined', 'not_reached'] as const).map((state) => drawn(OfferNotices, told({ sent: [{ ...sent, state }] })))
+    const answers = (['accepted', 'declined', 'not_reached', 'busy'] as const).map((state) => drawn(OfferNotices, told({ sent: [{ ...sent, state }] })))
     expect(await Promise.all(answers)).toEqual([
       'Ben’s laptop has accepted “Thesis”. Close',
       'Ben’s laptop has declined “Thesis”. Close',
       'No claudia can be reached at 192.168.1.23. “Thesis” was not sent. Close',
+      'Ben’s laptop can’t be asked right now. “Thesis” was not sent. Close',
     ])
     expect(await drawn(OfferNotices, told())).toBe('')
   })

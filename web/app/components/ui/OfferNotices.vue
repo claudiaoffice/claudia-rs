@@ -73,6 +73,7 @@ function open(offer: string, document: string, app: string | null) {
         <AppIcon :size="28" :app="o.file.app ?? 'claudia'" />
         <p v-if="o.state === 'accepted'">{{ t('{device} has accepted “{document}”.', { device: o.to, document: nameOf(o.file) }) }}</p>
         <p v-else-if="o.state === 'declined'">{{ t('{device} has declined “{document}”.', { device: o.to, document: nameOf(o.file) }) }}</p>
+        <p v-else-if="o.state === 'busy'">{{ t('{device} can’t be asked right now. “{document}” was not sent.', { device: o.to || (o.to_address ?? ''), document: nameOf(o.file) }) }}</p>
         <p v-else>{{ t('No claudia can be reached at {address}. “{document}” was not sent.', { address: o.to_address ?? o.to, document: nameOf(o.file) }) }}</p>
       </div>
       <div class="buttons">

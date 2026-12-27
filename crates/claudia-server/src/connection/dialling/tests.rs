@@ -187,3 +187,41 @@ async fn an_offer_to_an_address_where_no_claudia_is_ends_not_reached() {
         .unwrap();
     assert_eq!(this.places.shown().borrow().sent[0].state, "not_reached");
 }
+
+/// Ben's device has as many questions as it takes: Ana is told at once, instead of waiting for an answer nobody can give.
+#[tokio::test]
+async fn an_offer_the_other_device_refuses_ends_busy() {
+    use crate::connection::wire::{Message, encode, preamble};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let scratch = Scratch::new("busy");
+    let this = scratch.device();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = DeviceAddress::typed(&listener.local_addr().unwrap().to_string()).unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let hello = crate::connection::wire::DeviceHello {
+                device: DeviceId([5; 32]),
+                name: "Ben's laptop".into(),
+                port: 0,
+            };
+            let mut said = preamble(&[7; 32]);
+            said.extend(encode(&Message::DeviceHello(hello)));
+            said.extend(encode(&Message::Closing(ClosingReason::Limit)));
+            stream.write_all(&said).await.unwrap();
+            let _ = stream.read_to_end(&mut Vec::new()).await;
+        }
+    });
+    let file = crate::places::OfferedFile {
+        name: "Thesis".into(),
+        app: crate::connection::wire::OfferedApp::Composes,
+        size: 1,
+    };
+    let to = crate::places::SendTo::Address(address);
+    let offer = this.places.send(LETTER, &file, &to).unwrap().unwrap();
+    timeout(Duration::from_secs(10), dial_for_offer(&this, offer))
+        .await
+        .unwrap();
+    let shown = this.places.shown().borrow().sent[0].clone();
+    assert_eq!((shown.state, shown.to.as_str()), ("busy", "Ben's laptop"));
+}

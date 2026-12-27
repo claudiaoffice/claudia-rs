@@ -78,6 +78,7 @@ where
         this,
         queue,
         naming,
+        was_dialled,
         ours: this.documents.here(),
         theirs: HashSet::new(),
         tags_sent: false,
@@ -90,6 +91,8 @@ struct PlaceConnection<'a, S> {
     this: &'a ThisEnd<S>,
     queue: &'a mpsc::Sender<Vec<u8>>,
     naming: DocumentNaming,
+    /// Whether the other end dialled this one.
+    was_dialled: bool,
     /// This device's documents, as last looked at.
     ours: BTreeSet<DocumentId>,
     /// The other's tags, as last sent.
@@ -110,6 +113,8 @@ where
         // When a connection that nothing holds is closed.
         let mut idle_until = Instant::now() + HELLO_WITHIN;
         loop {
+            // Many frames can come in one read: without this, whoever sends them keeps a thread of the program busy.
+            tokio::task::consume_budget().await;
             let has_a_reason = self.link.has_a_reason();
             if has_a_reason {
                 in_hello = None;
@@ -117,16 +122,17 @@ where
             }
             let limit = self.frame_limit();
             let went = tokio::select! {
+                // What ends the connection comes before what is read, which a stranger could keep coming.
                 biased;
                 to_say = self.link.next() => self.say(to_say).await,
+                () = has_to_go(&mut in_hello) => Err(Ended::Closed(ClosingReason::Limit)),
+                () = sleep_until(idle_until), if !has_a_reason => Err(Ended::Closed(ClosingReason::NoPlace)),
                 received = incoming.next_within(limit) => received.and_then(|received| self.take(received)),
                 _ = opened.changed() => self.look_at_documents().await,
                 () = sleep_until(look_at) => {
                     look_at = Instant::now() + LOOK_EVERY;
                     self.look_at_documents().await
                 }
-                () = has_to_go(&mut in_hello) => Err(Ended::Closed(ClosingReason::Limit)),
-                () = sleep_until(idle_until), if !has_a_reason => Err(Ended::Closed(ClosingReason::NoPlace)),
             };
             if let Err(ended) = went {
                 return ended;
@@ -134,9 +140,10 @@ where
         }
     }
 
-    /// The longest frame the other end may send: a stranger has no reason to send more than an offer has.
+    /// The longest frame the other end may send: a stranger that dialled has no reason to send more than an offer has. One
+    /// this device dialled may still know it, and then says at once which documents it has.
     fn frame_limit(&self) -> usize {
-        if self.this.places.is_place(self.link.device()) {
+        if !self.was_dialled || self.this.places.is_place(self.link.device()) {
             FRAME_LIMIT
         } else {
             HELLO_FRAME_LIMIT
