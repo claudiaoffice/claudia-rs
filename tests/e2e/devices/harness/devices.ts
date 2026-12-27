@@ -52,6 +52,8 @@ export class HarnessDevice {
   web: string | null = null
   /** How many seconds its wall clock is set ahead of the system's, or behind for a negative number (D3185). */
   clockOffset = 0
+  /** Whether a test stopped or killed it: its pages then dial it in vain until it is back. */
+  wasStopped = false
   private process: ChildProcess | null = null
   private starts = 0
   /** What its program has said in this start so far, without colours. */
@@ -141,6 +143,7 @@ export class HarnessDevice {
 
   /** Stops its program as Ctrl-C does, so that every document closes cleanly: its exit code. */
   async stop(): Promise<number | null> {
+    this.wasStopped = true
     const child = this.running()
     const ended = once(child, 'exit')
     child.stdin?.end()
@@ -150,6 +153,7 @@ export class HarnessDevice {
 
   /** Kills its program at once, as a crash does: nothing is closed cleanly. */
   async kill(): Promise<void> {
+    this.wasStopped = true
     const child = this.running()
     const ended = once(child, 'exit')
     child.kill('SIGKILL')
