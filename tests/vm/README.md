@@ -92,10 +92,10 @@ other side answers for the documents it has (D3161). With no document, nothing c
 (the owner, 2026-12-19, A14).
 
 1. `tests/vm/vms.sh up`, and wait for both windows to show claudia's page.
-2. In A's window, give any name for the document, `Ana` as the user and any password (none is checked), and create
-   the document. Its id is the window's heading, such as `6be3e01544e66a0e-1`. Write a line or two.
+2. In A's window, give any name for the document, `Ana` as the user and a password of at least 8 characters with
+   a capital letter, a small letter and a digit, and create the document. Its id is the window's heading, such as `6be3e01544e66a0e-1`. Write a line or two.
 3. `tests/vm/vms.sh copy-doc` copies its file to B and restarts both claudias. In B's window, give the id as the
-   document's name and `Ben` as the user, and open it; in A's window, open it again the same way. B could also open
+   document's name, and `Ana` and her password again, as she is its only user until others can be invited (#1214), and open it; in A's window, open it again the same way. B could also open
    the document by its id without the copy, getting its first replica from A (#1062), but then typing in both windows
    at once does not reach the other (#1202), so copy it until that is fixed.
 4. The two claudias connect for that document: both logs say `connected to another device`. Type in one window and

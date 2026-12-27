@@ -41,11 +41,11 @@ Ben's dials.
 1. Start Ana's device alone:
 
    ```bash
-   target/debug/claudia --data /tmp/claudia/ana --port 8765 --listen 127.0.0.1:8766 --author-name Ana --web web/.output/public
+   target/debug/claudia --data /tmp/claudia/ana --port 8765 --listen 127.0.0.1:8766 --web web/.output/public
    ```
 
-2. Open <http://127.0.0.1:8765/?app=composes>, give any name for the document, `Ana` as the user and any password
-   (the cut checks none), and create the document. Its id is the heading of the window, such as `6be3e01544e66a0e-1`.
+2. Open <http://127.0.0.1:8765/?app=composes>, give any name for the document, `Ana` as the user and a password of at
+   least 8 characters with a capital letter, a small letter and a digit, and create the document. Its id is the heading of the window, such as `6be3e01544e66a0e-1`.
    Write a line or two, wait two seconds, close the window and stop the device with Ctrl-C.
 3. Give Ben's device the document, as a person copies a claudia file: copy the `.claudia` file in
    `/tmp/claudia/ana/Claudia`, called as you called the document, to `/tmp/claudia/ben/Claudia`. A device
@@ -53,12 +53,14 @@ Ben's dials.
 4. Start Ana's device again (the line of step 1), then Ben's, which dials Ana's:
 
    ```bash
-   target/debug/claudia --data /tmp/claudia/ben --port 8775 --listen 127.0.0.1:8776 --device 127.0.0.1:8766 --author-name Ben --web web/.output/public
+   target/debug/claudia --data /tmp/claudia/ben --port 8775 --listen 127.0.0.1:8776 --device 127.0.0.1:8766 --web web/.output/public
    ```
 
    Both logs say `connected to another device document=<id>` once they have met.
-5. Open the document on each device: <http://127.0.0.1:8765/?app=composes&doc=<id>> as Ana and
-   <http://127.0.0.1:8775/?app=composes&doc=<id>> as Ben, side by side. Each window talks only to its own device.
+5. Open the document on each device: <http://127.0.0.1:8765/?app=composes&doc=<id>> and
+   <http://127.0.0.1:8775/?app=composes&doc=<id>>, side by side, on both as `Ana` with her password: until others can be
+   invited (Taiga #1214), she is the document's only user, and both windows name her. Each window talks only to its own
+   device, and a device makes nothing in the document until somebody signed in on it.
 
 On Windows, give folders such as `C:\claudia\ana`, and run the same lines in PowerShell with `target\debug\claudia.exe`.
 
@@ -68,13 +70,13 @@ Run one device on each machine, each with its own browser. On Ana's machine, let
 by listening on every address; the program warns that others can reach it, which is what is wanted here:
 
 ```bash
-target/debug/claudia --data ~/claudia-cut/ana --listen 0.0.0.0:8766 --author-name Ana --web web/.output/public
+target/debug/claudia --data ~/claudia-cut/ana --listen 0.0.0.0:8766 --web web/.output/public
 ```
 
 Ben's device dials Ana's machine by its address on the LAN, such as `192.168.1.20`:
 
 ```bash
-target/debug/claudia --data ~/claudia-cut/ben --device 192.168.1.20:8766 --author-name Ben --web web/.output/public
+target/debug/claudia --data ~/claudia-cut/ben --device 192.168.1.20:8766 --web web/.output/public
 ```
 
 Copy the document's file from Ana's machine to Ben's as in step 3 above, with both devices stopped. Each person opens
