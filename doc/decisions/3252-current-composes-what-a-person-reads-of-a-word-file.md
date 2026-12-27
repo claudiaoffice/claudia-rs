@@ -1,7 +1,7 @@
 ---
 id: D3252
 title: "What a person reads about a Word file before it is imported"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-27
 round: "E18.10 Import, export, printing: the mapping of Word files (Taiga #1233, #1236)"
@@ -75,3 +75,5 @@ name instead of by any look, for `�`, and for plain content controls to be har
 
 What this loses without saying so more clearly than "the look": the numbers in front of lines ("see 3.2"), and the difference between
 struck and other words, or 10² and 102. It is in `doc/open-points.md`.
+
+Agreed by the owner on 2026-12-27.

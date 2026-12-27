@@ -1,7 +1,7 @@
 # E18.10 · Word files and the text of a compose
 
 Slice D of `doc/notes/e18-10-build-plan.md` (Taiga #1233, #1236, #1237), over the package (`e18-10-package.md`), the exchange values
-(`e18-10-exchange.md`) and the Word library (`e18-10-word.md`). The decisions are D3252, with the whole table of losses, and D3253.
+(`e18-10-exchange.md`) and the Word library (`e18-10-word.md`). The decisions are D3252, with the whole table of losses, and D3253, both agreed by the owner on 2026-12-27.
 
 | Where | What |
 | --- | --- |
