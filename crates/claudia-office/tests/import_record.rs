@@ -201,7 +201,7 @@ fn the_first_of_two_sets_counts() {
     assert_eq!(RecordedImport::of(&step).unwrap().file_format, Some(FileFormat::Odt));
 }
 
-/// The name as it is written, and the same name as it is read when another device wrote it.
+/// The name as it is written, which the record tells too, and the same name as it is read when another device wrote it.
 fn kept_name(name: &str) -> [String; 2] {
     let record = ImportRecord::new(name, FileFormat::Docx, LossReport::default());
     let written = Primitives(record.registers());
@@ -209,7 +209,9 @@ fn kept_name(name: &str) -> [String; 2] {
         set("import-format", Value::Text("docx".to_owned())),
         set("import-file", Value::Text(name.to_owned())),
     ]);
-    [written, foreign].map(|step| RecordedImport::of(&step).unwrap().file_name)
+    let kept = [written, foreign].map(|step| RecordedImport::of(&step).unwrap().file_name);
+    assert_eq!(record.file_name(), kept[0]);
+    kept
 }
 
 #[test]
