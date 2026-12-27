@@ -30,8 +30,8 @@ Checked in the review of every slice. A slice proves its part with a small test,
    OpenDocument package has a manifest and a `mimetype` part, stored first and not compressed.
 3. **What repeats is read one after the other.** A part with a million rows is read in a bounded amount of memory. The
    declaration says which child repeats without end, and the reader hands those out singly.
-4. **Order counts where the format says so.** Children of different kinds in one list (runs, links and tracked changes in
-   a paragraph; shapes on a slide) keep their order.
+4. **Order counts where the format says so.** Children of different kinds in one list (runs, links and tracked changes
+   in a paragraph; shapes on a slide) keep their order.
 5. **`Unread` sits in the value it was found in,** for parts, elements, attributes, values and relationships.
 6. **Exchange values know no file format,** and no app but the one that owns them. What two apps share is in
    `claudia-exchange`, and only once a second app needs it or it plainly will (a paragraph).
@@ -42,8 +42,9 @@ Checked in the review of every slice. A slice proves its part with a small test,
 
 - Test first; the gate, `cargo mutants` on the changed files, and `/code-review` before a slice is done
   (`CONTRIBUTING.md`, "Definition of done").
-- A design question goes to Fable first. What is settled that way is a decision marked undecided, for the owner. Blocks:
-  A D3244–D3246, B D3247–D3249, C D3250–D3251, D D3252–D3253, E D3254–D3256, F D3257; the coordinator keeps the rest.
+- A design question goes to Fable first. What is settled that way is a decision marked undecided, for the owner. The
+  numbers, of the range in `ranges.md`: A 3244 to 3246, B 3247 to 3249, C 3250 and 3251, D 3252 and 3253, E 3254 to 3256,
+  F 3257; the coordinator keeps the rest.
 - Read `doc/open-points.md` first. New words go into `doc/vocabulary.md`, as composite words that clash with nothing:
   the kernel has `Content`, the glossary has "place" and "original".
 - Code from the Python core is GPL. In the six file libraries it is a reference for behaviour, never copied or translated
