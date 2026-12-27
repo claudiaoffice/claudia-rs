@@ -252,18 +252,21 @@ fn part_name(source: &str, target: &str) -> String {
 
 /// `name` with what is written as `%20` and the like resolved, as a URI has it and a package may not.
 pub(crate) fn without_escapes(name: &str) -> String {
-    let bytes = name.as_bytes();
-    let mut resolved = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let escaped = (bytes[at] == b'%')
-            .then(|| name.get(at + 1..at + 3))
-            .flatten()
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
-        resolved.push(escaped.unwrap_or(bytes[at]));
-        at += if escaped.is_some() { 3 } else { 1 };
+    let mut resolved = Vec::with_capacity(name.len());
+    let mut rest = name.as_bytes();
+    while let Some((byte, after)) = rest.split_first() {
+        let escaped = after.split_first_chunk().filter(|_| *byte == b'%');
+        let escaped = escaped.and_then(|(digits, after)| Some((byte_of(*digits)?, after)));
+        let (byte, after) = escaped.unwrap_or((*byte, after));
+        resolved.push(byte);
+        rest = after;
     }
     String::from_utf8(resolved).unwrap_or_else(|_| name.to_owned())
+}
+
+/// The byte that two hexadecimal digits stand for.
+fn byte_of(digits: [u8; 2]) -> Option<u8> {
+    u8::from_str_radix(std::str::from_utf8(&digits).ok()?, 16).ok()
 }
 
 #[cfg(test)]
