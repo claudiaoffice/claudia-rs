@@ -5,9 +5,10 @@
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::Store;
 use claudia_document_file::read;
-use claudia_server::connection::wire::{ClosingReason, Message};
+use claudia_server::connection::wire::{ClosingReason, Message, encode};
 use claudia_server::host::{Have, PeopleBytes, PeopleHave};
 use claudia_server::program::DocumentId;
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
 use crate::devices::scripted::Scripted;
@@ -53,7 +54,7 @@ fn together(all: &[PeopleBytes]) -> PeopleBytes {
 
 /// Must not break: E18.14. The key risk of people beside the steps: one that a device made while the others were connected,
 /// or before, does not reach them all, so that Ben can't open the document on one of them.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_people_reach_every_device_of_a_chain_whenever_they_were_made() {
     let a = Device::start("a", &[], &[]).await;
     a.adds_people(people("Ana")).await;
@@ -72,7 +73,7 @@ async fn must_not_break_people_reach_every_device_of_a_chain_whenever_they_were_
 
 /// Must not break: E18.14. The key risk of a first replica: the text is on Ben's laptop, and what lets him in is not. So the
 /// people come before the first step, on the wire and in the file.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, _) = a.create_called("Thesis").await;
@@ -105,20 +106,22 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
 }
 
 /// What came before the document is kept only while its connection lasts, and only so much of it.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_document_came() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let b = Device::start("b", &[], &[]).await;
+    // Made before the two meet: it takes a slow machine seconds, in which the peer sends nothing and would count as quiet.
+    let large = (0..4).flat_map(|byte| {
+        encode(&Message::People(PeopleBytes {
+            records: vec![vec![byte; 4 * 1024 * 1024]],
+            ..PeopleBytes::default()
+        }))
+    });
+    let large: Vec<u8> = large.collect();
     let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
     let mut peer = accept_for(&listener, ELSEWHERE).await;
     assert_eq!(peer.people_have().await, PeopleHave::default());
-    for byte in 0..4 {
-        let large = PeopleBytes {
-            records: vec![vec![byte; 4 * 1024 * 1024]],
-            ..PeopleBytes::default()
-        };
-        peer.send(&Message::People(large)).await;
-    }
+    peer.stream.write_all(&large).await.unwrap();
     // Answered in the order sent: all four were kept.
     peer.send(&Message::Have(Have::default())).await;
     loop {
@@ -132,22 +135,23 @@ async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_documen
 }
 
 /// Refused as it comes, not when the document does, so that nothing that came with it is lost unseen.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_first_replica_refuses_a_people_record_over_4_mebibytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let b = Device::start("b", &[], &[]).await;
-    let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
-    let mut peer = accept_for(&listener, ELSEWHERE).await;
-    let over = PeopleBytes {
+    // Made before the two meet, as above.
+    let over = encode(&Message::People(PeopleBytes {
         records: vec![b"Ana".to_vec(), vec![1; 4 * 1024 * 1024 + 1]],
         ..PeopleBytes::default()
-    };
-    peer.send(&Message::People(over)).await;
+    }));
+    let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
+    let mut peer = accept_for(&listener, ELSEWHERE).await;
+    peer.stream.write_all(&over).await.unwrap();
     peer.closes_limit().await;
 }
 
 /// People come beside steps typed at the same time, and change neither them nor their order.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn people_and_steps_made_at_once_all_arrive() {
     let a = Device::start("a", &[], &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;

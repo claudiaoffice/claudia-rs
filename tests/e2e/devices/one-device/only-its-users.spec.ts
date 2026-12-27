@@ -3,7 +3,7 @@
 import { expect, test as base, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
 import { ComposesWindow, SHOW_MS, startScenarioDevice, textReads, waitForText } from '../harness/composes-window.js'
-import { fillInDocumentForm } from '../harness/signing-in.js'
+import { fillInDocumentForm, fillInUser } from '../harness/signing-in.js'
 
 const NOT_RIGHT = 'The name or password is not right.'
 
@@ -38,7 +38,9 @@ test('[must not break: E18.14] Ana opens her own document, also after claudia wa
   expect(await device.stop()).toBe(0)
   await device.start()
   await front.page.goto(`${device.url}/`)
-  await open(front, 'Ana')
+  // The page fills in the document she had open last.
+  await fillInUser(front.page, 'Ana')
+  await front.page.getByRole('button', { name: 'Open', exact: true }).click()
   await waitForText(front)
   await expect(front.page.getByTestId('text')).toContainText('Hello world', { timeout: SHOW_MS })
 })

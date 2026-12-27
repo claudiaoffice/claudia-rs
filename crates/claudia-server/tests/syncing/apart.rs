@@ -25,7 +25,7 @@ async fn next_connected(window: &mut AttachedWindow) -> (bool, bool) {
     tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_device_whose_connection_goes_is_apart_after_the_grace_and_connected_when_it_is_back() {
     let a = Device::start("a", &[], &[]).await;
     let mut b = Device::start("b", &[], &[a.address()]).await;

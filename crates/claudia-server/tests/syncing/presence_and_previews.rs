@@ -56,7 +56,7 @@ fn others(places: &[WindowPlace]) -> Vec<(Option<String>, Option<TextAnchor>)> {
 
 /// Must not break: E18.9. The key risk of presence between devices: someone on another device is seen where their
 /// caret is, with their name, and their caret goes when they leave or their device goes (D3162, D3164).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_caret_on_one_device_is_seen_on_the_other_with_its_authors_name_and_goes_with_it() {
     let (mut a, b) = two_devices().await;
     let mut bens = b.window().await;
@@ -73,7 +73,7 @@ async fn must_not_break_a_caret_on_one_device_is_seen_on_the_other_with_its_auth
     people_until(&mut bens, |places| others(places).is_empty()).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn what_someone_types_on_one_device_is_previewed_on_the_other_under_their_name() {
     let (a, b) = two_devices().await;
     let mut bens = b.window().await;
@@ -118,7 +118,7 @@ async fn next_join_or_leave(window: &mut AttachedWindow) -> WindowEvent {
 
 /// "Who is here" lists someone's window on another device by the name their presence carries, and lets it go with
 /// their device (D3178).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn someones_window_on_another_device_is_listed_under_their_name_until_their_device_goes() {
     let (mut a, b) = two_devices().await;
     let mut bens = b.window().await;
