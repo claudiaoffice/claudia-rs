@@ -1,0 +1,23 @@
+[package]
+name = "claudia-office-package"
+description = "Office files as packages: a safe zip, XML by namespace, and typed values that keep what they did not know"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Not the workspace's licence: the six file libraries are for others too (D3243).
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# zip reads the directory of a package and writes packages; flate2 unpacks its parts, so that several can be read at a
+# time. zip brings the same flate2 with the same feature.
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+quick-xml = "0.42.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
