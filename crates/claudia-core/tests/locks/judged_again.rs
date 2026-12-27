@@ -99,7 +99,7 @@ fn a_claim_of_somebody_who_does_not_count_holds_nothing_and_their_release_lets_n
     let holds = stretch(&ben, 0, 4);
     let his = claim(&mut ben, HIM, holds);
     let Ok(_) = ana.receive_lock(his.clone(), &WITHOUT_HIM);
-    assert!(ana.claims(&Branch::Main).is_empty());
+    assert_eq!(ana.claims(&Branch::Main), [] as [&LockEntry; 0]);
     let typed = typing(&ana, Some(0), "ey, h");
     let hers = make(&mut ana, HER, typed);
     assert_eq!(ana.main().pending(), [].into());
@@ -112,7 +112,7 @@ fn a_claim_of_somebody_who_does_not_count_holds_nothing_and_their_release_lets_n
     assert_eq!(ana.lock_entries().len(), 1, "it was here all the time, to be passed on");
     let released = release(&mut ben, HIM, his.id);
     let Ok(_) = ana.receive_lock(released.clone(), &Only(&[HIM]));
-    assert!(ana.claims(&Branch::Main).is_empty());
+    assert_eq!(ana.claims(&Branch::Main), [] as [&LockEntry; 0]);
 
     // Somebody who may only look lets nobody's words go.
     let (mut ana, mut ben, _) = hello_world();
@@ -135,9 +135,7 @@ fn a_merge_brings_in_what_it_merged_once_its_author_counts() {
     };
     let branch = Branch::Id(red.id);
     let merged = ben.merge(HIM, 0, &Branch::Main, &[branch], Primitives::default(), &AllowAll);
-    let merged = merged
-        .map(|step| step.id)
-        .unwrap_or_else(|_| unreachable!("nothing is held"));
+    let merged = merged.map_or_else(|_| unreachable!("nothing is held"), |step| step.id);
     let holds = stretch(&ana, 0, 4);
     let hers = claim(&mut ana, HER, holds);
     for step in ben.history().steps() {

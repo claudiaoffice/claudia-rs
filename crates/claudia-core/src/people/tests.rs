@@ -5,6 +5,8 @@ use proptest::prelude::*;
 use super::*;
 use crate::replication::OpeningId;
 
+mod came_in;
+
 const THESIS: Dot = Dot {
     opening: OpeningId::from_random(1),
     counter: 1,
@@ -85,11 +87,15 @@ fn the_first_record_makes_the_owner_and_the_second_names_her_slot() {
         role: Role::Owner,
         keys: keys("Ana"),
         key_slot: Some(slot(2)),
+        confirmed: true,
+        locks_until: BTreeMap::new(),
     };
     assert_eq!(people.users().collect::<Vec<_>>(), [(ANA, &ana)]);
     assert_eq!((people.first_record(), people.document()), (id(1), THESIS));
     assert_eq!((people.founder(), people.user(STRANGER)), (ANA, None));
-    assert!(people.sign_with(&keys("Ana").signing) && !people.sign_with(&keys("Ana").receiving));
+    let anas = keys("Ana");
+    assert!(people.keeps_what_is_signed_with(&anas.signing) && !people.keeps_what_is_signed_with(&anas.receiving));
+    assert!(people.names_slot(slot(2)) && !people.names_slot(slot(3)));
 }
 
 /// Somebody with a changed claudia can add any record; only what builds on the first one, signed by whom it needs, counts.

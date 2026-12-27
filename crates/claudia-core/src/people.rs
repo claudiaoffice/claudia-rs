@@ -2,16 +2,20 @@
 //! whatever order they came in. Pure: whoever calls it has checked each record's signature and worked out its id, as both
 //! are cryptography (D3192).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::replication::{AuthorId, Dot};
+use crate::replication::{AuthorId, Dot, OpeningId};
 use crate::storage::{KeySlotHash, PeopleRecordId};
 
+mod came_in;
 mod list;
+mod writers;
 
+pub use came_in::{CodeState, InvitationState, InvitedPerson, ToDecide, WhyOut};
 pub use list::{People, User};
+pub use writers::Writers;
 
 /// The version of the bytes of a people record.
 const VERSION: u8 = 1;
@@ -20,7 +24,7 @@ const VERSION: u8 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PublicKey(pub Vec<u8>);
 
-/// The public keys of a user.
+/// The public keys of a user, or those made for an invitation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicKeys {
     /// What their signatures are checked with.
@@ -53,7 +57,7 @@ pub struct PeopleRecord {
 }
 
 /// What a people record changes. A kind added later goes at the end: a version that doesn't know it can't read the record,
-/// keeps it and passes it on, and it changes nothing there. Inviting comes so with Taiga #1214.
+/// keeps it and passes it on, and it changes nothing there.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PeopleChange {
     /// The document has its first owner: its first record, signed by them. Only this one names the document; every other names
@@ -74,6 +78,55 @@ pub enum PeopleChange {
         /// The slot.
         key_slot: KeySlotHash,
     },
+    /// An owner invites somebody, with a one-time code (D3195, D3208).
+    Invited {
+        /// What they will be called, for good.
+        name: String,
+        /// The name as names are compared: two invitations under one are for the same person. It stands here so that every
+        /// version of claudia compares alike.
+        compared_name: String,
+        /// What they may do.
+        role: Role,
+        /// The user who is there already and gets a new code (D3262). This version makes none, and one it reads changes
+        /// nothing.
+        user: Option<AuthorId>,
+        /// Keys made for this invitation, which its slot holds.
+        keys: PublicKeys,
+        /// The slot their name and the code open.
+        key_slot: KeySlotHash,
+        /// That slot's locator, so that a used or replaced code is told from a mistyped one, also once the slot is gone.
+        locator: [u8; 32],
+        /// The invitations it takes the place of, as when a code got lost.
+        replaces: BTreeSet<PeopleRecordId>,
+    },
+    /// Somebody came in with the code: signed with the invitation's key.
+    Accepted {
+        /// The invitation.
+        invitation: PeopleRecordId,
+        /// Their id, made from their signing key (D3205).
+        user: AuthorId,
+        /// Their own keys.
+        keys: PublicKeys,
+        /// Their own slot.
+        key_slot: KeySlotHash,
+        /// The invitation's id, signed with their own key: so nobody comes in with the keys of somebody else.
+        proof: Vec<u8>,
+    },
+    /// An owner's device confirms who accepted: from now on what they wrote counts everywhere.
+    Confirmed {
+        /// The invitation.
+        invitation: PeopleRecordId,
+        /// Who accepted it, by their record.
+        acceptance: PeopleRecordId,
+        /// How far the claims and releases they made before don't count, for each opening of theirs: a claim nobody knew to
+        /// respect would otherwise hide what others wrote since.
+        locks_until: BTreeMap<OpeningId, u64>,
+    },
+    /// Nobody comes in by these invitations, as an owner's device saw that the code was used twice.
+    Voided {
+        /// The invitations.
+        invitations: BTreeSet<PeopleRecordId>,
+    },
 }
 
 impl std::fmt::Debug for PeopleChange {
@@ -82,6 +135,10 @@ impl std::fmt::Debug for PeopleChange {
         f.write_str(match self {
             Self::Founded { .. } => "Founded",
             Self::KeySlotMade { .. } => "KeySlotMade",
+            Self::Invited { .. } => "Invited",
+            Self::Accepted { .. } => "Accepted",
+            Self::Confirmed { .. } => "Confirmed",
+            Self::Voided { .. } => "Voided",
         })
     }
 }
