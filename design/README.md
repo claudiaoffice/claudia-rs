@@ -121,3 +121,18 @@ Pages:
 - **Mock 5 · Places on the front page**: one's own address, the places, name and address of a place, removing it,
   when it can't be reached or a different device answers, and one's own place without a network.
 - **Components**: the button, the app icons, the line icons and the wordmark that the mocks use.
+
+### Import and export: import-export.penpot
+
+`import-export.penpot` holds what claudia says when something does not come along on import or export (E18.10, Taiga
+story 995), made of the same tokens and text styles as `claudia.penpot`. The mocks are described in
+`doc/notes/mockups/e18-10/mocks.mjs`; the file is built from them, from `generator/`, by
+`CHROME_PATH=<a Chromium> node build-import-export.mjs out/import-export.penpot`, after `npm ci` there and in `web/`; it
+needs no running web app. This file is not hand-corrected yet, so it can simply be built again.
+
+Pages:
+
+- **Mock 1 · Import: what won't come along**: two footnotes, a file with a lot in it, nothing lost, four files that can't
+  be imported, and the import in the history.
+- **Mock 2 · Export: what the file can't hold**: choosing a format, what the file can't hold, saved.
+- **Components**: the button, the app icons, the line icons and the wordmark.
