@@ -16,6 +16,7 @@ workspace = true
 # zip reads the directory of a package and writes packages; flate2 unpacks its parts, so that several can be read at a
 # time. zip brings the same flate2 with the same feature.
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+quick-xml = "0.42.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

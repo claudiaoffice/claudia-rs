@@ -27,6 +27,9 @@ pub enum Error {
     NoSuchPart(String),
     /// What was to be written cannot stand in the file.
     CannotWrite(String),
+    /// The program asked the XML reader or writer for something at the wrong time. A mistake in the program, not in
+    /// the file.
+    OutOfOrder(&'static str),
 }
 
 /// Which limit of [`ReadLimits`](crate::ReadLimits) a file is beyond.
@@ -83,6 +86,7 @@ impl fmt::Display for Error {
             Self::Stopped => f.write_str("reading was stopped"),
             Self::NoSuchPart(part) => write!(f, "the package has no part {part}"),
             Self::CannotWrite(reason) => write!(f, "this cannot be written: {reason}"),
+            Self::OutOfOrder(what) => write!(f, "XML was used in the wrong order: {what}"),
         }
     }
 }
@@ -149,6 +153,7 @@ mod tests {
             (Error::Stopped, "reading was stopped"),
             (Error::NoSuchPart("a.xml".into()), "the package has no part a.xml"),
             (Error::CannotWrite("a bell".into()), "this cannot be written: a bell"),
+            (Error::OutOfOrder("no end"), "XML was used in the wrong order: no end"),
         ];
         for (error, words) in said {
             assert_eq!(error.to_string(), words);

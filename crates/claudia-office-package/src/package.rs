@@ -9,7 +9,7 @@ use flate2::Crc;
 use flate2::bufread::DeflateDecoder;
 use zip::{CompressionMethod, ZipArchive};
 
-use crate::{Error, Limit, ReadLimits};
+use crate::{Error, Limit, ReadLimits, Unread};
 
 /// What every zip begins with: the signature of its first part, or of its end when it has none.
 const ZIP_STARTS: [&[u8]; 2] = [b"PK\x03\x04", b"PK\x05\x06"];
@@ -79,13 +79,13 @@ impl<'a> Package<'a> {
         self.parts.keys().map(String::as_str)
     }
 
-    /// The names of the parts that were not read to their end so far.
-    pub fn unread_part_names(&self) -> impl Iterator<Item = &str> {
+    /// The parts that nobody read to their end so far. Whoever reads a part to its end answers for what is in it.
+    pub fn unread_parts(&self) -> impl Iterator<Item = Unread> {
         let unread = self
             .parts
             .iter()
             .filter(|(_, part)| !part.was_read.load(Ordering::Relaxed));
-        unread.map(|(name, _)| name.as_str())
+        unread.map(|(name, _)| Unread::part(name))
     }
 
     /// The part `name`, to be read.
@@ -235,6 +235,10 @@ impl PackagePart<'_> {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub(crate) fn depth_limit(&self) -> usize {
+        self.limits.depth
     }
 
     /// Unpacks the next bytes into the empty buffer; it stays empty at the end of the part.

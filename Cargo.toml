@@ -46,3 +46,11 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# Reading office files is reading XML, character by character. Without optimising, a test with a million cells takes
+# most of a minute on a busy machine. The generic code of quick-xml is compiled with the crate that uses it.
+[profile.dev.package.quick-xml]
+opt-level = 3
+
+[profile.dev.package.claudia-office-package]
+opt-level = 1

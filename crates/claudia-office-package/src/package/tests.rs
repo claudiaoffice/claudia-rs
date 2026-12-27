@@ -5,7 +5,7 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use super::*;
-use crate::{PackageWriter, StopSignal};
+use crate::{PackageWriter, StopSignal, UnreadKind};
 
 /// A package of the parts `parts`, packed.
 fn package(parts: &[(&str, &[u8])]) -> Vec<u8> {
@@ -65,6 +65,17 @@ fn damage(error: Option<Error>) -> String {
     }
 }
 
+fn unread(package: &Package<'_>) -> Vec<String> {
+    let unread = package.unread_parts();
+    unread
+        .inspect(|unread| assert_eq!(unread.kind, UnreadKind::Part))
+        .map(|unread| {
+            assert_eq!(*unread.position.part, *unread.name.local);
+            unread.name.local
+        })
+        .collect()
+}
+
 #[test]
 fn parts_are_read_by_name_and_several_at_a_time() {
     let long = noise(100_000);
@@ -100,9 +111,9 @@ fn a_part_counts_as_unread_until_its_end_was_seen() {
     package.read_part("b").unwrap();
     let mut a = package.part("a").unwrap();
     a.read_exact(&mut [0; 10]).unwrap();
-    assert_eq!(package.unread_part_names().collect::<Vec<_>>(), ["a", "c"]);
+    assert_eq!(unread(&package), ["a", "c"]);
     a.read_to_end(&mut Vec::new()).unwrap();
-    assert_eq!(package.unread_part_names().collect::<Vec<_>>(), ["c"]);
+    assert_eq!(unread(&package), ["c"]);
 }
 
 #[test]
@@ -177,7 +188,7 @@ fn a_part_whose_bytes_changed_is_damaged() {
     bytes[at] = b'x';
     let package = open(&bytes).unwrap();
     assert_eq!(damage(package.read_part("a").err()), "a: its checksum does not match");
-    assert_eq!(package.unread_part_names().count(), 1);
+    assert_eq!(unread(&package), ["a"]);
 }
 
 #[test]
