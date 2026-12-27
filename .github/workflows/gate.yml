@@ -299,8 +299,13 @@ jobs:
   mutants:
     # Coding standards §2: cargo-mutants on the files a patch changes. A surviving mutant fails the job; it needs a
     # test, or, if it is equivalent, an exclusion with its reason in .cargo/mutants.toml.
-    name: mutants on the diff
+    # In four parts at once: a large change has hundreds of mutants, and a job ends after six hours.
+    name: mutants on the diff (${{ matrix.part }})
     if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["0/4", "1/4", "2/4", "3/4"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -315,10 +320,11 @@ jobs:
       - name: cargo mutants --in-diff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          PART: ${{ matrix.part }}
         run: |
           git diff "$BASE"...HEAD > "$RUNNER_TEMP/patch.diff"
           set +e
-          cargo mutants --in-diff "$RUNNER_TEMP/patch.diff" --test-tool nextest --timeout 120 --no-shuffle
+          cargo mutants --in-diff "$RUNNER_TEMP/patch.diff" --test-tool nextest --timeout 120 --no-shuffle --shard "$PART"
           status=$?
           set -e
           # 3: some mutants made the tests hang, none survived. A hang is the tests noticing the mutant.
@@ -328,6 +334,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants.out
+          name: mutants.out-${{ strategy.job-index }}
           path: mutants.out
           if-no-files-found: ignore
