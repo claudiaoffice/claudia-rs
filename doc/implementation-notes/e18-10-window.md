@@ -1,7 +1,7 @@
 # E18.10 · The dialog that imports a file
 
 Slice F of `doc/notes/e18-10-build-plan.md` (Taiga #1233, #1236, #1237), on the route of slice E (`e18-10-device.md`). It is mock 1,
-boards A to G. The decision is D3257, undecided until the owner agrees.
+boards A to G. The decision is D3257, agreed by the owner on 2026-12-27, as are all new words.
 
 | Where, in `web/app` | What |
 | --- | --- |

@@ -1,7 +1,7 @@
 ---
 id: D3257
 title: "A file claudia has forgotten is sent again when Import is pressed, not before"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: slice F (Taiga #1233)"
@@ -26,3 +26,5 @@ places from each other without end, and a dialog left open would hold its file f
 prevent. *Rejected:* asking the person. There is nothing for them to decide, unless the report has changed.
 
 The report is compared by its losses and the app, which is what the person agreed to.
+
+Agreed by the owner on 2026-12-27.
