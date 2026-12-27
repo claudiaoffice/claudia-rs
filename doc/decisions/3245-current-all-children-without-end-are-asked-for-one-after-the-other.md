@@ -1,7 +1,7 @@
 ---
 id: D3245
 title: "Children without end are asked for one after the other"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: the package crate (Taiga #1233)"
@@ -26,7 +26,9 @@ They are not held in the value. Whoever reads asks for the next one, and only th
 
 The items are always a list of kinds (`xml_choice!`), so that an unknown one is handed out in its place.
 
-**Notes.** The architecture note says that a reader hands pieces to a sink. That can still be built on this, in the mapping
+**Notes.** The architecture note first said that a reader hands pieces to a sink. That can still be built on this, in the mapping
 crates; the other way round it cannot. Rejected for this crate: calling a function for every item. It saw only the
 outermost element, and "the stream of a child is passed up" could not say "many sheets with many rows". Second opinion
 (Fable): asked for this change, with the `ods` example.
+
+Agreed by the owner on 2026-12-27.

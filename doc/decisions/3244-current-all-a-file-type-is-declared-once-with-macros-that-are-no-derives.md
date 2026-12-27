@@ -1,7 +1,7 @@
 ---
 id: D3244
 title: "A type of a file library is declared once, with declarative macros"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: the package crate (Taiga #1233)"
@@ -38,3 +38,5 @@ attributes that must be there, a hook for `mc:AlternateContent`, which can be de
 
 Second opinion (Fable), which compiled the macros in question: agreed with macros and with names at the field, asked for
 several spellings and for the end of "all the text in it".
+
+Agreed by the owner on 2026-12-27.

@@ -1,7 +1,7 @@
 ---
 id: D3246
 title: "What counts as content of a package, and how it is checked that nothing is lost"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.10 Import, export, printing: the package crate (Taiga #1233)"
@@ -34,3 +34,5 @@ damaged, never read wrongly.
 it touched. Rejected: forgiving every difference in spelling or order for an element once it is named, since then `single`
 read as `double` passes. What the check cannot find: two things a declaration itself calls the same. Second opinion
 (Fable): asked for a reader of its own for the check, for exact findings and for the document type rule.
+
+Agreed by the owner on 2026-12-27.
