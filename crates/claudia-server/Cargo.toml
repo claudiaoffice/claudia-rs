@@ -21,6 +21,7 @@ workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 claudia-composes.workspace = true
 claudia-core.workspace = true
+claudia-crypto.workspace = true
 claudia-document-file.workspace = true
 claudia-protocol.workspace = true
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }

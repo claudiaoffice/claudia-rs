@@ -4,29 +4,37 @@ use claudia_core::replication::VersionVector;
 use claudia_core::storage::{BlobAddress, Store};
 use claudia_document_file::{Error, FILE_FORMAT, JsonLinesStore};
 
+use super::people::{key_slot, people_record};
 use super::{ANA, Folder, dot, lock, sealed};
 
-/// The lines a store with one step, one lock entry pruned, and one blob has, as format 2 says; the CRCs were worked
+/// The lines a store with one step, one lock entry pruned, one blob, one people record and one key
+/// slot dropped has, as format 3 says; the CRCs were worked
 /// out apart from this code, by a few lines of Python.
-const FORMAT_2: &str = concat!(
-    "{\"claudia\":2,\"kind\":\"document-store\"}\n",
+const FORMAT_3: &str = concat!(
+    "{\"claudia\":3,\"kind\":\"document-store\"}\n",
     "{\"t\":\"step\",\"id\":{\"o\":\"000000000000a11a\",\"n\":1},\"b\":\"AQIB\",\"crc\":\"675e970f\"}\n",
     "{\"t\":\"lock\",\"id\":{\"o\":\"000000000000a11a\",\"n\":1},\"b\":\"AwA=\",\"crc\":\"4d3fc562\"}\n",
     "{\"t\":\"prune\",\"ids\":[{\"o\":\"000000000000a11a\",\"n\":1}],\"floor\":\"Zmxvb3I=\",\"crc\":\"2dc4860e\"}\n",
     "{\"t\":\"blob\",\"address\":\"a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5\",",
     "\"b\":\"cGlj\",\"crc\":\"270fcb23\"}\n",
+    "{\"t\":\"people\",\"id\":\"b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6\",\"b\":\"QW5h\",\"crc\":\"9e049d5c\"}\n",
+    "{\"t\":\"key-slot\",\"hash\":\"c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7\",\"b\":\"AQID\",\"crc\":\"7690cbcf\"}\n",
+    "{\"t\":\"drop-key-slots\",\"hashes\":[\"c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7\"],\"crc\":\"34bdc80a\"}\n",
 );
 
 #[test]
-fn the_bytes_of_file_format_2_do_not_change() {
-    let folder = Folder::new("format-2");
+fn the_bytes_of_file_format_3_do_not_change() {
+    let folder = Folder::new("format-3");
     let mut store = folder.open();
     store.append(sealed(ANA, 1)).unwrap();
     store.append_lock(lock(ANA, 1)).unwrap();
     store.prune_locks(&[dot(ANA, 1)], b"floor").unwrap();
     store.put_blob(BlobAddress([0xa5; 32]), b"pic").unwrap();
-    assert_eq!(FILE_FORMAT, 2);
-    assert_eq!(std::fs::read_to_string(folder.file()).unwrap(), FORMAT_2);
+    store.add_people_record(people_record(0xb6, b"Ana")).unwrap();
+    store.add_key_slot(key_slot(0xc7)).unwrap();
+    store.drop_key_slots(&[key_slot(0xc7).hash]).unwrap();
+    assert_eq!(FILE_FORMAT, 3);
+    assert_eq!(std::fs::read_to_string(folder.file()).unwrap(), FORMAT_3);
     drop(store);
     let reopened = folder.open();
     assert_eq!(reopened.locks().unwrap(), []);
@@ -106,23 +114,41 @@ fn a_damaged_line_with_a_good_one_after_it_is_refused_and_left_as_it_is() {
 fn a_file_of_a_newer_format_is_refused_and_left_as_it_is_with_its_temporary_file() {
     let folder = Folder::new("newer");
     two_steps(&folder);
-    let newer = b"{\"claudia\":3,\"kind\":\"document-store\",\"cipher\":\"x\"}\nwhatever 3 holds\n";
+    let newer = b"{\"claudia\":4,\"kind\":\"document-store\",\"cipher\":\"x\"}\nwhatever 4 holds\n";
     std::fs::write(folder.file(), newer).unwrap();
     let temporary = folder.0.join("document.jsonl.tmp");
     std::fs::write(&temporary, b"half").unwrap();
     let error = open_error(&folder);
-    assert!(matches!(error, Error::NewerFormat { found: 3, .. }));
-    assert!(error.to_string().contains("format 3, newer than format 2"));
+    assert!(matches!(error, Error::NewerFormat { found: 4, .. }));
+    assert!(error.to_string().contains("format 4, newer than format 3"));
     assert_eq!(std::fs::read(folder.file()).unwrap(), newer);
     assert!(temporary.exists());
+}
+
+/// Must not break: E18.14. The key risk of a new format: a document of an older version looks damaged or gone.
+#[test]
+fn must_not_break_a_file_of_an_older_version_says_so_and_is_left_as_it_is() {
+    let folder = Folder::new("older");
+    two_steps(&folder);
+    let older = b"{\"claudia\":2,\"kind\":\"document-store\"}\n";
+    std::fs::write(folder.file(), older).unwrap();
+    let refused = [
+        open_error(&folder),
+        claudia_document_file::first_step(&folder.file()).unwrap_err(),
+        claudia_document_file::read(&folder.file()).unwrap_err(),
+    ];
+    for error in refused {
+        assert!(matches!(error, Error::OlderFormat { found: 2, .. }));
+        assert!(error.to_string().contains("an older version of claudia made this file"));
+    }
+    assert_eq!(std::fs::read(folder.file()).unwrap(), older);
 }
 
 #[test]
 fn a_file_that_is_not_this_stores_is_refused() {
     for (test, bytes) in [
         ("empty", &b""[..]),
-        ("other-kind", &b"{\"claudia\":2,\"kind\":\"saved-session\"}\n"[..]),
-        ("older", &b"{\"claudia\":1,\"kind\":\"document-store\"}\n"[..]),
+        ("other-kind", &b"{\"claudia\":3,\"kind\":\"saved-session\"}\n"[..]),
         ("not-json", &b"cdst\x01\x00"[..]),
     ] {
         let folder = Folder::new(test);
@@ -193,7 +219,7 @@ fn a_file_open_already_is_refused_until_its_store_is_dropped() {
             spelling.display()
         );
     }
-    assert!(std::fs::read(folder.file()).unwrap().starts_with(b"{\"claudia\":2"));
+    assert!(std::fs::read(folder.file()).unwrap().starts_with(b"{\"claudia\":3"));
     drop(first);
     drop(folder.open());
 }
@@ -203,7 +229,7 @@ fn a_file_open_already_is_refused_until_its_store_is_dropped() {
 fn a_failed_opening_leaves_the_file_free() {
     let folder = Folder::new("failed-opening");
     std::fs::create_dir_all(&folder.0).unwrap();
-    std::fs::write(folder.file(), b"{\"claudia\":3,\"kind\":\"document-store\"}\n").unwrap();
+    std::fs::write(folder.file(), b"{\"claudia\":4,\"kind\":\"document-store\"}\n").unwrap();
     assert!(matches!(open_error(&folder), Error::NewerFormat { .. }));
     assert!(matches!(open_error(&folder), Error::NewerFormat { .. }));
 }
@@ -276,7 +302,7 @@ fn a_line_replaced_by_another_record_while_the_store_is_open_is_an_error() {
     let mut store = folder.open();
     store.append(sealed(ANA, 1)).unwrap();
     store.append_lock(lock(ANA, 1)).unwrap();
-    let lines: Vec<&str> = FORMAT_2.lines().collect();
+    let lines: Vec<&str> = FORMAT_3.lines().collect();
     let header = lines[0].len() + 1;
     let (step, lock_line) = (lines[1].as_bytes(), lines[2].as_bytes());
     assert_eq!(step.len(), lock_line.len());

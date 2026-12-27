@@ -6,7 +6,7 @@ use std::io::{BufRead, Read};
 use std::path::Path;
 
 use claudia_core::replication::Dot;
-use claudia_core::storage::BlobAddress;
+use claudia_core::storage::{BlobAddress, KeySlotHash, PeopleRecordId};
 
 use crate::record::{self, Record};
 use crate::{Error, io_error};
@@ -33,7 +33,19 @@ pub(crate) struct Index {
     pub(crate) floor: Option<Place>,
     /// Each blob's line, by its address.
     pub(crate) blobs: BTreeMap<BlobAddress, Place>,
-    /// How many bytes of the file are dead: pruned lock entries, and prunes a later one replaced.
+    /// Each people record's id and line, in the order appended.
+    pub(crate) people: Vec<(PeopleRecordId, Place)>,
+    /// Each key slot's line, by its hash.
+    pub(crate) key_slots: BTreeMap<KeySlotHash, Place>,
+    /// The key slots dropped, which are never kept again (D3203).
+    pub(crate) dropped_key_slots: BTreeSet<KeySlotHash>,
+    /// The lines that say so.
+    pub(crate) drops: Vec<Place>,
+    /// Whether the line of a dropped key slot is still in the file: it is compacted at the next opening, whatever its
+    /// size, as an old password or a used code opens that slot (D3203).
+    pub(crate) holds_a_dropped_key_slot: bool,
+    /// How many bytes of the file are dead: pruned lock entries, and prunes a later one replaced. A dropped key slot needs
+    /// no counting, as one is enough to compact the file.
     pub(crate) dead: u64,
 }
 
@@ -43,7 +55,20 @@ impl Index {
         match record {
             Record::Step(step) if self.numbers.contains_key(&step.id) => Some("a step is kept twice"),
             Record::Blob { address, .. } if self.blobs.contains_key(address) => Some("a blob is kept twice"),
-            Record::Step(_) | Record::Blob { .. } | Record::Lock(_) | Record::Prune { .. } => None,
+            Record::People(record) if self.people.iter().any(|(id, _)| *id == record.id) => {
+                Some("a people record is kept twice")
+            }
+            Record::KeySlot(slot) if self.key_slots.contains_key(&slot.hash) => Some("a key slot is kept twice"),
+            Record::KeySlot(slot) if self.dropped_key_slots.contains(&slot.hash) => {
+                Some("a key slot is kept after it was dropped")
+            }
+            Record::Step(_)
+            | Record::Blob { .. }
+            | Record::People(_)
+            | Record::KeySlot(_)
+            | Record::Lock(_)
+            | Record::Prune { .. }
+            | Record::DropKeySlots(_) => None,
         }
     }
 
@@ -72,6 +97,19 @@ impl Index {
             Record::Blob { address, .. } => {
                 self.blobs.insert(*address, place);
             }
+            Record::People(record) => self.people.push((record.id, place)),
+            Record::KeySlot(slot) => {
+                self.key_slots.insert(slot.hash, place);
+            }
+            Record::DropKeySlots(hashes) => {
+                for hash in hashes {
+                    if self.key_slots.remove(hash).is_some() {
+                        self.holds_a_dropped_key_slot = true;
+                    }
+                    self.dropped_key_slots.insert(*hash);
+                }
+                self.drops.push(place);
+            }
         }
     }
 
@@ -80,6 +118,9 @@ impl Index {
         let mut live: Vec<Place> = self.steps.iter().chain(&self.locks).map(|&(_, place)| place).collect();
         live.extend(self.floor);
         live.extend(self.blobs.values());
+        live.extend(self.people.iter().map(|&(_, place)| place));
+        live.extend(self.key_slots.values());
+        live.extend(&self.drops);
         live.sort_unstable();
         live
     }
@@ -119,7 +160,7 @@ pub(crate) fn first_step(mut reader: impl BufRead, path: &Path) -> Result<Option
         }
         match record::parse(&line) {
             Some(Record::Step(step)) => return Ok(Some(step.id)),
-            Some(Record::Lock(_) | Record::Prune { .. } | Record::Blob { .. }) => {}
+            Some(_) => {}
             None if reader.fill_buf().map_err(io_error(path))?.is_empty() => return Ok(None),
             None => {
                 return Err(Error::Damaged {

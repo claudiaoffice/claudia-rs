@@ -21,7 +21,7 @@ use super::caps::{Admissions, CapReached, ListenerCaps};
 use super::exchange::{Side, run};
 use super::kept::{KeptConnections, KeptCounts};
 use super::link::Ended;
-use super::wire::{ClosingReason, Message, PREAMBLE, encode};
+use super::wire::{CONNECTION_RANDOM, ClosingReason, DeviceId, Message, encode, preamble};
 use crate::Error;
 use crate::documents::Documents;
 use crate::program::DocumentId;
@@ -59,7 +59,8 @@ pub struct Connections {
 impl Connections {
     /// Takes the connections other devices open on `listener`, as many as `caps` allows (D3186), and dials each of
     /// `devices`, addresses as `host:port`, for every document opened in this run, and for each one opened from now
-    /// on, as one created while the program runs (Taiga #1132).
+    /// on, as one created while the program runs (Taiga #1132). `device` is this device's id, which its
+    /// hellos say.
     ///
     /// # Errors
     ///
@@ -68,6 +69,7 @@ impl Connections {
         documents: Arc<Documents<S>>,
         listener: TcpListener,
         caps: ListenerCaps,
+        device: DeviceId,
         devices: &[String],
     ) -> Result<Self, Error>
     where
@@ -82,9 +84,10 @@ impl Connections {
             Arc::clone(&documents),
             Arc::clone(&kept),
             opened,
+            device,
             devices.to_vec(),
         ));
-        tasks.spawn(listen(documents, Arc::clone(&kept), listener, caps));
+        tasks.spawn(listen(documents, Arc::clone(&kept), listener, caps, device));
         Ok(Self {
             address,
             kept,
@@ -107,8 +110,13 @@ impl Connections {
 
 /// Takes every connection that comes on `listener`, each in a task of its own, until it is dropped; refuses one over
 /// `caps` (D3186).
-async fn listen<S>(documents: Arc<Documents<S>>, kept: Arc<KeptConnections>, listener: TcpListener, caps: ListenerCaps)
-where
+async fn listen<S>(
+    documents: Arc<Documents<S>>,
+    kept: Arc<KeptConnections>,
+    listener: TcpListener,
+    caps: ListenerCaps,
+    device: DeviceId,
+) where
     S: Store + Send + Sync + 'static,
     S::Error: Send + Sync + 'static,
 {
@@ -147,7 +155,7 @@ where
             let side = Side::Listener {
                 in_hello: admitted.in_hello,
             };
-            let ended = connect(stream, &documents, side, &kept).await;
+            let ended = connect(stream, &documents, side, device, &kept).await;
             tracing::info!(?ended, "a connection another device opened has ended");
             // Open until here.
             drop(admitted.open);
@@ -174,7 +182,8 @@ fn log_refusal(stream: &TcpStream, cap: CapReached, caps: ListenerCaps) {
 /// longest before it dials again (D3164), and reads what the other end sends until it closes, all within
 /// [`REFUSAL_WITHIN`]. Dropping a connection with bytes unread resets it, and the other end may lose the closing.
 async fn refuse(mut stream: TcpStream) {
-    let mut refusal = PREAMBLE.to_vec();
+    // Its random bytes name nothing, as no hello follows.
+    let mut refusal = preamble(&[0; CONNECTION_RANDOM]);
     refusal.extend(encode(&Message::Closing(ClosingReason::Limit)));
     let refused = async {
         stream.write_all(&refusal).await?;
@@ -193,6 +202,7 @@ async fn dial_each_opened<S>(
     documents: Arc<Documents<S>>,
     kept: Arc<KeptConnections>,
     mut opened: mpsc::UnboundedReceiver<DocumentId>,
+    own: DeviceId,
     devices: Vec<String>,
 ) where
     S: Store + Send + Sync + 'static,
@@ -208,6 +218,7 @@ async fn dial_each_opened<S>(
                 Arc::clone(&documents),
                 Arc::clone(&kept),
                 document,
+                own,
                 device.clone(),
             ));
         }
@@ -215,9 +226,14 @@ async fn dial_each_opened<S>(
 }
 
 /// Keeps a connection for `document` to `address` open, dialling again as D3164 says, until it reaches itself or is
-/// dropped.
-async fn dial<S>(documents: Arc<Documents<S>>, kept: Arc<KeptConnections>, document: Dot, address: String)
-where
+/// dropped. `device` is this device's id.
+async fn dial<S>(
+    documents: Arc<Documents<S>>,
+    kept: Arc<KeptConnections>,
+    document: Dot,
+    device: DeviceId,
+    address: String,
+) where
     S: Store + Send + Sync + 'static,
     S::Error: Send + Sync + 'static,
 {
@@ -233,7 +249,7 @@ where
             wait = again(draw());
             continue;
         };
-        let ended = connect(stream, &documents, Side::Dialler { document }, &kept).await;
+        let ended = connect(stream, &documents, Side::Dialler { document }, device, &kept).await;
         tracing::info!(?ended, "a connection to another device has ended");
         if let Ended::Closed(ClosingReason::Twice) | Ended::ClosedByOther(ClosingReason::Twice) = ended {
             // Not while the other connection lives (D3164): once a kept one ended, at once.
@@ -249,7 +265,13 @@ where
 }
 
 /// Runs the connection on `stream` until it ends.
-async fn connect<S>(stream: TcpStream, documents: &Documents<S>, side: Side, kept: &Arc<KeptConnections>) -> Ended
+async fn connect<S>(
+    stream: TcpStream,
+    documents: &Documents<S>,
+    side: Side,
+    device: DeviceId,
+    kept: &Arc<KeptConnections>,
+) -> Ended
 where
     S: Store + Send + 'static,
     S::Error: Send + Sync + 'static,
@@ -262,7 +284,9 @@ where
         .map_or_else(|_| String::new(), |address| address.to_string());
     let span = tracing::info_span!("device", %address);
     let (reader, writer) = stream.into_split();
-    run(reader, writer, documents, side, kept).instrument(span).await
+    run(reader, writer, documents, side, device, kept)
+        .instrument(span)
+        .await
 }
 
 /// 64 random bits for a wait; none when the system gives none, which only makes the waits the same every time.

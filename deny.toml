@@ -41,6 +41,33 @@ skip = [
     { crate = "getrandom@0.3", reason = "tungstenite 0.29 (axum's ws) is on rand 0.9; the rest on rand 0.10" },
     { crate = "rand_core@0.9", reason = "tungstenite 0.29 (axum's ws) is on rand 0.9; the rest on rand 0.10" },
     { crate = "r-efi@5", reason = "getrandom 0.3 (tungstenite 0.29, axum's ws) is on r-efi 5; getrandom 0.4 on 7" },
+    # argon2 0.6 (claudia-crypto, D3192) is on digest 0.11, while tungstenite's sha1, for the handshake of the windows'
+    # WebSocket, is still on digest 0.10. Goes away when tungstenite moves to sha1 0.11.
+    { crate = "block-buffer@0.10", reason = "sha1 0.10 (tungstenite) is on digest 0.10; argon2 on digest 0.11" },
+    { crate = "cpufeatures@0.2", reason = "sha1 0.10 (tungstenite) is on cpufeatures 0.2; argon2 on 0.3" },
+    { crate = "crypto-common@0.1", reason = "sha1 0.10 (tungstenite) is on digest 0.10; argon2 on digest 0.11" },
+    { crate = "digest@0.10", reason = "sha1 0.10 (tungstenite) is on digest 0.10; argon2 on digest 0.11" },
+]
+# Only claudia-crypto depends on cryptography (D3192, coding standards §3): each crate here may be a direct dependency of
+# its `wrappers` alone. Those we do not use at all are named too, so that nobody brings one in beside claudia-crypto.
+deny = [
+    { crate = "argon2", wrappers = ["claudia-crypto"], reason = "only claudia-crypto does cryptography (D3192)" },
+    { crate = "aws-lc-rs", wrappers = ["claudia-crypto"], reason = "only claudia-crypto does cryptography (D3192)" },
+    { crate = "aws-lc-sys", wrappers = ["aws-lc-rs"], reason = "only claudia-crypto does cryptography (D3192)" },
+    { crate = "blake2", wrappers = ["argon2"], reason = "only claudia-crypto does cryptography (D3192)" },
+    # The handshake of a WebSocket hashes with SHA-1, which protects nothing there (RFC 6455).
+    { crate = "sha1", wrappers = ["axum", "tungstenite"], reason = "only claudia-crypto does cryptography (D3192)" },
+    { crate = "aes", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "aes-gcm", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "chacha20poly1305", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "ed25519-dalek", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "hkdf", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "hmac", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "openssl", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "p384", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "ring", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "sha2", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
+    { crate = "x25519-dalek", reason = "claudia-crypto uses aws-lc-rs (D3192)" },
 ]
 
 [sources]

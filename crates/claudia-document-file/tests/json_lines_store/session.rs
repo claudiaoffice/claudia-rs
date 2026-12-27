@@ -12,7 +12,7 @@ fn the_saved_session_names_its_format_and_holds_the_sealed_session() {
     folder.open().save_session(b"pic").unwrap();
     assert_eq!(
         std::fs::read_to_string(folder.session()).unwrap(),
-        "{\"claudia\":2,\"kind\":\"saved-session\",\"b\":\"cGlj\"}\n"
+        "{\"claudia\":3,\"kind\":\"saved-session\",\"b\":\"cGlj\"}\n"
     );
 }
 
@@ -20,10 +20,16 @@ fn the_saved_session_names_its_format_and_holds_the_sealed_session() {
 fn a_saved_session_of_a_newer_format_is_refused_and_left_as_it_is() {
     let folder = Folder::new("session-newer");
     let store = folder.open();
-    let newer = b"{\"claudia\":3,\"kind\":\"saved-session\",\"sealed\":\"x\"}\n";
+    let newer = b"{\"claudia\":4,\"kind\":\"saved-session\",\"sealed\":\"x\"}\n";
     std::fs::write(folder.session(), newer).unwrap();
-    assert!(matches!(store.session(), Err(Error::NewerFormat { found: 3, .. })));
+    assert!(matches!(store.session(), Err(Error::NewerFormat { found: 4, .. })));
     assert_eq!(std::fs::read(folder.session()).unwrap(), newer);
+    std::fs::write(
+        folder.session(),
+        b"{\"claudia\":2,\"kind\":\"saved-session\",\"b\":\"cGlj\"}",
+    )
+    .unwrap();
+    assert!(matches!(store.session(), Err(Error::OlderFormat { found: 2, .. })));
 }
 
 #[test]
@@ -31,10 +37,9 @@ fn a_saved_session_that_is_not_this_stores_is_refused() {
     let folder = Folder::new("session-other");
     let store = folder.open();
     for bytes in [
-        &b"{\"claudia\":2,\"kind\":\"document-store\",\"b\":\"cGlj\"}"[..],
-        b"{\"claudia\":1,\"kind\":\"saved-session\",\"b\":\"cGlj\"}",
-        b"{\"claudia\":2,\"kind\":\"saved-session\",\"b\":\"cGl\"}",
-        b"{\"claudia\":2,\"kind\":\"saved-session\",\"b\":\"cGlj\",\"more\":1}",
+        &b"{\"claudia\":3,\"kind\":\"document-store\",\"b\":\"cGlj\"}"[..],
+        b"{\"claudia\":3,\"kind\":\"saved-session\",\"b\":\"cGl\"}",
+        b"{\"claudia\":3,\"kind\":\"saved-session\",\"b\":\"cGlj\",\"more\":1}",
         b"cddr",
     ] {
         std::fs::write(folder.session(), bytes).unwrap();

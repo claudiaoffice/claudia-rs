@@ -53,7 +53,7 @@ test('[must not break: E18.13] Ben edits the words Ana was typing in when he cop
   // Their devices connect: both have written, so nothing is mixed and each is told.
   await anas.close()
   await expect.poll(() => keptParagraphs(ana, first.doc), { timeout: SHOW_MS }).toEqual([FOX.replace('brown', 'brown unfinished')])
-  ben.peers = [ana.peerAddress ?? '']
+  ben.connectTo(ana.peerAddress)
   await ben.start()
   const windows = [
     await ComposesWindow.open(await openWindow(ana), first.doc, "Ana's window"),

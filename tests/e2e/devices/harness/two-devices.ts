@@ -49,7 +49,7 @@ export const test = base.extend<{ two: TwoDevices }>({
     const network = new Network(ana.peerAddress ?? '')
     try {
       await network.up()
-      ben.peers = [network.address]
+      ben.connectTo(network.address)
       await ana.start()
       await ben.start()
       // Both say so once the connection has met (D3161); the windows' indicator says it once the device tells them.

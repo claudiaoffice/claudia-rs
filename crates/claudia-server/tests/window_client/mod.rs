@@ -17,6 +17,11 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+pub(crate) use sign_in::hello_of;
+
+#[path = "../sign_in/mod.rs"]
+mod sign_in;
+
 /// The document "letter": named by its creating step, the first of opening 9 (D3110).
 pub(crate) const LETTER: &str = "0000000000000009-1";
 
@@ -125,11 +130,7 @@ impl Client {
 
     /// Sends protocol 4's hello for Ana, with `more` in its parameters.
     pub(crate) async fn hello(&mut self, more: Value) {
-        let mut params = json!({"protocol": 4, "user": "Ana", "password": ""});
-        if let (Some(params), Some(more)) = (params.as_object_mut(), more.as_object()) {
-            params.extend(more.clone());
-        }
-        self.request(1, "hello", params).await;
+        self.request(1, "hello", hello_of("Ana", &more)).await;
     }
 
     /// Opens the document `id` at `address` and says hello: returns the window and the welcome's result.

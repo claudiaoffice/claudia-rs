@@ -19,7 +19,7 @@ use claudia_server::host::{DocumentOverview, NewDocumentNames};
 use claudia_server::program::DocumentFolder;
 use common::Scratch;
 use serde_json::json;
-use window_client::{Client, LETTER, seed, serve, serve_once_free};
+use window_client::{Client, LETTER, hello_of, seed, serve, serve_once_free};
 
 #[tokio::test]
 async fn a_hello_is_welcomed_with_the_document_the_author_and_the_window() {
@@ -90,7 +90,7 @@ async fn a_first_frame_that_is_no_hello_is_refused_with_4400() {
 
 #[tokio::test]
 async fn a_hello_for_a_document_not_here_is_refused_with_4404_and_one_for_no_id_with_4400() {
-    let ana = r#"{"protocol": 4, "user": "Ana", "password": ""}"#;
+    let ana = &hello_of("Ana", &json!({})).to_string();
     let (answer, code) = refused("00000000000000aa-1", &hello(ana)).await;
     assert_eq!((answer["error"]["code"].clone(), code), (json!("not_found"), 4404));
     let (answer, code) = refused("Not-An-Id", &hello(ana)).await;
@@ -101,7 +101,7 @@ async fn a_hello_for_a_document_not_here_is_refused_with_4404_and_one_for_no_id_
 /// is not here (D3114).
 #[tokio::test]
 async fn a_hello_to_a_document_id_in_capitals_is_refused_with_4400() {
-    let ana = r#"{"protocol": 4, "user": "Ana", "password": ""}"#;
+    let ana = &hello_of("Ana", &json!({})).to_string();
     let (answer, code) = refused("00000000000000AA-1", &hello(ana)).await;
     assert_eq!((answer["error"]["code"].clone(), code), (json!("bad_request"), 4400));
 }

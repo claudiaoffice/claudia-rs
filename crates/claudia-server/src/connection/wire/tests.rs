@@ -2,9 +2,15 @@ use claudia_core::replication::{Dot, OpeningId};
 
 use super::*;
 
+mod version_0_2;
+
+/// The random bytes of a preamble.
+const RANDOM: [u8; CONNECTION_RANDOM] = [7; CONNECTION_RANDOM];
+
 fn hello() -> Hello {
     Hello {
-        document: dot(0x0a7a, 1),
+        device: DeviceId([0xd1; 32]),
+        document: DocumentTag([0x7a; 32]),
         program_run: [1, 2, 3, 4, 5, 6, 7, 8],
         step_formats: vec![1],
     }
@@ -20,24 +26,17 @@ fn dot(opening: u64, counter: u64) -> Dot {
 /// What a reader that was given `bytes`, after the preamble, reads first.
 fn read(bytes: &[u8]) -> Result<Option<Received>, WireError> {
     let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE);
+    reader.push(&preamble(&RANDOM));
     reader.push(bytes);
-    assert_eq!(reader.preamble(), Ok(Some(Version { major: 0, minor: 1 })));
+    assert_eq!(reader.preamble(), Ok(Some(RANDOM)));
     reader.frame()
 }
 
 #[test]
-fn the_preamble_is_claudia_a_zero_byte_and_this_builds_version() {
-    let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE);
-    assert_eq!(
-        reader.preamble(),
-        Ok(Some(Version {
-            major: MAJOR,
-            minor: MINOR
-        }))
-    );
-    assert_eq!((MAJOR, MINOR), (0, 1));
+fn the_preamble_is_claudia_a_zero_byte_this_builds_version_and_random_bytes() {
+    let sent = preamble(&RANDOM);
+    assert_eq!(sent, [&b"claudia\0\x00\x00\x00\x02"[..], &[7; 32]].concat());
+    assert_eq!((MAJOR, MINOR), (0, 2));
 }
 
 /// D3163's numbers, and D3165's for the hello.
@@ -51,13 +50,13 @@ fn the_limits_are_the_decisions() {
 #[test]
 fn a_frame_over_a_lower_limit_is_refused_from_its_length() {
     let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE);
+    reader.push(&preamble(&RANDOM));
     reader.preamble().unwrap();
     let limit = u32::try_from(HELLO_FRAME_LIMIT).unwrap();
     reader.push(&(limit + 1).to_be_bytes());
     assert_eq!(reader.frame_within(HELLO_FRAME_LIMIT), Err(WireError::Limit));
     let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE);
+    reader.push(&preamble(&RANDOM));
     reader.preamble().unwrap();
     reader.push(&limit.to_be_bytes());
     assert_eq!(reader.frame_within(HELLO_FRAME_LIMIT), Ok(None));
@@ -69,8 +68,13 @@ fn the_bytes_of_every_kind_are_pinned() {
     let frames: [(Message, &[u8]); 6] = [
         (
             Message::Hello(hello()),
-            // The dot: its opening 0x0a7a and its counter 1, each a varint.
-            &[0, 0, 0, 14, 1, 0xfa, 0x14, 1, 1, 2, 3, 4, 5, 6, 7, 8, 1, 1],
+            &[
+                &[0, 0, 0, 75, 1],
+                &[0xd1; 32][..],
+                &[0x7a; 32],
+                &[1, 2, 3, 4, 5, 6, 7, 8, 1, 1],
+            ]
+            .concat(),
         ),
         (
             Message::Have(Have {
@@ -108,6 +112,7 @@ fn every_closing_reason_has_its_byte() {
         ClosingReason::Malformed,
         ClosingReason::Quiet,
         ClosingReason::Stopping,
+        ClosingReason::NoPlace,
     ];
     for (byte, reason) in (1..).zip(reasons) {
         assert_eq!(encode(&Message::Closing(reason)), [0, 0, 0, 2, 10, byte]);
@@ -125,7 +130,7 @@ fn every_closing_reason_has_its_byte() {
 #[test]
 fn a_have_carries_both_version_vectors() {
     let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE);
+    reader.push(&preamble(&RANDOM));
     reader.preamble().unwrap();
     let mut replica = claudia_core::replication::Replica::new(OpeningId::from_random(3));
     replica
@@ -181,7 +186,7 @@ fn a_presence_with_bytes_after_its_body_is_malformed() {
 #[test]
 fn a_frame_of_a_kind_not_known_is_passed_over_by_its_length() {
     let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE);
+    reader.push(&preamble(&RANDOM));
     reader.preamble().unwrap();
     reader.push(&[0, 0, 0, 3, 200, 7, 7]);
     reader.push(&encode(&Message::Ping));
@@ -194,10 +199,14 @@ fn a_frame_of_a_kind_not_known_is_passed_over_by_its_length() {
 fn a_frame_is_read_once_all_of_it_came() {
     let frame = encode(&Message::Hello(hello()));
     let mut reader = FrameReader::default();
-    reader.push(&PREAMBLE[..5]);
+    let sent = preamble(&RANDOM);
+    for &byte in &sent[..sent.len() - 1] {
+        assert_eq!(reader.preamble(), Ok(None));
+        reader.push(&[byte]);
+    }
     assert_eq!(reader.preamble(), Ok(None));
-    reader.push(&PREAMBLE[5..]);
-    assert!(reader.preamble().unwrap().is_some());
+    reader.push(&[7]);
+    assert_eq!(reader.preamble(), Ok(Some(RANDOM)));
     for &byte in &frame[..frame.len() - 1] {
         reader.push(&[byte]);
         assert_eq!(reader.frame(), Ok(None));
@@ -206,14 +215,20 @@ fn a_frame_is_read_once_all_of_it_came() {
     assert_eq!(reader.frame(), Ok(Some(Received::Message(Message::Hello(hello())))));
 }
 
+/// While the major version is 0, a minor one breaks with the one before: 0.1's preamble has no random bytes, and is refused
+/// before they are waited for (D3202).
 #[test]
-fn a_preamble_of_another_version_is_read_and_one_that_is_not_claudia_is_malformed() {
-    let mut reader = FrameReader::default();
-    reader.push(b"claudia\0\x00\x02\x00\x07");
-    assert_eq!(reader.preamble(), Ok(Some(Version { major: 2, minor: 7 })));
-    let mut reader = FrameReader::default();
-    reader.push(b"GET / HTTP/1.1\r\n");
-    assert_eq!(reader.preamble(), Err(WireError::Malformed));
+fn a_preamble_of_another_version_is_refused_and_one_that_is_not_claudia_is_malformed() {
+    for (sent, refused) in [
+        (&b"claudia\0\x00\x00\x00\x01"[..], WireError::Version),
+        (b"claudia\0\x00\x00\x00\x03", WireError::Version),
+        (b"claudia\0\x00\x01\x00\x02", WireError::Version),
+        (b"GET / HTTP/1.1\r\n", WireError::Malformed),
+    ] {
+        let mut reader = FrameReader::default();
+        reader.push(sent);
+        assert_eq!(reader.preamble(), Err(refused), "{sent:?}");
+    }
 }
 
 /// Checked from its length, before anything of it is kept (D3163).

@@ -3,6 +3,7 @@
 // answered, as the web client sends them (D3120). It keeps its caret from the answers and from `named`, which says
 // what the provisional ids of its lock session became, and keeps every event it was sent for a test to read.
 import type { HarnessDevice } from './devices.js'
+import { helloOf } from './signing-in.js'
 
 /** A character's id: its id series and its counter (D3013). */
 export type CharId = [series: string, counter: number]
@@ -100,7 +101,7 @@ export class ScriptedWindow {
       socket.onerror = () => { failed(new Error(`${name} could not open its socket on ${device.name}`)); }
     })
     const window = new ScriptedWindow(name, socket)
-    const welcome = (await window.request('hello', { protocol: 4, user: device.author, password: '', create: doc === 'new' })) as {
+    const welcome = (await window.request('hello', helloOf(device.author, doc === 'new'))) as {
       doc: string
       apart: boolean
       connected: boolean

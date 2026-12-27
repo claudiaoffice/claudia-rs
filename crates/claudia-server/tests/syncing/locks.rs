@@ -13,14 +13,13 @@ use std::time::Duration;
 
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::SealedStep;
-use claudia_server::connection::wire::{Message, encode};
+use claudia_server::connection::wire::Message;
 use claudia_server::host::{
     AttachedWindow, EditRefusal, Have, Holder, MainFingerprint, RequestToken, TextEdit, WindowCharId, WindowEvent,
 };
-use tokio::io::AsyncWriteExt;
 
 use crate::devices::scripted::Scripted;
-use crate::devices::{Author, Device};
+use crate::devices::{Author, DOCUMENT, Device};
 
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
 const WITHIN: Duration = Duration::from_secs(20);
@@ -274,14 +273,15 @@ async fn acknowledgements_are_passed_on_and_kept_and_nothing_is_pruned() {
 /// What a device that has only the creating step gets from `device` as it catches up: the ids of the steps, how many
 /// lock entries, and the replica of each acknowledgement.
 async fn catch_up(device: &Device) -> (Vec<Dot>, usize, Vec<[u8; 8]>) {
-    let mut joining = Scripted::dial(device).await;
-    assert!(matches!(joining.message().await, Message::Hello(_)));
+    let mut joining = Scripted::dial(device.address(), DOCUMENT).await;
+    assert!(joining.hears_hello_for(DOCUMENT).await);
+    joining.people_have().await;
     assert!(matches!(joining.message().await, Message::Have(_)));
     let have = Have {
         steps: crate::steps::have_of(&[]),
         locks: VersionVector::default(),
     };
-    joining.stream.write_all(&encode(&Message::Have(have))).await.unwrap();
+    joining.send(&Message::Have(have)).await;
     let (mut steps, mut locks, mut acknowledgements) = (Vec::new(), 0, Vec::new());
     loop {
         match joining.message().await {

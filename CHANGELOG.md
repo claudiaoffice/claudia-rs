@@ -5,6 +5,16 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Sharing a document (E18.14)
+
+- Document file, format 3 (D3203): three new kinds of line, `people`, `key-slot` and `drop-key-slots`. A file of format 2 is
+  refused, with an error saying that an older version of claudia made it, and left as it is; the working folder passes it over.
+  The saved session's file has the same format number. Nothing is converted.
+- Protocol between devices 0.2 (D3202, D3203). The preamble ends with 32 random bytes, and ends of different minor versions
+  close "version". A hello names its device, and the document by a tag instead of its id. New kinds: device hello, tags,
+  offer, offer answer, offer withdrawn, offered document, people have, people; new closing reason: no place. People records and
+  key slots travel, before any step. A place connection is closed "no place" until places are built.
+
 ### A document is a single file (E18.13)
 
 - A document is one claudia file, called as the document is (`Thesis.claudia`), in the working folder: `Documents/Claudia`,

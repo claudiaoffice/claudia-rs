@@ -3,7 +3,9 @@
 use std::cell::Cell;
 
 use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
+use claudia_core::storage::{
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+};
 
 use super::document;
 
@@ -99,6 +101,26 @@ impl Store for Flaky {
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Failed> {
         let Ok(floor) = self.inner.lock_floor();
         Ok(floor)
+    }
+
+    fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Failed> {
+        let Ok(is_new) = self.inner.add_people_record(record);
+        Ok(is_new)
+    }
+
+    fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {
+        let Ok(is_new) = self.inner.add_key_slot(slot);
+        Ok(is_new)
+    }
+
+    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+        let Ok(()) = self.inner.drop_key_slots(dropped);
+        Ok(())
+    }
+
+    fn people(&self) -> Result<KeptPeople, Failed> {
+        let Ok(people) = self.inner.people();
+        Ok(people)
     }
 
     fn save_session(&mut self, sealed: &[u8]) -> Result<(), Failed> {

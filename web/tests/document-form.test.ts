@@ -1,0 +1,221 @@
+// The form of the front page (E18.14, split from `OpenDialog.vue`): what it takes for the document meant, what it says when
+// something is missing or wrong, and what it asks the device for. And what the page changes of a listed document.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
+import type { AnySession, Listed } from '~/lib/open'
+
+vi.stubGlobal('location', { search: '', protocol: 'http:', host: 'd', hostname: 'd' })
+const openOnDevice = vi.hoisted(() => vi.fn())
+const openSession = vi.hoisted(() => vi.fn())
+const saveDetails = vi.hoisted(() => vi.fn())
+const deleteFromServer = vi.hoisted(() => vi.fn())
+const fetchTemplates = vi.hoisted(() => vi.fn())
+const startFromTemplate = vi.hoisted(() => vi.fn())
+vi.mock('~/lib/protocol-4/opening', () => ({ openOnDevice }))
+vi.mock('~/lib/open', async (actual) => ({ ...(await actual<object>()), openSession, saveDetails, deleteFromServer }))
+vi.mock('~/lib/templates', async (actual) => ({ ...(await actual<object>()), fetchTemplates, startFromTemplate }))
+const { useDocumentForm } = await import('~/lib/document-form')
+const { useListedDocumentChanges } = await import('~/lib/listed-document-changes')
+
+const listed = (id: string, name: string, app = 'composes') => ({ id, name, app }) as Listed
+const THESIS = listed('a-1', 'Thesis')
+
+/** The form on a device that lists `documents`, filled in as Ana with "Thesis". */
+function formOn(documents: Listed[] = [THESIS], more: { windowApp?: string; onDevice?: boolean; asks?: boolean } = {}) {
+  const opened = vi.fn<(session: AnySession) => void>()
+  const keepOpened = vi.fn<(app: string, id: string) => void>()
+  const asksWhichFile = vi.fn(async () => more.asks ?? false)
+  const form = useDocumentForm({
+    server: ref('d'),
+    origin: ref('http://d'),
+    windowApp: ref(more.windowApp ?? null),
+    documents: ref(documents),
+    listed: async () => {},
+    onDevice: () => more.onDevice ?? true,
+    asksWhichFile,
+    keepOpened,
+    opened,
+  })
+  form.doc.value = 'Thesis'
+  form.user.value = ' Ana '
+  form.password.value = 'Thesis-2027'
+  form.newApp.value = 'composes'
+  return { form, opened, keepOpened, asksWhichFile }
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  openOnDevice.mockResolvedValue({ state: { doc: 'a-1' } })
+})
+
+describe('the document meant', () => {
+  it('is the one whose name was typed, or the one chosen from the list', async () => {
+    const { form } = formOn([THESIS, listed('b-1', 'Letter'), listed('c-1', 'Letter', 'creates')])
+    expect(form.meantId.value).toBe('a-1')
+    form.startingNew.value = true
+    form.choose('c-1', 'creates')
+    await nextTick()
+    expect([form.doc.value, form.meantId.value, form.docApp.value, form.startingNew.value]).toEqual(['Letter', 'c-1', 'creates', false])
+    form.doc.value = 'Thesis'
+    await nextTick()
+    expect([form.meantId.value, form.docApp.value]).toEqual(['a-1', 'composes'])
+  })
+
+  it('is of the app of its window when no document has the name', async () => {
+    const { form } = formOn([], { windowApp: 'creates' })
+    form.doc.value = 'New slides'
+    await nextTick()
+    expect(form.docApp.value).toBe('creates')
+  })
+})
+
+describe('signing in', () => {
+  it('[must not break: E18.14] sends what was typed to the device, for the document meant', async () => {
+    const { form, opened } = formOn()
+    await form.go('open')
+    expect(openOnDevice).toHaveBeenCalledWith(expect.objectContaining({ doc: 'a-1', name: undefined, user: 'Ana', password: 'Thesis-2027', create: false }))
+    expect(opened).toHaveBeenCalledWith({ state: { doc: 'a-1' } })
+    await form.create()
+    expect(openOnDevice).toHaveBeenLastCalledWith(expect.objectContaining({ doc: 'new', name: 'Thesis', create: true }))
+    expect(form.busy.value).toBe(false)
+  })
+
+  it('asks for what is missing before it asks the device', async () => {
+    const { form } = formOn()
+    form.password.value = ''
+    await form.go('open')
+    expect(form.error.value).toBe('Fill in the document, your name and your password.')
+    form.password.value = 'Thesis-2027'
+    await form.go('recover')
+    expect(form.error.value).toBe('Fill in the document, your name, the recovery key and a new password.')
+    form.newApp.value = ''
+    await form.go('create')
+    expect(form.error.value).toBe('Choose Table, Text or Slides first.')
+    expect(openOnDevice).not.toHaveBeenCalled()
+  })
+
+  it('says which document a name means when several have it', async () => {
+    const { form } = formOn([THESIS, listed('b-1', 'Thesis')])
+    await form.go('open')
+    expect(form.error.value).toContain('More than one document is called “Thesis”')
+  })
+
+  it('opens nothing while the person is asked which file to go on with', async () => {
+    const { form, asksWhichFile } = formOn([THESIS], { asks: true })
+    await form.go('open')
+    expect(asksWhichFile).toHaveBeenCalledWith('a-1', 'Thesis')
+    expect(openOnDevice).not.toHaveBeenCalled()
+    expect(form.busy.value).toBe(false)
+  })
+
+  it('says why it was refused', async () => {
+    const { form } = formOn()
+    const refusedWith = async (how: 'open' | 'create', failure: unknown) => {
+      openOnDevice.mockRejectedValueOnce(failure)
+      await form.go(how)
+      return form.error.value
+    }
+    expect(await refusedWith('open', { code: 'unauthorized' })).toBe('The name or password is not right (or there is no such document).')
+    expect(await refusedWith('create', { code: 'unauthorized' })).toContain('That document exists already')
+    expect(await refusedWith('open', { code: 'held', message: 'An older version made it.' })).toBe('An older version made it.')
+    expect(await refusedWith('open', null)).toBe('Could not connect.')
+  })
+
+  it('waits after too many tries, and does not ask the device meanwhile', async () => {
+    vi.useFakeTimers()
+    const { form } = formOn()
+    openOnDevice.mockRejectedValueOnce({ code: 'too_many_tries', retryAfter: 2 })
+    await form.go('open')
+    expect([form.error.value, form.wait.waiting.value]).toEqual(['', true])
+    await form.go('open')
+    expect(openOnDevice).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(2000)
+    await form.go('open')
+    expect(openOnDevice).toHaveBeenCalledTimes(2)
+    form.wait.clear()
+    vi.useRealTimers()
+  })
+})
+
+describe('what still goes to a server of protocol 3', () => {
+  const session = (justCreated = false) => ({ state: { app: 'composes', doc: '' }, justCreated, newRecoveryKey: async () => 'ABCD', notice: vi.fn(), close: vi.fn(), imported: undefined as unknown })
+
+  it('comes back in with the recovery key', async () => {
+    const { form, opened, keepOpened } = formOn()
+    const back = session()
+    openSession.mockResolvedValue(back)
+    form.recoveryKey.value = 'WXYZ'
+    await form.go('recover')
+    expect(form.recoveryKey.value).toBe('')
+    expect(keepOpened).toHaveBeenCalledWith('composes', 'Thesis')
+    expect(opened).toHaveBeenCalledWith(back)
+    openSession.mockRejectedValueOnce({ code: 'unauthorized' })
+    form.recoveryKey.value = 'WXYZ'
+    await form.go('recover')
+    expect(form.error.value).toBe('That recovery key does not fit this document.')
+  })
+
+  it('shows the recovery key of a new document before the person goes in, and says what an import kept', async () => {
+    const { form, opened } = formOn()
+    const made = { ...session(true), imported: { name: 'a.docx', kept: true, losses: [{ count: 2 }] } }
+    openSession.mockResolvedValue(made)
+    await form.go('create', { upload: 'token', keep: true })
+    expect(opened).not.toHaveBeenCalled()
+    expect(form.fresh.value?.key).toBe('ABCD')
+    form.proceed()
+    expect(opened).toHaveBeenCalledWith(made)
+    expect(made.notice).toHaveBeenCalledWith('a.docx is here. 2 things it holds are not shown, and stay in the kept file.')
+  })
+
+  it('asks which template a new presentation starts from, when there are several', async () => {
+    const { form } = formOn()
+    form.newApp.value = 'creates'
+    const templates = [{ id: 'claudia', builtin: true }, { id: 'ours', builtin: false }]
+    fetchTemplates.mockResolvedValue({ templates })
+    await form.create()
+    expect(form.templateChoice.value).toHaveLength(2)
+    startFromTemplate.mockResolvedValueOnce({ error: 'No such template.' })
+    await form.createFromTemplate('ours')
+    expect(form.templateError.value).toBe('No such template.')
+    startFromTemplate.mockResolvedValueOnce({ upload: 'token' })
+    openSession.mockResolvedValue(session())
+    await form.createFromTemplate('ours')
+    expect(form.templateChoice.value).toBeNull()
+  })
+})
+
+describe('changing a listed document', () => {
+  function changesOf(documents = ref([THESIS, listed('b-1', 'Letter')])) {
+    const [user, notice, forget] = [ref(''), ref(''), vi.fn<(app: string, id: string) => void>()]
+    return { changes: useListedDocumentChanges({ server: ref('d'), documents, user, notice, forget }), documents, user, notice, forget }
+  }
+  const ana = { user: 'Ana', password: 'Thesis-2027' }
+
+  it('saves its description and tags, or says why not', async () => {
+    const { changes, documents, user, notice } = changesOf()
+    changes.editDetails('a-1', 'composes')
+    saveDetails.mockResolvedValueOnce({ error: 'Not right.' })
+    await changes.saveEditing({ ...ana, description: 'Mine', tags: ['uni'] })
+    expect([changes.detailsError.value, changes.editing.value?.id]).toEqual(['Not right.', 'a-1'])
+    saveDetails.mockResolvedValueOnce({ description: 'Mine', tags: ['uni'] })
+    await changes.saveEditing({ ...ana, description: 'Mine', tags: ['uni'] })
+    expect(documents.value[0]).toMatchObject({ id: 'a-1', description: 'Mine', tags: ['uni'] })
+    expect([changes.editing.value, user.value]).toEqual([null, 'Ana'])
+    expect(notice.value).toBe('The description and tags of a-1 are saved.')
+  })
+
+  it('deletes it, or says why not, and nothing without a question', async () => {
+    const { changes, documents, notice, forget } = changesOf()
+    await changes.deleteListed(ana)
+    expect(deleteFromServer).not.toHaveBeenCalled()
+    changes.askDelete(THESIS)
+    deleteFromServer.mockResolvedValueOnce({ error: 'Only an owner.' })
+    await changes.deleteListed(ana)
+    expect(changes.deleteError.value).toBe('Only an owner.')
+    deleteFromServer.mockResolvedValueOnce({ deleted: true })
+    await changes.deleteListed(ana)
+    expect(documents.value.map((d) => d.id)).toEqual(['b-1'])
+    expect(forget).toHaveBeenCalledWith('composes', 'a-1')
+    expect(notice.value).toBe('a-1 is deleted from the server.')
+  })
+})

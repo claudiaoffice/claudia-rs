@@ -1,0 +1,28 @@
+[package]
+name = "claudia-crypto"
+description = "claudia's cryptography, version 1 (D3192): the only crate that depends on cryptographic ones"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# D3192 names the first two. `alloc` gives Argon2id its memory; the rest of its features turn passwords into text, which
+# claudia never does.
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+# With the assembler's output for Windows, so that nobody needs NASM to build claudia.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["alloc", "aws-lc-sys", "prebuilt-nasm"] }
+# Device ids and tags are written into frames between devices.
+serde = { version = "1.0.230", features = ["derive"] }
+# Names and passwords in the Unicode form NFC (D3192), so that "é" is the same however a keyboard makes it.
+unicode-normalization = "0.1.26"
+# Wipes keys from memory (D3188). The version argon2 and aws-lc-rs already bring.
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

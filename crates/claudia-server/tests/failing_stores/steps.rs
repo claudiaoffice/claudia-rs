@@ -4,7 +4,7 @@
 use claudia_core::storage::SealedStep;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{WindowEvent, WindowGone};
+use claudia_server::host::{PeopleBytes, WindowEvent, WindowGone};
 
 use super::failing_store::{FailingStore, Then};
 use super::{LETTER, MEMO, NOW, Scratch, data_with_documents, lists_a_step, opened, received, shows, steps_of_a_peer};
@@ -104,4 +104,23 @@ async fn must_not_break_a_store_that_fails_closes_its_document_until_the_program
 
     documents.connection(MEMO).unwrap().receive(steps[0].clone()).await;
     assert!(shows(memo.next_event().await.as_ref(), "c"));
+}
+
+/// Must not break: E18.14. The key risk of keeping people: Ana is shown a code for an invitation that was never stored.
+#[tokio::test]
+async fn must_not_break_whoever_adds_a_people_record_is_not_told_that_it_was_stored_when_it_was_not() {
+    let scratch = Scratch::new("people-fail");
+    let documents = Documents::with_stores(data_with_documents(&scratch), |_| {
+        let mut store = FailingStore::default();
+        store.people_fail = true;
+        Ok(store)
+    });
+    let host = documents.connect(LETTER).unwrap();
+    let record = PeopleBytes {
+        records: vec![b"Ben's invitation".to_vec()],
+        ..PeopleBytes::default()
+    };
+    assert_eq!(host.take_people(None, record).await, None);
+    host.closed().await;
+    assert!(matches!(documents.attach_window(LETTER).await, Err(Error::StoreFailed)));
 }

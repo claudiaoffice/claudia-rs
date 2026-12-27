@@ -11,6 +11,7 @@ mod document_host;
 mod first_replica;
 mod main_fingerprint;
 mod peer_bodies;
+mod people;
 mod presence_outbox;
 mod wall_clock;
 mod window_event;
@@ -41,6 +42,7 @@ pub use peer_bodies::{
     BODY_FORMAT, BODY_LIMIT, PeerWindowPlace, PresenceBody, PresenceBranch, PresenceCaret, PreviewBody, ReadBody,
     author_colour,
 };
+pub use people::{KEY_SLOTS_LIMIT, PeopleBytes, PeopleHave};
 pub use presence_outbox::{PeerPlace, PresenceOutbox};
 pub use wall_clock::WallClock;
 pub use window_event::{

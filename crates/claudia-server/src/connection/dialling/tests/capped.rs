@@ -8,12 +8,16 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use super::*;
 use crate::connection::caps::ListenerCaps;
 use crate::connection::link::Incoming;
-use crate::connection::wire::{HELLO_FRAME_LIMIT, Hello, Message, PREAMBLE, Received, encode};
+use crate::connection::wire::{
+    ConnectionEnd, DocumentNaming, HELLO_FRAME_LIMIT, Hello, Message, Received, encode, preamble,
+};
 
 /// The other end of a connection to the listener, scripted by the test.
 struct Other {
     incoming: Incoming<OwnedReadHalf>,
     writer: OwnedWriteHalf,
+    /// Whether the listener's preamble was read.
+    preamble_read: bool,
 }
 
 impl Other {
@@ -23,25 +27,33 @@ impl Other {
         Self {
             incoming: Incoming::new(reader),
             writer,
+            preamble_read: false,
         }
     }
 
     /// Sends the preamble and a hello for [`LETTER`] from the program run `run`.
     async fn hello(&mut self, run: u8) {
+        self.writer.write_all(&preamble(&[7; 32])).await.unwrap();
+        let theirs = self.incoming.preamble().await.unwrap();
+        self.preamble_read = true;
+        let naming = DocumentNaming::new(ConnectionEnd::Dialler, &[7; 32], &theirs);
         let hello = Message::Hello(Hello {
-            document: letter(),
+            device: DeviceId([5; 32]),
+            document: naming.ours(LETTER),
             program_run: [run; 8],
             step_formats: vec![STEP_FORMAT],
         });
-        self.writer.write_all(&PREAMBLE).await.unwrap();
-        self.writer.write_all(&encode(&hello)).await.unwrap();
+        // A listener that refuses the connection may have closed it already.
+        let _ = self.writer.write_all(&encode(&hello)).await;
     }
 
     /// The first message the listener sends but pings: its hello when it admitted the connection and the hello came,
     /// the closing "limit" when it refused it.
     async fn answer(&mut self) -> Message {
         let answer = async {
-            self.incoming.preamble().await.unwrap();
+            if !self.preamble_read {
+                self.incoming.preamble().await.unwrap();
+            }
             loop {
                 match self.incoming.next_within(HELLO_FRAME_LIMIT).await.unwrap() {
                     Received::Message(Message::Ping) => {}
@@ -64,7 +76,7 @@ async fn listening(scratch: &Scratch, caps: ListenerCaps) -> (String, watch::Rec
     let address = listener.local_addr().unwrap().to_string();
     let kept = KeptConnections::new();
     let counts = kept.counts();
-    tokio::spawn(listen(scratch.documents(), kept, listener, caps));
+    tokio::spawn(listen(scratch.documents(), kept, listener, caps, DEVICE));
     (address, counts)
 }
 
@@ -81,9 +93,9 @@ async fn a_refused_connection_is_let_go_once_the_other_end_closed() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let (mut other, taken) = tokio::join!(Other::open(&address), listener.accept());
-    // What it had sent already is read, and passed over.
-    other.hello(1).await;
     let refusing = tokio::spawn(refuse(taken.unwrap().0));
+    // What it sends meanwhile is read, and passed over.
+    other.hello(1).await;
     assert_eq!(other.answer().await, refusal());
     drop(other);
     timeout(Duration::from_secs(10), refusing).await.unwrap().unwrap();

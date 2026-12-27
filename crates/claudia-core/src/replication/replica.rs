@@ -15,7 +15,10 @@ use super::{
     AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
     ReplayError, Rights, Stacks, Step, Undone, VersionVector,
 };
-use crate::storage::{BlobAddress, MemoryStore, OverLimit, SealedLock, SealedStep, Store, unseal};
+use crate::storage::{
+    BlobAddress, KeySlotHash, MemoryStore, OverLimit, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    unseal,
+};
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
 /// the content their applied steps make, and the store it keeps its steps in. Every step is stored before it is
@@ -387,6 +390,33 @@ impl<S: Store> Replica<S> {
     /// the first time it is asked for, as [`Replica::branch`] does.
     pub fn went_on(&mut self, branch: &Branch, others: &Branch) -> bool {
         self.replicated.went_on(branch, others)
+    }
+
+    /// Keeps a people record in the replica's store, and says whether it is new (D3203). The kernel does not read it.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, S::Error> {
+        self.store.add_people_record(record)
+    }
+
+    /// Keeps a key slot in the replica's store, and says whether it is new: not one that was dropped (D3203).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, S::Error> {
+        self.store.add_key_slot(slot)
+    }
+
+    /// Drops key slots from the replica's store, for good (D3203).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), S::Error> {
+        self.store.drop_key_slots(dropped)
     }
 
     /// The store the replica keeps its steps in, to read what another replica is missing, or a blob.

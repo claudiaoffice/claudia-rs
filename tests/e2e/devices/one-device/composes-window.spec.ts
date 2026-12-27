@@ -2,6 +2,7 @@
 import { expect, test as base } from '../harness/fixtures.js'
 import { ComposesWindow, SHOW_MS, startScenarioDevice, textReads } from '../harness/composes-window.js'
 import type { HarnessDevice } from '../harness/devices.js'
+import { fillInDocumentForm } from '../harness/signing-in.js'
 
 const NOT_BUILT = 'This is not in this build yet.'
 
@@ -94,9 +95,7 @@ test('Another text opens from inside the window', async ({ device, openWindow, t
   await textReads(device, [thesis], ['Hello'])
   const { page } = await openWindow(device)
   await page.goto(`${device.url}/`)
-  await page.fill('input[name=document]', 'Letter')
-  await page.fill('input[name=user]', 'Ana')
-  await page.fill('input[name=password]', 'Thesis-2027')
+  await fillInDocumentForm(page, 'Letter', 'Ana')
   await page.getByRole('button', { name: 'Create document' }).click()
   await expect(page.locator('h1[data-document]')).toHaveText('Letter')
   await page.getByRole('menuitem', { name: 'File' }).click()
@@ -104,9 +103,7 @@ test('Another text opens from inside the window', async ({ device, openWindow, t
   await page.getByRole('menuitem', { name: /^Document…/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Open' })
   await expect(dialog.locator('input[name=document]')).toHaveValue('Letter') // the list has come, with the names
-  await dialog.locator('input[name=document]').fill('Thesis')
-  await dialog.locator('input[name=user]').fill('Ana')
-  await dialog.locator('input[name=password]').fill('Thesis-2027')
+  await fillInDocumentForm(dialog, 'Thesis', 'Ana')
   await dialog.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.locator('h1[data-document]')).toHaveText('Thesis')
   await expect(page.getByTestId('text')).toContainText('Hello')

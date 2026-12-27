@@ -151,10 +151,7 @@ async fn hello(address: &str, id: &str, more: Value) -> Socket {
 
 /// Says protocol 4's hello on `socket`, with `more` in it.
 async fn say_hello(socket: &mut Socket, more: Value) {
-    let mut params = json!({"protocol": 4, "user": "Ana", "password": ""});
-    if let (Some(params), Some(more)) = (params.as_object_mut(), more.as_object()) {
-        params.extend(more.clone());
-    }
+    let params = crate::sign_in::hello_of("Ana", &more);
     send(socket, json!({"id": 1, "method": "hello", "params": params})).await;
 }
 

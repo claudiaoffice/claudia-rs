@@ -458,6 +458,7 @@ mod creating;
 mod file_in_time;
 mod lock_sync;
 mod overview;
+mod people;
 mod recovery;
 #[cfg(test)]
 mod tests;

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_core::replication::Dot;
-use claudia_core::storage::{STEP_FORMAT, SealedStep, Store};
+use claudia_core::storage::{SealedStep, Store};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -16,14 +16,16 @@ use tokio::time::timeout;
 use super::caps::InHello;
 use super::kept::{Keeping, KeptConnections};
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
-use super::wire::{ClosingReason, HELLO_FRAME_LIMIT, Hello, MAJOR, Message, PREAMBLE, Received, encode};
-use crate::Error;
+use super::wire::{ClosingReason, DeviceId, Message, Received, encode};
 use crate::documents::{ConnectionSender, Documents};
 use crate::host::{
     BODY_LIMIT, CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace,
-    PresenceOutbox, StepRefusal,
+    PeopleBytes, PeopleHave, PresenceOutbox, StepRefusal,
 };
-use crate::program::DocumentId;
+
+mod hellos;
+
+use hellos::hellos;
 
 /// The preamble and the hello must come within this long of the connection opening (D3163).
 pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
@@ -39,7 +41,7 @@ pub(super) enum Side {
         /// The document: the dot of its creating step (D3161).
         document: Dot,
     },
-    /// The end whose listener the other dialled: the other's hello names the document (D3161).
+    /// The end whose listener the other dialled: the other's hello names the document (D3161), by a tag (D3202).
     Listener {
         /// The connection's room among those in their hello under the listener's cap, given back as the hellos end
         /// (D3186).
@@ -48,13 +50,14 @@ pub(super) enum Side {
 }
 
 /// Runs the connection whose bytes come from `reader` and go to `writer`, until it ends, and says how. Steps go to
-/// and come from the document host `documents` serves. Of two connections to the same program run for one document,
-/// `kept` keeps one (D3161).
+/// and come from the document host `documents` serves. `device` is this device's id, which its hello says. Of two
+/// connections to the same program run for one document, `kept` keeps one (D3161).
 pub(super) async fn run<R, W, S>(
     reader: R,
     writer: W,
     documents: &Documents<S>,
     side: Side,
+    device: DeviceId,
     kept: &Arc<KeptConnections>,
 ) -> Ended
 where
@@ -66,7 +69,7 @@ where
     let (queue, queued) = mpsc::channel(WRITES_WAITING);
     let writing = write_queued(writer, queued);
     tokio::pin!(writing);
-    let exchange = exchange(Incoming::new(reader), queue, documents, side, kept);
+    let exchange = exchange(Incoming::new(reader), queue, documents, (side, device), kept);
     let ended = tokio::select! {
         ended = exchange => ended,
         written = &mut writing => return written.err().unwrap_or(Ended::Broken),
@@ -81,7 +84,7 @@ async fn exchange<R, S>(
     mut incoming: Incoming<R>,
     queue: mpsc::Sender<Vec<u8>>,
     documents: &Documents<S>,
-    side: Side,
+    (side, device): (Side, DeviceId),
     kept: &Arc<KeptConnections>,
 ) -> Ended
 where
@@ -90,17 +93,17 @@ where
     S::Error: Send + Sync + 'static,
 {
     let dialled_here = matches!(side, Side::Dialler { .. });
-    let met = match timeout(HELLO_WITHIN, hellos(&mut incoming, &queue, documents, side)).await {
+    let met = match timeout(HELLO_WITHIN, hellos(&mut incoming, &queue, documents, side, device)).await {
         Ok(met) => met,
         Err(_) => Err(Ended::Closed(ClosingReason::Limit)),
     };
     let ended = match met {
-        Ok(met) => match kept.keep(met.document, met.ours, met.theirs, dialled_here) {
+        Ok(met) => match kept.keep(met.document.creating_step(), met.ours, met.theirs, dialled_here) {
             None => Ended::Closed(ClosingReason::Twice),
             Some(keeping) => match Exchange::attach(met.host, incoming, queue.clone()).await {
                 Ok(exchange) => {
                     // The connection's span names the other end's address.
-                    let document = DocumentId::of_creating_step(met.document);
+                    let document = met.document;
                     let program_run = format!("{:016x}", u64::from_be_bytes(met.theirs));
                     tracing::info!(%document, %program_run, "connected to another device");
                     exchange.run(keeping).await
@@ -110,110 +113,13 @@ where
         },
         Err(ended) => ended,
     };
-    // Not to an end of another major version, which may not read this version's frames (D3160).
+    // Not to an end of another version, which may not read this version's frames (D3160).
     if let Ended::Closed(reason) = ended
         && reason != ClosingReason::Version
     {
         let _ = queue.send(encode(&Message::Closing(reason))).await;
     }
     ended
-}
-
-/// Sends this end's preamble and hello and reads the other's (D3160, D3161): the document host of the document the
-/// hellos name.
-async fn hellos<R, S>(
-    incoming: &mut Incoming<R>,
-    queue: &mpsc::Sender<Vec<u8>>,
-    documents: &Documents<S>,
-    side: Side,
-) -> Result<Met, Ended>
-where
-    R: AsyncRead + Unpin,
-    S: Store + Send + 'static,
-    S::Error: Send + Sync + 'static,
-{
-    // A listener's room among those in their hello is given back as this returns, however it returns (D3186).
-    let (dialled, _in_hello) = match side {
-        Side::Dialler { document } => (Some(document), None),
-        Side::Listener { in_hello } => (None, Some(in_hello)),
-    };
-    send(queue, PREAMBLE.to_vec()).await?;
-    if let Some(document) = dialled {
-        send(queue, encode(&Message::Hello(hello(documents, document)?))).await?;
-    }
-    if incoming.preamble().await?.major != MAJOR {
-        return Err(Ended::Closed(ClosingReason::Version));
-    }
-    let theirs = loop {
-        match incoming.next_within(HELLO_FRAME_LIMIT).await? {
-            Received::Message(Message::Hello(hello)) => break hello,
-            // The listener's writer pings while it waits for the dialler's hello (D3164, D3165).
-            Received::Message(Message::Ping) => {}
-            Received::Message(Message::Closing(reason)) => return Err(Ended::ClosedByOther(reason)),
-            _ => return Err(Ended::Closed(ClosingReason::Malformed)),
-        }
-    };
-    let document = match dialled {
-        Some(document) if theirs.document != document => {
-            return Err(Ended::Closed(ClosingReason::Malformed));
-        }
-        Some(document) => document,
-        None => theirs.document,
-    };
-    let host = documents
-        .connect(DocumentId::of_creating_step(document))
-        .map_err(|error| {
-            Ended::Closed(match error {
-                // Dialled again at once, as when the document host ends.
-                Error::Stopping | Error::FileChanging => ClosingReason::Stopping,
-                _ => ClosingReason::NotHere,
-            })
-        })?;
-    let ours = hello(documents, document)?;
-    if dialled.is_none() {
-        send(queue, encode(&Message::Hello(ours.clone()))).await?;
-    }
-    if theirs.program_run == ours.program_run {
-        return Err(Ended::Closed(ClosingReason::ReachedItself));
-    }
-    // Every step here is of the one format this build writes (D3052).
-    if !theirs.step_formats.contains(&STEP_FORMAT) {
-        return Err(Ended::Closed(ClosingReason::StepFormat));
-    }
-    Ok(Met {
-        host,
-        document,
-        ours: ours.program_run,
-        theirs: theirs.program_run,
-    })
-}
-
-/// What the hellos settled.
-struct Met {
-    /// The document host of the document.
-    host: ConnectionSender,
-    /// The document: its creating step's dot.
-    document: Dot,
-    /// This end's program run id, as 8 bytes.
-    ours: [u8; 8],
-    /// The other end's program run id, as 8 bytes.
-    theirs: [u8; 8],
-}
-
-/// This end's hello for the document whose creating step is `document`.
-fn hello<S: Store + Send + 'static>(documents: &Documents<S>, document: Dot) -> Result<Hello, Ended>
-where
-    S::Error: Send + Sync + 'static,
-{
-    // Fails only when the system gives no random numbers.
-    let program_run = documents
-        .program_run_id(DocumentId::of_creating_step(document))
-        .map_err(|_| Ended::Closed(ClosingReason::NotHere))?;
-    Ok(Hello {
-        document,
-        program_run: program_run.to_bytes(),
-        step_formats: vec![STEP_FORMAT],
-    })
 }
 
 /// Queues `bytes` to be written.
@@ -246,7 +152,8 @@ impl<R> Drop for Exchange<R> {
 }
 
 impl<R: AsyncRead + Unpin> Exchange<R> {
-    /// Attaches the connection to `host` and sends this end's first have (D3162).
+    /// Attaches the connection to `host` and sends which people records and key slots this end has (D3203), then its first
+    /// have (D3162).
     async fn attach(
         host: ConnectionSender,
         incoming: Incoming<R>,
@@ -270,6 +177,11 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         // Presence is served before the connection's requests, so the outbox is filled before the first have is
         // taken in. A document host that ended is noticed at the next request.
         let _ = exchange.host.subscribe_places(connection, outbox).await;
+        // Before the have, which the other end answers with steps: so its people records and key slots come before any
+        // step (D3203).
+        let people = exchange.host.people_here().await;
+        let people = people.ok_or_else(|| exchange.host_gone())?;
+        send(&exchange.queue, encode(&Message::PeopleHave(people))).await?;
         send(&exchange.queue, encode(&Message::Have(have))).await?;
         Ok(exchange)
     }
@@ -317,13 +229,40 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             }
             Received::Message(Message::Ping) => Ok(()),
             Received::Message(Message::Closing(reason)) => Err(Ended::ClosedByOther(reason)),
-            Received::Message(Message::Hello(_)) => Err(Ended::Closed(ClosingReason::Malformed)),
+            Received::Message(Message::PeopleHave(theirs)) => self.send_lacking_people(theirs).await,
+            Received::Message(Message::People(people)) => self.take_people(people).await,
+            // A second hello, or what belongs on a place connection.
+            Received::Message(
+                Message::Hello(_)
+                | Message::DeviceHello(_)
+                | Message::Tags(_)
+                | Message::Offer(_)
+                | Message::OfferAnswer(_)
+                | Message::OfferWithdrawn(_)
+                | Message::OfferedDocument(_),
+            ) => Err(Ended::Closed(ClosingReason::Malformed)),
             Received::Unknown(kind) => {
                 // Not above debug: a peer could fill the log with them.
                 tracing::debug!(kind, "a frame of a kind this version does not know was passed over");
                 Ok(())
             }
         }
+    }
+
+    /// Sends the people records and key slots `theirs` lacks (D3203); from then on, the document host passes on each new
+    /// one.
+    async fn send_lacking_people(&mut self, theirs: PeopleHave) -> Result<(), Ended> {
+        let lacking = self.host.lacking_people(self.connection, theirs).await;
+        for people in lacking.ok_or_else(|| self.host_gone())? {
+            send(&self.queue, encode(&Message::People(people))).await?;
+        }
+        Ok(())
+    }
+
+    /// Hands the document host the people records and key slots that came.
+    async fn take_people(&mut self, people: PeopleBytes) -> Result<(), Ended> {
+        let taken = self.host.take_people(Some(self.connection), people).await;
+        taken.ok_or_else(|| self.host_gone())?.map_err(closed_as)
     }
 
     /// Sends what `theirs` lacks (D3162): before this end said caught up, one part, the next with the other's next
@@ -377,12 +316,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     /// once they are taken in, as for steps (D3162).
     async fn take_locks(&mut self, locks: LockEntries) -> Result<(), Ended> {
         let taken = self.host.take_locks(self.connection, locks).await;
-        let have = taken.ok_or_else(|| self.host_gone())?.map_err(|refusal| {
-            Ended::Closed(match refusal {
-                StepRefusal::Malformed => ClosingReason::Malformed,
-                StepRefusal::Limit => ClosingReason::Limit,
-            })
-        })?;
+        let have = taken.ok_or_else(|| self.host_gone())?.map_err(closed_as)?;
         if self.caught_up_received {
             return Ok(());
         }
@@ -393,12 +327,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     /// they are taken in, which asks for the next part (D3162).
     async fn take_steps(&mut self, steps: Vec<SealedStep>) -> Result<(), Ended> {
         let taken = self.host.take_steps(self.connection, steps).await;
-        let have = taken.ok_or_else(|| self.host_gone())?.map_err(|refusal| {
-            Ended::Closed(match refusal {
-                StepRefusal::Malformed => ClosingReason::Malformed,
-                StepRefusal::Limit => ClosingReason::Limit,
-            })
-        })?;
+        let have = taken.ok_or_else(|| self.host_gone())?.map_err(closed_as)?;
         if self.caught_up_received {
             return Ok(());
         }
@@ -412,6 +341,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             // Sent also before the other said caught up, when a have follows each frame anyway: then the other sends
             // a part more, whose steps are here already or wait again.
             Some(ConnectionEvent::AskAnew(have)) => send(&self.queue, encode(&Message::Have(have))).await,
+            Some(ConnectionEvent::People(people)) => send(&self.queue, encode(&Message::People(people))).await,
             Some(ConnectionEvent::Locks(locks)) => send(&self.queue, encode(&Message::Locks(locks))).await,
             Some(ConnectionEvent::Acknowledgement(acknowledgement)) => {
                 send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await
@@ -464,6 +394,14 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             Ended::Dropped
         }
     }
+}
+
+/// How the connection ends when the document host refused what came for `refusal`.
+fn closed_as(refusal: StepRefusal) -> Ended {
+    Ended::Closed(match refusal {
+        StepRefusal::Malformed => ClosingReason::Malformed,
+        StepRefusal::Limit => ClosingReason::Limit,
+    })
 }
 
 /// `place` as the message it goes in.

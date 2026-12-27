@@ -8,12 +8,21 @@ fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) 
     let (reader, writer) = split(ours);
     let ended = tokio::spawn(async move {
         let kept = KeptConnections::new();
-        run(reader, writer, &documents, Side::Dialler { document: letter() }, &kept).await
+        run(
+            reader,
+            writer,
+            &documents,
+            Side::Dialler { document: letter() },
+            DEVICE,
+            &kept,
+        )
+        .await
     });
     let (reader, writer) = split(theirs);
     let scripted = Scripted {
         incoming: Incoming::new(reader),
         writer,
+        naming: None,
         last_write: tokio::time::Instant::now(),
     };
     (scripted, ended)
@@ -22,8 +31,7 @@ fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) 
 impl Scripted {
     /// As the listener: reads the dialler's preamble and hello, and sends its preamble.
     async fn listen(&mut self) -> Hello {
-        self.writer.write_all(&PREAMBLE).await.unwrap();
-        self.incoming.preamble().await.unwrap();
+        self.preambles(ConnectionEnd::Listener).await;
         let Message::Hello(hello) = self.message().await else {
             panic!("a hello first");
         };
@@ -36,10 +44,12 @@ impl Scripted {
 async fn the_dialler_passes_over_pings_before_the_listeners_hello() {
     let scratch = Scratch::new("pings-first");
     let (mut other, _ended) = dialling(scratch.documents(&[]));
-    assert_eq!(other.listen().await.document, letter());
+    let hello = other.listen().await;
+    assert_eq!(hello.document, other.naming.unwrap().theirs(LETTER));
     other.write(&Message::Ping).await;
     other.write(&Message::Ping).await;
-    other.write(&hello_for(letter())).await;
+    other.say_hello(LETTER, [9; 8], vec![1]).await;
+    assert!(matches!(other.message().await, Message::PeopleHave(_)));
     assert!(matches!(other.message().await, Message::Have(_)));
 }
 
@@ -55,10 +65,25 @@ async fn a_listener_that_closes_before_its_hello_ends_the_dialler_with_its_reaso
 #[tokio::test]
 async fn a_hello_for_another_document_or_another_first_frame_is_malformed() {
     let scratch = Scratch::new("other-document");
-    for first in [hello_for(memo()), Message::Have(Have::default())] {
+    for is_a_hello in [true, false] {
         let (mut other, ended) = dialling(scratch.documents(&[]));
         other.listen().await;
-        other.write(&first).await;
+        if is_a_hello {
+            other.say_hello(MEMO, [9; 8], vec![1]).await;
+        } else {
+            other.write(&Message::Have(Have::default())).await;
+        }
         assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
     }
+}
+
+/// Must not break: E18.14. The key risk of naming by tags: somebody who only heard Ana's tag sends it back, and passes for a
+/// device that has the document (D3187).
+#[tokio::test]
+async fn must_not_break_a_listener_that_sends_the_diallers_own_tag_back_is_malformed() {
+    let scratch = Scratch::new("tag-back");
+    let (mut other, ended) = dialling(scratch.documents(&[]));
+    let heard = other.listen().await;
+    other.write(&Message::Hello(heard)).await;
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
 }

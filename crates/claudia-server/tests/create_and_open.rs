@@ -8,6 +8,7 @@
 )]
 
 mod common;
+mod new_document;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -19,9 +20,10 @@ use claudia_core::storage::MemoryStore;
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
 use claudia_server::documents::Documents;
-use claudia_server::host::{NewDocumentNames, PresentAuthor, ShownText, TextLock, WallClock};
+use claudia_server::host::{PresentAuthor, ShownText, TextLock, WallClock};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
+use new_document::new_document;
 
 /// When the tests' documents are created, in whole seconds since 1970.
 const CREATED: u64 = 1_234_567;
@@ -32,7 +34,7 @@ fn documents(scratch: &Scratch) -> Documents {
 }
 
 /// The paragraphs of a new document: its first paragraph break, named by the creating step, and nothing after it.
-fn new_document(window: &claudia_server::host::AttachedWindow) -> ShownText {
+fn text_of_a_new_document(window: &claudia_server::host::AttachedWindow) -> ShownText {
     ShownText::of(&[Paragraph {
         id: window.document().creating_step(),
         chunks: Vec::new(),
@@ -43,10 +45,10 @@ fn new_document(window: &claudia_server::host::AttachedWindow) -> ShownText {
 async fn a_document_created_is_named_by_its_creating_step_and_holds_its_first_paragraph_break() {
     let scratch = Scratch::new("create");
     let documents = documents(&scratch);
-    let window = documents.create(NewDocumentNames::default()).await.unwrap();
+    let window = documents.create(new_document("", "")).await.unwrap();
     let id = window.document();
     assert_eq!(id.creating_step().counter, 1);
-    assert_eq!(window.welcome().text, new_document(&window));
+    assert_eq!(window.welcome().text, text_of_a_new_document(&window));
     assert_eq!(documents.data().document_ids().unwrap(), [id]);
     documents.stop().await;
 }
@@ -79,7 +81,7 @@ fn typed_while_stopped(scratch: &Scratch, id: DocumentId, text: &str) -> Opening
 async fn a_document_created_on_a_clock_set_off_is_created_that_much_later() {
     let scratch = Scratch::new("create-set-off");
     let documents = documents(&scratch).with_wall_clock(WallClock::set_off(-90));
-    let id = documents.create(NewDocumentNames::default()).await.unwrap().document();
+    let id = documents.create(new_document("", "")).await.unwrap().document();
     documents.stop().await;
     drop(documents);
     let store = store_of(&scratch, id);
@@ -90,7 +92,7 @@ async fn a_document_created_on_a_clock_set_off_is_created_that_much_later() {
 /// Creates a document in a program of its own, which then stops, and returns its id.
 async fn created_and_stopped(scratch: &Scratch) -> DocumentId {
     let documents = documents(scratch);
-    let id = documents.create(NewDocumentNames::default()).await.unwrap().document();
+    let id = documents.create(new_document("", "")).await.unwrap().document();
     documents.stop().await;
     id
 }
@@ -127,11 +129,11 @@ async fn must_not_break_a_document_created_opens_again_after_a_restart_with_its_
 async fn a_window_on_a_document_already_open_is_told_its_text_and_every_window_on_it() {
     let scratch = Scratch::new("create-second-window");
     let documents = documents(&scratch);
-    let first = documents.create(NewDocumentNames::default()).await.unwrap();
+    let first = documents.create(new_document("", "")).await.unwrap();
     let id = first.document();
     let second = documents.attach_window(id).await.unwrap();
     assert_eq!(second.document(), id);
-    assert_eq!(second.welcome().text, new_document(&second));
+    assert_eq!(second.welcome().text, text_of_a_new_document(&second));
     let folder = documents.data().open_document(id).unwrap();
     let present = PresentAuthor {
         author: folder.author(),
@@ -199,7 +201,7 @@ async fn a_document_that_cannot_be_created_leaves_no_folder() {
     let scratch = Scratch::new("create-fails");
     let data = DataFolder::lock(scratch.path()).unwrap();
     let documents = Documents::<MemoryStore>::with_stores(data, |_| Err(Error::StoreFailed));
-    assert!(documents.create(NewDocumentNames::default()).await.is_err());
+    assert!(documents.create(new_document("", "")).await.is_err());
     let made: Vec<_> = std::fs::read_dir(scratch.path().join("documents")).unwrap().collect();
     assert!(made.is_empty(), "{made:?}");
     assert!(!scratch.path().join("Claudia").join("Untitled.claudia").exists());
@@ -212,7 +214,7 @@ async fn no_document_is_created_once_the_program_stops() {
     let documents = documents(&scratch);
     documents.stop().await;
     assert!(matches!(
-        documents.create(NewDocumentNames::default()).await,
+        documents.create(new_document("", "")).await,
         Err(Error::Stopping)
     ));
     assert!(!scratch.path().join("documents").exists());
@@ -236,8 +238,8 @@ async fn a_new_document_never_takes_the_id_of_one_open() {
     }
     let scratch = Scratch::new("create-drawn-twice");
     let documents = documents(&scratch).with_draws(draws);
-    let first = documents.create(NewDocumentNames::default()).await.unwrap();
-    let second = documents.create(NewDocumentNames::default()).await.unwrap();
+    let first = documents.create(new_document("", "")).await.unwrap();
+    let second = documents.create(new_document("", "")).await.unwrap();
     assert_eq!(first.document().creating_step().opening, OpeningId::from_random(0x51));
     assert_eq!(second.document().creating_step().opening, OpeningId::from_random(0x52));
     documents.stop().await;
@@ -249,13 +251,13 @@ async fn a_new_document_never_takes_the_id_of_one_open() {
 async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
     let scratch = Scratch::new("create-overtaken");
     let documents = documents(&scratch);
-    let (created, ()) = tokio::join!(documents.create(NewDocumentNames::default()), documents.stop());
+    let (created, ()) = tokio::join!(documents.create(new_document("", "")), documents.stop());
     assert!(matches!(created, Err(Error::Stopping)), "{created:?}");
     let [id] = documents.data().document_ids().unwrap().try_into().unwrap();
     drop(documents);
     let documents = self::documents(&scratch);
     let window = documents.attach_window(id).await.unwrap();
-    assert_eq!(window.welcome().text, new_document(&window));
+    assert_eq!(window.welcome().text, text_of_a_new_document(&window));
     documents.stop().await;
 }
 
@@ -268,7 +270,7 @@ async fn the_documents_opened_are_each_told_once_those_created_while_the_program
     let documents = documents(&scratch);
     documents.open_all().unwrap();
     let mut opened = documents.opened();
-    let created = documents.create(NewDocumentNames::default()).await.unwrap().document();
+    let created = documents.create(new_document("", "")).await.unwrap().document();
     documents.attach_window(existing).await.unwrap();
     documents.attach_window(created).await.unwrap();
     let mut later = documents.opened();

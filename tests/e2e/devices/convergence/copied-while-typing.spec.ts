@@ -29,7 +29,7 @@ test("What Ben writes in the words Ana held in his copy shows on Cleo's device t
     benWindow.close()
     expect(await ben.stop()).toBe(0)
 
-    ben.peers = [cleo.peerAddress ?? '']
+    ben.connectTo(cleo.peerAddress)
     await ben.start()
     await converge({ devices: [cleo, ben], doc: mesh.doc }, are([`${FIRST} by Ben`, ...REST]))
   } finally {

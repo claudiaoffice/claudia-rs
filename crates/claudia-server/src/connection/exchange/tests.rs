@@ -6,12 +6,13 @@ use std::path::PathBuf;
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, VersionVector,
 };
-use claudia_core::storage::Store;
+use claudia_core::storage::{STEP_FORMAT, Store};
 use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split};
 
 use super::*;
 use crate::connection::caps::{Admissions, ListenerCaps};
 use crate::connection::kept::KeptConnections;
+use crate::connection::wire::{ConnectionEnd, DocumentNaming, Hello, preamble};
 use crate::program::{DataFolder, DocumentId};
 
 mod buffer_share;
@@ -34,12 +35,13 @@ fn letter() -> Dot {
 }
 
 /// Another document, which no device of the tests has.
-fn memo() -> Dot {
-    Dot {
-        opening: OpeningId::from_random(0x4e),
-        counter: 1,
-    }
-}
+const MEMO: DocumentId = DocumentId::of_creating_step(Dot {
+    opening: OpeningId::from_random(0x4e),
+    counter: 1,
+});
+
+/// The id of the device under test.
+const DEVICE: DeviceId = DeviceId([3; 32]);
 
 /// The listening end, admitted under caps of its own.
 fn listener() -> Side {
@@ -127,6 +129,8 @@ fn ids(steps: &[SealedStep]) -> Vec<Dot> {
 struct Scripted {
     incoming: Incoming<ReadHalf<DuplexStream>>,
     writer: WriteHalf<DuplexStream>,
+    /// How it names documents, once both preambles went.
+    naming: Option<DocumentNaming>,
     /// When it last wrote a message: it pings a second after, as a real end does (D3164).
     last_write: tokio::time::Instant,
 }
@@ -171,23 +175,36 @@ impl Scripted {
 
     /// As [`hellos`](Self::hellos), as the program run `run`.
     async fn hellos_as(&mut self, run: [u8; 8], formats: Vec<u8>) -> Hello {
-        self.writer.write_all(&PREAMBLE).await.unwrap();
-        self.write(&Message::Hello(Hello {
-            document: letter(),
-            program_run: run,
-            step_formats: formats,
-        }))
-        .await;
-        self.incoming.preamble().await.unwrap();
+        self.preambles(ConnectionEnd::Dialler).await;
+        self.say_hello(LETTER, run, formats).await;
         let Message::Hello(hello) = self.message().await else {
             panic!("a hello first");
         };
         hello
     }
 
+    /// Sends this end's preamble and reads the other's: from then on it can name documents, as `end`.
+    async fn preambles(&mut self, end: ConnectionEnd) {
+        self.writer.write_all(&preamble(&[7; 32])).await.unwrap();
+        let theirs = self.incoming.preamble().await.unwrap();
+        self.naming = Some(DocumentNaming::new(end, &[7; 32], &theirs));
+    }
+
+    /// Sends a hello for `document`, after the preambles.
+    async fn say_hello(&mut self, document: DocumentId, program_run: [u8; 8], step_formats: Vec<u8>) {
+        let hello = Hello {
+            device: DeviceId([5; 32]),
+            document: self.naming.unwrap().ours(document),
+            program_run,
+            step_formats,
+        };
+        self.write(&Message::Hello(hello)).await;
+    }
+
     /// The hellos, then the other end's first have.
     async fn met(&mut self) -> Have {
         self.hellos(vec![1]).await;
+        assert!(matches!(self.message().await, Message::PeopleHave(_)));
         let Message::Have(have) = self.message().await else {
             panic!("a have after the hello");
         };
@@ -212,22 +229,15 @@ fn listening_kept(
 ) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
     let (reader, writer) = split(ours);
-    let ended = tokio::spawn(async move { run(reader, writer, &documents, listener(), &kept).await });
+    let ended = tokio::spawn(async move { run(reader, writer, &documents, listener(), DEVICE, &kept).await });
     let (reader, writer) = split(theirs);
     let scripted = Scripted {
         incoming: Incoming::new(reader),
         writer,
+        naming: None,
         last_write: tokio::time::Instant::now(),
     };
     (scripted, ended)
-}
-
-fn hello_for(document: Dot) -> Message {
-    Message::Hello(Hello {
-        document,
-        program_run: [9; 8],
-        step_formats: vec![1],
-    })
 }
 
 /// An end that is no device cannot make the other keep a long frame before it said what it is (D3165).
@@ -235,7 +245,7 @@ fn hello_for(document: Dot) -> Message {
 async fn a_frame_before_the_hello_longer_than_a_hellos_limit_is_closed_limit() {
     let scratch = Scratch::new("long-hello");
     let (mut other, ended) = listening(scratch.documents(&[]));
-    other.writer.write_all(&PREAMBLE).await.unwrap();
+    other.preambles(ConnectionEnd::Dialler).await;
     let longer = u32::try_from(crate::connection::wire::HELLO_FRAME_LIMIT + 1).unwrap();
     other.writer.write_all(&longer.to_be_bytes()).await.unwrap();
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Limit));
@@ -264,11 +274,13 @@ async fn the_listener_answers_a_hello_for_a_document_here_with_its_own_and_its_h
     assert_eq!(
         hello,
         Hello {
-            document: letter(),
+            device: DEVICE,
+            document: other.naming.unwrap().theirs(LETTER),
             program_run: run_id.to_bytes(),
             step_formats: vec![STEP_FORMAT],
         }
     );
+    assert!(matches!(other.message().await, Message::PeopleHave(_)));
     assert_eq!(other.message().await, Message::Have(have_of(&steps)));
 }
 
@@ -367,15 +379,8 @@ async fn a_hello_for_a_document_not_here_is_closed_not_here_and_leaves_nothing_k
     let scratch = Scratch::new("not-here");
     let documents = std::sync::Arc::new(scratch.documents(&[]));
     let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
-    other.writer.write_all(&PREAMBLE).await.unwrap();
-    other
-        .write(&Message::Hello(Hello {
-            document: memo(),
-            program_run: [9; 8],
-            step_formats: vec![1],
-        }))
-        .await;
-    other.incoming.preamble().await.unwrap();
+    other.preambles(ConnectionEnd::Dialler).await;
+    other.say_hello(MEMO, [9; 8], vec![1]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::NotHere));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NotHere));
     assert_eq!(documents.known(), 0);
@@ -398,8 +403,15 @@ async fn an_end_that_reached_itself_closes_self() {
     let ((reader, writer), (their_reader, their_writer)) = (split(ours), split(theirs));
     let kept = KeptConnections::new();
     let (dialled, listened) = tokio::join!(
-        run(reader, writer, &documents, Side::Dialler { document: letter() }, &kept),
-        run(their_reader, their_writer, &documents, listener(), &kept),
+        run(
+            reader,
+            writer,
+            &documents,
+            Side::Dialler { document: letter() },
+            DEVICE,
+            &kept
+        ),
+        run(their_reader, their_writer, &documents, listener(), DEVICE, &kept),
     );
     assert_eq!(dialled, Ended::Closed(ClosingReason::ReachedItself));
     assert_eq!(listened, Ended::Closed(ClosingReason::ReachedItself));
@@ -495,9 +507,10 @@ async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch
 async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
     let scratch = Scratch::new("slow-hello");
     let (mut other, ended) = listening(scratch.documents(&[]));
-    other.writer.write_all(&PREAMBLE).await.unwrap();
+    other.preambles(ConnectionEnd::Dialler).await;
     let hello = encode(&Message::Hello(Hello {
-        document: letter(),
+        device: DeviceId([5; 32]),
+        document: other.naming.unwrap().ours(LETTER),
         program_run: [9; 8],
         step_formats: vec![1],
     }));
@@ -510,13 +523,43 @@ async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
 }
 
 #[tokio::test]
-async fn an_end_of_another_major_version_is_closed_without_a_frame() {
+async fn an_end_of_another_version_is_closed_without_a_frame() {
     let scratch = Scratch::new("version");
     let (mut other, ended) = listening(scratch.documents(&[]));
-    other.writer.write_all(b"claudia\0\x00\x01\x00\x00").await.unwrap();
+    other.writer.write_all(b"claudia\0\x00\x00\x00\x01").await.unwrap();
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Version));
     other.incoming.preamble().await.unwrap();
     assert_eq!(other.incoming.next().await, Err(Ended::Broken));
+}
+
+/// Until Taiga #1216 keeps places, no device is one.
+#[tokio::test]
+async fn a_place_connection_is_closed_no_place() {
+    let scratch = Scratch::new("no-place");
+    let (mut other, ended) = listening(scratch.documents(&[]));
+    other.preambles(ConnectionEnd::Dialler).await;
+    let hello = crate::connection::wire::DeviceHello {
+        device: DeviceId([5; 32]),
+        name: "Ben's laptop".to_owned(),
+        port: 8766,
+    };
+    other.write(&Message::DeviceHello(hello)).await;
+    assert_eq!(other.message().await, Message::Closing(ClosingReason::NoPlace));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NoPlace));
+}
+
+/// A second hello, and every message of a place connection.
+#[tokio::test]
+async fn what_belongs_on_no_document_connection_is_malformed_there() {
+    use crate::connection::wire::OfferId;
+    let scratch = Scratch::new("not-a-document-message");
+    let documents = std::sync::Arc::new(scratch.documents(&[]));
+    for message in [Message::Tags(Vec::new()), Message::OfferWithdrawn(OfferId([1; 16]))] {
+        let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
+        other.met().await;
+        other.write(&message).await;
+        assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
+    }
 }
 
 #[test]

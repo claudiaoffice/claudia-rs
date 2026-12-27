@@ -15,8 +15,8 @@ use crate::Error;
 use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
     ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostRequests, LockEntries,
-    MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PresenceOutbox, PresenceRequest, StepRefusal, WallClock,
-    WindowRequest,
+    MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, PresenceRequest,
+    StepRefusal, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, random};
 
@@ -307,6 +307,15 @@ where
     pub fn connect(&self, id: DocumentId) -> Result<ConnectionSender, Error> {
         self.windows_channel(id, NotHere::Refuse)?;
         self.connection(id).ok_or(Error::DocumentHostEnded)
+    }
+
+    /// The document `names` says yes to, of those in the working folder and those opened in this run, a first replica that
+    /// waits for its document among them: the one another device names by a tag (D3202). Starts nothing.
+    #[must_use]
+    pub fn find(&self, names: impl Fn(DocumentId) -> bool) -> Option<DocumentId> {
+        let opened: Vec<DocumentId> = self.documents().keys().copied().collect();
+        let here = self.data.working().ids();
+        here.into_iter().chain(opened).find(|&id| names(id))
     }
 
     /// Main's fingerprint of the document `id` (D3100), for the debug route only, which only a program started with
@@ -709,6 +718,49 @@ impl ConnectionSender {
             acknowledgement,
         })
         .await
+    }
+
+    /// Which people records and key slots are here (D3203); `None` when the document host has ended or cannot read its
+    /// store.
+    pub(crate) async fn people_here(&self) -> Option<PeopleHave> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::PeopleHere { answer }).await?;
+        answered.await.ok()
+    }
+
+    /// The people records and key slots `theirs` lacks, in parts; from then on the connection is sent each new one.
+    /// `None` when the document host has ended or cannot read its store.
+    pub(crate) async fn lacking_people(
+        &self,
+        connection: ConnectionKey,
+        theirs: PeopleHave,
+    ) -> Option<Vec<PeopleBytes>> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::LackingPeople {
+            connection,
+            theirs,
+            answer,
+        })
+        .await?;
+        answered.await.ok()
+    }
+
+    /// Hands the document host people records and key slots, from the other end of `connection`, or made here when it is
+    /// `None`: those that are new are kept and passed on (D3203). What it answers, once they are stored, says why they were
+    /// refused; `None` when it has ended, or its store failed.
+    pub async fn take_people(
+        &self,
+        connection: Option<ConnectionKey>,
+        people: PeopleBytes,
+    ) -> Option<Result<(), StepRefusal>> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::People {
+            connection,
+            people,
+            answer,
+        })
+        .await?;
+        answered.await.ok()
     }
 
     /// Tells the document host that the other end said caught up; `None` when it has ended.
