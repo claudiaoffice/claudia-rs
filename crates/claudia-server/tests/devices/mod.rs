@@ -268,7 +268,12 @@ impl Device {
         let mut shown = self.places.shown();
         // Looked for in what is shown, not asked of the places: they change it while they hold their state, and `wait_for`
         // holds what is shown, so that each would wait for the other.
-        let online = shown.wait_for(|shown| shown.places.iter().any(|place| place.id == digits && place.online));
+        let online = shown.wait_for(|shown| {
+            shown
+                .places
+                .iter()
+                .any(|place| place.id == digits && place.state == "online")
+        });
         timeout(AGREE_WITHIN, online).await.unwrap().unwrap();
         self.offer(id, &SendTo::Place(to));
     }
