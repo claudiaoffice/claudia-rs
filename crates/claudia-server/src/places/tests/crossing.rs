@@ -1,0 +1,221 @@
+//! Two connections at once, places that know each other, and everything in random order.
+
+use super::*;
+
+/// Ana's and Ben's devices, places of each other, connected by the one Ana dialled.
+async fn places_connected() -> (Side, Side, Joined) {
+    let (ana, mut ben, offer, mut joined) = thesis_sent().await;
+    ben.places.answer(offer, true).unwrap();
+    joined.settle([&ana, &ben]).await;
+    ben.fetches();
+    ana.places.dismiss(offer).unwrap();
+    ben.places.dismiss(offer).unwrap();
+    (ana, ben, joined)
+}
+
+#[tokio::test]
+async fn a_place_is_asked_too_and_can_have_several_questions_open() {
+    let (ana, ben, mut joined) = places_connected().await;
+    let to = SendTo::Place(ben.id());
+    let budget = ana.sends(2, "Budget", &to);
+    let diary = ana.sends(3, "Diary", &to);
+    joined.settle([&ana, &ben]).await;
+    let asked = |name: &str| (name.to_owned(), "asked");
+    assert_eq!(ben.received(), [asked("Budget"), asked("Diary")]);
+    assert!(
+        ben.places
+            .shown()
+            .borrow()
+            .received
+            .iter()
+            .all(|received| received.from_a_place)
+    );
+    ben.places.answer(diary, false).unwrap();
+    joined.settle([&ana, &ben]).await;
+    assert!(joined.is_up(), "a place stays connected");
+    assert_eq!(ben.received(), [asked("Budget")]);
+    ana.places.take_back(budget).unwrap();
+}
+
+#[tokio::test]
+async fn a_second_document_to_a_stranger_waits_for_the_answer_to_the_first() {
+    let (ana, ben, thesis, mut joined) = thesis_sent().await;
+    let budget = ana.sends(2, "Budget", &ben.at());
+    // Its address is looked for too, though the device turns out to be the same.
+    let mut second = Joined::new(&ana, &ben, Reached::ForOffer(budget)).unwrap();
+    joined.settle([&ana, &ben]).await;
+    second.settle([&ana, &ben]).await;
+    assert!(!joined.is_up() && second.is_up(), "the newer one counts");
+    assert_eq!(ben.received(), shows("asked"));
+    ben.places.answer(thesis, false).unwrap();
+    second.settle([&ana, &ben]).await;
+    assert_eq!(ben.received(), [("Budget".to_owned(), "asked")]);
+}
+
+#[tokio::test]
+async fn both_dial_and_the_offer_goes_over_the_connection_that_counts() {
+    let (ana, ben, first) = places_connected().await;
+    let budget = ana.sends(2, "Budget", &ben.at());
+    drop(first);
+    let (smaller, larger) = if ana.id() < ben.id() {
+        (&ana, &ben)
+    } else {
+        (&ben, &ana)
+    };
+    let mut counts = Joined::new(smaller, larger, Reached::AsPlace(larger.id())).unwrap();
+    let refused = Joined::new(larger, smaller, Reached::AsPlace(smaller.id()));
+    assert_eq!(refused.err(), Some(ClosingReason::Twice));
+    counts.settle([smaller, larger]).await;
+    // Its device was not known to be Ben's until his address answered.
+    let looked_for = Joined::new(&ana, &ben, Reached::ForOffer(budget));
+    let sides = [smaller, larger];
+    counts.settle(sides).await;
+    if let Ok(mut newer) = looked_for {
+        newer.settle([&ana, &ben]).await;
+    }
+    assert_eq!(ben.received(), [("Budget".to_owned(), "asked")]);
+}
+
+#[tokio::test]
+async fn another_device_at_a_places_address_is_offered_nothing() {
+    let (ana, ben, joined) = places_connected().await;
+    drop(joined);
+    let office = Side::new("Office PC", 2);
+    let budget = ana.sends(2, "Budget", &SendTo::Place(ben.id()));
+    let reached = Joined::new(&ana, &office, Reached::ForOffer(budget));
+    assert_eq!(reached.err(), Some(ClosingReason::NoPlace));
+    assert_eq!(ana.sent(), [("Budget".to_owned(), "not_reached")]);
+    let reached = Joined::new(&ana, &office, Reached::AsPlace(ben.id()));
+    assert_eq!(reached.err(), Some(ClosingReason::NoPlace));
+    assert!(office.received().is_empty());
+}
+
+#[tokio::test]
+async fn places_know_what_both_have_and_nothing_else() {
+    let (mut ana, ben, mut joined) = places_connected().await;
+    ana.has.insert(document(3));
+    ana.places.change(|state| state.tell(ben.id(), ToSay::Tags));
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ben.places.common_with(), [(ana.id(), BTreeSet::from([document(1)]))]);
+    let address = tokio::time::timeout(Duration::ZERO, ben.places.place_with(ana.id(), document(1))).await;
+    assert_eq!(address.unwrap().unwrap().shown(), "10.0.0.1");
+    let diary = tokio::time::timeout(Duration::ZERO, ben.places.place_with(ana.id(), document(3))).await;
+    assert!(diary.is_err(), "waits until both have it");
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Happens {
+    /// One thing is said or arrives.
+    Goes,
+    /// Ana's device dials, or Ben's, if he knows her.
+    AnaDials,
+    BenDials,
+    /// The oldest connection breaks, or the newest.
+    OldestBreaks,
+    NewestBreaks,
+    Accepts,
+    Declines,
+    TakesBack,
+    /// Everybody was away for longer than a short break.
+    LongBreak,
+}
+
+fn anything() -> impl Strategy<Value = Happens> {
+    prop_oneof![
+        12 => Just(Happens::Goes),
+        3 => Just(Happens::AnaDials),
+        3 => Just(Happens::BenDials),
+        1 => Just(Happens::OldestBreaks),
+        1 => Just(Happens::NewestBreaks),
+        2 => Just(Happens::Accepts),
+        1 => Just(Happens::Declines),
+        1 => Just(Happens::TakesBack),
+        1 => Just(Happens::LongBreak),
+    ]
+}
+
+fn dial(joined: &mut Vec<Joined>, dialler: &Side, other: &Side) {
+    let offer = dialler.places.offers_to_dial().first().copied();
+    let reached = match offer {
+        Some(offer) => Reached::ForOffer(offer),
+        None if dialler.places.is_place(other.id()) => Reached::AsPlace(other.id()),
+        None => return,
+    };
+    if let Ok(new) = Joined::new(dialler, other, reached) {
+        // Kept with Ana's end first, so that every connection is carried alike.
+        let [ours, its] = new.ends;
+        let ends = if dialler.ip[3] == 1 { [ours, its] } else { [its, ours] };
+        joined.push(Joined { ends });
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(400))]
+
+    /// Must not break: E18.14. The key risk of offers over connections that break and cross: one is a place of the other
+    /// and not the other way round, or a question or an answer stays behind for good.
+    #[test]
+    fn must_not_break_whatever_happens_both_agree_once_they_are_connected(happened in proptest::collection::vec(anything(), 0..60)) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+        runtime.block_on(async {
+            let (mut ana, mut ben) = (Side::new("Ana's laptop", 1), Side::new("Ben's laptop", 2));
+            ana.has.insert(document(1));
+            let offer = ana.sends(1, "Thesis", &ben.at());
+            let mut joined: Vec<Joined> = Vec::new();
+            for happens in happened {
+                match happens {
+                    Happens::Goes => for each in &mut joined {
+                        each.step([&ana, &ben]).await;
+                    },
+                    Happens::AnaDials => dial(&mut joined, &ana, &ben),
+                    Happens::BenDials => dial(&mut joined, &ben, &ana),
+                    Happens::OldestBreaks => { (!joined.is_empty()).then(|| joined.remove(0)); }
+                    Happens::NewestBreaks => { joined.pop(); }
+                    Happens::Accepts => { ben.asked().map(|asked| ben.places.answer(asked, true)); }
+                    Happens::Declines => { ben.asked().map(|asked| ben.places.answer(asked, false)); }
+                    Happens::TakesBack => { let _ = ana.places.take_back(offer); }
+                    Happens::LongBreak => {
+                        joined.clear();
+                        tokio::time::sleep(SHORT_BREAK).await;
+                        for side in [&ana, &ben] {
+                            side.places.change(State::give_up);
+                        }
+                    }
+                }
+                ben.fetches();
+            }
+            // Then the network is there for good, and Ben answers whatever he is asked.
+            joined.clear();
+            for _ in 0..4 {
+                dial(&mut joined, &ana, &ben);
+                dial(&mut joined, &ben, &ana);
+                for _ in 0..200 {
+                    for each in &mut joined {
+                        each.step([&ana, &ben]).await;
+                    }
+                }
+                ben.asked().map(|asked| ben.places.answer(asked, true));
+                for _ in 0..200 {
+                    for each in &mut joined {
+                        each.step([&ana, &ben]).await;
+                    }
+                }
+                ben.fetches();
+                joined.retain(Joined::is_up);
+            }
+            // Whoever is still away by then is given up.
+            joined.retain(|joined| ana.places.is_place(ben.id()) && joined.is_up());
+            tokio::time::sleep(SHORT_BREAK).await;
+            for side in [&ana, &ben] {
+                side.places.change(State::give_up);
+            }
+            let agree = ana.places.is_place(ben.id()) == ben.places.is_place(ana.id());
+            prop_assert!(agree, "Ana shows {:?}, Ben {:?}", ana.sent(), ben.received());
+            prop_assert!(ben.received().iter().all(|(_, state)| matches!(*state, "arrived" | "withdrawn")), "{:?}", ben.received());
+            let accepted = ana.sent() == shows("accepted");
+            prop_assert_eq!(accepted, ana.places.is_place(ben.id()));
+            prop_assert_eq!(accepted, ben.received() == shows("arrived"));
+            Ok(())
+        })?;
+    }
+}
