@@ -8,6 +8,7 @@ import type { Fingerprint, HarnessDevice, HarnessDevices } from './devices.js'
 import { FaultyLink } from './faulty-link.js'
 import { ScriptedWindow } from './scripted-window.js'
 import { keptParagraphs } from './composes-window.js'
+import { allAreUsers, comeIn, inviteTo } from './inviting.js'
 
 /** The lock settings of the scenarios (one-device.feature's background): 3 words on each side of the caret, a session
  *  ends after 2 seconds without typing, and a claim lasts 10 seconds at most. */
@@ -74,8 +75,8 @@ export class Mesh {
 
 /** `count` devices that share a new document holding `START`, dialling each other as `dials` says, all started and
  *  every link caught up both ways; `prepare` is told of each device before its first start. Ana creates the document and
- *  writes it, then stops; the others get its file, as a person copies a claudia file, and send it to those they dial, so
- *  that they are places of each other. */
+ *  writes it, invites the others, then stops; they get its file, as a person copies a claudia file, send it to those they dial,
+ *  so that they are places of each other, and come in with their codes. */
 export async function startMesh(devices: HarnessDevices, count: number, dials: Dials, prepare: (device: HarnessDevice) => void = () => undefined): Promise<Mesh> {
   const all = Array.from({ length: count }, () => {
     const device = devices.make()
@@ -86,6 +87,9 @@ export async function startMesh(devices: HarnessDevices, count: number, dials: D
   const [ana] = all
   if (!ana) throw new Error('a mesh has one device at least')
   const doc = await createDocument(ana)
+  const codes = new Map<HarnessDevice, string>()
+  for (const device of all) if (device !== ana) codes.set(device, await inviteTo(ana, doc, device.author))
+  expect(await ana.stop()).toBe(0)
   const links = new Map<string, FaultyLink>()
   const mesh = new Mesh(all, doc, links)
   for (const [index, device] of all.entries()) {
@@ -101,8 +105,11 @@ export async function startMesh(devices: HarnessDevices, count: number, dials: D
     }
     await device.start()
     for (const [target, link] of dialled) await device.connectTo(target, doc, link.address)
+    const code = codes.get(device)
+    if (code !== undefined) await comeIn(device, doc, code)
   }
   await Promise.all(all.map((device) => mesh.connected(device)))
+  await allAreUsers(all, doc)
   // Each link, not one of each device's: what is typed before a link is up reaches its end another way, and never takes it.
   for (const [name, link] of links) {
     await expect
@@ -112,7 +119,7 @@ export async function startMesh(devices: HarnessDevices, count: number, dials: D
   return mesh
 }
 
-/** Ana creates the document on her device and writes `START`; her device keeps it, then stops. Its id. */
+/** Ana creates the document on her device and writes `START`; her device keeps it. Its id. */
 async function createDocument(ana: HarnessDevice): Promise<string> {
   await ana.start()
   const window = await ScriptedWindow.open(ana, 'new', "Ana's window")
@@ -121,7 +128,6 @@ async function createDocument(ana: HarnessDevice): Promise<string> {
   expect(await window.texts()).toEqual(START)
   window.close()
   await expect.poll(async () => (await keptParagraphs(ana, window.doc)).join('\n'), { timeout: CONVERGE_MS }).toBe(START.join('\n'))
-  expect(await ana.stop()).toBe(0)
   return window.doc
 }
 

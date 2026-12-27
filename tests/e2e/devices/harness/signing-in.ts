@@ -2,9 +2,6 @@
 // window's hello. Tests never fill in a name or a password themselves, so that what signing in takes changes here alone.
 import type { Locator, Page } from '@playwright/test'
 
-/** Who signs in on every device: the one user a document has, who creates it, until others can be invited (Taiga #1214).
- *  Ana's and Ben's devices are two of hers. */
-export const USER = 'Ana'
 /** The password of every user of the tests: one the form takes. */
 export const PASSWORD = 'Thesis-2027'
 
@@ -16,7 +13,8 @@ export async function fillInDocumentForm(form: Page | Locator, document: string,
   await form.locator('input[name=password]').fill(password)
 }
 
-/** The parameters of protocol 4's hello of `user`: opens the document of the socket, or creates one. */
-export function helloOf(user: string, create: boolean): Record<string, unknown> {
-  return { protocol: 4, user, password: PASSWORD, create }
+/** The parameters of protocol 4's hello of `user`: opens the document of the socket, or creates one; with `code`, for the first
+ *  time, choosing the password. */
+export function helloOf(user: string, create: boolean, code?: string): Record<string, unknown> {
+  return { protocol: 4, user, password: PASSWORD, create, ...(code === undefined ? {} : { one_time_code: code }) }
 }

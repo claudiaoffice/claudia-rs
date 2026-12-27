@@ -6,7 +6,7 @@ import type { Locator } from '@playwright/test'
 import { expect, test, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
 import { IDLE_PASSED_MS, keptParagraphs, makeScenarioDevice, shownDocument, startScenarioDevice, waitForText } from '../harness/composes-window.js'
-import { USER, fillInDocumentForm } from '../harness/signing-in.js'
+import { fillInDocumentForm } from '../harness/signing-in.js'
 
 /** How long a change in the folder may take to show: a look, a second to settle, another look, and the page's refresh. */
 const FOLLOWED_MS = 15_000
@@ -18,7 +18,7 @@ type OpenWindow = (device: HarnessDevice) => Promise<HarnessWindow>
 async function frontPage(device: HarnessDevice, openWindow: OpenWindow): Promise<HarnessWindow> {
   const window = await openWindow(device)
   await window.page.goto(`${device.url}/`)
-  await fillInDocumentForm(window.page, 'Thesis', USER)
+  await fillInDocumentForm(window.page, 'Thesis', 'Ana')
   return window
 }
 

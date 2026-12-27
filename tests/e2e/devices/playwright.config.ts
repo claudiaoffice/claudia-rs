@@ -15,7 +15,8 @@ const TWO_VMS = 'two-vms/**'
 export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
-  timeout: 60_000,
+  // Most of it is for signing in: every person on every device, and again after each restart (D3192).
+  timeout: 120_000,
   workers: 1,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',

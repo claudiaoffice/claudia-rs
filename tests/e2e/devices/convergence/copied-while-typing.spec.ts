@@ -1,7 +1,9 @@
 // A copy of a file made while Ana typed, whose author meets Cleo while Ana is gone (Taiga #1211, D3228): the words Ana held
 // are let go, so that what Ben wrote there shows on both devices, and they converge.
+import { rmSync } from 'node:fs'
 import { test, expect } from '../harness/fixtures.js'
 import { START, are, converge, startMesh } from '../harness/convergence.js'
+import { allAreUsers, comeIn, inviteTo } from '../harness/inviting.js'
 
 const [FIRST = '', ...REST] = START
 
@@ -11,6 +13,14 @@ test("What Ben writes in the words Ana held in his copy shows on Cleo's device t
   if (!ana || !cleo) throw new Error('two devices')
   const ben = devices.make()
   try {
+    // Ben has been a user of the document for a while, on a laptop that has no file of it any more.
+    const code = await inviteTo(ana, mesh.doc, ben.author)
+    await ben.start()
+    await ana.connectTo(ben, mesh.doc)
+    await comeIn(ben, mesh.doc, code)
+    await allAreUsers([ana, cleo, ben], mesh.doc)
+    expect(await ben.stop()).toBe(0)
+    rmSync(ben.data, { recursive: true })
     // Ana types where Cleo's device does not hear of it, and is killed as she types.
     await mesh.link(cleo, ana).cut()
     const anaWindow = await mesh.open(ana)

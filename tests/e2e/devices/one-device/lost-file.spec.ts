@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, test, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
 import { IDLE_PASSED_MS, keptParagraphs, shownDocument, startScenarioDevice, waitForText } from '../harness/composes-window.js'
-import { USER, fillInDocumentForm } from '../harness/signing-in.js'
+import { fillInDocumentForm } from '../harness/signing-in.js'
 
 /** How long a change in the folder may take to show: a look at the folder, a second to settle, and another look. */
 const FOLLOWED_MS = 15_000
@@ -37,7 +37,7 @@ async function open(device: HarnessDevice, openWindow: OpenWindow, name: string,
   const window = await openWindow(device)
   const { page } = window
   await page.goto(`${device.url}/`)
-  await fillInDocumentForm(page, name, USER)
+  await fillInDocumentForm(page, name, 'Ana')
   await page.getByRole('button', { name: 'Create document' }).click()
   await waitForText(window)
   await type(device, window, words, words)

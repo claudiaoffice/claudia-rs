@@ -2,8 +2,7 @@
 // WebSocket, a hello, and `replace_text` one character at a time as a person types, each sent once the one before it is
 // answered, as the web client sends them (D3120). It keeps its caret from the answers and from `named`, which says
 // what the provisional ids of its lock session became, and keeps every event it was sent for a test to read.
-import type { HarnessDevice } from './devices.js'
-import { USER, helloOf } from './signing-in.js'
+import { helloOf } from './signing-in.js'
 
 /** A character's id: its id series and its counter (D3013). */
 export type CharId = [series: string, counter: number]
@@ -12,6 +11,9 @@ export type CharId = [series: string, counter: number]
 const PARAGRAPH_BREAK = '\u2029'
 /** How long a window waits for an answer before the test fails. */
 const ANSWER_MS = 15_000
+/** The same for a hello: a password is slow to check on purpose, a one-time code twice as slow (D3192), about a second on an idle
+ *  computer and up to 20 s on one that builds beside the tests. */
+const HELLO_MS = 60_000
 
 /** A text chunk of protocol 4's `paragraphs` (3e). */
 interface TextChunk {
@@ -62,6 +64,15 @@ export class Refusal extends Error {
   }
 }
 
+/** What a scripted window needs of its device: a harness device, or a VM's claudia. */
+export interface WindowOwner {
+  readonly name: string
+  /** Whose device it is: who signs in. */
+  readonly author: string
+  /** The address of its page. */
+  readonly url: string
+}
+
 /** A window on a device, scripted over protocol 4. */
 export class ScriptedWindow {
   /** Every event the window was sent, in order. */
@@ -93,15 +104,16 @@ export class ScriptedWindow {
     return this.welcomedTo
   }
 
-  /** Opens a window on `device` for the document `doc`, or creates a document for `'new'`, as `name` for messages. */
-  static async open(device: HarnessDevice, doc: string, name: string): Promise<ScriptedWindow> {
-    const socket = new WebSocket(`ws://127.0.0.1:${String(device.port)}/api/docs/${doc}/ws`)
+  /** Opens a window on `device` for the document `doc`, or creates a document for `'new'`, as `name` for messages: the person
+   *  whose device it is signs in, with the one-time code `code` if they were just invited. */
+  static async open(device: WindowOwner, doc: string, name: string, code?: string): Promise<ScriptedWindow> {
+    const socket = new WebSocket(`${device.url.replace(/^http/, 'ws')}/api/docs/${doc}/ws`)
     await new Promise<void>((opened, failed) => {
       socket.onopen = () => { opened(); }
       socket.onerror = () => { failed(new Error(`${name} could not open its socket on ${device.name}`)); }
     })
     const window = new ScriptedWindow(name, socket)
-    const welcome = (await window.request('hello', helloOf(USER, doc === 'new'))) as {
+    const welcome = (await window.request('hello', helloOf(device.author, doc === 'new', code))) as {
       doc: string
       apart: boolean
       connected: boolean
@@ -181,8 +193,9 @@ export class ScriptedWindow {
   async request(method: string, params: object = {}): Promise<unknown> {
     if (this.closed) throw new Error(`${this.name}'s socket is closed`)
     const id = this.nextId++
+    const within = method === 'hello' ? HELLO_MS : ANSWER_MS
     const answered = new Promise<AnswerFrame>((answer, failed) => {
-      const timer = setTimeout(() => { failed(new Error(`${this.name}: no answer to ${method} within ${String(ANSWER_MS)} ms`)); }, ANSWER_MS)
+      const timer = setTimeout(() => { failed(new Error(`${this.name}: no answer to ${method} within ${String(within)} ms`)); }, within)
       this.answers.set(id, (frame) => {
         clearTimeout(timer)
         answer(frame)

@@ -3,6 +3,7 @@
 import { expect, test } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
 import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs, makeScenarioDevice, startScenarioDevice } from '../harness/composes-window.js'
+import { comeIn, inviteTo } from '../harness/inviting.js'
 
 const FOX = 'The quick brown fox jumps over the lazy dog'
 /** How long a file put into the folder may take to be a document there. */
@@ -25,6 +26,7 @@ test('[must not break: E18.13] Ben edits the words Ana was typing in when he cop
   await first.write(FOX)
   await expect.poll(() => keptParagraphs(ana, first.doc), { timeout: IDLE_PASSED_MS }).toEqual([FOX])
   await first.close()
+  const code = await inviteTo(ana, first.doc, 'Ben')
   expect(await ana.stop()).toBe(0)
   ana.writeSettings(STILL_TYPING)
   await ana.start()
@@ -36,6 +38,7 @@ test('[must not break: E18.13] Ben edits the words Ana was typing in when he cop
   const ben = await startScenarioDevice(devices)
   ben.copyDocumentFrom(ana, first.doc)
   await expect.poll(() => has(ben, first.doc), { timeout: FOLLOWED_MS }).toBe(true)
+  await comeIn(ben, first.doc, code)
   const bens = await ComposesWindow.open(await openWindow(ben), first.doc, "Ben's window")
   expect(await bens.paragraphs(), 'the words Ana had not finished are not in his copy').toEqual([FOX])
   // In its first second his device still waits for another, and Ana's words are held (doc/implementation-notes/e18-13-copy-while-typing.md).

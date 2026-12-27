@@ -1,13 +1,13 @@
 // Ana and Ben on two devices (doc/specs/p2p-cut/two-devices.feature, Taiga #1065): the background of every scenario,
 // as the fixture `two` sets it up, and what the scenarios read of both at once.
 //
-// Ana creates the document "cut" on her device and writes the two paragraphs; Ben's device has it too because her
-// device's file is copied to his while both are stopped, as a person copies a claudia file. Then he sends it to her, through
+// Ana creates the document "cut" on her device and writes the two paragraphs; She invites Ben, and his device has it too
+// because her device's file is copied to his while both are stopped, as a person copies a claudia file. Then he sends it to her, through
 // the relay of `network.ts`, so that a test can break the network between them and bring it back.
 import { expect, test as base } from './fixtures.js'
 import type { HarnessDevice } from './devices.js'
 import { Network } from './network.js'
-import { USER } from './signing-in.js'
+import { allAreUsers, comeIn, inviteTo } from './inviting.js'
 import { ComposesWindow, IDLE_PASSED_MS, POLL, SHOW_MS, keptParagraphs, makeScenarioDevice } from './composes-window.js'
 
 /** The background's two paragraphs. */
@@ -42,9 +42,10 @@ export const test = base.extend<{ two: TwoDevices }>({
     await first.write(FOX, FAR_AWAY)
     await expect.poll(() => keptParagraphs(ana, first.doc), { message: 'her device keeps', timeout: IDLE_PASSED_MS, intervals: POLL }).toEqual([FOX, FAR_AWAY])
     await first.close()
+    const ben = makeScenarioDevice(devices)
+    const code = await inviteTo(ana, first.doc, ben.author)
     expect(await ana.stop()).toBe(0)
 
-    const ben = makeScenarioDevice(devices)
     ben.copyDocumentFrom(ana, first.doc)
     const network = new Network(ana.peerAddress ?? '')
     try {
@@ -55,6 +56,8 @@ export const test = base.extend<{ two: TwoDevices }>({
       // Both say so once the connection has met (D3161); the windows' indicator says it once the device tells them.
       const met = new RegExp(`connected to another device document=${first.doc}\\b`)
       await Promise.all([ana.says(met), ben.says(met)])
+      await comeIn(ben, first.doc, code)
+      await allAreUsers([ana, ben], first.doc)
       const anaWindow = await ComposesWindow.open(await openWindow(ana), first.doc, "Ana's window")
       const benWindow = await ComposesWindow.open(await openWindow(ben), first.doc, "Ben's window")
       for (const window of [anaWindow, benWindow]) {
@@ -101,11 +104,11 @@ export async function seeEachOther({ anaWindow, benWindow }: TwoDevices): Promis
   await anaWindow.caretAfter('lazy')
   await benWindow.caretAfter('Far')
   await expect.poll(() => benWindow.showsCaretAfter('Ana', 'lazy'), { message: "Ben's window draws Ana's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
-  await expect.poll(() => anaWindow.showsCaretAfter(USER, 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
+  await expect.poll(() => anaWindow.showsCaretAfter('Ben', 'Far'), { message: "Ana's window draws Ben's caret", timeout: SHOW_MS, intervals: POLL }).toBe(true)
 }
 
-/** The note that one also wrote on another device while the devices were apart: Ana is signed in on both, until others can be
- *  invited (Taiga #1214), and the note names Ben again. */
-export const ALSO_WROTE_ELSEWHERE = 'You also wrote on another device while you were apart, merging that work from its branch into yours becomes possible later'
+/** The note that `name` also wrote while the devices were apart. */
+export const alsoWroteApart = (name: string) =>
+  `${name} also wrote while you were apart, merging their work from their branch into yours becomes possible later`
 
 export { expect }
