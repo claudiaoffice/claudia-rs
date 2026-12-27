@@ -73,6 +73,9 @@ brings the owner only the points that the story touches. Rules:
 - **Room for the report of a workbook or of slides.** With all 21 kinds of losses, each gone and changed with the longest details, the record
   of an import takes 39 of the 64 KiB beside the text (D3248), and `recorded_losses.rs` reads no more than 64. *Matters when* the
   first story after composes adds its kinds.
+- **Two names for importing.** The front page's button says "Open a File…", the menu "Import from Disk…" and the dialog "Import a file". The
+  button opens no claudia file any more, so it could say "Import a File…". It needs the owner, as it is in the menu workbook's words.
+  *Matters when* the front page is next touched. (#1233)
 - **An exported Word file was never opened in Word.** Only LibreOffice was tried, with plain paragraphs. *Matters when* the first
   export is offered to a person. (#995)
 
