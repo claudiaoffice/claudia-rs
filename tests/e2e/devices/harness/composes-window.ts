@@ -8,7 +8,7 @@ import type { Locator, WebSocket } from '@playwright/test'
 import { expect } from '@playwright/test'
 import { webBuild, type HarnessDevice, type HarnessDevices } from './devices.js'
 import type { HarnessWindow } from './fixtures.js'
-import { USER, fillInDocumentForm } from './signing-in.js'
+import { USER, fillInDocumentForm, fillInUser } from './signing-in.js'
 
 /** The scenarios' lock settings (one-device.feature's background): 3 words on each side of the caret, released after
  *  2 seconds without typing, handed over after at most 10 seconds. */
@@ -142,7 +142,7 @@ export class ComposesWindow {
 
   private async openAgain(): Promise<void> {
     await this.window.page.goto(`${this.window.device.url}/?app=composes&doc=${this.doc}`)
-    await fillInDocumentForm(this.window.page, this.doc, USER)
+    await fillInUser(this.window.page, USER)
     await this.window.page.getByRole('button', { name: 'Open', exact: true }).click()
     await waitForText(this.window)
   }
