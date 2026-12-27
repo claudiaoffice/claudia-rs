@@ -1,7 +1,7 @@
 ---
 id: D3208
 title: "Who came in with a one-time code is worked out for each name, and whoever is out stays out"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: inviting (Taiga #1214)"
@@ -33,4 +33,4 @@ Beyond the limit on records (D3205), the first 8 acceptances of each code are st
 
 **Notes.** The signature with the person's own key keeps somebody with a code from coming in under Ana's keys, and so her id. An owner's
 record builds only on records of an owner, so that nobody's junk makes it wait. *Rejected:* one invitation at a time instead of each name,
-as two of Ana's devices that haven't met can each invite Ben. Second opinion: Fable.
+as two of Ana's devices that haven't met can each invite Ben. Second opinion: Fable. Agreed with the owner on 2026-12-27.

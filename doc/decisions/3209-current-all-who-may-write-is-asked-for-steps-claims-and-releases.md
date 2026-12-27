@@ -1,7 +1,7 @@
 ---
 id: D3209
 title: "Who may write is asked for steps, claims and releases, and judged again in place when it changes"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: inviting (Taiga #1214)"
@@ -27,3 +27,4 @@ the same opening. The windows get what changed in the text, and are told to ask 
 **Notes.** A refused step's words count as inserted and deleted at once, so that what Carol wrote inside them stays (D3197). A refused step
 that merges branches brings nothing in. Judging again takes 0.1 to 0.2 s for 10,000 steps with 200,000 characters, and about 1 s for a
 million characters. *Rejected:* opening the document again, which loses undo and what waits for others. Second opinion: Fable.
+Agreed with the owner on 2026-12-27.

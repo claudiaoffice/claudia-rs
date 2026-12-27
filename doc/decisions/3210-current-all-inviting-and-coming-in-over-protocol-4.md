@@ -1,7 +1,7 @@
 ---
 id: D3210
 title: "Inviting and coming in over protocol 4"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: inviting (Taiga #1214)"
@@ -21,3 +21,4 @@ superseded-by: []
 On Ben's device his slot is stored first, then his record: after a crash between the two, the code still works.
 
 **Notes.** A wrong password never says more (D3194). A code may, because only who knows both the name and the code can find the invitation.
+Agreed with the owner on 2026-12-27.

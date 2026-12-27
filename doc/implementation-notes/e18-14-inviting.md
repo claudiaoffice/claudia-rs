@@ -1,6 +1,7 @@
 # E18.14 · Inviting with a one-time code
 
-Taiga #1214, the second half of track A in `doc/notes/e18-14-architecture.md`. New decisions, still undecided: D3208 to D3211.
+Taiga #1214, the second half of track A in `doc/notes/e18-14-architecture.md`. The decisions are D3208 to D3211,
+agreed with the owner on 2026-12-27.
 
 | Item | Where | What it is |
 | --- | --- | --- |

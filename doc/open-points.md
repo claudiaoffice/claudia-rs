@@ -20,6 +20,8 @@ brings the owner only the points that the story touches. Rules:
 - **The sealed download and the exit record.** "Download" in the menu does nothing yet, and nothing notes what left a document in
   readable form (an export, a print): who, when and what. The owner decided on 2026-12-27 that both get a story of their own, not
   E18.9 or E18.10. *Matters when* a document can be exported or printed, E18.10. (#994, #995)
+- **"Open…" for a document that has just arrived.** It leads to the form that asks for a password. Somebody who was invited and opens it for
+  the first time has a one-time code instead, and should get that form. *Matters when* inviting and sending go together, #1218. (#1214)
 - **The bar for who may only look.** Not connected, it says that what you write is kept, though they write nothing. Needs a mock.
   *Matters when* people are invited who may only look. (#1214)
 - **A full or failing disk.** The document closes until claudia is started again. It could stay on the screen, readable, and
