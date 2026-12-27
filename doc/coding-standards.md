@@ -106,7 +106,8 @@ and items are private unless they must be public.
 - `unsafe` is forbidden (`#![forbid(unsafe_code)]`) except in crates listed with a reason in the decision log.
 
 **Enforced by.** `cargo xtask layering`, a step of the gate, which compares the dependency graph of `cargo metadata` with the
-layers in `crates/xtask/src/layering.rs`; for TypeScript an equivalent boundary rule in the linter (not built yet).
+layers in `crates/xtask/src/layering.rs`; `cargo xtask mappings`, another step, which refuses patterns in the mapping
+crates that pass over a field (D3242); for TypeScript an equivalent boundary rule in the linter (not built yet).
 **Status.** follow
 
 ## 4. Versioned interfaces and compatibility

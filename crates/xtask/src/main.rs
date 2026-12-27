@@ -1,5 +1,5 @@
 //! `cargo xtask <task>`: `gate` runs every check a patch must pass; `decisions` checks the decision log alone;
-//! `layering` checks which crate depends on which; `npm-audit` audits the npm folders; `protocol` writes the schema of
+//! `layering` checks which crate depends on which; `mappings` checks what the mapping crates pass over; `npm-audit` audits the npm folders; `protocol` writes the schema of
 //! protocol 4 from its Rust types.
 
 use std::io::{self, Write};
@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use xtask::gate::{self, Step};
 use xtask::runner::ProcessRunner;
 
-const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions | cargo xtask layering | cargo xtask npm-audit | cargo xtask protocol";
+const USAGE: &str = "usage: cargo xtask gate | cargo xtask decisions | cargo xtask layering | cargo xtask mappings | cargo xtask npm-audit | cargo xtask protocol";
 
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("protocol") {
@@ -28,6 +28,7 @@ fn steps_for(task: Option<&str>) -> Option<Vec<Step>> {
         Some("gate") => Some(gate::steps()),
         Some("decisions") => Some(vec![Step::DecisionLog]),
         Some("layering") => Some(vec![Step::Layering]),
+        Some("mappings") => Some(vec![Step::Mappings]),
         Some("npm-audit") => Some(vec![Step::NpmAudit]),
         _ => None,
     }
@@ -59,6 +60,7 @@ mod tests {
         assert_eq!(steps_for(Some("gate")), Some(gate::steps()));
         assert_eq!(steps_for(Some("decisions")), Some(vec![Step::DecisionLog]));
         assert_eq!(steps_for(Some("layering")), Some(vec![Step::Layering]));
+        assert_eq!(steps_for(Some("mappings")), Some(vec![Step::Mappings]));
         assert_eq!(steps_for(Some("npm-audit")), Some(vec![Step::NpmAudit]));
         assert_eq!(steps_for(Some("gates")), None);
         assert_eq!(steps_for(None), None);

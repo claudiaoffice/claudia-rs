@@ -216,6 +216,14 @@ fn breaches_of(package: &Package) -> Vec<Breach> {
         .collect()
 }
 
+/// The crates that map files to documents and back, those a later story brings among them.
+pub(crate) fn mapping_crates() -> &'static [&'static str] {
+    LAYERS
+        .iter()
+        .find(|layer| layer.name == "mappings")
+        .map_or(&[], |layer| layer.crates)
+}
+
 fn layer_of(krate: &str) -> Option<&'static Layer> {
     LAYERS.iter().find(|layer| layer.crates.contains(&krate))
 }
