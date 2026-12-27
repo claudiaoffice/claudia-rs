@@ -65,6 +65,20 @@ fn children_that_changed_places_are_found() {
 }
 
 #[test]
+fn what_is_missing_does_not_make_the_others_change_places() {
+    let rest = "<c/><d/><c/></a>";
+    let without = format!("<a>{rest}");
+    assert_eq!(
+        between(&format!("<a><b/>{rest}"), &without),
+        ["missing at a/b[1]: the element"]
+    );
+    assert_eq!(
+        between(&format!("<a>x{rest}"), &without),
+        ["missing at a: the text \"x\""]
+    );
+}
+
+#[test]
 fn white_space_counts() {
     let dropped = ["white space dropped in a"];
     assert_eq!(between("<a>\n<b/> <b/></a>", "<a><b/><b/></a>"), dropped);

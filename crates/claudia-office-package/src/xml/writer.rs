@@ -8,7 +8,7 @@ use super::is_xml_character;
 use crate::{Error, Namespace, OpenElement, Unread, UnreadKind, XmlChild, XmlReader, XmlType};
 
 /// How many written characters are held before they go to the target.
-const BUFFER_SIZE: usize = 32 * 1024;
+const BUFFER_SIZE: usize = 32_768;
 
 /// Writes the XML of one part.
 ///

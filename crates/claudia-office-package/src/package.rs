@@ -22,7 +22,7 @@ const COMPOUND_FILE_ENTRY: usize = 128;
 /// The entry of a compound file that holds an encrypted package.
 const ENCRYPTED_PACKAGE: &str = "EncryptedPackage\0";
 /// How many unpacked bytes of a part are held at a time.
-const BUFFER_SIZE: usize = 32 * 1024;
+const BUFFER_SIZE: usize = 32_768;
 
 /// A file opened as a package of parts.
 ///
@@ -249,12 +249,7 @@ impl PackagePart<'_> {
         self.limits.stop.check()?;
         self.taken = 0;
         self.buffer.resize(BUFFER_SIZE, 0);
-        let unpacked = loop {
-            match self.unpacker.0.read(&mut self.buffer) {
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                other => break other,
-            }
-        };
+        let unpacked = self.unpacker.0.read(&mut self.buffer);
         let length = unpacked.map_err(|error| Error::damaged(&self.name, error))?;
         self.buffer.truncate(length);
         self.found.update(&self.buffer);

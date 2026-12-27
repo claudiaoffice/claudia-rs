@@ -5,7 +5,7 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use super::*;
-use crate::{PackageWriter, StopSignal, UnreadKind};
+use crate::{Namespace, PackageWriter, StopSignal, UnreadKind, XmlReader, xml_type};
 
 /// A package of the parts `parts`, packed.
 fn package(parts: &[(&str, &[u8])]) -> Vec<u8> {
@@ -317,4 +317,43 @@ fn a_part_shows_what_it_is() {
     let bytes = package(&[("a", b"a")]);
     let shown = format!("{:?}", open(&bytes).unwrap().part("a").unwrap());
     assert!(shown.contains("Unpacker") && shown.contains("\"a\""), "{shown}");
+}
+
+xml_type! {
+    /// A box, with another in it.
+    struct Nested {
+        /// The other.
+        child inner: Box<Nested> = "a",
+    }
+}
+
+fn read_xml(bytes: &[u8], depth: usize) -> (Result<Nested, Error>, Vec<String>) {
+    let limits = ReadLimits {
+        depth,
+        ..ReadLimits::default()
+    };
+    let package = Package::open(bytes, limits).unwrap();
+    let xml = XmlReader::new(package.part("a.xml").unwrap());
+    (xml.read_root(&Namespace::NONE, "a"), unread(&package))
+}
+
+#[test]
+fn xml_is_read_from_a_part_under_its_limits_and_the_part_counts_as_read() {
+    let bytes = package(&[("a.xml", b"<a><a/></a>\n")]);
+    let (value, left) = read_xml(&bytes, 2);
+    assert!(value.unwrap().inner.is_some());
+    assert_eq!(left, Vec::<String>::new());
+    let (value, left) = read_xml(&bytes, 1);
+    assert_eq!(value, Err(Error::TooLarge(Limit::Depth)));
+    assert_eq!(left, ["a.xml"]);
+}
+
+#[test]
+fn damage_to_a_part_is_found_when_its_xml_is_read() {
+    let mut bytes = stored("a.xml", b"<a x='1'/>");
+    let at = position(&bytes, b"1'/>");
+    bytes[at] = b'2';
+    let (value, left) = read_xml(&bytes, 9);
+    assert_eq!(damage(value.err()), "a.xml: its checksum does not match");
+    assert_eq!(left, ["a.xml"]);
 }
