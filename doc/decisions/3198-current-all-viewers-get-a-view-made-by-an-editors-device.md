@@ -28,3 +28,6 @@ A viewer's device holds people, view and slots, never steps.
 good. The cost: with no owner or editor online and unlocked, viewers see nothing new. A dishonest editor can show
 viewers a false text, also again and again, until they are removed; the viewer can't tell. An honest editor's device
 notices and tells its user. Agreed with the owner on 2026-12-26.
+
+Superseded in part, 2026-12-27, by D3261: a device whose user was an editor before keeps the steps it has. That a viewer
+who was never an editor gets none stands.
