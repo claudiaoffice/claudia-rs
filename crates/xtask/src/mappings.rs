@@ -13,7 +13,8 @@
 //!
 //! It reads the code without knowing types. So it cannot see a field that is read by its name while its neighbours are
 //! forgotten (`link.items`), a value that a method or an iterator drops, an `if let` or `matches!` that asks about one
-//! variant and is silent on the others, or a pattern inside a macro other than `matches!`.
+//! variant and is silent on the others, or a pattern inside a macro other than `matches!`. Clippy's lint does not see an arm for all
+//! the rest that has a condition, or that matches several values at once.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
