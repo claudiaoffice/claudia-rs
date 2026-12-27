@@ -6,9 +6,16 @@ import type { Locator, Page } from '@playwright/test'
 export const PASSWORD = 'Thesis-2027'
 
 /** Fills in the form that creates or opens a document, on the front page or in a dialog: `document`, by the name typed,
- *  as `user`, with the password every user has unless a test types another. */
+ *  as `user`, with the password every user has unless a test types another. Not on a page that fills in the document itself,
+ *  as one opened with `?doc=`, or in a browser that opened a document before: the two would write into one field at the same
+ *  time (Taiga #1244), and `fillInUser` is enough there. */
 export async function fillInDocumentForm(form: Page | Locator, document: string, user: string, password = PASSWORD): Promise<void> {
   await form.locator('input[name=document]').fill(document)
+  await fillInUser(form, user, password)
+}
+
+/** Fills in who signs in, in the form whose document the page fills in by itself. Its buttons wait for that. */
+export async function fillInUser(form: Page | Locator, user: string, password = PASSWORD): Promise<void> {
   await form.locator('input[name=user]').fill(user)
   await form.locator('input[name=password]').fill(password)
 }

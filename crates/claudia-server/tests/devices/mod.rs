@@ -24,7 +24,7 @@ use claudia_server::connection::wire::OfferedApp;
 use claudia_server::connection::{Connections, KeptCounts, ListenerCaps};
 use claudia_server::documents::Documents;
 use claudia_server::host::{
-    AttachedWindow, MainFingerprint, PeopleBytes, ShownTextOperation, WindowCharId, WindowEvent,
+    AttachedWindow, MainFingerprint, PART_BYTES, PeopleBytes, ShownTextOperation, WindowCharId, WindowEvent,
 };
 use claudia_server::places::{DeviceAddress, OfferedFile, Places, SendTo};
 use claudia_server::program::{DataFolder, DocumentId};
@@ -45,10 +45,16 @@ pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
     counter: 1,
 });
 
-/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs. Longer than the
-/// few hundred steps of a catch-up or a first replica take on a slow disk: each is flushed on its own, and a device that
-/// stores them says nothing meanwhile.
+/// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs. Longer than a
+/// catch-up or a first replica takes on a slow disk: each step is flushed on its own, and a device that stores them says
+/// nothing meanwhile.
 const AGREE_WITHIN: Duration = Duration::from_secs(60);
+
+/// Text for a step so long that catch-up sends no second one in the same part (D3162): a few such steps come in several
+/// parts, and need no more flushes of the disk than a few short ones.
+pub(crate) fn long_text() -> String {
+    "a".repeat(PART_BYTES / 2)
+}
 
 /// The creating step of the document, made by Ana, whom every device signs in: the first paragraph break of its text (D3111),
 /// so that the steps typed at its head show in a window, in the first paragraph (D3073).
@@ -238,10 +244,16 @@ impl Device {
         let (documents, places) = (Arc::clone(&self.documents), Arc::clone(&self.places));
         let connections = Connections::start(documents, places, Some(listener), ListenerCaps::default());
         self.connections = Some(connections.unwrap());
-        for address in dials {
-            let address = DeviceAddress::typed(&address.to_string()).unwrap();
-            self.offer(DOCUMENT, &SendTo::Address(address));
+        for &address in dials {
+            self.dials(address);
         }
+    }
+
+    /// Sends its document to the device at `address`, which takes connections already: an offer nobody answers within
+    /// seconds is given up, until the person sends it again (D3212).
+    pub(crate) fn dials(&self, address: SocketAddr) {
+        let address = DeviceAddress::typed(&address.to_string()).unwrap();
+        self.offer(DOCUMENT, &SendTo::Address(address));
     }
 
     fn offer(&self, document: DocumentId, to: &SendTo) {
@@ -253,14 +265,24 @@ impl Device {
         assert!(self.places.send(document, &file, to).unwrap().is_some());
     }
 
+    /// Offers the document `id` to `other`, once it is a place of this device and connected: one that is not back yet after it
+    /// started again is not reached, and the offer is given up (D3212).
+    async fn offers_to_place(&self, id: DocumentId, other: &Self) {
+        let to = other.places.this_device().id;
+        let halves = to.0.iter().flat_map(|byte| [byte >> 4, byte & 0xf]);
+        let digits: String = halves.filter_map(|half| char::from_digit(half.into(), 16)).collect();
+        let mut shown = self.places.shown();
+        // Looked for in what is shown, not asked of the places: they change it while they hold their state, and `wait_for`
+        // holds what is shown, so that each would wait for the other.
+        let online = shown.wait_for(|shown| shown.places.iter().any(|place| place.id == digits && place.online));
+        timeout(AGREE_WITHIN, online).await.unwrap().unwrap();
+        self.offer(id, &SendTo::Place(to));
+    }
+
     /// Sends the document `id` to `other`, a place of this device or about to become one, whose person accepts: completes
     /// once `other` fetches it.
     pub(crate) async fn sends(&self, id: DocumentId, other: &Self) {
-        let to = other.places.this_device().id;
-        let mut shown = self.places.shown();
-        let known = shown.wait_for(|_| self.places.is_place(to));
-        timeout(AGREE_WITHIN, known).await.unwrap().unwrap();
-        self.offer(id, &SendTo::Place(to));
+        self.offers_to_place(id, other).await;
         let fetched = async {
             while !other.documents.here().contains(&id) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -271,11 +293,7 @@ impl Device {
 
     /// Sends the document `id` to `other`, a place of this device or about to become one, which can't keep it, and says so.
     pub(crate) async fn sends_in_vain(&self, id: DocumentId, other: &Self) {
-        let to = other.places.this_device().id;
-        let mut shown = self.places.shown();
-        let known = shown.wait_for(|_| self.places.is_place(to));
-        timeout(AGREE_WITHIN, known).await.unwrap().unwrap();
-        self.offer(id, &SendTo::Place(to));
+        self.offers_to_place(id, other).await;
         let mut shown = other.places.shown();
         let failed = shown.wait_for(|shown| shown.received.iter().any(|received| received.state == "failed"));
         timeout(AGREE_WITHIN, failed).await.unwrap().unwrap();

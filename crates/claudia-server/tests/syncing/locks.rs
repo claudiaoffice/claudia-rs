@@ -74,6 +74,14 @@ async fn passed_on(from: &Device, device: &Device, marker: &mut Author) -> usize
     }
 }
 
+/// A third device, connected to `device`, which is then not apart while the one it is tested with starts again: apart, it would
+/// let go of the words it holds after a second (D3120), and a start takes longer than that on a slow disk.
+async fn company_of(device: &Device, words: &[SealedStep], marker: &mut Author) -> Device {
+    let company = Device::start("company", words, &[device.address()]).await;
+    passed_on(device, &company, marker).await;
+    company
+}
+
 /// The text of the mains of `a` and `b`, once they are the same and the text holds every one of `shown`.
 async fn settled(a: &Device, b: &Device, shown: &[&str]) -> String {
     let waiting = async {
@@ -120,7 +128,7 @@ fn text(main: &MainFingerprint) -> String {
 
 /// Must not break: E18.10. The key risk of syncing locks: what one device holds, the other refuses, until the release
 /// reaches it (P2P design decision 25).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_part_held_on_one_device_is_refused_on_the_other_until_the_release() {
     let (words, end) = written();
     let mut marker = Author::new(40);
@@ -154,7 +162,7 @@ async fn must_not_break_a_part_held_on_one_device_is_refused_on_the_other_until_
 
 /// The late claim (D3012): a step made without having seen the claim waits on both devices, and both show it at the
 /// release; the claimant's windows are told it waited (the design skeleton's §2.5).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_step_made_without_the_claim_waits_on_both_devices_and_shows_on_both_at_the_release() {
     let (words, end) = written();
     let mut marker = Author::new(40);
@@ -189,7 +197,7 @@ async fn a_step_made_without_the_claim_waits_on_both_devices_and_shows_on_both_a
 /// A lost lock across devices (D3062): two devices apart claim the same words; when they meet, the smaller stamp wins,
 /// the loser's session ends at once and its result waits, and at the winner's release both show both results and the
 /// winner's other window is told the loser's waited.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_claim_that_lost_to_another_devices_waits_for_its_release_on_both() {
     let (words, end) = written();
     let a = Device::start("a", &words, &[]).await;
@@ -226,7 +234,7 @@ async fn a_claim_that_lost_to_another_devices_waits_for_its_release_on_both() {
 /// Crash recovery's release reaches the other device (Taiga #1045, its comment of 2026-12-19): a device killed during
 /// a lock session starts again, ends the saved session as its result and releases its claim, and the other device
 /// shows the result and takes typing in the words that were held.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
     let (words, end) = written();
     let mut marker = Author::new(40);
@@ -238,6 +246,7 @@ async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
     passed_on(&a, &b, &mut marker).await;
     let bens = b.window().await;
     assert!(type_after(&bens, end, "!").await.is_err(), "held");
+    let _company = company_of(&b, &words, &mut marker).await;
     let killed = a.killed_copy("a-killed");
     a.disconnect();
     drop(anas);
@@ -257,7 +266,7 @@ async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
 
 /// Must not break: E18.14. Ana types on her desktop, and on her laptop, killed as she typed there, she signs in again: one
 /// user, two devices. The laptop lets go of what it held itself, and not of the words she holds on the desktop.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_signing_in_on_one_device_lets_go_of_nothing_held_on_the_other() {
     let (words, end) = written();
     let mut marker = Author::new(40);
@@ -267,6 +276,7 @@ async fn must_not_break_signing_in_on_one_device_lets_go_of_nothing_held_on_the_
     let on_desktop = desktop.window().await;
     type_after(&on_desktop, end, " red").await.unwrap();
     passed_on(&desktop, &laptop, &mut marker).await;
+    let _company = company_of(&desktop, &words, &mut marker).await;
     let killed = laptop.killed_copy("laptop-killed");
     laptop.disconnect();
     laptop.stop().await;
@@ -280,7 +290,7 @@ async fn must_not_break_signing_in_on_one_device_lets_go_of_nothing_held_on_the_
 
 /// Acknowledgements are passed on as they came and kept, and the cut prunes nothing (D3162, Q9 of the design
 /// skeleton): a device that joins later gets every step, both lock entries and the acknowledgement of each device.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn acknowledgements_are_passed_on_and_kept_and_nothing_is_pruned() {
     let (words, end) = written();
     let mut marker = Author::new(40);

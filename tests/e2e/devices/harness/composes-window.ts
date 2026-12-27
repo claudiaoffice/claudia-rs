@@ -8,18 +8,19 @@ import type { Locator, WebSocket } from '@playwright/test'
 import { expect } from '@playwright/test'
 import { webBuild, type HarnessDevice, type HarnessDevices } from './devices.js'
 import type { HarnessWindow } from './fixtures.js'
-import { fillInDocumentForm } from './signing-in.js'
+import { fillInDocumentForm, fillInUser } from './signing-in.js'
 
 /** The scenarios' lock settings (one-device.feature's background): 3 words on each side of the caret, released after
  *  2 seconds without typing, handed over after at most 10 seconds. */
 export const IDLE_SECONDS = 2
 export const LONGEST_SECONDS = 10
 const SCENARIO_SETTINGS = `format = 1\n[locks]\nidle = ${String(IDLE_SECONDS)}\nlongest = ${String(LONGEST_SECONDS)}\nradius = 3\n`
-/** How long signing in may take until the text shows: checking a password is slow on purpose (D3192), under a second on an idle
- *  computer and many on one that builds beside the tests. */
-const SIGNED_IN_MS = 60_000
 /** How long a window or the device may take to show what a test waits for, when no lock time is involved. */
 export const SHOW_MS = 10_000
+/** How long a window may take to open its document. No scenario measures it, and it holds what is slow once: a browser that has
+ *  just started loads the page for the first time, which takes a cold Windows runner over 10 seconds, and signing in is slow on
+ *  purpose: up to 20 seconds with a one-time code on a computer that builds beside the tests (D3192). */
+const OPENS_MS = 60_000
 /** How often a test reads a window or the device again while it waits: often enough that a time it measures is not
  *  the poll's back-off. */
 export const POLL = [50]
@@ -145,7 +146,7 @@ export class ComposesWindow {
 
   private async openAgain(): Promise<void> {
     await this.window.page.goto(`${this.window.device.url}/?app=composes&doc=${this.doc}`)
-    await fillInDocumentForm(this.window.page, this.doc, this.window.device.author)
+    await fillInUser(this.window.page, this.window.device.author)
     await this.window.page.getByRole('button', { name: 'Open', exact: true }).click()
     await waitForText(this.window)
   }
@@ -369,5 +370,5 @@ export async function shownDocument(window: HarnessWindow): Promise<string> {
 
 /** Waits until the window has opened its document and loaded its text. */
 export async function waitForText(window: HarnessWindow): Promise<void> {
-  await window.page.waitForSelector('[data-testid=text][aria-busy=false]', { timeout: SIGNED_IN_MS })
+  await window.page.waitForSelector('[data-testid=text][aria-busy=false]', { timeout: OPENS_MS })
 }

@@ -59,8 +59,12 @@ impl StopSignal {
         Self::new(|| false)
     }
 
-    /// Fails when reading should stop.
-    pub(crate) fn check(&self) -> Result<(), Error> {
+    /// Asks once. Whoever does something else under this signal, such as writing a file, asks it now and then.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Stopped`] when it says to stop.
+    pub fn check(&self) -> Result<(), Error> {
         if (self.0)() { Err(Error::Stopped) } else { Ok(()) }
     }
 }

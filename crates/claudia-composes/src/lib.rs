@@ -22,7 +22,7 @@ mod step_description;
 mod typing;
 
 pub use anchor::TextAnchor;
-pub use exchange_text::{EXCHANGE_TEXT_LIMIT, ExchangeText, TextTooLong, body_key};
+pub use exchange_text::{EXCHANGE_TEXT_LIMIT, ExchangeText, TextTooLong, body_key, bytes_in_creating_step};
 pub use paragraphs::{Paragraph, TextChunk, paragraphs};
 pub use step_description::{STEP_WORDS_LENGTH, StepDescription, StepWords};
 pub use typing::{ReplaceTextCommand, TextTyping, TypingEnding, TypingError, TypingFailure, TypingOutcome};

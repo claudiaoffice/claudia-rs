@@ -11,6 +11,7 @@ Tests that span crates and the UI; each crate keeps its own unit and integration
 | `pyo3-loop/`   | The PyO3 loop: the Python core's tests run against Rust shims |
 | `conformance/` | The protocol's conformance suite, run against a server by URL |
 | `golden/`      | The golden files of import and export                         |
+| `office/`      | Small office files for the scenarios of import, by a script   |
 
 `e2e/devices/` starts the Rust program `claudia` and runs on Linux, Windows and macOS, in CI on the first two (job
 `devices`); its `README.md` says how to run it on each (Taiga #1049). The rest of `e2e/` was imported from

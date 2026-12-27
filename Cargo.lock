@@ -253,6 +253,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-composes-office"
+version = "0.0.0"
+dependencies = [
+ "claudia-composes",
+ "claudia-docx",
+ "claudia-exchange",
+ "claudia-office",
+ "claudia-office-package",
+ "claudia-ooxml",
+ "proptest",
+]
+
+[[package]]
 name = "claudia-core"
 version = "0.0.0"
 dependencies = [
@@ -271,6 +284,14 @@ dependencies = [
  "serde",
  "serde_json",
  "winapi-util",
+]
+
+[[package]]
+name = "claudia-docx"
+version = "0.0.0"
+dependencies = [
+ "claudia-office-package",
+ "claudia-ooxml",
 ]
 
 [[package]]
@@ -310,6 +331,7 @@ dependencies = [
  "claudia-composes",
  "claudia-core",
  "claudia-exchange",
+ "claudia-office-package",
  "proptest",
  "serde",
  "serde_json",
@@ -323,6 +345,13 @@ dependencies = [
  "proptest",
  "quick-xml",
  "zip",
+]
+
+[[package]]
+name = "claudia-ooxml"
+version = "0.0.0"
+dependencies = [
+ "claudia-office-package",
 ]
 
 [[package]]
@@ -1926,8 +1955,10 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "claudia-protocol",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 3.0.10",
  "toml",
 ]
 

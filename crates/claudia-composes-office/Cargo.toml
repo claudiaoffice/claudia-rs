@@ -1,0 +1,23 @@
+[package]
+name = "claudia-composes-office"
+description = "Import and export of composes: Word files to and from its text, with a report of what does not come along"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+claudia-composes.workspace = true
+claudia-docx.workspace = true
+claudia-exchange.workspace = true
+claudia-office.workspace = true
+claudia-office-package.workspace = true
+claudia-ooxml.workspace = true
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
