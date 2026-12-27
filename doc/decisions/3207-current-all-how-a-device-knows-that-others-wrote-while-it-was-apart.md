@@ -1,7 +1,7 @@
 ---
 id: D3207
 title: "Others wrote while a device was apart if a step from another device came after it went apart"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: who opens a document (Taiga #1204, #1215)"
@@ -45,4 +45,5 @@ and she quits without signing in. Tomorrow both have the same steps, so by the f
 branch into main without a word. Since a device is connected before anybody can sign in, this would be the usual case, not a rare one.
 *Limit:* if the file is replaced by another device's copy while Ana is apart, steps can stand before the one she kept, and then her
 branch is merged instead of kept; no words are lost. Second opinion: Fable, who wanted one rule for both cases.
-Once agreed, this amends the test for "both wrote" in D3182 and in D3120; until then neither names it.
+Agreed with the owner on 2026-12-27, the last case of the table too. Supersedes D3182 in part (how both sides know that both wrote) and
+amends D3120, whose test for "both wrote" D3182 had replaced; the rest of both stands.

@@ -1,7 +1,7 @@
 # E18.14 · Who opens a document: the owner, and the locked state
 
-Taiga #1215, the first half of track A in `doc/notes/e18-14-architecture.md`. The decisions are D3205 to D3207, undecided until the
-owner agrees; the last four numbers kept for this task are unused.
+Taiga #1215, the first half of track A in `doc/notes/e18-14-architecture.md`. The decisions are D3205 to D3207, agreed with the
+owner on 2026-12-27; the last four numbers kept for this task are unused.
 
 | Item | Where | What it is |
 | --- | --- | --- |

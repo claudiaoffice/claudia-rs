@@ -1,7 +1,7 @@
 ---
 id: D3205
 title: "A people record names its signer's key; the owner is who made the creating step, and an id is made from its key"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: who opens a document (Taiga #1204, #1215)"
@@ -44,3 +44,8 @@ the record, somebody could come in under Ana's, and what they write would be her
 Ana's invitation of Ben from ever reaching her desktop (Fable). A locked document can't tell junk from others; what it passed over
 comes again at the next connection. 64 bits of a hash are enough against chance, not against somebody with much computing power who
 wants Ana's very id: when steps are signed (D3196), the key decides, not the id. Second opinion: Fable.
+
+*Several owners.* Agreed with the owner on 2026-12-27: "agreed, but multi-ownership (the first owner appointing co-owners after creation)
+is still upcoming". Whoever made the creating step is the *first* owner. Co-owners appointed later come with E2.13, as D3197 says: a
+new kind of change after those here, and a role that several users can have. The tie to the creating step is about who founded the
+document, and stays right whoever owns it then.

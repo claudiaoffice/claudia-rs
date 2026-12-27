@@ -1,7 +1,7 @@
 ---
 id: D3206
 title: "A document is locked until a user signs in; what a device keeps for a user is theirs alone"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: who opens a document (Taiga #1204, #1215)"
@@ -53,3 +53,4 @@ somebody's claim show as theirs on all their devices.
 become his. *Example, two devices:* Ana types on her desktop and signs in on her laptop. Before, the laptop would have let go of the
 words she holds on the desktop. Changes D3086, D3088, D3095, D3098 and D3183 in these points, and D3105, whose hello didn't read the
 password. Second opinion: Fable.
+Agreed with the owner on 2026-12-27.

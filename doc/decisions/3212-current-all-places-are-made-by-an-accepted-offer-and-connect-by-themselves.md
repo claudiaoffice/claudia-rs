@@ -1,7 +1,7 @@
 ---
 id: D3212
 title: "Places are made by an accepted offer, kept on the device, and connect by themselves"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-27
 round: "E18.14 Devices find each other, documents can be shared: sending a document (Taiga #1216)"
@@ -59,4 +59,4 @@ internet, and until E18.9 no device proves who it is. An IPv6 address can still 
 *Rejected:* offers kept with their connection, which lose an answer when the connection that brought it is the one of two that
 closes; a stored address that follows whoever says a place's id, which one message could turn to another computer. Second opinion:
 Fable, whose points on lost answers, one-sided places and ends that disagree are folded in. A test plays 400 random orders of
-breaks, answers and double connections. Proposed, not yet agreed by the owner.
+breaks, answers and double connections. Agreed with the owner on 2026-12-27.

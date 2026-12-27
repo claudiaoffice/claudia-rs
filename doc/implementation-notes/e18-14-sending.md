@@ -1,7 +1,7 @@
 # E18.14 · Sending a document to another device
 
-Taiga #1216, the first half of track B in `doc/notes/e18-14-architecture.md`. The decisions are D3212 to D3214, not yet agreed by the
-owner. The list of other places, renaming, Connect, removing, and a different device at a known address are #1217.
+Taiga #1216, the first half of track B in `doc/notes/e18-14-architecture.md`. The decisions are D3212 to D3214, agreed with the
+owner on 2026-12-27. The list of other places, renaming, Connect, removing, and a different device at a known address are #1217.
 
 | Item | Where | What it is |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ owner. The list of other places, renaming, Connect, removing, and a different de
 - A document without a name is "Untitled" to the other person.
 - The size shown is the file's, history included.
 - On Unix, half of the open files is enough for the documents, the windows and what this device dials.
-- `Ctrl+Shift+Alt+J` is the last letter free for a menu entry's key; the owner is to confirm it.
+- `Ctrl+Shift+Alt+J` is the last letter free for a menu entry's key; the owner agreed to it on 2026-12-27.
 
 ## Not as in the mocks, and why
 
