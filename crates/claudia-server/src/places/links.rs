@@ -558,10 +558,14 @@ fn name_or_address(name: &str, ip: IpAddr) -> String {
 
 impl CurrentLink {
     /// Where the other device is dialled for a document, given the address `kept` for it: there when this device reached it
-    /// there, or it is on that computer; else where it connected from.
+    /// there, or it is on that computer; else where it connected from. A place without an address connects by itself.
     pub(super) fn reached_at(&self, kept: Option<&DeviceAddress>) -> Option<DeviceAddress> {
-        let is_there = self.dialled_here || kept.is_some_and(|kept| kept.is_on(self.ip));
-        if is_there { kept.cloned() } else { self.address() }
+        let kept = kept?;
+        if self.dialled_here || kept.is_on(self.ip) {
+            Some(kept.clone())
+        } else {
+            self.address()
+        }
     }
 
     /// Where the other device is reached: the address it connected from, at the port it says. None when it says none, or

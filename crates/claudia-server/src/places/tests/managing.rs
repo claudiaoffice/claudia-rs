@@ -240,6 +240,10 @@ async fn a_document_is_dialled_where_the_place_is() {
         .unwrap();
     link.tags_came([document(1)].into()).unwrap();
     assert_eq!(dialled().await, Some(address("10.0.0.77:9000")));
+    // One that has no address dials by itself, for its documents too.
+    ana.places
+        .change(|state| state.known.change(ben.id(), |place| place.address = None));
+    assert_eq!(dialled().await, None);
 }
 
 /// What `move_to` answered, once the check of `address` found what `finds` does.
