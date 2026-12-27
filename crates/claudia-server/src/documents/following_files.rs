@@ -324,6 +324,37 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// The log says that a document has two files once, as long as it has them, and again when another comes later.
+    #[tokio::test]
+    async fn a_document_with_two_files_is_said_once_and_not_at_every_look() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Documents::new(DataFolder::lock(&folder).unwrap());
+        let window = documents.create(NewDocumentNames::default()).await.unwrap();
+        assert!(window.shown_text().await.is_some());
+        let file = documents.data().working().file_of(window.document()).unwrap();
+        let copy = file.with_file_name("Copy.claudia");
+        let log = crate::logged::Logged::from_now_on();
+        let said_after = |looks: usize| {
+            for _ in 0..looks {
+                documents.data().look().unwrap();
+            }
+            log.lines()
+                .iter()
+                .filter(|line| line.contains("two claudia files"))
+                .count()
+        };
+        assert_eq!(said_after(2), 0);
+        std::fs::copy(&file, &copy).unwrap();
+        assert_eq!(said_after(3), 1);
+        std::fs::remove_file(&copy).unwrap();
+        assert_eq!(said_after(1), 1);
+        std::fs::copy(&file, &copy).unwrap();
+        assert_eq!(said_after(2), 2);
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     /// A flush that failed closes the document until the program restarts, also when its file was moved too: what the system
     /// still holds of the failed line is not known (D3093, D3225).
     #[tokio::test]
