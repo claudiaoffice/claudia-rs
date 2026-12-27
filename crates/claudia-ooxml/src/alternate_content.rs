@@ -33,9 +33,10 @@ pub struct AlternateContent<T> {
     /// The choices before the one that was taken: a newer program shows one of them, and may show more than what was
     /// taken. Whether that is a loss is for the caller to say.
     pub skipped: Vec<Unread>,
-    /// What comes after the one that was taken: for programs that know less.
+    /// What comes after the one that was taken: the same once more, for programs that know less.
     pub not_taken: Vec<Unread>,
-    /// What is unknown, and all skipped choices when nothing stands in for them: no fallback, or an empty one.
+    /// What is unknown. When nothing stands in for the choices, as there is no fallback or an empty one, that is the first
+    /// of them; the others are then in [`AlternateContent::not_taken`].
     pub unread: Vec<Unread>,
 }
 
@@ -133,7 +134,10 @@ pub fn read_alternatives<T>(
         }
     }
     if content.items.is_empty() && !matches!(content.taken, Some(Alternative::Choice { .. })) {
+        // One of them has the words. A program that knew them all would show the first.
+        let others = content.skipped.split_off(content.skipped.len().min(1));
         content.unread.append(&mut content.skipped);
+        content.not_taken.extend(others);
     }
     Ok(content)
 }

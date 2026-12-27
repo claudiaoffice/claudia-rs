@@ -192,9 +192,8 @@ impl Relationship {
         }
     }
 
-    pub(crate) fn follow(&self) -> &Self {
+    pub(crate) fn follow(&self) {
         self.was_followed.store(true, Ordering::Relaxed);
-        self
     }
 
     pub(crate) fn was_followed(&self) -> bool {

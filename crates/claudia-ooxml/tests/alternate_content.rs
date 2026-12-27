@@ -2,6 +2,7 @@
 
 #![expect(
     clippy::unwrap_used,
+    clippy::panic,
     reason = "helpers of tests: a failing one is the intended outcome"
 )]
 
@@ -121,10 +122,10 @@ fn raw(unread: &[Unread]) -> Vec<&str> {
     unread.iter().map(|unread| unread.raw.as_str()).collect()
 }
 
-fn choice(requires: &str) -> Option<Alternative> {
-    Some(Alternative::Choice {
+fn choice(requires: &str) -> Alternative {
+    Alternative::Choice {
         requires: requires.to_owned(),
-    })
+    }
 }
 
 /// Must not break: E18.10. The key risk of alternate content: words that stand in a file once for each kind of program
@@ -135,7 +136,7 @@ fn must_not_break_exactly_one_alternative_counts() {
         "<mc:Choice Requires='later'><w:t>1</w:t></mc:Choice><mc:Choice Requires='new'><w:t>2</w:t></mc:Choice>\
          <mc:Choice Requires='newer'><w:t>3</w:t></mc:Choice><mc:Fallback><w:t>4</w:t></mc:Fallback>",
     );
-    assert_eq!(content.taken, choice("new"));
+    assert_eq!(content.taken, Some(choice("new")));
     assert_eq!(words_of(&content), ["2"]);
     assert_eq!(
         raw(&content.skipped),
@@ -168,10 +169,10 @@ fn the_fallback_stands_in_for_choices_that_need_something_unknown() {
 #[test]
 fn a_choice_counts_when_all_it_needs_is_understood() {
     let content = in_run("<mc:Choice Requires=' new  newer '><w:t>1</w:t></mc:Choice>");
-    assert_eq!(content.taken, choice(" new  newer "));
+    assert_eq!(content.taken, Some(choice(" new  newer ")));
     assert_eq!(words_of(&content), ["1"]);
     let strict = "<mc:Choice xmlns:x='urn:new:strict' Requires='x'><w:t>1</w:t></mc:Choice>";
-    assert_eq!(in_run(strict).taken, choice("x"), "whatever its prefix");
+    assert_eq!(in_run(strict).taken, Some(choice("x")), "whatever its prefix");
 }
 
 #[test]
@@ -187,8 +188,25 @@ fn what_nothing_stands_in_for_is_unread() {
         );
         assert_eq!((content.items.len(), content.skipped.len()), (0, 0));
     }
+    let content = in_run("<mc:Choice Requires='later'/><mc:Choice Requires='undeclared'/><mc:Fallback/>");
+    let of = |unread: &[Unread]| {
+        unread
+            .iter()
+            .map(|unread| unread.position.path.last().unwrap().number)
+            .collect()
+    };
+    let (unread, not_taken): (Vec<_>, Vec<_>) = (of(&content.unread), of(&content.not_taken));
+    assert_eq!(
+        (unread, not_taken),
+        (vec![1], vec![2]),
+        "its words must not count twice"
+    );
     let empty = in_run("<mc:Choice Requires='later'/><mc:Choice Requires='new'/>");
-    assert_eq!(empty.taken, choice("new"), "an empty choice says that nothing is shown");
+    assert_eq!(
+        empty.taken,
+        Some(choice("new")),
+        "an empty choice says that nothing is shown"
+    );
     assert_eq!((empty.skipped.len(), empty.unread.len()), (1, 0));
 }
 

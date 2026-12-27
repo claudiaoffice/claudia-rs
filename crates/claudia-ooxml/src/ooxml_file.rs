@@ -66,15 +66,15 @@ impl<'a> OoxmlFile<'a> {
     /// so is no office file, or when it names a part that is not there.
     #[must_use]
     pub fn main_part(&self) -> Option<&str> {
-        let main = self.follow("", RelationshipType::MAIN_PART);
-        main.iter().find_map(|relationship| relationship.target.part())
+        self.follow("", RelationshipType::MAIN_PART).first().copied()
     }
 
-    /// Follows the relationships of a type that start from the part `source`, in the order they are written.
-    pub fn follow(&self, source: &str, relationship_type: RelationshipType) -> Vec<&Relationship> {
+    /// Follows the relationships of a type from the part `source` to other parts, and gives the names of these in the order
+    /// they are written. One that leads out of the package, or to a part that is not there, stays unread.
+    pub fn follow(&self, source: &str, relationship_type: RelationshipType) -> Vec<&str> {
         self.of(source)
             .filter(|relationship| relationship_type.is(&relationship.relationship_type))
-            .map(Relationship::follow)
+            .filter_map(|relationship| relationship.target.part().inspect(|_| relationship.follow()))
             .collect()
     }
 
@@ -83,7 +83,7 @@ impl<'a> OoxmlFile<'a> {
     pub fn follow_id(&self, source: &str, id: &str) -> Option<&Relationship> {
         self.of(source)
             .find(|relationship| relationship.id == id)
-            .map(Relationship::follow)
+            .inspect(|relationship| relationship.follow())
     }
 
     /// Follows all relationships that are named somewhere inside `unread`, such as the picture of a drawing that nobody

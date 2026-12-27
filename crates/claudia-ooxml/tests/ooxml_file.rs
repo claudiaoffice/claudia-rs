@@ -30,10 +30,10 @@ fn package(parts: &[(&str, &str)]) -> Vec<u8> {
 
 /// A part with relationships: each its id, its type, its target, and what else it has.
 fn relationships(all: &[(&str, &str, &str, &str)]) -> String {
-    let inside: String = all
+    let written = all
         .iter()
-        .map(|(id, kind, target, more)| format!("<Relationship Id='{id}' Type='{kind}' Target='{target}' {more}/>"))
-        .collect();
+        .map(|(id, kind, target, more)| format!("<Relationship Id='{id}' Type='{kind}' Target='{target}' {more}/>"));
+    let inside = written.collect::<Vec<_>>().concat();
     format!(
         "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>{inside}</Relationships>"
     )
@@ -171,14 +171,19 @@ fn must_not_break_every_relationship_and_part_is_followed_or_unread() {
 
     read(&file, &main);
     let notes = file.follow(&main, NOTES);
-    let targets: Vec<_> = notes.iter().filter_map(|note| note.target.part()).collect();
-    assert_eq!(targets, ["word/notes1.xml", "word/notes2.xml"]);
-    read(&file, targets[0]);
+    assert_eq!(notes, ["word/notes1.xml", "word/notes2.xml"]);
+    read(&file, notes[0]);
     // The second was followed, but not read.
     let found = unread(&file);
     assert!(found.contains(&part("notes2.xml")) && !found.contains(&part("notes1.xml")));
-    read(&file, targets[1]);
+    read(&file, notes[1]);
 
+    let nowhere = [RelationshipType::IMAGE, RelationshipType::HYPERLINK];
+    assert!(nowhere.iter().all(|other| file.follow(&main, *other).is_empty()));
+    assert!(
+        unread(&file).contains(&beside_main[2]),
+        "what leads to no part stays unread"
+    );
     assert_eq!(
         file.follow_id(&main, "l").unwrap().target,
         RelationshipTarget::External(outside.to_owned())
@@ -210,7 +215,7 @@ fn whoever_answers_for_a_part_answers_for_what_only_it_leads_to() {
     let main = file.main_part().unwrap().to_owned();
     read(&file, &main);
     let charts = file.follow(&main, RelationshipType::office("chart"));
-    let chart = charts[0].target.part().unwrap();
+    let chart = charts[0];
     assert!(unread(&file).contains(&part("chart1.xml")));
     assert!(unread(&file).contains(&relationship("package", "word/sheet.xlsx")));
     file.answer_for(chart);
@@ -329,12 +334,7 @@ fn a_written_file_is_read_back() {
         file.content_type("_rels/.rels"),
         Some("application/vnd.openxmlformats-package.relationships+xml")
     );
-    let targets: Vec<_> = file
-        .follow(main, NOTES)
-        .iter()
-        .filter_map(|note| note.target.part())
-        .collect();
-    assert_eq!(targets, ["word/notes.xml", "other/a.xml"]);
+    assert_eq!(file.follow(main, NOTES), ["word/notes.xml", "other/a.xml"]);
     let content = |name: &str| {
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut file.part(name).unwrap(), &mut bytes).unwrap();
@@ -413,8 +413,7 @@ fn the_golden_files_of_all_three_formats_are_followed_to_their_main_parts() {
 
             let targets = file.follow(main, RelationshipType::office(next));
             assert!(!targets.is_empty(), "{shown}: no {next}");
-            for target in targets {
-                let name = target.target.part().unwrap_or_else(|| panic!("{shown}: {target:?}"));
+            for name in targets {
                 assert!(file.content_type(name).is_some(), "{shown}: {name}");
             }
             for unread in file.unread() {
