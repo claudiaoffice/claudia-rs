@@ -30,7 +30,8 @@ No key of a part seals anything itself: HKDF derives from it a key for each kind
 record or view. So a key never seals so much that a nonce could come twice, and an object of one kind can't pass for
 another.
 
-The cost of Argon2id stands in the file. A file that asks for more than 1 GiB or 10 passes is refused. Before Argon2id,
+The cost of Argon2id stands in each key slot. A slot that asks for more than 1 GiB or 10 passes is passed over; the file still
+opens. Before Argon2id,
 name and password are brought to the Unicode form NFC; the name is also trimmed and compared without regard to case.
 
 **Notes.** The owner postponed post-quantum methods on 2026-12-24. The version on every object lets a later set be added
@@ -38,3 +39,6 @@ without breaking old files. P-384 instead of X25519 and Ed25519 stays from the p
 no HPKE of its own; the one in `rustls` is made for another purpose (hiding names in TLS), so it needs a check with test
 vectors for P-384 before we rely on it. Building needs a C compiler, and NASM or its prebuilt files on Windows. Second
 opinion (Fable). Agreed with the owner on 2026-12-26.
+
+Amended 2026-12-27 with the owner's agreement (Taiga #1204): this said that a *file* asking for a higher cost is refused. Any
+connected device can add slots, so one of them could have closed the document for everybody (D3201).
