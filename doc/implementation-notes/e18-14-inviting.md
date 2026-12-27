@@ -46,6 +46,13 @@ agreed with the owner on 2026-12-27.
 
 It holds up only that document, and happens only when somebody comes to count or no longer does.
 
+## Mutants that survive
+
+None known. `cargo mutants` tried 536 changes in the changed lines on 2026-12-27; what it left untested has tests since, but for one in
+`why_no_slot`, whose code went as it decided nothing. One of the new tests found a bug: what waits until Ben is confirmed waited until
+he signed in again when he had typed nothing before. Nine changes were noticed only by the time limit, as the tests then wait for an answer
+that never comes.
+
 ## Deviations from BITV
 
 None known. The code is text that can be selected, its field and the name's say their error by `aria-describedby`, and the focus goes to the
