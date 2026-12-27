@@ -133,12 +133,11 @@ export async function converge(mesh: Pick<Mesh, 'devices' | 'doc'>, expected: (p
   const until = Date.now() + ms
   let shown: Fingerprint[] = []
   while (Date.now() < until) {
+    // Read before the devices are compared: what is made between the two would else be taken for something all of them have.
+    const paragraphs = await keptParagraphs(mesh.devices[0] as HarnessDevice, mesh.doc)
     shown = await Promise.all(mesh.devices.map((device) => device.fingerprint(mesh.doc)))
     const [first, ...others] = shown
-    if (first && others.every((each) => isDeepStrictEqual(each.main, first.main))) {
-      const paragraphs = await keptParagraphs(mesh.devices[0] as HarnessDevice, mesh.doc)
-      if (expected(paragraphs)) return paragraphs
-    }
+    if (first && others.every((each) => isDeepStrictEqual(each.main, first.main)) && expected(paragraphs)) return paragraphs
     await new Promise((later) => setTimeout(later, 100))
   }
   const each = mesh.devices.map((device, index) => `${device.name}: ${JSON.stringify(shown[index]?.main)}`)
