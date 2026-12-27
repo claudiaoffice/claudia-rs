@@ -1,0 +1,17 @@
+[package]
+name = "claudia-docx"
+description = "Word files as typed values: reads every word of a docx file in order, says what it did not know, and writes new ones"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Not the workspace's licence: the six file libraries are for others too (D3243).
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+claudia-office-package.workspace = true
+claudia-ooxml.workspace = true
