@@ -341,7 +341,7 @@ impl State {
         self.name_in_offers(device);
     }
 
-    fn hello_again(&mut self, device: DeviceId, hello: &DeviceHello) -> Result<(), ClosingReason> {
+    pub(super) fn hello_again(&mut self, device: DeviceId, hello: &DeviceHello) -> Result<(), ClosingReason> {
         if hello.device != device {
             return Err(ClosingReason::Malformed);
         }

@@ -226,6 +226,13 @@ async fn a_document_is_dialled_where_the_place_is() {
     let (ana, ben, joined) = places_connected().await;
     let dialled = async || at_once(ana.places.place_with(ben.id(), document(1))).await.flatten();
     assert_eq!(dialled().await, Some(address("10.0.0.2")));
+    // Known by its computer's name, at which this device dialled it.
+    ana.places.change(|state| {
+        state
+            .known
+            .change(ben.id(), |place| place.address = Some(address("bens-laptop")))
+    });
+    assert_eq!(dialled().await, Some(address("bens-laptop")));
     drop(joined);
     let link = ana
         .places
@@ -240,6 +247,15 @@ async fn a_document_is_dialled_where_the_place_is() {
         .unwrap();
     link.tags_came([document(1)].into()).unwrap();
     assert_eq!(dialled().await, Some(address("10.0.0.77:9000")));
+    // It connected from the address kept for it, and says no port, as behind a router: the address that is known goes on.
+    let at = |typed: &str| Some(address(typed));
+    let reached_at = |kept: &str| ana.places.state().links[&ben.id()].reached_at(at(kept).as_ref());
+    ana.places.change(|state| {
+        let hello = DeviceHello { port: 0, ..ben.hello() };
+        state.hello_again(ben.id(), &hello).unwrap();
+    });
+    assert_eq!(reached_at("10.0.0.77:9000"), at("10.0.0.77:9000"));
+    assert_eq!(reached_at("10.0.0.2"), None, "nowhere that is known");
     // One that has no address dials by itself, for its documents too.
     ana.places
         .change(|state| state.known.change(ben.id(), |place| place.address = None));
