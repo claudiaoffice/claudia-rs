@@ -16,7 +16,7 @@ use super::link::{Ended, Incoming};
 use super::wire::{
     ClosingReason, DeviceHello, DocumentNaming, DocumentTag, FRAME_LIMIT, HELLO_FRAME_LIMIT, Message, Received, encode,
 };
-use crate::places::{Link, Met, Reached, ToSay};
+use crate::places::{Met, PlaceLink, Reached, ToSay};
 use crate::program::DocumentId;
 
 /// How often this device's documents are looked at, beside each time one opens.
@@ -96,7 +96,7 @@ struct PlaceConnection<'a, S> {
     theirs: HashSet<DocumentTag>,
     /// Whether this end sent its tags: from then on, each time they change.
     tags_sent: bool,
-    link: Link,
+    link: PlaceLink,
 }
 
 impl<S> PlaceConnection<'_, S>

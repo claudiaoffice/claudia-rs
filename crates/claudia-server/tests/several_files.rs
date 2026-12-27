@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
-use claudia_server::documents::{ChoiceRefusal, Documents, Fetching};
+use claudia_server::documents::{ChoiceRefusal, Documents, FetchEnded};
 use claudia_server::host::{AttachedWindow, RequestToken, TextEdit, WallClock, WindowGone};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
@@ -174,7 +174,7 @@ async fn must_not_break_of_ten_files_none_is_worked_on_until_ben_has_chosen() {
     looked(&ben).await;
     let refused = ben.attach_window(id).await;
     assert!(matches!(refused, Err(Error::SeveralFiles)), "{refused:?}");
-    assert_eq!(ben.fetch(id).await, Fetching::Here);
+    assert_eq!(ben.fetch(id).await, FetchEnded::Here);
     assert!(matches!(ben.connect(id), Err(Error::SeveralFiles)));
     assert_eq!(names(&data.join("Claudia")).len(), 10, "none was fetched beside them");
     assert_eq!(names(&data.join("documents")), [""; 0], "nothing is kept of it");
@@ -370,7 +370,7 @@ async fn a_first_replica_that_waits_ends_when_several_files_come() {
     }
     looked(&ben).await;
     assert!(ben.connection(id).is_none());
-    assert_eq!(fetching.await.unwrap(), Fetching::Came);
+    assert_eq!(fetching.await.unwrap(), FetchEnded::LookAgain);
     ben.go_on_with(id, "One.claudia", owned(&["Two.claudia"]))
         .await
         .unwrap();

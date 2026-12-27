@@ -185,6 +185,6 @@ mod tests {
             name: "Ana's laptop".into(),
         };
         assert!(!format!("{device:?}").contains("Ana"));
-        assert!(!computers_name().is_empty());
+        assert_ne!(computers_name(), "");
     }
 }

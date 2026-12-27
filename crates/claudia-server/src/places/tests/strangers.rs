@@ -3,7 +3,7 @@
 use super::*;
 
 /// A connection a stranger opened to `ben`, its hello said.
-fn stranger(ben: &Side, number: u8, ip: [u8; 4]) -> Link {
+fn stranger(ben: &Side, number: u8, ip: [u8; 4]) -> PlaceLink {
     ben.places
         .met(Met {
             hello: DeviceHello {

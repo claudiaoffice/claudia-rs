@@ -30,7 +30,7 @@ use tokio::time::Instant;
 pub use address::{DEVICE_PORT, DeviceAddress, OwnAddress};
 use known::KnownPlaces;
 use links::CurrentLink;
-pub(crate) use links::{Link, Met, Reached, ToSay};
+pub(crate) use links::{Met, PlaceLink, Reached, ToSay};
 use offers::Offers;
 pub use offers::{OfferedFile, ReceivedState, SentState};
 pub use person::{NoLongerPossible, SendTo};

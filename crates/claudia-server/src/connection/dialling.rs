@@ -23,7 +23,7 @@ use super::link::Ended;
 use super::listening::listen;
 use super::wire::{ClosingReason, DeviceId, OfferId};
 use crate::Error;
-use crate::documents::{Documents, Fetching};
+use crate::documents::{Documents, FetchEnded};
 use crate::places::{DeviceAddress, OwnAddress, Places, Reached};
 use crate::program::DocumentId;
 use crate::program::random;
@@ -276,10 +276,10 @@ where
 {
     loop {
         match this.documents.fetch(document).await {
-            Fetching::Here => return this.places.arrived(document, None),
-            Fetching::Failed => return this.places.could_not_keep(document),
+            FetchEnded::Here => return this.places.arrived(document, None),
+            FetchEnded::Failed => return this.places.could_not_keep(document),
             // The connection that brought it tells once all of it came.
-            Fetching::Came => {}
+            FetchEnded::LookAgain => {}
         }
         tokio::select! {
             () = this.places.no_longer_coming(document) => return,

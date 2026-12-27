@@ -76,7 +76,7 @@ pub(crate) struct Met {
 
 /// A connection that counts, for the task that carries it, until it is dropped.
 #[derive(Debug)]
-pub(crate) struct Link {
+pub(crate) struct PlaceLink {
     places: Arc<Places>,
     device: DeviceId,
     number: u64,
@@ -91,7 +91,7 @@ impl Places {
     ///
     /// The reason to close it with: it reached this device itself, or another device than the one looked for, or another
     /// connection to the device counts.
-    pub(crate) fn met(self: &Arc<Self>, met: Met) -> Result<Link, ClosingReason> {
+    pub(crate) fn met(self: &Arc<Self>, met: Met) -> Result<PlaceLink, ClosingReason> {
         let device = met.hello.device;
         if device == self.this.id {
             if let Reached::ForOffer(offer) = met.reached {
@@ -100,7 +100,7 @@ impl Places {
             return Err(ClosingReason::ReachedItself);
         }
         let (number, to_say) = self.change(|state| state.met(met, self.this.id))?;
-        Ok(Link {
+        Ok(PlaceLink {
             places: Arc::clone(self),
             device,
             number,
@@ -109,7 +109,7 @@ impl Places {
     }
 }
 
-impl Link {
+impl PlaceLink {
     /// The next thing to do. Safe to cancel.
     pub(crate) async fn next(&mut self) -> ToSay {
         // The state keeps the other half for as long as this connection counts, and says why it no longer does.
@@ -201,7 +201,7 @@ impl Link {
     }
 }
 
-impl Drop for Link {
+impl Drop for PlaceLink {
     fn drop(&mut self) {
         self.places.change(|state| {
             if !self.counts(state) {

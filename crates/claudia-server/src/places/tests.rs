@@ -134,7 +134,7 @@ enum Travels {
 
 /// One end of a connection: what counts there, and what is on its way to it.
 struct End {
-    link: Option<Link>,
+    link: Option<PlaceLink>,
     coming: VecDeque<Travels>,
 }
 
@@ -338,7 +338,7 @@ async fn a_short_break_keeps_the_question_and_a_longer_one_ends_it() {
     drop(joined);
     tokio::time::sleep(Duration::from_millis(10_010)).await;
     assert_eq!((ana.sent(), ben.received()), (shows("not_reached"), shows("withdrawn")));
-    assert!(ana.places.offers_to_dial().is_empty());
+    assert_eq!(ana.places.offers_to_dial().len(), 0);
     for clock in clocks {
         clock.abort();
     }

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_server::Error;
-use claudia_server::documents::{Documents, Fetching};
+use claudia_server::documents::{Documents, FetchEnded};
 use claudia_server::host::{AttachedWindow, RequestToken, TextEdit, WindowEvent, WindowGone};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
@@ -664,8 +664,8 @@ async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_fo
     looked(&ben).await;
     let answered = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
     assert_eq!(answered.unwrap().unwrap(), id);
-    assert_eq!(fetching.await.unwrap(), Fetching::Came);
-    assert_eq!(ben.fetch(id).await, Fetching::Here);
+    assert_eq!(fetching.await.unwrap(), FetchEnded::LookAgain);
+    assert_eq!(ben.fetch(id).await, FetchEnded::Here);
     ben.stop().await;
 }
 

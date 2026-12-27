@@ -12,11 +12,11 @@ use crate::program::DocumentId;
 
 /// How fetching a document ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fetching {
+pub enum FetchEnded {
     /// It was here already.
     Here,
     /// Its document host, or the program, ended by itself, or its file is being written: to be looked at again.
-    Came,
+    LookAgain,
     /// It can't be kept here, as when the disk is full.
     Failed,
 }
@@ -27,9 +27,9 @@ where
 {
     /// Fetches the document `id`: when it is not here, a document host waits for it (D3190), which makes its file only once
     /// its creating step comes from a place, and this completes when that document host ends.
-    pub async fn fetch(&self, id: DocumentId) -> Fetching {
+    pub async fn fetch(&self, id: DocumentId) -> FetchEnded {
         if self.data.has_document(id) {
-            return Fetching::Here;
+            return FetchEnded::Here;
         }
         // Its file may have been put back since the last look.
         let opened = match self.look_before_fetching(id).await {
@@ -37,15 +37,15 @@ where
             Err(error) => Err(error),
         };
         match opened {
-            Ok(_) if self.data.has_document(id) => Fetching::Here,
+            Ok(_) if self.data.has_document(id) => FetchEnded::Here,
             Ok((_, state)) => match wait_for_the_end(state).await {
-                HostState::OpenFailed(_) | HostState::StoreFailed => Fetching::Failed,
-                HostState::Running | HostState::Ended | HostState::FileChanged => Fetching::Came,
+                HostState::OpenFailed(_) | HostState::StoreFailed => FetchEnded::Failed,
+                HostState::Running | HostState::Ended | HostState::FileChanged => FetchEnded::LookAgain,
             },
             // Several of its files are here, of which the person chooses one as they open it (D3229).
-            Err(Error::SeveralFiles) => Fetching::Here,
-            Err(Error::FileChanging | Error::Stopping) => Fetching::Came,
-            Err(_) => Fetching::Failed,
+            Err(Error::SeveralFiles) => FetchEnded::Here,
+            Err(Error::FileChanging | Error::Stopping) => FetchEnded::LookAgain,
+            Err(_) => FetchEnded::Failed,
         }
     }
 

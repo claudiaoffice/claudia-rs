@@ -26,7 +26,7 @@ mod following_files;
 mod several_files;
 
 use creating::{HostOpening, HostStart};
-pub use first_replica::Fetching;
+pub use first_replica::FetchEnded;
 use first_replica::NotHere;
 use several_files::FilesRead;
 pub use several_files::{ChoiceRefusal, DocumentFile};

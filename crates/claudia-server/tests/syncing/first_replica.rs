@@ -13,7 +13,7 @@ use std::time::Duration;
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::Error;
 use claudia_server::connection::wire::{ClosingReason, ConnectionEnd, Message};
-use claudia_server::documents::{Documents, Fetching};
+use claudia_server::documents::{Documents, FetchEnded};
 use claudia_server::host::Have;
 use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::TcpListener;
@@ -245,7 +245,7 @@ async fn a_window_for_a_document_that_does_not_come_is_refused_and_leaves_nothin
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
     assert!(!scratch.path().join("documents").join(ELSEWHERE.to_string()).exists());
     documents.stop().await;
-    assert_eq!(fetching.await.unwrap(), Fetching::Came, "to be looked at again");
+    assert_eq!(fetching.await.unwrap(), FetchEnded::LookAgain, "to be looked at again");
 }
 
 /// A link to a document nobody sent asks no other device (D3212).
