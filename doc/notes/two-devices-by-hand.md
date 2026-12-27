@@ -55,8 +55,9 @@ this computer only.
 4. Choose File ▸ Manage ▸ Send Document… (Ctrl+Shift+Alt+J), give Ben's address, `127.0.0.1:8776`, and press Send.
 5. Ben's front page asks "Ana's laptop wants to send you Thesis". Press Accept. Ana's window says that he has accepted, and
    `Thesis.claudia` is in `/tmp/claudia/ben/Claudia`.
-6. Press Open… in Ben's, and open it as `Ana` too, with her password: until others can be invited (Taiga #1214), she is the
-   document's only user, and both windows name her. Type in both. A device makes nothing in the document until somebody signed in on it.
+6. In Ana's window choose File ▸ Manage ▸ Share…, invite `Ben`, who may edit, and note the one-time code: it is shown this once.
+7. Press Open… in Ben's, then "I have a one-time code", and open "Thesis" as `Ben` with the code and a password he chooses. Type in
+   both. From then on he opens it with his password. A device makes nothing in the document until somebody signed in on it.
 
 On Windows, give folders such as `C:\claudia\ana`, and run the same lines in PowerShell with `target\debug\claudia.exe`.
 
@@ -78,6 +79,9 @@ firewall must let TCP port 8766 through. Two virtual machines with everything se
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Declining, and taking back                     | Send again: Ben declines, or Ana presses Don't send while his claudia asks                                                                              |
 | Nobody there                                   | Send to an address where no claudia runs                                                                                                                |
+| A code that got lost                           | Invite `Carla`, then press New code… beside her name: the first code no longer opens the document, and says so                                          |
+| Only looking                                   | Invite `Carla`, who may only look, and open the document with her code on a third claudia: she can't type, and sees no history                           |
+| A code used on two devices                     | Invite `Carla`, stop Ana's claudia, and use the code on two other claudias that have the file. Start Ana's again and open "Thesis": neither is in, both are told, and Ana's Share window offers a new code |
 | Finding each other again                       | Stop both claudias, start them again, and type in "Thesis" in one: it arrives in the other                                                               |
 | Each other's caret, held words and typing      | Type in one window and watch the other: the other's caret with their name, their held words marked, their letters as they type                         |
 | A refusal in someone's held words              | While Ana types, Ben types a letter inside the words marked as hers: it never appears, and his window says "Ana is typing here"                       |
