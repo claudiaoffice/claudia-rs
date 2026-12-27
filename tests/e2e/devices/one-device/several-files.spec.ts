@@ -63,7 +63,7 @@ async function asking(devices: Parameters<typeof startScenarioDevice>[0], openWi
 test('The front page stays quiet', async ({ devices, openWindow }) => {
   const [, window, asked] = await asking(devices, openWindow)
   await expect(window.page.getByTestId('server-documents').getByRole('button', { name: /^Thesis/ })).toHaveCount(1)
-  await expect(window.page.getByText(/files|copy|conflict/i).filter({ visible: true })).toHaveCount(0)
+  await expect(window.page.getByText(/files|copies|a copy|conflict/i).filter({ visible: true })).toHaveCount(0)
   await expect(asked).toHaveCount(0)
 })
 

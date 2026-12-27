@@ -12,11 +12,12 @@ mod signed_in;
 
 use claudia_crypto::PasswordCost;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_document_file::JsonLinesStore;
 use claudia_server::Error;
-use claudia_server::documents::{ChoiceRefusal, Documents};
+use claudia_server::documents::{ChoiceRefusal, Documents, FetchEnded};
 use claudia_server::host::{AttachedWindow, RequestToken, TextEdit, WallClock, WindowGone};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
@@ -172,14 +173,12 @@ async fn must_not_break_of_ten_files_none_is_worked_on_until_ben_has_chosen() {
     std::fs::copy(file(&anas, "Thesis.claudia"), file(&data, "Newest.claudia")).unwrap();
     let before = std::fs::read(file(&data, "Newest.claudia")).unwrap();
 
-    let ben = Documents::new(DataFolder::lock(&data).unwrap())
-        .with_password_cost(PasswordCost::cheap())
-        .with_first_replicas(Duration::from_millis(50));
+    let ben = Documents::new(DataFolder::lock(&data).unwrap()).with_password_cost(PasswordCost::cheap());
     ben.open_all().unwrap();
     looked(&ben).await;
     let refused = signed_in::window(&ben, id).await;
     assert!(matches!(refused, Err(Error::SeveralFiles)), "{refused:?}");
-    assert!(matches!(ben.open_first_replica(id), Err(Error::SeveralFiles)));
+    assert_eq!(ben.fetch(id).await, FetchEnded::Here);
     assert!(matches!(ben.connect(id), Err(Error::SeveralFiles)));
     assert_eq!(names(&data.join("Claudia")).len(), 10, "none was fetched beside them");
     assert_eq!(names(&data.join("documents")), [""; 0], "nothing is kept of it");
@@ -361,15 +360,21 @@ async fn a_first_replica_that_waits_ends_when_several_files_come() {
     let anas = scratch.path().join("ana");
     let id = thesis_and_an_older_copy(&anas).await;
     let data = scratch.path().join("ben");
-    let ben = Documents::new(DataFolder::lock(&data).unwrap())
-        .with_password_cost(PasswordCost::cheap())
-        .with_first_replicas(Duration::from_secs(60));
-    ben.open_first_replica(id).unwrap();
+    let ben = Documents::new(DataFolder::lock(&data).unwrap()).with_password_cost(PasswordCost::cheap());
+    let ben = Arc::new(ben);
+    let fetching = tokio::spawn({
+        let ben = Arc::clone(&ben);
+        async move { ben.fetch(id).await }
+    });
+    while ben.here().is_empty() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     for name in ["One.claudia", "Two.claudia"] {
         std::fs::copy(file(&anas, "Thesis.claudia"), file(&data, name)).unwrap();
     }
     looked(&ben).await;
     assert!(ben.connection(id).is_none());
+    assert_eq!(fetching.await.unwrap(), FetchEnded::LookAgain);
     ben.go_on_with(id, "One.claudia", owned(&["Two.claudia"]))
         .await
         .unwrap();

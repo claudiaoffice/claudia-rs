@@ -7,11 +7,25 @@
 // count them ended already: each device dials again as it would on a real network.
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
 import { once } from 'node:events'
+import { Transform } from 'node:stream'
+import { behindARouter, Frames } from './frames.js'
 
 /** A connection the relay passes on: the dialling device's end, and its own to the device dialled. */
 interface Passed {
   from: Socket
   to: Socket
+  /** What the dialling device sends, on its way: its port hidden, so that the other never dials it past the relay. */
+  hidden: Transform
+}
+
+/** Passes on what a dialling device sends, its port hidden (`behindARouter`). */
+function hidingThePort(): Transform {
+  const frames = new Frames()
+  return new Transform({
+    transform(bytes: Buffer, _encoding, passOn) {
+      passOn(null, Buffer.concat(frames.push(bytes).map((piece) => behindARouter(piece).bytes)))
+    },
+  })
 }
 
 /** The relay between a dialling device and the device it dials. */
@@ -24,7 +38,7 @@ export class Network {
   /** A relay to the device that listens at `target` (`127.0.0.1:<port>`), not yet listening itself. */
   constructor(private readonly target: string) {}
 
-  /** The address the dialling device dials (`--device`), once the relay listens. */
+  /** The address the dialling device sends to, once the relay listens. */
   get address(): string {
     if (this.port === null) throw new Error('the network was never brought up')
     return `127.0.0.1:${String(this.port)}`
@@ -55,7 +69,8 @@ export class Network {
     if (!server) throw new Error('the network is broken already')
     this.server = null
     for (const passed of this.passing) {
-      passed.from.unpipe(passed.to)
+      passed.from.unpipe(passed.hidden)
+      passed.hidden.unpipe(passed.to)
       passed.to.unpipe(passed.from)
       // What comes now is lost, as on a pulled cable.
       passed.from.on('data', () => undefined)
@@ -101,11 +116,11 @@ export class Network {
   private pass(from: Socket): void {
     const [host, port] = this.target.split(':')
     const to = createConnection({ host, port: Number(port) })
-    const passed = { from, to }
+    const passed = { from, to, hidden: hidingThePort() }
     this.passing.add(passed)
     from.setNoDelay(true)
     to.setNoDelay(true)
-    from.pipe(to)
+    from.pipe(passed.hidden).pipe(to)
     to.pipe(from)
     // An end closed while the network is up closes the other, as TCP passes it on; while it is broken, nothing
     // reaches the other end, which stays open until the network is back.

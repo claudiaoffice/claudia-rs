@@ -12,9 +12,12 @@ extern crate self as claudia_server;
 mod error;
 pub mod host;
 #[cfg(test)]
+mod logged;
+#[cfg(test)]
 #[path = "../tests/new_document/mod.rs"]
 mod new_document;
 pub mod people_records;
+pub mod places;
 pub mod program;
 pub mod sign_in;
 #[cfg(test)]

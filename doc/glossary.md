@@ -227,16 +227,12 @@ The sealed list of everything that left a document in a readable form (an export
 _avoid_: audit log, export log, history
 _German_: Export-Log (the owner's word, 2026-11-24; the English "export log" stays avoided)
 
-**Original**
-The file an imported document was made from, kept sealed inside the document if the person chose to keep it.
-_avoid_: source file, attachment
-
 **Import**
-Making a new document from a file of another program (Word, Excel, PowerPoint, OpenDocument); the person may keep the file as the document's original.
+Making a new document from a file of another program (Word, Excel, PowerPoint, OpenDocument).
 _avoid_: open (a file), convert, upload
 
 **Loss**
-Something of a document that a file in another format cannot hold, said to the person when she imports or exports, so that nothing goes silently.
+Something that does not come along when a document is imported or exported, or comes along changed, said to the person so that nothing goes silently.
 _avoid_: warning, dropped content, lost data
 
 **Scrapbook**

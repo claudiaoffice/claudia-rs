@@ -5,7 +5,7 @@ Task #1210 of E18.13. The architecture is `doc/notes/e18-13-architecture.md`, th
 | Item | Where | What it is |
 | --- | --- | --- |
 | `WorkingFolder::look` | `crates/claudia-server/src/program/working_folder.rs` | What came, changed, moved and went since the last look, and which files count |
-| `FileInFolder`, `WorkingFolder::file_in_folder` | the same | How a document's file stands: always exactly one of six ways |
+| `FileInFolder`, `WorkingFolder::file_in_folder` | the same | How a document's file stands: always exactly one of five ways |
 | `WorkingFolder::take_to_open` | the same | Takes a document's file to open it and vouches for it, or says why not |
 | `after_a_look` | `crates/claudia-server/src/documents/following_files.rs` | What is done about a document after a look |
 | `Documents::follow_files`, `look_again` | `crates/claudia-server/src/documents/following_files.rs` | The look every two seconds; opens, asks and opens again |
@@ -51,5 +51,5 @@ devices over real sockets still wait.
 - `ANSWERED_WITHIN` counted backwards: every question is then asked again at the next look.
 - `look_before_fetching`: looking at the folder once more than needed changes nothing for a document that is here.
 - `HostOpening::open`: a file that is missing is also found changed, or fails to open, and is waited for either way.
-- `WorkingFolder::look` and `see`: whether the log says that a document has two files, or that a file cannot be read.
+- `WorkingFolder::see`: whether the log says that a file cannot be read.
 - `close`: a program that stops ends a document host whose file changed one way or the other; nothing asks how.

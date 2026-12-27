@@ -290,7 +290,7 @@ impl DataFolder {
         match self.working.file_in_folder(id) {
             FileInFolder::Undecided => return Err(Error::SeveralFiles),
             FileInFolder::Changing(_) => return Err(Error::FileChanging),
-            FileInFolder::Ready(_) | FileInFolder::JustGone | FileInFolder::Gone | FileInFolder::NotHere => {}
+            FileInFolder::Ready(_) | FileInFolder::Gone | FileInFolder::NotHere => {}
         }
         document_folder::file_name(&self.folder_of(id))?.map_or(Ok(()), |name| self.working.can_be_read(&name))
     }

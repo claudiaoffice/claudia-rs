@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use claudia_core::storage::Store;
 use claudia_server::Error;
-use claudia_server::documents::Documents;
+use claudia_server::documents::{Documents, FetchEnded};
 use claudia_server::host::{AttachedWindow, RequestToken, TextEdit, WindowEvent, WindowGone};
 use claudia_server::program::{DataFolder, DocumentId};
 use common::Scratch;
@@ -118,7 +118,7 @@ async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_histo
     let scratch = Scratch::new("follow-put");
     let (ana, id) = anas(&scratch, "Hello world").await;
     let ben = started(&scratch.path().join("ben"));
-    let mut opened = ben.opened();
+    let starts = ben.starts();
     assert_eq!(listed(&ben).await, []);
     std::fs::copy(
         thesis(&ana),
@@ -126,7 +126,8 @@ async fn must_not_break_a_file_put_into_the_folder_opens_with_its_text_and_histo
     )
     .unwrap();
     looked(&ben).await;
-    assert_eq!(opened.try_recv(), Ok(id), "the diallers are told of it");
+    assert!(starts.has_changed().unwrap(), "the place connections are told of it");
+    assert!(ben.here().contains(&id));
     assert_eq!(listed(&ben).await, [Some("Thesis".to_owned())]);
     assert_eq!(text_of(&ben, id).await, "Hello world");
     let mut window = signed_in::window(&ben, id).await.unwrap();
@@ -216,7 +217,7 @@ async fn a_file_taken_out_leaves_the_list_until_it_is_put_back() {
     // it gone before a look does, and say so in another way.
     std::fs::create_dir_all(scratch.path()).unwrap();
     std::fs::write(scratch.path().join("settings.toml"), "format = 1\n[locks]\nidle = 60\n").unwrap();
-    let ana = started(scratch.path()).with_first_replicas(Duration::from_secs(60));
+    let ana = started(scratch.path());
     let mut window = typed(&ana, "Hello world").await;
     let id = window.document();
     let away = scratch.path().join("away");
@@ -653,13 +654,20 @@ async fn a_document_that_could_not_be_opened_opens_from_another_file() {
     ana.stop().await;
 }
 
-/// A window waits for a document that no device brings, and a person puts its file into the folder: it opens from there.
+/// A window waits for a document that was accepted and does not come, and a person puts its file into the folder: it opens
+/// from there.
 #[tokio::test(start_paused = true)]
 async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_folder() {
     let scratch = Scratch::new("follow-waiting");
     let (ana, id) = anas(&scratch, "Hello world").await;
-    let ben = started(&scratch.path().join("ben")).with_first_replicas(Duration::from_secs(30));
-    let ben = Arc::new(ben);
+    let ben = Arc::new(started(&scratch.path().join("ben")));
+    let fetching = tokio::spawn({
+        let ben = Arc::clone(&ben);
+        async move { ben.fetch(id).await }
+    });
+    while ben.here().is_empty() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     let waiting = tokio::spawn({
         let ben = Arc::clone(&ben);
         async move { signed_in::window(&ben, id).await.map(|window| window.document()) }
@@ -669,6 +677,22 @@ async fn a_window_waiting_for_a_document_is_answered_from_a_file_put_into_the_fo
     looked(&ben).await;
     let answered = tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap();
     assert_eq!(answered.unwrap().unwrap(), id);
+    assert_eq!(fetching.await.unwrap(), FetchEnded::LookAgain);
+    assert_eq!(ben.fetch(id).await, FetchEnded::Here);
+    ben.stop().await;
+}
+
+/// Its file is put into the folder, and no look has found it settled: fetching the document looks, and finds it here.
+#[tokio::test(start_paused = true)]
+async fn a_document_fetched_whose_file_just_settled_is_here() {
+    let scratch = Scratch::new("follow-fetched");
+    let (ana, id) = anas(&scratch, "Hello world").await;
+    let ben = started(&scratch.path().join("ben"));
+    std::fs::copy(thesis(&ana), thesis(&scratch.path().join("ben"))).unwrap();
+    assert_eq!(ben.fetch(id).await, FetchEnded::LookAgain, "it may be half a copy");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let fetched = tokio::time::timeout(Duration::from_secs(5), ben.fetch(id)).await;
+    assert_eq!(fetched.unwrap(), FetchEnded::Here);
     ben.stop().await;
 }
 
@@ -678,16 +702,17 @@ async fn files_are_followed_by_themselves_until_the_program_stops() {
     let scratch = Scratch::new("follow-itself");
     let (ana, id) = anas(&scratch, "Hello world").await;
     let ben = Arc::new(started(&scratch.path().join("ben")));
-    let mut opened = ben.opened();
+    let mut starts = ben.starts();
     let following = tokio::spawn({
         let ben = Arc::clone(&ben);
         async move { ben.follow_files().await }
     });
     std::fs::copy(thesis(&ana), thesis(&scratch.path().join("ben"))).unwrap();
-    let came = tokio::time::timeout(Duration::from_secs(10), opened.recv())
+    tokio::time::timeout(Duration::from_secs(10), starts.changed())
         .await
+        .unwrap()
         .unwrap();
-    assert_eq!(came, Some(id));
+    assert!(ben.here().contains(&id));
     ben.stop().await;
     tokio::time::timeout(Duration::from_secs(5), following)
         .await

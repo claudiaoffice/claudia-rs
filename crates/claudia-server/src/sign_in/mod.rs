@@ -105,8 +105,8 @@ where
     /// document cannot be opened: its folder, its store or its replica cannot be opened, which stays so until
     /// the program restarts or the file changes; [`Error::FileChanging`] when its file has just changed, or is still being
     /// written; [`Error::SeveralFiles`] when it has several files and the person has chosen none (D3229);
-    /// [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is made; when these documents
-    /// start first replicas, only once no connection caught up within the time they wait (D3190); [`Error::StoreFailed`] when
+    /// [`Error::NoSuchDocument`] when the working folder has no document `id`, for which nothing is made; for a
+    /// document that is being fetched, only once no connection caught up within ten seconds (D3190, D3212); [`Error::StoreFailed`] when
     /// a write to its store failed in this run (D3093); [`Error::DocumentHostEnded`] when the document host ended before it
     /// answered, and a new one did too, as when it panics as it opens; [`Error::Stopping`] once the program stops.
     pub async fn open_as(&self, id: DocumentId, name: &str, password: &str) -> Result<AttachedWindow, Error> {

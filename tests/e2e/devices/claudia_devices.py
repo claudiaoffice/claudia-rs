@@ -121,8 +121,8 @@ class HarnessDevice:
     author: str
     data: Path
     logs: Path
-    #: The addresses of the other devices it connects to, as :meth:`connect_to` keeps them.
-    _dialled: list[str] = field(default_factory=list)
+    #: The devices it is to connect to at its next start, as :meth:`connect_to` keeps them.
+    _to_meet: list[HarnessDevice] = field(default_factory=list)
     #: The web build it serves (``--web``), at every start; ``None``: none.
     web: Path | None = None
     #: Where it serves the web build, its windows and the debug route; set by its first start.
@@ -159,10 +159,25 @@ class HarnessDevice:
         return self.data / "Claudia"
 
     def connect_to(self, other: HarnessDevice) -> None:
-        """Connects it, from its next start on, to ``other``, which has been started once. The one way tests connect two
-        devices (E18.14): today ``--device``; once claudia has places, as a person does it."""
+        """Connects it, once it is started, to ``other``, which runs then, as two people do it: this one sends each
+        document it has to ``other``, whose person accepts. They stay places of each other after a restart. The one way
+        tests connect two devices (E18.14)."""
         assert other.peer_address is not None, f"{other.name} was never started"
-        self._dialled.append(other.peer_address)
+        self._to_meet.append(other)
+
+    def _meet(self, other: HarnessDevice) -> None:
+        """Sends each document this device has to ``other`` over its HTTP routes (D3214), and accepts it there."""
+        status, listed = http_get(f"{self.url}/api/docs")
+        assert status == 200, f"{self.name} did not list its documents: {status} {listed!r}"
+        for document in json.loads(listed)["documents"]:
+            to = {"address": other.peer_address}
+            status, made = http_post(f"{self.url}/api/device/offers", {"document": document["id"], "to": to})
+            assert status == 200, f"{self.name} could not send a document: {status} {made!r}"
+            offer = json.loads(made)["offer"]
+            deadline = time.monotonic() + AGREE_SECONDS
+            while (accepted := http_post(f"{other.url}/api/device/offers/{offer}/accept")[0]) != 204:
+                assert accepted == 409 and time.monotonic() < deadline, f"{other.name} was not asked: {accepted}"
+                time.sleep(0.02)
 
     def start(self) -> None:
         """Starts its program and returns once it says where it listens: on any free port the first time, on the same
@@ -170,8 +185,6 @@ class HarnessDevice:
         assert not self.running, f"{self.name} runs already"
         command = [str(claudia_binary()), "--data", str(self.data), "--port", str(self.port or 0), "--debug"]
         command += ["--listen", self.peer_address or "127.0.0.1:0"]
-        for peer in self._dialled:
-            command += ["--device", peer]
         if self.web is not None:
             command += ["--web", str(self.web)]
         if sys.platform == "linux":
@@ -188,6 +201,10 @@ class HarnessDevice:
         peer_address = f"127.0.0.1:{peer_port}"
         assert self.peer_address in (None, peer_address), f"{self.name} came back for devices at {peer_address}"
         self.peer_address = peer_address
+        while self._to_meet:
+            other = self._to_meet.pop(0)
+            if other.running:
+                self._meet(other)
 
     def stop(self) -> int:
         """Stops its program as Ctrl-C does, so that it closes every document cleanly, and says how it ended: with
@@ -282,6 +299,17 @@ def http_get(url: str) -> tuple[int, str]:
             return refused.code, refused.read().decode(errors="replace")
 
 
+def http_post(url: str, body: object = None) -> tuple[int, str]:
+    """The status and body of a POST of ``body`` in JSON to ``url``; a refused request is an answer too."""
+    data = b"" if body is None else json.dumps(body).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=30) as answer:
+            return answer.status, answer.read().decode()
+    except urllib.error.HTTPError as refused:
+        with refused:
+            return refused.code, refused.read().decode(errors="replace")
+
+
 class HarnessDevices:
     """The devices of one test, started in order, each connecting to those started before it; all stopped when the
     test ends."""
@@ -306,8 +334,8 @@ class HarnessDevices:
     def start(
         self, count: int, *, web: Path | None = None, seeds: dict[str, Path] | None = None
     ) -> list[HarnessDevice]:
-        """``count`` more devices, each with the documents ``seeds`` names, started one after the other. Each is given
-        the address of every device started before it (``--device``), so that each pair has one connection."""
+        """``count`` more devices, each with the documents ``seeds`` names, started one after the other. Each sends its
+        documents to every device started before it that still runs, so that each pair are places of each other."""
         made = self.make(count)
         for device in made:
             for document, fixture in (seeds or {}).items():

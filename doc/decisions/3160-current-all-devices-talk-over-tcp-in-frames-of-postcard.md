@@ -87,3 +87,6 @@ version; the cut aims for its shape to last, not its bytes.
 - Acknowledgements decide pruning (D3066): each is signed by its member, which is why the cut passes them on as they
   came, never combined (D3162). Releases are signed (D3074).
 - Limits per known peer, such as how much it may send in a minute (D3163).
+
+Proposed to be superseded in part, 2026-12-27, by D3212, not yet agreed: gone is that the listener binds to `127.0.0.1` by
+default, and that addresses to dial come from the command line. What stands: everything else.

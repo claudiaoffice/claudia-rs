@@ -42,3 +42,6 @@ Superseded in part, 2026-12-23, by D3118: the default idle time is 2 seconds, no
 author's name is now the fallback for a document that has none of its own (D3098).
 
 Extended, 2026-12-23, by D3222: `working_folder`, empty unless the person names a folder, says where the documents are.
+
+Proposed to be extended, 2026-12-27, by D3212, not yet agreed: `listen`, true unless the person turns it off, says whether other
+devices reach this one. The section `[listener_for_devices]` is D3186's.

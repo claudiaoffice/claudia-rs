@@ -52,12 +52,26 @@ async fn type_after(window: &AttachedWindow, after: Dot, text: &str) -> Result<(
         .map(|_| ())
 }
 
-/// Completes once `device` has a step that went out after everything `from` made so far: what `from` sends to a
-/// connection goes in the order made, so `device` has taken in every lock entry `from` made before it.
-async fn passed_on(from: &Device, device: &Device, marker: &mut Author) {
-    let step = marker.types("x", 1);
-    from.types(&step).await;
-    device.has(&step).await;
+/// Completes once `device` has taken in every lock entry `from` made before: what `from` sends to a connection goes in the
+/// order made, so once it has a step made after them, it has them too. A new connection sends the lock entries after the
+/// steps it catches up with, so a second step follows the first. As each of the two dials the other (D3212), one
+/// connection can take the place of another between the two steps; then it is done again.
+/// Returns how many steps it made.
+async fn passed_on(from: &Device, device: &Device, marker: &mut Author) -> usize {
+    let mut made = 0;
+    loop {
+        let ended = || [from, device].map(|device| device.counts().borrow().ended);
+        let before = ended();
+        for _ in 0..2 {
+            let step = marker.types("x", 1);
+            from.types(&step).await;
+            device.has(&step).await;
+            made += 1;
+        }
+        if ended() == before {
+            return made;
+        }
+    }
 }
 
 /// The text of the mains of `a` and `b`, once they are the same and the text holds every one of `shown`.
@@ -272,7 +286,7 @@ async fn acknowledgements_are_passed_on_and_kept_and_nothing_is_pruned() {
     let mut marker = Author::new(40);
     let a = Device::start("a", &words, &[]).await;
     let b = Device::start("b", &words, &[a.address()]).await;
-    passed_on(&a, &b, &mut marker).await;
+    let markers = passed_on(&a, &b, &mut marker).await;
     let anas = a.window().await;
     type_after(&anas, end, " red").await.unwrap();
     drop(anas);
@@ -287,7 +301,11 @@ async fn acknowledgements_are_passed_on_and_kept_and_nothing_is_pruned() {
     };
     let (steps, locks, acknowledgements) = tokio::time::timeout(WITHIN, joining).await.unwrap();
     assert!(steps.contains(&words[0].id), "nothing is pruned: {steps:?}");
-    assert_eq!(steps.len(), 3, "the words, the marker and Ana's result: {steps:?}");
+    assert_eq!(
+        steps.len(),
+        markers + 2,
+        "the words, the markers and Ana's result: {steps:?}"
+    );
     assert_eq!(locks, 2, "the claim and its release");
     assert_ne!(
         acknowledgements[0], acknowledgements[1],

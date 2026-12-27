@@ -1,4 +1,4 @@
-//! Starting the program: the author's name and the other devices' addresses.
+//! Starting the program: its settings, the places it knows, and where other devices reach it.
 
 mod common;
 mod empty_document;
@@ -8,7 +8,7 @@ mod signed_in;
 
 use clap::Parser;
 use claudia_core::replication::{Dot, OpeningId};
-use claudia_server::connection::wire::ConnectionEnd;
+use claudia_server::connection::wire::{ConnectionEnd, Message};
 use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
 use common::Scratch;
 use scripted::Scripted;
@@ -29,11 +29,15 @@ fn start(scratch: &Scratch, more: &[&str]) -> Program {
 }
 
 #[test]
-fn the_other_devices_are_kept_for_the_connections() {
-    let scratch = Scratch::new("program-devices");
-    let program = start(&scratch, &["--device", "192.0.2.7:8765"]);
-    assert_eq!(program.devices(), ["192.0.2.7:8765"]);
-    assert_eq!(program.data().settings().radius(), 5);
+fn the_settings_are_read_from_the_data_folder() {
+    let scratch = Scratch::new("program-settings");
+    std::fs::create_dir_all(scratch.path()).unwrap();
+    std::fs::write(
+        scratch.path().join("settings.toml"),
+        "format = 1\n[locks]\nradius = 3\n",
+    )
+    .unwrap();
+    assert_eq!(start(&scratch, &[]).data().settings().radius(), 3);
 }
 
 #[tokio::test]
@@ -73,21 +77,26 @@ async fn a_folder_of_documents_that_cannot_be_read_is_said_when_the_program_serv
 }
 
 #[tokio::test]
-async fn a_program_dials_the_devices_its_command_line_names_for_every_document() {
+async fn a_program_dials_the_places_it_knows() {
     let scratch = Scratch::new("program-dials");
-    empty_document::make(scratch.path(), LETTER);
+    std::fs::create_dir_all(scratch.path()).unwrap();
     let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = other.local_addr().unwrap().to_string();
-    let program = start(&scratch, &["--device", &address]);
+    let address = other.local_addr().unwrap();
+    let device = "05".repeat(32);
+    let place = format!("[[places]]\ndevice = \"{device}\"\nname = \"Ben's laptop\"\naddress = \"{address}\"\n");
+    std::fs::write(scratch.path().join("places.toml"), format!("format = 1\n{place}")).unwrap();
+    let program = start(&scratch, &[]);
     let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let devices = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let serving = tokio::spawn(program.serve_with_devices(web, devices, async {
+    let serving = tokio::spawn(program.serve_with_devices(web, None, async {
         let _ = stopped.await;
     }));
     let (stream, _) = other.accept().await.unwrap();
     let mut other = Scripted::meet(stream, ConnectionEnd::Listener).await;
-    assert!(other.hears_hello_for(LETTER).await);
+    let Message::DeviceHello(hello) = other.message().await else {
+        panic!("a device hello first");
+    };
+    assert_eq!(hello.port, 0, "nobody reaches a program that does not listen");
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
@@ -97,11 +106,12 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     let scratch = Scratch::new("program-answers");
     empty_document::make(scratch.path(), LETTER);
     let program = start(&scratch, &[]);
+    let _accepting = scripted::accepting_everything(program.places());
     let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let devices = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = devices.local_addr().unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let serving = tokio::spawn(program.serve_with_devices(web, devices, async {
+    let serving = tokio::spawn(program.serve_with_devices(web, Some(devices), async {
         let _ = stopped.await;
     }));
     let mut other = Scripted::dial(address, LETTER).await;
@@ -112,9 +122,15 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     serving.await.unwrap().unwrap();
 }
 
+/// The command line says where, else the settings file whether (D3212).
 #[test]
-fn the_address_for_other_devices_is_the_command_lines() {
+fn others_reach_the_program_unless_the_settings_turn_it_off() {
     let scratch = Scratch::new("program-listen");
-    let program = start(&scratch, &["--listen", "127.0.0.1:9007"]);
-    assert_eq!(program.listen(), "127.0.0.1:9007".parse().unwrap());
+    let listen = |more: &[&str]| start(&scratch, more).listen();
+    let own = "127.0.0.1:9007".parse().ok();
+    assert_eq!(listen(&[]), "0.0.0.0:8766".parse().ok());
+    assert_eq!(listen(&["--listen", "127.0.0.1:9007"]), own);
+    std::fs::write(scratch.path().join("settings.toml"), "format = 1\nlisten = false\n").unwrap();
+    assert_eq!(listen(&[]), None);
+    assert_eq!(listen(&["--listen", "127.0.0.1:9007"]), own);
 }

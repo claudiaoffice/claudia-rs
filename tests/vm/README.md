@@ -5,10 +5,10 @@ own claudia. The two claudias are two devices, connected over a private network 
 restore (Taiga #1133). This is where sync between two computers is tried by hand, and where #1106's check runs: this
 README is its setup note.
 
-| VM | Address on the private network | claudia listens for devices at | and dials   | serves its page at      | as the device of |
-| -- | ------------------------------ | ------------------------------ | ----------- | ----------------------- | ---------------- |
-| A  | 192.168.56.11                  | 192.168.56.11:8766             | B's address | `http://127.0.0.1:8765` | Ana              |
-| B  | 192.168.56.12                  | 192.168.56.12:8766             | A's address | `http://127.0.0.1:8775` | Ben              |
+| VM | Address on the private network | claudia listens for devices at | serves its page at      | as the device of |
+| -- | ------------------------------ | ------------------------------ | ----------------------- | ---------------- |
+| A  | 192.168.56.11                  | 192.168.56.11:8766             | `http://127.0.0.1:8765` | Ana              |
+| B  | 192.168.56.12                  | 192.168.56.12:8766             | `http://127.0.0.1:8775` | Ben              |
 
 Each page is reachable from inside its VM only, or from the host through an SSH tunnel to the same port, as `check`
 opens: claudia answers only a request for its own address (D3101), so the two pages are on ports of their own. Each
@@ -77,26 +77,25 @@ in every Vagrant box. The VMs are reachable only from this machine.
   there, and restarts the service. Nothing is built in the shared checkout, so the host's `target/` and
   `web/.output` and the other VM's are never touched.
 - The service runs `claudia --data /home/vagrant/claudia-data --web …/web/.output/public --port <page port>
-  --listen <own>:8766 --device <other>:8766`, stops it with SIGINT so that every document closes cleanly, and appends its log to
-  `/var/log/claudia/claudia.log`. claudia warns at start that others who reach its address can read and change the
-  documents (D3160): here only the two VMs and this machine reach it.
+  --listen <own>:8766`, stops it with SIGINT so that every document closes cleanly, and appends its log to
+  `/var/log/claudia/claudia.log`. claudia warns at start that others on the network can reach
+  it, and that nothing is encrypted yet (D3212): here only the two VMs and this machine do.
 - `cut` and `mend` run `provision/network.sh` in each VM: an nftables table of its own that drops every packet from
   and to the other VM, and its removal. The windows reach claudia on 127.0.0.1, and `vagrant ssh` comes in on the
   first adapter, so neither is cut.
 
 ## Trying sync
 
-claudia connects devices per document: it dials the other device for each document in its working folder, and the
-other side answers for the documents it has (D3161). With no document, nothing connects. No test document is put in
-(the owner, 2026-12-19, A14).
+Two claudias that have never met have no connection. They become places of each other when one sends the other a document
+and it is accepted; from then on they connect by themselves, also after a restart, for each document both have (D3212). No
+test document is put in (the owner, 2026-12-19, A14).
 
-1. `tests/vm/vms.sh up`, and wait for both windows to show claudia's page.
-2. In A's window, give any name for the document, `Ana` as the user and a password of at least 8 characters with
-   a capital letter, a small letter and a digit, and create the document. Its id is the window's heading, such as `6be3e01544e66a0e-1`. Write a line or two.
-3. `tests/vm/vms.sh copy-doc` copies its file to B and restarts both claudias. In B's window, give the id as the
-   document's name, and `Ana` and her password again, as she is its only user until others can be invited (#1214), and open it; in A's window, open it again the same way. B could also open
-   the document by its id without the copy, getting its first replica from A (#1062), but then typing in both windows
-   at once does not reach the other (#1202), so copy it until that is fixed.
+1. `tests/vm/vms.sh up`, and wait for both windows to show claudia's page. Each shows its own address under "This place".
+2. In A's window, give any name for the document, `Ana` as the user and a password of at least 8 characters with a
+   capital letter, a small letter and a digit, and create the document. Write a line or
+   two. Choose File ▸ Manage ▸ Send Document…, give B's address, `192.168.56.12`, and press Send.
+3. B's window asks "claudia-a wants to send you …". Press Accept, then Open…, and open it as `Ana` with her password: she is its
+   only user until others can be invited (Taiga #1214).
 4. The two claudias connect for that document: both logs say `connected to another device`. Type in one window and
    see it in the other.
 5. `tests/vm/vms.sh cut`: within about 3 seconds both logs say the connection ended for want of traffic
@@ -120,14 +119,15 @@ cd tests/vm && vagrant ssh a -c "ss -tn '( sport = :8766 or dport = :8766 )'"
 ## #1106's check
 
 `tests/vm/vms.sh check` runs `tests/e2e/devices/two-vms/two-vms.spec.ts` on the host, in Firefox and then Chromium:
-Ana creates a document in a window on A, B is given its file, both type at once and see each other's words, carets
+Ana creates a document in a window on A and sends it to B, both type at once and see each other's words, carets
 and held words; then the network is cut, and both windows must say "Not connected to other devices" within 5 seconds;
 Ben types while apart, the network is mended, and within 5 seconds both are connected again and draw what he wrote.
 Each run takes under a minute and leaves its document in both VMs.
 
-It needs VMs made with this checkout's `Vagrantfile`: B serves its page on 8775 since #1106, and the
-service starts claudia without `--author-name` since #1215, which claudia no longer knows. Both are set when a VM is made, so older VMs need `tests/vm/vms.sh destroy`, then
-`up`. It needs, on the host, Node 22 or later and Playwright's browsers, once, from `tests/e2e/devices`:
+It needs VMs made with this checkout's `Vagrantfile`: B serves its page on 8775 since #1106, and since E18.14 the service names
+neither the other device nor an author, which claudia no longer takes. Both are set when a VM is made, so older VMs need
+`tests/vm/vms.sh destroy`, then `up`. It needs, on the host, Node 22 or later and Playwright's browsers, once, from
+`tests/e2e/devices`:
 
 ```bash
 npm ci && npx playwright install firefox chromium

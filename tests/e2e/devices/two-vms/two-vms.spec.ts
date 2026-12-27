@@ -1,5 +1,5 @@
 // Two virtual machines, each running claudia, type in one document (Taiga #1106): Ana's claudia in VM A and Ben's in
-// VM B, on one private network, each listening on its address there and dialling the other's (D3160). The test runs on
+// VM B, on one private network, each listening on its address there (D3160). The test runs on
 // the host with a window on each VM's claudia, and cuts the network between the VMs and mends it, as a cable pulled out
 // and put back. `tests/vm/README.md` says how to set the VMs up; `tests/vm/vms.sh check` runs it.
 //
@@ -38,13 +38,11 @@ const test = base.extend<{ vms: Vms }>({
 })
 
 test('Two VMs type in one document, are told when the network between them breaks, and catch up once it is back', async ({ vms, openWindow }) => {
-  // B is given the file rather than getting its first replica from A (D3190): with both devices dialling, typing on
-  // both at once after a first replica never reaches the other (Taiga #1202).
-  const doc = await test.step('Ana creates the document on A, and B is given its file', async () => {
+  const doc = await test.step('Ana creates the document on A, and sends it to B', async () => {
     const created = await ComposesWindow.create(await openWindow(vms.ana), 'two vms', "Ana's window")
     await created.write(FOX, FAR_AWAY)
     await created.close()
-    await vms.copyDocument(created.doc)
+    await vms.send(created.doc)
     return created.doc
   })
   const anaWindow = await ComposesWindow.open(await openWindow(vms.ana), doc, "Ana's window")

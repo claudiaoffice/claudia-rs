@@ -254,10 +254,10 @@ async fn a_new_document_never_takes_the_id_of_one_open() {
 async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
     let scratch = Scratch::new("create-overtaken");
     let documents = documents(&scratch);
-    let mut opened = documents.opened();
+    let mut starts = documents.starts();
     let stop = async {
         // Its document host has started.
-        opened.recv().await.unwrap();
+        starts.changed().await.unwrap();
         documents.stop().await;
     };
     let (created, ()) = tokio::join!(documents.create(new_document("Ana", "")), stop);
@@ -270,32 +270,20 @@ async fn a_create_overtaken_by_the_stop_is_told_the_program_stops() {
     documents.stop().await;
 }
 
-/// Those who watch the documents opened are told every one opened before they watched and each one opened afterwards,
-/// created too, once each, however many windows attach (Taiga #1132).
+/// The documents told to the places are those of the working folder, one created while the program runs too, which is told at
+/// once (Taiga #1132).
 #[tokio::test]
-async fn the_documents_opened_are_each_told_once_those_created_while_the_program_runs_too() {
+async fn the_documents_here_are_the_working_folders_those_created_while_the_program_runs_too() {
     let scratch = Scratch::new("opened");
     let existing = created_and_stopped(&scratch).await;
     let documents = documents(&scratch);
     documents.open_all().unwrap();
-    let mut opened = documents.opened();
+    assert_eq!(documents.here().into_iter().collect::<Vec<_>>(), [existing]);
+    let starts = documents.starts();
     let created = documents.create(new_document("Ana", "")).await.unwrap().document();
-    signed_in::window(&documents, existing).await.unwrap();
-    signed_in::window(&documents, created).await.unwrap();
-    let mut later = documents.opened();
-    documents.stop().await;
-    drop(documents);
-    let mut told = Vec::new();
-    while let Some(id) = opened.recv().await {
-        told.push(id);
-    }
-    assert_eq!(told, [existing, created]);
-    let mut told_later = Vec::new();
-    while let Some(id) = later.recv().await {
-        told_later.push(id);
-    }
-    told_later.sort();
+    assert!(starts.has_changed().unwrap());
     let mut both = [existing, created];
     both.sort();
-    assert_eq!(told_later, both);
+    assert_eq!(documents.here().into_iter().collect::<Vec<_>>(), both);
+    documents.stop().await;
 }

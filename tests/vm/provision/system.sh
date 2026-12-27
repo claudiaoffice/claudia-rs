@@ -2,14 +2,13 @@
 # Prepares a VM once, as root, when Vagrant makes it: the Xfce desktop, which logs in by itself and opens Firefox on
 # claudia; Firefox and Google Chrome; the toolchains that build claudia; and claudia's service (Taiga #1133).
 #
-# Usage (Vagrant runs it): system.sh OWN_ADDRESS OTHER_ADDRESS PAGE_PORT
+# Usage (Vagrant runs it): system.sh OWN_ADDRESS PAGE_PORT
 set -euo pipefail
 
-# This VM's address on the private network, which the other device dials, and the other VM's, which this one dials.
+# This VM's address on the private network, which its person tells the other's.
 readonly own_address=$1
-readonly other_address=$2
 # The port the window's page is served on, local to the VM: 8765 in A and 8775 in B, so that the host can reach both.
-readonly browser_port=$3
+readonly browser_port=$2
 
 readonly user=vagrant
 readonly home=/home/$user
@@ -119,14 +118,14 @@ install_service() {
   install -d -o "$user" -g "$user" /var/log/claudia "$home/claudia-data"
   cat >/etc/systemd/system/claudia.service <<EOF
 [Unit]
-Description=claudia, connected to the other VM's
+Description=claudia, which the other VM's reaches
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=$home/claudia-src/target/debug/claudia
 
 [Service]
 User=$user
-ExecStart=$home/claudia-src/target/debug/claudia --data $home/claudia-data --web $home/claudia-src/web/.output/public --port $browser_port --listen $own_address:$device_port --device $other_address:$device_port
+ExecStart=$home/claudia-src/target/debug/claudia --data $home/claudia-data --web $home/claudia-src/web/.output/public --port $browser_port --listen $own_address:$device_port
 KillSignal=SIGINT
 TimeoutStopSec=20
 # The private address may come up after the service starts, and claudia stops when it cannot listen there.

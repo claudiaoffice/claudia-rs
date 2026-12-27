@@ -7,12 +7,13 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use claudia_core::storage::Store;
 use serde::{Deserialize, Serialize};
 
+use super::json;
 use crate::documents::{ChoiceRefusal, Documents};
 use crate::program::{DocumentId, SET_ASIDE};
 
@@ -112,12 +113,6 @@ where
 
 fn refused(status: StatusCode, error: &'static str) -> Response {
     json(status, &Refused { error })
-}
-
-fn json(status: StatusCode, answer: &impl Serialize) -> Response {
-    // Fails only for a map whose keys are not strings, which no answer has.
-    let body = serde_json::to_string(answer).unwrap_or_default();
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
 const fn code(why: ChoiceRefusal) -> &'static str {

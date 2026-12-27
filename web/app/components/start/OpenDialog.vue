@@ -22,6 +22,7 @@ import { rememberedText } from '~/lib/storage'
 import DocumentForm from '~/components/start/DocumentForm.vue'
 import Modal from '~/components/ui/Modal.vue'
 import { useSeveralFiles } from '~/lib/several-files'
+import { useThisDevice } from '~/lib/this-device'
 
 const { t, locale, choose: chooseLanguage } = useI18n()
 const { dark, toggle: toggleDark } = useTheme()
@@ -29,6 +30,8 @@ const { dark, toggle: toggleDark } = useTheme()
 const props = defineProps<{
   /** File ▸ New (D123): land with the document field blank and focused, instead of the one just closed. */
   startFresh?: boolean
+  /** A document to begin with, by its id, as one that has just come from another device. */
+  choose?: string
   /** File ▸ Open… (sheet 10, B1): shown in a dialog over a document, which it replaces once another is open. */
   modal?: boolean
   /** File ▸ Open a File…: ask for a file at once. */
@@ -46,6 +49,7 @@ const emit = defineEmits<{ opened: [session: AnySession]; close: [] }>()
 // server is never an in-page change of this ref (`useServerList`).
 const server = ref(new URLSearchParams(location.search).get('server') ?? location.host)
 const origin = computed(() => `${location.protocol}//${server.value}`)
+const { told } = useThisDevice()
 const shell = ref<(ShellBridge & { detach: () => void }) | null>(null)
 const inShell = (detectHandler() ?? detectParentSink()) !== null // a native shell: WebKit's handler, or a Neutralino parent
 /** The app of the desktop window this page is in (D444): its documents only, its files only. `null` in a browser tab. */
@@ -58,6 +62,9 @@ const servers = reactive(useServerList({ origin, shell, inShell, protocol: locat
 const collections = reactive(useCollections({ windowApp }))
 const imports = reactive(useFileImport({ origin, windowApp }))
 const several = reactive(useSeveralFiles({ origin, open: () => form.go('open') }))
+
+/** This place, as the person calls it: the device's name, once it said it. */
+const placeLabel = computed(() => told.value?.device.name || servers.placeLabel)
 
 const documents = ref<Listed[]>([])
 /** What an older version of claudia made, which nobody can open: said to who types its name. */
@@ -286,6 +293,7 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   if (props.pickFile) chooseFile()
   form.user = rememberedText('claudia.user')
+  if (props.choose) form.doc = props.choose
   if (!form.doc && !props.startFresh) form.doc = rememberedText('claudia.doc')
   if (props.startFresh) formView.value?.focusDocument()
   listed = loadServer()
@@ -299,6 +307,14 @@ onMounted(async () => {
 function chooseMine(entry: MineEntry) {
   if (entry.origin === origin.value) return form.choose(entry.id, entry.app)
   servers.openOn(entry.origin, `${entry.origin}/?app=${encodeURIComponent(entry.app)}&doc=${encodeURIComponent(entry.id)}`)
+}
+
+/** "Open…" of a document that has just come from another device: it is chosen, for name and password. */
+async function openArrived(id: string, app: string) {
+  collections.shown = null
+  await loadServer()
+  form.choose(id, app)
+  formView.value?.focusDocument()
 }
 
 /** Open a File… (sheet 10, B2). */
@@ -382,11 +398,12 @@ function openExisting() {
       <span v-if="!isSuite" class="tag"><AppIcon :size="20" :app="app" /> {{ app }}</span>
     </header>
     <section class="card" :class="{ inside: modal }">
-      <PlacesSidebar :servers="servers" :collections="collections" :origin="origin" />
+      <PlacesSidebar :collections="collections" />
 
       <div class="main">
+        <FrontPageNotices :refusal="imports.refusal" :notice="notice" @open="openArrived" />
         <button v-if="collections.shown !== null" type="button" class="back link" data-testid="all-documents" @click="collections.shown = null">← {{ t('All documents') }}</button>
-        <h1>{{ collections.shown ?? (showsAll ? servers.placeLabel : words.headline) }}</h1>
+        <h1>{{ collections.shown ?? (showsAll ? placeLabel : words.headline) }}</h1>
         <p class="sub">
           {{ collections.shown !== null ? t('The documents you put into this collection, on any place.') : showsAll ? t('Tables, texts and slides on this place, and the documents you opened before.') : words.sub }}
         </p>
@@ -394,14 +411,13 @@ function openExisting() {
         <div class="tools">
           <label class="search">
             <span class="sr-only">{{ t('Search') }}</span>
-            <input ref="searchField" v-model="query" type="search" name="search" :placeholder="t('Search Mine and {place}', { place: servers.placeLabel })" >
+            <input ref="searchField" v-model="query" type="search" name="search" :placeholder="t('Search Mine and {place}', { place: placeLabel })" >
             <kbd>Ctrl+F</kbd>
           </label>
           <button class="btn" type="button" :disabled="form.busy" @click="chooseFile">{{ t('Open a File…') }}</button>
           <input ref="fileInput" class="sr-only" type="file" :accept="imports.accept" tabindex="-1" aria-hidden="true" @change="imports.picked" >
         </div>
         <p class="hint drop">{{ imports.takes }}</p>
-        <FrontPageNotices :refusal="imports.refusal" :notice="notice" />
 
         <div class="cols">
           <div>
@@ -412,7 +428,7 @@ function openExisting() {
               :documents="documents"
               :list-error="listError"
               :origin="origin"
-              :place-label="servers.placeLabel"
+              :place-label="placeLabel"
               :place-tags="placeTags"
               :apps="apps"
               :is-suite="isSuite"
@@ -449,7 +465,7 @@ function openExisting() {
       :description="changes.editing.description"
       :tags="changes.editing.tags"
       :user="form.user"
-      :place="servers.placeLabel"
+      :place="placeLabel"
       :counts="placeTags"
       :busy="changes.detailsBusy"
       :error="changes.detailsError"
@@ -459,7 +475,7 @@ function openExisting() {
     <ImportDialog
       v-if="imports.incoming"
       :file="imports.incoming"
-      :place="servers.placeLabel"
+      :place="placeLabel"
       :user="form.user"
       :busy="form.busy"
       :error="imports.error"
