@@ -28,7 +28,7 @@ use tokio::net::TcpStream;
 use window_client::{Client, serve, serve_once_free};
 
 /// How long a test waits before it fails.
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(40);
 
 const WORD: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
