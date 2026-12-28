@@ -270,6 +270,26 @@ fn the_first_haves_are_kept_and_a_later_have_does_not_replace_them() {
     assert_eq!(host.first_haves(connection), Some(FirstHaves { ours, theirs }));
 }
 
+/// Taiga #1248: the first have of the later of two connections to a device may come before that of the earlier one, by which
+/// the meeting is judged all the same (D3182).
+#[test]
+fn the_earlier_connection_judges_the_meeting_also_when_its_first_have_comes_last() {
+    let scratch = Scratch::new("judging");
+    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let mut host = host_with(&scratch, &steps[..1]);
+    let (earlier, _, _) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
+    host.receive(None, &steps[1], NOW).unwrap();
+    let (later, _, _) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
+    let theirs = have_of(&steps);
+    host.keep_first_have(later, theirs.clone());
+    assert_eq!(host.connections.judging(later), host.first_haves(later));
+    host.keep_first_have(earlier, theirs);
+    assert_ne!(host.first_haves(earlier), host.first_haves(later));
+    for connection in [earlier, later] {
+        assert_eq!(host.connections.judging(connection), host.first_haves(earlier));
+    }
+}
+
 #[test]
 fn whether_the_other_said_caught_up_is_kept_until_the_connection_detaches() {
     let scratch = Scratch::new("caught-up");

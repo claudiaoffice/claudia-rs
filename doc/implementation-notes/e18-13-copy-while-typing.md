@@ -55,3 +55,6 @@ Limits, none of which loses a word:
 - With three devices, the first of the others to be caught up decides for a user who is signed in, as before. If that is Cleo, who has
   nothing new, Ana's branch goes into main although Ben, who is still catching up, wrote too.
 - claudia killed between storing the step and the place, right after it, keeps no note.
+
+One mutant is excluded: `<=` for `<` in `keep_first_have`. A connection's first have is kept only once, so it is never compared with
+itself.
