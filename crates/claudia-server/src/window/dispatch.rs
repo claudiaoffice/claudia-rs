@@ -9,6 +9,9 @@ use claudia_protocol::errors::{ErrorCode, ProtocolError};
 use claudia_protocol::session_events::OutEvent;
 use claudia_protocol::table::METHODS;
 
+use super::exporting::{Answered, WindowExport};
+use super::frames::Request;
+use super::methods::Answer;
 use super::{frames, history_to_protocol, host_to_protocol, methods, people_methods};
 use crate::documents::Documents;
 use crate::host::{AttachedWindow, WindowEvent};
@@ -34,6 +37,7 @@ pub(super) fn error(code: ErrorCode, message: impl Into<String>) -> ProtocolErro
 pub(super) async fn message<S: Store + Send + 'static>(
     socket: &mut WebSocket,
     window: &mut AttachedWindow,
+    export: &mut WindowExport,
     documents: &Documents<S>,
     message: Option<Result<Message, axum::Error>>,
 ) -> Result<(), Gone>
@@ -41,7 +45,7 @@ where
     S::Error: Send + Sync + 'static,
 {
     match message {
-        Some(Ok(Message::Text(frame))) => request(socket, window, documents, frame.as_str()).await,
+        Some(Ok(Message::Text(frame))) => request(socket, window, export, documents, frame.as_str()).await,
         Some(Ok(Message::Binary(_))) => {
             let refused = error(ErrorCode::BadRequest, "protocol 4 sends text frames only");
             send(socket, frames::refusal(None, &refused)).await
@@ -55,6 +59,7 @@ where
 async fn request<S: Store + Send + 'static>(
     socket: &mut WebSocket,
     window: &mut AttachedWindow,
+    export: &mut WindowExport,
     documents: &Documents<S>,
     frame: &str,
 ) -> Result<(), Gone>
@@ -68,10 +73,41 @@ where
             return send(socket, frames::refusal(malformed.id.as_ref(), &refused)).await;
         }
     };
-    let params = request.params;
-    let answer = match request.method.as_str() {
+    let id = request.id.clone();
+    match method(socket, window, export, documents, request).await? {
+        Some(answer) => answered(socket, (id, answer)).await,
+        None => Ok(()),
+    }
+}
+
+/// Serves `request` of `window`: its answer, or none for an export, which is answered once its file
+/// is made.
+async fn method<S: Store + Send + 'static>(
+    socket: &mut WebSocket,
+    window: &mut AttachedWindow,
+    export: &mut WindowExport,
+    documents: &Documents<S>,
+    Request { id, method, params }: Request,
+) -> Result<Option<Answer>, Gone>
+where
+    S::Error: Send + Sync + 'static,
+{
+    Ok(Some(match method.as_str() {
+        "export_office" => {
+            let given_up = export.start(window, id, params);
+            for given_up in given_up {
+                answered(socket, given_up).await?;
+            }
+            return Ok(None);
+        }
+        "cancel_export" => {
+            if let Some(given_up) = export.cancel() {
+                answered(socket, given_up).await?;
+            }
+            methods::result(&Empty {})
+        }
         "ping" => methods::ping(socket, window).await?,
-        "replace_text" => methods::replace_text(socket, window, &request.id, params).await?,
+        "replace_text" => methods::replace_text(socket, window, &id, params).await?,
         "look" => methods::look(socket, window, params).await?,
         "presence" => methods::presence(window, params),
         "paragraphs" => methods::paragraphs(socket, window).await?,
@@ -82,10 +118,14 @@ where
         "add_user" => people_methods::add_user(socket, window, documents, params).await?,
         "new_code" => people_methods::new_code(socket, window, documents, params).await?,
         other => Err(refusal(other)),
-    };
+    }))
+}
+
+/// Sends the window the answer of one of its requests.
+pub(super) async fn answered(socket: &mut WebSocket, (id, answer): Answered) -> Result<(), Gone> {
     let frame = match answer {
-        Ok(result) => frames::answer(&request.id, &result),
-        Err(refused) => frames::refusal(Some(&request.id), &refused),
+        Ok(result) => frames::answer(&id, &result),
+        Err(refused) => frames::refusal(Some(&id), &refused),
     };
     send(socket, frame).await
 }
