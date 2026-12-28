@@ -44,9 +44,26 @@ struct MetFile {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AlsoWroteFile {
+pub(super) struct AlsoWroteFile {
     branch: String,
     author: String,
+}
+
+impl AlsoWroteFile {
+    /// `branch`, which `author` wrote on, as a file of the document's folder keeps it.
+    pub(super) fn of((branch, author): (Dot, AuthorId)) -> Self {
+        Self {
+            branch: DotText(branch).to_string(),
+            author: versioned::hex_of(author.0.to_be_bytes()),
+        }
+    }
+
+    /// The branch and who wrote on it, as the file at `path` keeps them.
+    pub(super) fn read(&self, path: &Path) -> Result<(Dot, AuthorId), Error> {
+        let branch = self.branch.parse().map(DocumentId::creating_step);
+        let branch = branch.map_err(|_| versioned::corrupt(path, format!("not a dot: {:?}", self.branch)))?;
+        Ok((branch, AuthorId(versioned::hex(path, &self.author)?)))
+    }
 }
 
 impl Met {
@@ -64,10 +81,7 @@ impl Met {
             has_met: file.has_met,
             came_as_a_file: file.came_as_a_file,
             to_let_go: file.to_let_go.iter().map(|text| dot(text)).collect::<Result<_, _>>()?,
-            also_wrote: file
-                .also_wrote
-                .map(|wrote| Ok::<_, Error>((dot(&wrote.branch)?, AuthorId(versioned::hex(&path, &wrote.author)?))))
-                .transpose()?,
+            also_wrote: file.also_wrote.map(|wrote| wrote.read(&path)).transpose()?,
         })
     }
 
@@ -77,10 +91,7 @@ impl Met {
             has_met: self.has_met,
             came_as_a_file: self.came_as_a_file,
             to_let_go: self.to_let_go.iter().map(|dot| DotText(*dot).to_string()).collect(),
-            also_wrote: self.also_wrote.map(|(branch, author)| AlsoWroteFile {
-                branch: DotText(branch).to_string(),
-                author: versioned::hex_of(author.0.to_be_bytes()),
-            }),
+            also_wrote: self.also_wrote.map(AlsoWroteFile::of),
         };
         versioned::write(&folder.join(MET), &file)
     }

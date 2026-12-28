@@ -95,7 +95,11 @@ impl Running {
         let (events, received) = mpsc::channel(8);
         let (answer, answered) = oneshot::channel();
         self.connections
-            .send(ConnectionRequest::Attach { events, answer })
+            .send(ConnectionRequest::Attach {
+                to: crate::host::ToPeer::SOME,
+                events,
+                answer,
+            })
             .await
             .unwrap();
         let (key, have) = answered.await.unwrap();
@@ -370,7 +374,11 @@ async fn a_window_after_the_document_came_waits_for_a_caught_up_and_is_refused_a
     let (events, _) = mpsc::channel(8);
     let (answer, _) = oneshot::channel();
     host.connections
-        .send(ConnectionRequest::Attach { events, answer })
+        .send(ConnectionRequest::Attach {
+            to: crate::host::ToPeer::SOME,
+            events,
+            answer,
+        })
         .await
         .unwrap();
     let outbox = Arc::new(PresenceOutbox::default());

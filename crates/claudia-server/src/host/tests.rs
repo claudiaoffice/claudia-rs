@@ -75,7 +75,11 @@ where
 {
     let (events, receiver) = mpsc::channel(4);
     let (answer, mut answered) = oneshot::channel();
-    task.serve_connection(ConnectionRequest::Attach { events, answer });
+    task.serve_connection(ConnectionRequest::Attach {
+        to: crate::host::ToPeer::SOME,
+        events,
+        answer,
+    });
     let (connection, theirs) = answered.try_recv().expect("attached at once");
     let (answer, mut part) = oneshot::channel();
     task.serve_connection(ConnectionRequest::CatchUp {
@@ -191,6 +195,7 @@ fn a_step_a_connection_brings_reaches_a_window_as_a_text_event() {
     let (connection_events, _connection) = mpsc::channel(4);
     let (answer, mut answered) = oneshot::channel();
     task.serve_connection(ConnectionRequest::Attach {
+        to: crate::host::ToPeer::SOME,
         events: connection_events,
         answer,
     });

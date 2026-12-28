@@ -32,7 +32,7 @@ impl Scratch {
         }
         let keys = (0..connections)
             .map(|_| {
-                let (key, have, _) = host.attach_connection(HostNow { wall_seconds: 0 });
+                let (key, have, _) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
                 host.catch_up(key, &have, 0).unwrap();
                 key
             })

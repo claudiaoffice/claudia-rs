@@ -13,6 +13,7 @@ use super::who_writes::Counts;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
+    ToPeer,
 };
 
 mod attached;
@@ -41,13 +42,13 @@ where
             .map(|(&key, _)| key)
     }
 
-    /// Attaches a connection at `now`, not yet subscribed: its key, this end's first have, and what attaching gave.
+    /// Attaches a connection that leads `to` a device at `now`, not yet subscribed: its key, this end's first have, and what attaching gave.
     /// While the device is apart, the live session ends first, so that the first have holds every word written apart
     /// and the meeting, which decides on the first haves, sees them (Taiga #1063).
-    pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
+    pub fn attach_connection(&mut self, to: ToPeer, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
         let output = self.end_live_while_apart(now);
         let have = self.have();
-        let connection = self.connections.attach(have.clone());
+        let connection = self.connections.attach(to, have.clone());
         if !self.met.has_met {
             self.connections.count_to_first_meeting(connection);
         }
@@ -78,8 +79,8 @@ where
 
     /// Keeps that the other end of `connection` said caught up, at `now`: its catch-up is taken in, so this device's
     /// acknowledgement goes to every connection subscribed (D3162). The device is connected (D3164), the document has
-    /// met another device, and the first connection to catch up after the device was apart decides on its first haves
-    /// (Taiga #1063).
+    /// met another device, and the first connection to catch up after the device was apart decides (Taiga #1063), on the
+    /// first haves of the first connection to that device (D3182).
     pub fn caught_up_received(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
         let was_connected = self.connected();
         if !self.connections.has(connection) {
@@ -250,6 +251,7 @@ where
             }
         };
         self.keep_who_also_wrote(delivered.len());
+        self.keep_who_also_wrote_apart(delivered.len());
         let bringers: Vec<Vec<ConnectionKey>> = delivered
             .iter()
             .map(|&id| {

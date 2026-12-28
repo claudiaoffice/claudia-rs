@@ -9,6 +9,7 @@ use std::str::FromStr;
 use claudia_core::replication::{AuthorId, Dot};
 use serde::{Deserialize, Serialize};
 
+use super::met::AlsoWroteFile;
 use super::{DocumentId, DotText, versioned};
 use crate::Error;
 
@@ -68,6 +69,9 @@ pub enum ApartBranch {
         after: Dot,
         /// The offline branch's first step, once made.
         started: Option<Dot>,
+        /// The branch another device wrote on without having seen the last step made here on main, and who, from when it came
+        /// until the devices have met: a later connection, or one after a restart, no longer shows it (D3207).
+        also_wrote: Option<(Dot, AuthorId)>,
     },
     /// Apart on the kept branch: the author stays on it, and the next meeting decides nothing.
     OnKept,
@@ -112,6 +116,8 @@ enum ApartFile {
         after: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         started: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        also_wrote: Option<AlsoWroteFile>,
     },
     Kept,
 }
@@ -141,10 +147,16 @@ impl AuthorPlace {
         let apart = match file.apart {
             None => None,
             Some(ApartFile::Kept) => Some(ApartBranch::OnKept),
-            Some(ApartFile::Main { from, after, started }) => Some(ApartBranch::FromMain {
+            Some(ApartFile::Main {
+                from,
+                after,
+                started,
+                also_wrote,
+            }) => Some(ApartBranch::FromMain {
                 from: from.iter().map(|text| dot(text)).collect::<Result<_, _>>()?,
                 after: dot(&after)?,
                 started: started.as_deref().map(dot).transpose()?,
+                also_wrote: also_wrote.map(|wrote| wrote.read(path)).transpose()?,
             }),
         };
         let others = file
@@ -174,10 +186,16 @@ impl AuthorPlace {
             PlaceBranch::Kept { branch } => (text(branch), None),
         };
         let apart = self.apart.as_ref().map(|apart| match apart {
-            ApartBranch::FromMain { from, after, started } => ApartFile::Main {
+            ApartBranch::FromMain {
+                from,
+                after,
+                started,
+                also_wrote,
+            } => ApartFile::Main {
                 from: from.iter().map(text).collect(),
                 after: text(after),
                 started: started.as_ref().map(text),
+                also_wrote: also_wrote.map(AlsoWroteFile::of),
             },
             ApartBranch::OnKept => ApartFile::Kept,
         });

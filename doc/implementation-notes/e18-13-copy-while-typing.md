@@ -32,8 +32,26 @@ everything: by its first haves neither end lacks anything.
 Limits, none of which loses a word:
 
 - claudia killed between storing the step and `met.toml`, right after it, tells nobody.
-- What Ben types between the two connections counts as written before the meeting if it comes over the second: a document
-  host does not know that both connections are to one device. So does what Ana types after a connection broke and before Ben's
+- What Ben types between the two connections counts as written before the meeting if it comes over the second. So does what Ana types after a connection broke and before Ben's
   words come over the next.
 - A claim that a connection brought before a restart counts as one that came with the file. Its author's typing goes on in a new
   session.
+
+## Two connections after being apart (Taiga issue 1248)
+
+The decisions are the amendments of 2026-12-28 to D3182 and D3207.
+
+| Item | Where | What it is |
+| --- | --- | --- |
+| `ToPeer` | `crates/claudia-server/src/host/connections.rs` | The device a connection leads to, and whether it takes the place of an earlier one |
+| `meetings`, `judging` | `crates/claudia-server/src/host/document_host/connections/attached.rs` | For each device, the first haves that judge the meeting |
+| `keep_who_also_wrote_apart` | `crates/claudia-server/src/host/document_host/apart.rs` | Keeps in the place, as steps come, that another device wrote too |
+
+It escaped the tests because each had one connection between two devices.
+
+Limits, none of which loses a word:
+
+- The two ends may judge differently when one sees the first connection break and the other sees it replaced.
+- With three devices, the first of the others to be caught up decides for a user who is signed in, as before. If that is Cleo, who has
+  nothing new, Ana's branch goes into main although Ben, who is still catching up, wrote too.
+- claudia killed between storing the step and the place, right after it, keeps no note.

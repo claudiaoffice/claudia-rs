@@ -61,4 +61,7 @@ decide:
   if who made the step had not seen the last step made here before the first connection attached whose other end had it. The author
   is told once a connection is caught up, or as they sign in.
 
-What a person sees stays as decided. A device that was apart decides as before (D3207).
+What a person sees stays as decided.
+
+Amended 2026-12-28 (Taiga issue 1248), agreed with the owner: a device that was apart no longer decides by the first haves of the
+connection caught up first, but as D3182 and D3207 say since that day.

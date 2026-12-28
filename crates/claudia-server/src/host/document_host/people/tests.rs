@@ -46,7 +46,7 @@ fn take(
 
 /// A connection attached to `host` that was sent the people records and key slots it lacks.
 fn subscribed(host: &mut DocumentHost<MemoryStore>) -> ConnectionKey {
-    let (connection, ..) = host.attach_connection(HostNow { wall_seconds: 0 });
+    let (connection, ..) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     host.lacking_people(connection, &PeopleHave::default()).unwrap();
     connection
 }
@@ -55,7 +55,7 @@ fn subscribed(host: &mut DocumentHost<MemoryStore>) -> ConnectionKey {
 fn what_is_new_goes_once_to_every_other_connection_that_was_sent_the_rest() {
     let mut host = host("news");
     let (bringer, other) = (subscribed(&mut host), subscribed(&mut host));
-    let (not_yet, ..) = host.attach_connection(HostNow { wall_seconds: 0 });
+    let (not_yet, ..) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let ana = records(&[b"Ana"]);
     let passed_on = take(&mut host, Some(bringer), ana.clone()).unwrap();
     assert_eq!(passed_on, [(other, ConnectionEvent::People(ana.clone()))]);

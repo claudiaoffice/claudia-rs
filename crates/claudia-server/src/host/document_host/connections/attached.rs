@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{Dot, VersionVector};
 
-use crate::host::connections::{ConnectionKey, FirstHaves, Have};
+use claudia_encrypt::DeviceId;
+
+use crate::host::connections::{ConnectionKey, FirstHaves, Have, ToPeer};
 
 /// The connections attached to a document host, and those a first replica's document host attached before its
 /// document came, which the document host takes over as they stand (Taiga #1062, D3191).
@@ -19,15 +21,24 @@ pub struct AttachedConnections {
     in_first_meeting: BTreeSet<ConnectionKey>,
     /// The lock entries that were here as the first connection attached, also once it is gone; `None` before.
     locks_before_any: Option<VersionVector>,
+    /// Of the meeting going on with each device, the first connection that has both first haves, with them, also once it is
+    /// gone: the meeting is judged by them (D3182), whichever connection to the device is caught up first.
+    meetings: BTreeMap<DeviceId, (ConnectionKey, FirstHaves)>,
 }
 
 impl AttachedConnections {
-    /// Attaches a connection, not yet subscribed, to which this end's first have is `ours`: its key.
-    pub(crate) fn attach(&mut self, ours: Have) -> ConnectionKey {
+    /// Attaches a connection that leads `to` a device, not yet subscribed, to which this end's first have is `ours`: its key. It
+    /// belongs to the meeting going on with that device while another connection to it is attached, or when it replaces one,
+    /// which may be gone already. Otherwise a new meeting begins: what was typed since the last connection was typed apart.
+    pub(crate) fn attach(&mut self, to: ToPeer, ours: Have) -> ConnectionKey {
         let key = ConnectionKey(self.next);
         self.next += 1;
         self.locks_before_any.get_or_insert_with(|| ours.locks.clone());
+        if !to.replaces_one && !self.attached.values().any(|attached| attached.device == to.device) {
+            self.meetings.remove(&to.device);
+        }
         let attached = Attached {
+            device: to.device,
             ours,
             theirs: None,
             subscribed: false,
@@ -67,9 +78,41 @@ impl AttachedConnections {
 
     /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.
     pub(crate) fn keep_first_have(&mut self, connection: ConnectionKey, theirs: Have) {
-        if let Some(attached) = self.attached.get_mut(&connection) {
-            attached.theirs.get_or_insert(theirs);
+        let Some(attached) = self.attached.get_mut(&connection).filter(|one| one.theirs.is_none()) else {
+            return;
+        };
+        let first = FirstHaves {
+            ours: attached.ours.clone(),
+            theirs: theirs.clone(),
+        };
+        attached.theirs = Some(theirs);
+        let earlier = self.meetings.get(&attached.device);
+        if earlier.is_none_or(|&(earlier, _)| connection < earlier) {
+            self.meetings.insert(attached.device, (connection, first));
         }
+    }
+
+    /// The first haves by which the meeting over `connection` is judged, those of the first connection to its device; `None`
+    /// before its other end's first have came.
+    pub(in crate::host::document_host) fn judging(&self, connection: ConnectionKey) -> Option<FirstHaves> {
+        let attached = self.attached.get(&connection)?;
+        let own = attached.first_haves()?;
+        let first = self.meetings.get(&attached.device);
+        Some(first.map_or(own, |(_, first)| first.clone()))
+    }
+
+    /// The steps that were here as the meeting began with a device that had `step`, which was not here; `None` for a step no
+    /// device had as its meeting began.
+    pub(in crate::host::document_host) fn here_as_met(&self, step: Dot) -> Option<&VersionVector> {
+        let mut meetings = self.meetings.values();
+        meetings
+            .find(|(_, first)| first.brought(step))
+            .map(|(_, first)| &first.ours.steps)
+    }
+
+    /// The meetings going on are decided: what comes over the connections attached now belongs to none of them.
+    pub(in crate::host::document_host) fn meetings_decided(&mut self) {
+        self.meetings.clear();
     }
 
     /// Subscribes `connection` to every step delivered, as with the last part of catch-up.
@@ -126,6 +169,8 @@ impl AttachedConnections {
 /// What a document host keeps of one connection.
 #[derive(Debug)]
 pub(super) struct Attached {
+    /// The device at the other end.
+    device: DeviceId,
     /// This end's first have, told when it attached.
     pub(super) ours: Have,
     /// The other end's first have, once it came.

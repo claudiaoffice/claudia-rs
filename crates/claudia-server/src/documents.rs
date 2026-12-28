@@ -16,7 +16,7 @@ use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
     ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostOutput, HostRequests,
     LockEntries, MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox,
-    PresenceRequest, SlotHolder, StepRefusal, WallClock, WindowRequest,
+    PresenceRequest, SlotHolder, StepRefusal, ToPeer, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, LastHost, NotToOpen, random};
 use crate::sign_in::SignIns;
@@ -666,12 +666,12 @@ impl ConnectionSender {
         self.requests.is_closed()
     }
 
-    /// Attaches a connection: its key, this end's first have and its channel of events; `None` when the document
+    /// Attaches a connection that leads `to` a device: its key, this end's first have and its channel of events; `None` when the document
     /// host has ended.
-    pub(crate) async fn attach(&self) -> Option<(ConnectionKey, Have, mpsc::Receiver<ConnectionEvent>)> {
+    pub(crate) async fn attach(&self, to: ToPeer) -> Option<(ConnectionKey, Have, mpsc::Receiver<ConnectionEvent>)> {
         let (events, receiver) = mpsc::channel(CONNECTION_EVENTS);
         let (answer, answered) = oneshot::channel();
-        self.send(ConnectionRequest::Attach { events, answer }).await?;
+        self.send(ConnectionRequest::Attach { to, events, answer }).await?;
         let (connection, have) = answered.await.ok()?;
         Some((connection, have, receiver))
     }

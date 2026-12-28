@@ -6,7 +6,7 @@ use claudia_server::Error;
 use claudia_server::host::{EditRefusal, Have, HostOutput, KnownBranches, RequestToken, TextEdit, WindowEvent};
 use claudia_server::program::{AuthorPlace, PlaceBranch};
 
-use crate::pair::{Pair, Who};
+use crate::pair::{Pair, SOMEBODY, Who};
 
 const DOG: &str = "The quick brown fox jumps over the lazy dog";
 
@@ -100,7 +100,7 @@ fn a_locked_document_passes_on_and_makes_nothing() {
     assert_eq!(pair.ana.host().deadline(), None);
     pair.link();
     let now = pair.time();
-    let key = pair.ana.host().attach_connection(now).0;
+    let key = pair.ana.host().attach_connection(SOMEBODY, now).0;
     assert_eq!(pair.ana.host().subscribe_places(key, now), [], "no presence");
     assert_eq!(pair.ana.host().attach(now), None, "no window");
     pair.types_after(Who::Ben, "dog", "!");

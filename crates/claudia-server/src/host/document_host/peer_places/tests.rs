@@ -44,7 +44,7 @@ fn at(wall_seconds: u64) -> HostNow {
 
 /// A connection attached and subscribed to presence.
 fn connection(host: &mut DocumentHost<MemoryStore>) -> ConnectionKey {
-    let (connection, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
+    let (connection, _, _) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     host.subscribe_places(connection, at(0));
     connection
 }
@@ -155,7 +155,7 @@ fn a_windows_caret_goes_to_the_connections_in_the_authors_presence_numbered_anew
     let scratch = Scratch::new("own");
     let mut host = scratch.host();
     let (window, _) = host.attach(at(0)).unwrap();
-    let (ben, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
+    let (ben, _, _) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let first = host.subscribe_places(ben, at(0));
     assert_eq!(first.len(), 1, "the author is present");
     assert_eq!(
@@ -203,7 +203,7 @@ fn the_authors_presence_is_sent_again_every_2_seconds_while_a_connection_is_subs
         None,
         "nothing to send while no connection is subscribed"
     );
-    let (ben, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
+    let (ben, _, _) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let first = host.subscribe_places(ben, at(10));
     assert_eq!(host.deadline(), Some(at(10 + PRESENCE_RESENT)));
     assert_eq!(sent_to(&host.tick(at(11)), ben), []);
@@ -241,7 +241,7 @@ fn a_device_just_subscribed_is_given_every_presence_known_and_the_authors_own() 
     let mut host = scratch.host();
     let came_on = connection(&mut host);
     host.peer_place(came_on, &bens_presence(4, PresenceBranch::Main), at(0));
-    let (later, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
+    let (later, _, _) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let known = host.subscribe_places(later, at(0));
     assert_eq!(known.len(), 2);
     assert_eq!(presence_body(&known[0]).name, "Ana");
@@ -549,7 +549,7 @@ fn a_device_just_subscribed_is_given_every_preview_known() {
     let mut host = scratch.host();
     let came_on = connection(&mut host);
     host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
-    let (later, _, _) = host.attach_connection(HostNow { wall_seconds: 0 });
+    let (later, _, _) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let known = host.subscribe_places(later, at(0));
     assert!(known.contains(&bens_preview(3, 1, "red")), "{known:?}");
 }
@@ -654,7 +654,9 @@ fn the_places_wait_for_a_presence_to_be_forgotten_a_preview_or_claim_to_end_and_
     assert_eq!(forgetting.deadline(100), Some(10 + PRESENCE_KEPT + 1));
 
     let scratch = Scratch::new("deadline");
-    let (ben, _, _) = scratch.host().attach_connection(HostNow { wall_seconds: 0 });
+    let (ben, _, _) = scratch
+        .host()
+        .attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let preview = PeerPreview {
         number: 1,
         body: vec![],
