@@ -1,7 +1,7 @@
 ---
 id: D3256
 title: "An export is asked for over the window's socket, and its file fetched with a token that lives as long as the window"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-28
 round: "E18.10 Import, export, printing: slice G (Taiga #1235)"
@@ -52,3 +52,5 @@ The one list of formats of D3255 now says for each how it is read and how it is 
 
 Second opinion (Fable): chose this split over the two others, and asked for the token in the body of a `POST`, permits apart from the
 import's, a file that can be fetched twice, and a limit over all windows.
+
+Agreed by the owner on 2026-12-28.

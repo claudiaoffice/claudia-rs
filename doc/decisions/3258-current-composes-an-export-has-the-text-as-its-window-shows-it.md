@@ -1,7 +1,7 @@
 ---
 id: D3258
 title: "An export has the text as its window shows it when Export is pressed, others' typing included"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-28
 round: "E18.10 Import, export, printing: slice G (Taiga #1235)"
@@ -30,3 +30,5 @@ fit it any more.
 Somebody who is out could copy the text by hand anyway, so refusing the export would protect nothing.
 
 Second opinion (Fable): the same on the lock session, on the previews and on who is out.
+
+Agreed by the owner on 2026-12-28.

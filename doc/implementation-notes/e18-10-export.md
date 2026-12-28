@@ -1,7 +1,7 @@
 # E18.10 · A window's text becomes a Word file
 
 Slice G of `doc/notes/e18-10-build-plan.md` (Taiga #1235), the way back to `e18-10-device.md`, over the mapping (`e18-10-mapping.md`). The
-decisions are D3256 (how a window asks, and the limits) and D3258 (what is in the file), both waiting for the owner.
+decisions are D3256 (how a window asks, and the limits) and D3258 (what is in the file), both agreed by the owner on 2026-12-28.
 
 | Where | What |
 | --- | --- |
