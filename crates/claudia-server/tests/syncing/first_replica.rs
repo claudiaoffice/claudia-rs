@@ -13,11 +13,11 @@ use std::time::Duration;
 
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::Error;
-use claudia_server::connection::wire::{ClosingReason, ConnectionEnd, Message};
+use claudia_server::connection::wire::{ClosingReason, ConnectionEnd, DeviceHello, DeviceId, Message};
 use claudia_server::documents::{Documents, FetchEnded};
 use claudia_server::host::Have;
 use claudia_server::program::{DataFolder, DocumentId};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::common::Scratch;
 use crate::devices::scripted::Scripted;
@@ -285,8 +285,8 @@ async fn a_first_replica_sent_another_documents_creating_step_first_closes_the_c
     assert!(!b.holds(ELSEWHERE));
 }
 
-/// The first connection the device dials on `listener` for `document`, its hellos exchanged; those for other documents are
-/// closed.
+/// The first connection the device dials on `listener` for `document`, its hellos exchanged; those for other documents, and
+/// place connections, are closed.
 pub(crate) async fn accept_for(listener: &TcpListener, document: DocumentId) -> Scripted {
     loop {
         let (stream, _) = listener.accept().await.unwrap();
@@ -296,6 +296,25 @@ pub(crate) async fn accept_for(listener: &TcpListener, document: DocumentId) -> 
             return peer;
         }
     }
+}
+
+/// A device dials a place whenever it is not connected to it, so its place connection may come before the document's.
+#[tokio::test]
+async fn a_scripted_device_passes_over_a_place_connection_when_it_waits_for_a_documents() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let dials = async {
+        let mut place = Scripted::meet(TcpStream::connect(address).await.unwrap(), ConnectionEnd::Dialler).await;
+        let hello = DeviceHello {
+            device: DeviceId([4; 32]),
+            name: "Ben's laptop".to_owned(),
+            port: 0,
+        };
+        place.send(&Message::DeviceHello(hello)).await;
+        let mut dialled = Scripted::dial_as_known(address, ELSEWHERE).await;
+        assert!(dialled.hears_hello_for(ELSEWHERE).await);
+    };
+    tokio::join!(accept_for(&listener, ELSEWHERE), dials);
 }
 
 /// Must not break: E18.13. The document comes from another device at the moment a person puts its file back: the file is taken,
