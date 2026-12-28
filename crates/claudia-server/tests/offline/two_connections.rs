@@ -335,3 +335,81 @@ fn who_comes_later_in_the_first_meeting_is_told_of_too() {
     pair.caught_up_received(Who::Ana);
     assert_eq!((times_told(&mut pair, Who::Ana), listed(&mut pair, Who::Ana)), (1, 2));
 }
+
+/// Devices that met before and were apart: Ana wrote only in the second before hers counted itself apart, so on main, and Ben
+/// wrote apart. She is told of his branch, whichever of the two connections catches up first (D3207).
+#[test]
+fn who_wrote_just_before_being_apart_is_told_in_either_order() {
+    for second_first in [true, false] {
+        let mut pair = Pair::met(&format!("two-grace-{second_first}"), &[TEXT]);
+        pair.types_after(Who::Ana, "lazy", " old");
+        pair.grace_over(Who::Ana);
+        pair.grace_over(Who::Ben);
+        pair.types_after(Who::Ben, "brown", " red");
+        pair.link_until_caught_up();
+        for (who, key) in second_connection(&mut pair) {
+            if second_first {
+                pair.caught_up_on(who, key);
+            }
+            pair.caught_up_received(who);
+        }
+        assert_eq!(listed(&mut pair, Who::Ana), 1, "second first: {second_first}");
+        assert_eq!(pair.text(Who::Ana), ANAS);
+        assert_eq!(pair.text(Who::Ben), BENS);
+    }
+}
+
+/// Only Ben wrote apart. What Ana types once the first connection is there does not count, whichever catches up first: both
+/// texts are merged, and nobody is told (D3207).
+#[test]
+fn what_is_typed_between_the_two_connections_is_merged_after_being_apart() {
+    for later_first in [true, false] {
+        let mut pair = Pair::met(&format!("two-apart-between-{later_first}"), &[TEXT]);
+        pair.grace_over(Who::Ana);
+        pair.grace_over(Who::Ben);
+        pair.types_after(Who::Ben, "brown", " red");
+        let earlier = second_connection(&mut pair);
+        pair.types_after(Who::Ana, "lazy", " old");
+        pair.link_until_caught_up();
+        for (who, key) in earlier {
+            if !later_first {
+                pair.caught_up_on(who, key);
+            }
+            pair.caught_up_received(who);
+        }
+        for who in [Who::Ana, Who::Ben] {
+            let place = pair.side(who).place();
+            assert_eq!(place, AuthorPlace::default(), "{who:?}, later first: {later_first}");
+        }
+    }
+}
+
+/// Ben's end alone: the later connection, whose other end has what Ana typed between, is caught up first.
+#[test]
+fn what_ana_types_between_the_two_connections_keeps_no_branch_of_bens() {
+    let mut pair = Pair::met("two-bens-end", &[TEXT]);
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ben, "brown", " red");
+    let anas = pair.ana.host().have();
+    pair.attach_another(Who::Ben, anas);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ben);
+    assert_eq!(pair.ben.place(), AuthorPlace::default());
+}
+
+/// The same facts at Ben's end, but the first connection is to Cleo, who has nothing new, and Ana wrote apart: his is kept.
+#[test]
+fn a_first_connection_to_a_third_device_hides_nobody_after_being_apart() {
+    let mut pair = Pair::met("two-apart-third", &[TEXT]);
+    let cleos = pair.ana.host().have();
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ben, "brown", " red");
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.attach_another(Who::Ben, cleos);
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ben);
+    assert_ne!(pair.ben.place(), AuthorPlace::default());
+}
