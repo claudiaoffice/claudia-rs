@@ -175,6 +175,12 @@ single key takes 0.26 s anyway (`e18-10-device.md`).
 - The dialog, its words, and the file's name (slice H).
 - Nobody has opened an exported file in Word (`doc/open-points.md`).
 
+## Mutants
+
+`cargo mutants --in-diff`, two at a time under a memory cap of 6 GB: 121 mutants. None survives but one that can't be told apart
+(`.cargo/mutants.toml`): a claim and a step of one opening never have the same stamp. Seven builds were killed at the cap; they were tried
+again one at a time. The 13 that ran into the time limit leave a window waiting for an answer that never comes.
+
 ## Dependencies
 
 None new for the program: `claudia-exchange` is ours. The tests use `zip`, in the build already by `claudia-office-package`; MIT. The alternative

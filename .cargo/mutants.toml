@@ -112,6 +112,9 @@ exclude_re = [
     # doc/implementation-notes/e18-14-sending.md.
     "replace (way_out|first_of_its_own) -> Option<IpAddr> with None",
     "replace computers_name -> String with",
+    # A claim and a step of one opening are stamped by one clock, each later than all before: they never have the same stamp.
+    # See doc/implementation-notes/e18-10-export.md.
+    "replace > with >= in DocumentHost<S>::result_is_here",
     # Rights that are not only the owner's are set to it either way: these only set again what is set already.
     "replace & with (\\^|\\|) in close_to_others",
 ]

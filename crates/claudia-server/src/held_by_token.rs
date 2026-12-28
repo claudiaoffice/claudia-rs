@@ -137,3 +137,16 @@ impl<T> HeldByToken<T> {
         self.held().len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_held_is_named_and_not_shown() {
+        let store = Arc::new(HeldByToken::of_at_most(1));
+        let held = store.hold("Dear Ben").unwrap();
+        assert_eq!(store.find(held.token()).as_deref(), Some(&"Dear Ben"));
+        assert_eq!(format!("{store:?}"), "HeldByToken { .. }");
+    }
+}
