@@ -51,7 +51,7 @@ for (const sender of ['Ana', 'Ben']) {
   })
 }
 
-test("Ana removed Ben's device and shares with Cleo, who has the document from Ben and went on with him", async ({ devices }) => {
+test("[must not break: E18.14] Ana removed Ben's device and shares with Cleo, who has the document from Ben and went on with him", async ({ devices }) => {
   const mesh = await startMesh(devices, 3, [
     [1, 0],
     [2, 1],

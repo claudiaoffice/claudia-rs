@@ -64,6 +64,9 @@ with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png
   device is alone is therefore looked at whenever somebody signs in or is confirmed.
 - *Not while a connection is attached:* the removed place's connection may still say that it caught up, and the document would count as
   met again. The document host says so and is asked again.
+- *Two notes.* `also_wrote` in `met.toml` is work that stays on a branch, `came_together` work that is on main. Both can be left to tell.
+- *A have can be too old.* Typing that a crash left is in no step until its author signs in, so a device that meets another before that can't
+  say that somebody wrote here. `typed_unseen` remembers it, for the note.
 - *In the log:* nothing new. On the disk, `places.toml` names the documents by their ids, until their document hosts were told.
 
 ## BITV

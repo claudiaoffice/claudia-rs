@@ -26,9 +26,19 @@ alone: `alone_after` in the document's `met.toml`, which goes at that meeting.
 | --- | --- |
 | Only one of the two wrote | Both have it in the document; nobody is told |
 | Both wrote; Ben was apart, as his device still waits for hers | Main is Ana's text. Ben stays on his branch. Both are told |
-| Both wrote, and the other side was not apart either: Ben had removed Ana too, or went on with Cleo | Both wrote on main, so both texts come together there. No typed word is lost. **To be decided: whether, and how, anybody is told** |
+| Both wrote, and the other side was not apart either: Ben had removed Ana too, or went on with Cleo | Both wrote on main, so both texts come together there. No typed word is lost, but where Ana deleted a sentence that Ben changed, only what he typed in it is left. Whoever removed the last place is told; the others are not, as their devices can't know |
 
-What is being typed as they meet counts as written: the lock session ends first, as for a device apart.
+The owner chose the last row on 2026-12-28: "Merge, with a note. Both texts come together, and whoever removed the last place is told." The
+note reads
+
+- "{name} also wrote in this document while you didn't share it. Both texts are together in it now."
+- to oneself: "You also wrote in this document on another device while you didn't share it. Both texts are together in it now."
+
+It names the first who wrote, as D3207's does, and stays after a reload and a restart. In protocol 4, `Branch` has `together` for it:
+main as somebody else wrote on it, both texts being in it.
+
+What is being typed as they meet counts as written: the lock session ends first, as for a device apart. Only what a crash left unfinished
+can't be known before somebody signs in. If the devices meet in that moment, both texts come together, and the note says so.
 
 **Special cases**
 
@@ -38,15 +48,19 @@ What is being typed as they meet counts as written: the lock session ends first,
   go: on main, what they wrote would be hidden behind it. They go to main once they are confirmed.
 - *The note names main* when what the other wrote apart has been merged into main meanwhile, as here: the branch would lack what came
   after.
+- *What Ben wrote apart had come before she removed him*, over a connection that broke: she is told as she goes back to main, as no
+  meeting may ever do it.
 
 **How the device knows.** Removing a place writes, in the same file and at once, which documents have no place left (`without_place` in
 `places.toml`). Each document host is then told, again after a restart if need be, and the entry goes once it has kept it. A place that
-has the document again meanwhile takes the entry back.
+has the document again meanwhile takes the entry back. A document the place had once and then deleted counts too: `had` in its entry of
+`places.toml` keeps it.
 
 **Notes.** *Example.* Ben's laptop is gone for good. Ana removes it, and could otherwise do nothing against the bar, while all she wrote
 stayed on a branch.
 *Rejected:* only hiding the bar and writing on on the branch. Nothing would ever mix, but main would stay old: a copy or a backup of the
 file, opened elsewhere, would show the text without anything written since, as the branch she is on is kept beside the file, not in it.
 *Limits:* a document whose other place deleted its copy, but was not removed, goes on waiting. So does one whose file somebody puts back
-from a backup (D3226, D3227). Amends D3180, D3181 and D3226 in this case. Second opinion: Fable, for main, who asked for the state on the
-disk instead of a step done once, for letting go of the claims, and for the note to name main.
+from a backup (D3226, D3227). Amends D3180 (texts may come together without being asked), D3181 (when a device waits) and D3226 (a document
+that was shared then counts as one that was not). Second opinion: Fable, for main, who asked for the state on the disk instead of a step
+done once, for letting go of the claims, and for the note to name main.

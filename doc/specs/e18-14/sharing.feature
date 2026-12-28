@@ -169,6 +169,13 @@ Feature: I share a document with the people I choose, and send it to their devic
       When Ana sends Ben "Thesis" again
       Then each keeps their own text and is told that the other wrote too
 
+    @must-not-break:E18.14
+    Scenario: Both removed the other, and both wrote
+      Given Ana removed Ben's laptop and Ben removed hers, and both wrote in "Thesis" since
+      When Ana sends Ben "Thesis" again
+      Then both texts are together in "Thesis" on both laptops
+      And both are told so
+
   @core
   Rule: I invite and send in one go
 
