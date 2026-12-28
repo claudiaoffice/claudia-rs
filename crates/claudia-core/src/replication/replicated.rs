@@ -470,7 +470,8 @@ impl Replicated {
     /// The topmost unit of `stack` whose reversal on `branch` meets nothing, with the primitives that reverse it, and
     /// the units above it passed over (D3031, D3059, D3071). A unit is passed over when its reversal would meet a
     /// colleague's step it had not seen, or a unit above it passed over too, which is still done. A unit hidden behind
-    /// someone's claim waits for the release ([`UndoError::Held`]), and nothing beneath it is undone.
+    /// someone's claim waits for the release ([`UndoError::Held`]), and nothing beneath it is undone. Units of which nothing is
+    /// on the branch, since a merge was refused, are not there to be undone.
     pub(crate) fn reversal<E>(&mut self, branch: &Branch, stack: &[Dot]) -> Result<Reversal, UndoError<E>> {
         let branch = &self.resolve(branch);
         let mut passed_over: Vec<PassedOver> = Vec::new();
@@ -486,9 +487,17 @@ impl Replicated {
             if let Some(claim) = view.hidden_behind(number) {
                 return Err(UndoError::Held { claim });
             }
-            // The sets a set replaced stood when it was made: they are applied steps of the branch (D3048).
-            let step = |id| Some(&history.steps()[history.number_of(id)?]);
-            let primitives = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
+            // The sets a set replaced stood when it was made (D3048), but may be refused since.
+            let step = |id| {
+                let step = history.number_of(id)?;
+                Some((&history.steps()[step], view.holds(step) && !history.is_refused(id)))
+            };
+            let whole = inverse(&history.steps()[number], view.holds_out(number), view.content(), step);
+            let does_nothing = whole.0.is_empty();
+            let primitives = view.content().without_missing(whole);
+            if primitives.0.is_empty() && !does_nothing {
+                continue;
+            }
             let undoing = Undoing {
                 step: number,
                 footprint: &Footprint::of(&primitives),

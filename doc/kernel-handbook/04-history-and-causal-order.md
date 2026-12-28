@@ -119,6 +119,17 @@ no head of its branch, though: the next step made on the branch does not name it
 `a_refused_step_is_kept_and_passed_on_but_never_applied` and `a_refused_step_still_moves_the_lamport_clock` in
 `tests/history.rs`.
 
+What it inserted is there as inserted and deleted at once, so that what others wrote beside it, before it was refused, keeps
+its place (D3197, `tests/refused_inserts.rs`).
+
+### A cut-off: refused from some step on
+
+When Ben is removed, his steps up to the last one Ana knew count, and what comes after is refused on every replica (D3197). The
+kernel is given a `CutOff` that names that step for each of Ben's openings, and judges its history again. Say Ben typed " one"
+and " more" after Ana's "Hello", and the cut-off names " one": the text is "Hello one", and " more" is kept and passed on
+(`must_not_break_what_comes_after_a_cut_off_goes_and_the_rest_stays` in `tests/cut_offs.rs`). Several cut-offs are worked out
+alike in any order, and a claim Ben had not released ends for good (D3268).
+
 ## Why this way
 
 **Apply as it comes.** As the problem showed, an insert after a character that has not arrived would be lost. With the
@@ -153,6 +164,7 @@ Merkle roots of the cryptography paper (M9), not through the parents (D3029).
 - D3022: the time on a step is for people only.
 - D3029: a step's parents are the heads its author had seen; version vectors computed when needed.
 - D3042: a refused step is delivered and moves the clock.
+- D3197, D3268: cut-offs.
 - D3043: one Lamport timestamp per step; the stamp orders steps.
 - D3074: the id in a dot and a stamp is an opening's, so a version vector has an entry per opening.
 - D3163, D3078: waiting steps dropped by id; a step over the limits is never made.

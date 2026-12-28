@@ -114,6 +114,15 @@ exclude_re = [
     "replace computers_name -> String with",
     # Rights that are not only the owner's are set to it either way: these only set again what is set already.
     "replace & with (\\^|\\|) in close_to_others",
+    # After a refused merge a view makes its content again when older steps join (D3197): doing so more often gives the same
+    # content, only slower. The first step that joins is never one held already, so `<=` is `<`. See
+    # doc/implementation-notes/e18-9-cut-offs-and-views.md.
+    "replace BranchView::is_joined_late -> bool with true",
+    "replace && with \\|\\| in BranchView::is_joined_late",
+    "replace < with <= in BranchView::is_joined_late",
+    "replace History<P>::is_refused_merge -> bool with true",
+    "replace && with \\|\\| in History<P>::is_refused_merge",
+    "replace < with <= in History<P>::is_refused_merge",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

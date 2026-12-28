@@ -12,9 +12,12 @@
 //! An [`ExchangeText`] is a text as plain values, without ids, history or branches: what an import makes, its creating
 //! step with it, and what an export reads from a branch (D3241).
 //!
+//! A [`ComposeView`] is the text as it is now for somebody who may only look, with nothing deleted and no history (D3198).
+//!
 //! A [`StepDescription`] says what a step did to the text, for the history (D3109).
 
 mod anchor;
+mod compose_view;
 mod exchange_text;
 mod paragraphs;
 mod session_stretch;
@@ -22,6 +25,7 @@ mod step_description;
 mod typing;
 
 pub use anchor::TextAnchor;
+pub use compose_view::{COMPOSE_VIEW_FORMAT, ComposeView, ComposeViewError, ViewParagraph, ViewSource};
 pub use exchange_text::{EXCHANGE_TEXT_LIMIT, ExchangeText, TextTooLong, body_key, bytes_in_creating_step};
 pub use paragraphs::{Paragraph, TextChunk, paragraphs};
 pub use step_description::{STEP_WORDS_LENGTH, StepDescription, StepWords};

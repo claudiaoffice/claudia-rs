@@ -31,6 +31,12 @@ impl VersionVector {
         other.0.iter().all(|(&opening, &last)| self.last(opening) >= last)
     }
 
+    /// The sum of its counters: greater than that of every other version vector it includes.
+    #[must_use]
+    pub fn total(&self) -> u128 {
+        self.0.values().copied().map(u128::from).sum()
+    }
+
     /// Takes in that everything `other` has is here too.
     pub(crate) fn join(&mut self, other: &Self) {
         for (&opening, &last) in &other.0 {
@@ -42,5 +48,22 @@ impl VersionVector {
     /// Takes in that every counter of `last`'s opening up to `last` is here.
     pub(crate) fn advance_to(&mut self, last: Dot) {
         self.0.insert(last.opening, last.counter);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VersionVector;
+    use crate::replication::{Dot, OpeningId};
+
+    #[test]
+    fn the_total_adds_up_every_openings_last_counter_and_does_not_overflow() {
+        let mut vector = VersionVector::default();
+        assert_eq!(vector.total(), 0);
+        for (opening, counter) in [(1, 2), (2, 3), (3, u64::MAX)] {
+            let opening = OpeningId::from_random(opening);
+            vector.advance_to(Dot { opening, counter });
+        }
+        assert_eq!(vector.total(), u128::from(u64::MAX) + 5);
     }
 }

@@ -17,6 +17,7 @@
 mod author_branch_view;
 mod branch;
 mod content;
+mod cut_off;
 mod dot;
 mod footprint;
 mod footprint_index;
@@ -39,6 +40,7 @@ mod version_vector;
 pub use author_branch_view::{AuthorBranchView, HiddenStep};
 pub use branch::{Branch, BranchView};
 pub use content::Content;
+pub use cut_off::{CountedPart, CutOff, WithCutOffs};
 pub use dot::{Dot, OpeningId};
 pub use footprint::{Footprint, Overlap};
 pub use history::{AllowAll, History, ReplayError, Rights};

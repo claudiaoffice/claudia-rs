@@ -87,6 +87,8 @@ pub struct BranchView {
     shown_with: BTreeSet<usize>,
     /// The steps that a lifted step, or one shown with it, brought in, by the number of the step that brought them.
     brought: BTreeMap<usize, BTreeSet<usize>>,
+    /// Whether a refused merge is among its steps: what was made on it may name what the merge did not bring in (D3197).
+    lacks_merged: bool,
     content: Content,
 }
 
@@ -312,7 +314,7 @@ impl BranchView {
         if self.is_hidden(number) {
             joining = BTreeSet::from([number]);
         }
-        let mut replay = false;
+        let mut replay = self.is_joined_late(&joining);
         for at in joining {
             let step = &history.steps()[at];
             self.mark_brought(number, at);
@@ -330,6 +332,7 @@ impl BranchView {
                 }
                 self.heads.insert(step.last());
             }
+            self.lacks_merged |= history.is_refused_merge(at);
             replay |= self.cross(at, steps);
             if !replay {
                 self.apply(at, history);
@@ -338,6 +341,12 @@ impl BranchView {
         if replay {
             self.replay(history);
         }
+    }
+
+    /// Whether steps here may name what only `joining` brings in: they were made on a merge that is refused, and so left it out.
+    /// Applied in the order delivered, it comes before them.
+    fn is_joined_late(&self, joining: &BTreeSet<usize>) -> bool {
+        self.lacks_merged && joining.first() < self.steps.last()
     }
 
     /// The steps not here yet that the delivered step `number` had seen, itself included, and every claim that the
