@@ -22,8 +22,7 @@ where
         let main = history.creating_step();
         let mut also_wrote = self.met.also_wrote;
         let steps = history.steps();
-        for number in steps.len() - delivered..steps.len() {
-            let step = &steps[number];
+        for (number, step) in steps.iter().enumerate().skip(steps.len() - delivered) {
             let is_news = match also_wrote {
                 None => true,
                 Some((branch, _)) => Some(branch) == main && Some(step.branch) != main,
