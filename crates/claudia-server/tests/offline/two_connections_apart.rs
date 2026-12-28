@@ -214,6 +214,31 @@ fn a_restart_between_the_two_connections_hides_nobody() {
     );
 }
 
+/// Both wrote only in the second before their devices counted themselves apart, so on main. Ben's words came before claudia
+/// restarted, so Ana finds them in her text and writes on from there: her branch goes into main, and nobody is told.
+#[test]
+fn words_on_main_that_she_finds_after_a_restart_keep_no_branch() {
+    let mut pair = Pair::met("two-apart-main", &[TEXT]);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.types_after(Who::Ben, "brown", " red");
+    pair.grace_over(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.link_until_caught_up();
+    pair.kill_and_start_again(Who::Ana);
+    pair.unlink();
+    assert_eq!(pair.text(Who::Ana), BOTH);
+    pair.types_after(Who::Ana, "quick", " and");
+    pair.link();
+    for who in [Who::Ana, Who::Ben] {
+        assert_eq!(told(&mut pair, who), (0, 0), "{who:?}");
+        assert_eq!(pair.side(who).place(), AuthorPlace::default(), "{who:?}");
+        assert_eq!(
+            pair.text(who),
+            "The quick and brown red fox jumps over the lazy old dog"
+        );
+    }
+}
+
 /// The devices meet while Ana's document is locked, and she signs in with both connections there, or once the first is gone.
 #[test]
 fn who_signs_in_after_the_meeting_is_told_in_either_order() {

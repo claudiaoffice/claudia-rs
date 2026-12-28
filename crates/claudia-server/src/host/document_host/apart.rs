@@ -199,7 +199,7 @@ where
     /// Keeps in the place which branch another device wrote on without having seen what was written here on main, as in the
     /// grace, while this one is apart, as the last `delivered` steps came (D3207): the connection that brought them may go before
     /// it is caught up, and by the next one's first haves neither end lacks anything (Taiga #1248). While the document is locked
-    /// nothing is kept.
+    /// nothing is kept, nor is main: what is written there she finds in her text, at the latest after a restart.
     pub(super) fn keep_who_also_wrote_apart(&mut self, delivered: usize) {
         let Some(mut place) = self.place().cloned() else {
             return;
@@ -213,7 +213,10 @@ where
                 .then(|| self.connections.here_as_met(step).cloned())
                 .flatten()
         };
-        *also_wrote = self.first_to_write_beside_ours(*also_wrote, delivered, here);
+        let main = self.replica.history().creating_step();
+        *also_wrote = self
+            .first_to_write_beside_ours(*also_wrote, delivered, here)
+            .filter(|&(branch, _)| Some(branch) != main);
         if self.place() != Some(&place) {
             self.keep_place(place);
         }

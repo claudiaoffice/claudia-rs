@@ -48,12 +48,12 @@ branch is merged instead of kept; no words are lost. Second opinion: Fable, who 
 Agreed with the owner on 2026-12-27, the last case of the table too. Supersedes D3182 in part (how both sides know that both wrote) and
 amends D3120, whose test for "both wrote" D3182 had replaced; the rest of both stands.
 
-Amended 2026-12-28 (Taiga issue 1248), agreed with the owner: *Somebody wrote here* also if a step of another device came while the
-user was signed in and the device apart, and who made it had not seen the last step made here on main as the devices met. The branch
-and its author are kept at once in the user's place (`also_wrote`, beside `after`), until the devices have met. Without it, a
-connection that takes Ana's words from the second before she counted as apart to Ben, and then goes, would hide his branch from her:
-by the next one's first haves he lacks nothing. The same if claudia restarts in between. "When they met" is as the first connection to
-that device attached (D3182).
+Amended 2026-12-28 (Taiga issue 1248), agreed with the owner: *Somebody wrote here* also if a step of another device on a branch of
+its own came while the user was signed in and the device apart, and who made it had not seen the last step made here on main as the
+devices met. The branch and its author are kept at once in the user's place (`also_wrote`, beside `after`), until the devices have
+met. Without it, a connection that takes Ana's words from the second before she counted as apart to Ben, and then goes, would hide
+his branch from her: by the next one's first haves he lacks nothing. The same if claudia restarts in between. "When they met" is as
+the first connection to that device attached (D3182).
 
 The table stands, its last row too: **if the devices met in a start in which Ana never signed in, she is not told**, as nothing is kept
 while the document is locked.
