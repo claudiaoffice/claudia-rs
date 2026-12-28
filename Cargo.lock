@@ -249,7 +249,9 @@ version = "0.0.0"
 dependencies = [
  "claudia-core",
  "claudia-exchange",
+ "postcard",
  "proptest",
+ "serde",
 ]
 
 [[package]]

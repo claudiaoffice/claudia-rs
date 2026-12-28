@@ -4,7 +4,7 @@
 use claudia_server::host::{ConnectionKey, WindowEvent};
 use claudia_server::program::AuthorPlace;
 
-use crate::pair::{Pair, Side, Who};
+use crate::pair::{Pair, SOMEBODY, Side, Who};
 
 const TEXT: &str = "The quick brown fox jumps over the lazy dog";
 const ANAS: &str = "The quick brown fox jumps over the lazy old dog";
@@ -198,7 +198,7 @@ fn a_device_that_wrote_nothing_and_catches_up_first_hides_nobody() {
     pair.grace_over(Who::Ben);
     pair.types_after(Who::Ben, "brown", " red");
     pair.types_after(Who::Ana, "lazy", " old");
-    let third = pair.attach_another(Who::Ana, nothing_new);
+    let third = pair.attach_to(Who::Ana, SOMEBODY.device, nothing_new);
     let haves = pair.attach_link();
     pair.caught_up_on(Who::Ana, third);
     assert_eq!(times_told(&mut pair, Who::Ana), 0);

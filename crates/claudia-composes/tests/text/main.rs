@@ -2,6 +2,7 @@
 
 mod anchors;
 mod common;
+mod compose_view;
 mod exchange_text;
 mod paragraphs;
 mod step_description;

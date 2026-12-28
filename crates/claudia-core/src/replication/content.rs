@@ -44,6 +44,26 @@ impl Content {
         }
     }
 
+    /// `primitives`, a reversal, without the characters and ids that are not here, and without what names nothing else: what was
+    /// made on a merge refused since has no place (D3197).
+    pub(crate) fn without_missing(&self, primitives: Primitives) -> Primitives {
+        let kept = primitives
+            .0
+            .into_iter()
+            .filter_map(|mut primitive| match &mut primitive {
+                Primitive::Delete { sequence, ranges } | Primitive::Revive { sequence, ranges, .. } => {
+                    *ranges = parts_here(self.texts.get(sequence), ranges);
+                    (!ranges.is_empty()).then_some(primitive)
+                }
+                Primitive::DeleteIds { sequence, ranges } | Primitive::ReviveIds { sequence, ranges, .. } => {
+                    *ranges = parts_here(self.id_lists.get(sequence), ranges);
+                    (!ranges.is_empty()).then_some(primitive)
+                }
+                Primitive::Insert { .. } | Primitive::InsertIds { .. } | Primitive::Set { .. } => Some(primitive),
+            });
+        Primitives(kept.collect())
+    }
+
     /// Applies the primitives of `step`, in order, its removals (`DeleteIds`) only when `removals` is true: a crossed
     /// removal is held out (D3036). Its sets stand at `lamport`: the step's own, or later for a step that was pending
     /// (P2P design, decision 25). The inserts take the step's dots one after the other; what a peer's step inserts
@@ -53,7 +73,7 @@ impl Content {
     }
 
     /// Applies the refused step `step`: what it inserts is inserted and deleted at once, so that what others wrote beside it
-    /// before it was refused has its place; nothing else of it counts (D3197).
+    /// before it was refused has its place, and a set of it gives way to those it replaced; nothing else of it counts (D3197).
     pub(crate) fn apply_refused(&mut self, step: &Step<Primitives>) {
         self.apply_as(step, false, step.lamport, true);
     }
@@ -89,6 +109,9 @@ impl Content {
                     if refused {
                         target.delete(inserted, step.id);
                     }
+                }
+                Primitive::Set { register, replaces, .. } if refused => {
+                    self.registers.refuse(register, step.id, replaces);
                 }
                 _ if refused => {}
                 Primitive::Delete { sequence, ranges } => {
@@ -192,6 +215,27 @@ fn first_missing<T: Clone>(sequence: Option<&Sequence<T>>, range: DotRange) -> O
         Some(sequence) => sequence.first_missing(range),
         None => (range.first <= range.last).then(|| range.first_dot()),
     }
+}
+
+/// The parts of `ranges` whose dots are in `sequence`.
+fn parts_here<T: Clone>(sequence: Option<&Sequence<T>>, ranges: &[DotRange]) -> Vec<DotRange> {
+    let mut parts = Vec::new();
+    for &range in ranges {
+        let mut left = range;
+        while let Some(missing) = first_missing(sequence, left) {
+            if left.first < missing.counter {
+                parts.push(DotRange {
+                    last: missing.counter - 1,
+                    ..left
+                });
+            }
+            left.first = missing.counter.saturating_add(1);
+        }
+        if left.first <= left.last {
+            parts.push(left);
+        }
+    }
+    parts
 }
 
 /// Deletes or revives the dots of `ranges` in `sequence`, if it is there, by `change`.

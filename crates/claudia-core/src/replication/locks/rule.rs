@@ -43,9 +43,7 @@ impl Locks {
 
     /// The claims here that count and have no release that does.
     pub(crate) fn unreleased_claims(&self) -> impl Iterator<Item = Dot> {
-        let claims = self
-            .entries()
-            .filter(|entry| entry.is_claim() && !self.refused.contains(&entry.id));
+        let claims = self.entries().filter(|entry| entry.is_claim() && self.counts(entry));
         claims.filter(|claim| self.unreleased(claim)).map(|claim| claim.id)
     }
 

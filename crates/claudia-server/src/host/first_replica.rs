@@ -280,7 +280,7 @@ impl Awaiting {
             ConnectionRequest::Receive(_) => {
                 tracing::warn!("a step from no connection was passed over: the document has not come yet");
             }
-            ConnectionRequest::Attach { events, answer } => {
+            ConnectionRequest::Attach { to, events, answer } => {
                 // Those that ended without their `Closed` reaching here, as when the channel was full.
                 let closed: Vec<ConnectionKey> = (self.connections.iter())
                     .filter(|(_, channels)| channels.events.is_closed())
@@ -290,7 +290,7 @@ impl Awaiting {
                     self.detach(key);
                 }
                 // This end has nothing: its first have is the empty one, as the replica opened empty has.
-                let key = self.attached.attach(super::Have::default());
+                let key = self.attached.attach(to, super::Have::default());
                 if answer.send((key, super::Have::default())).is_ok() {
                     self.connections
                         .insert(key, AwaitingConnection { events, outbox: None });

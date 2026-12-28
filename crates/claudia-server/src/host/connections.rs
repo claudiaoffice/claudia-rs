@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::{SealedLock, SealedStep, Store};
+use claudia_encrypt::DeviceId;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{DocumentHost, HostOutput, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, WallClock};
@@ -74,6 +75,24 @@ impl FirstHaves {
     }
 }
 
+/// Whom a connection leads to, as its hello says (D3161). Kept in memory only: neither stored nor logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToPeer {
+    /// The device at the other end.
+    pub device: DeviceId,
+    /// Whether the connection is kept in place of an earlier one between the same two devices, which closes (D3161).
+    pub replaces_one: bool,
+}
+
+#[cfg(test)]
+impl ToPeer {
+    /// Some device, for tests in which it does not matter which.
+    pub(crate) const SOME: Self = Self {
+        device: DeviceId([1; 32]),
+        replaces_one: false,
+    };
+}
+
 /// A part of catch-up (D3162): at most [`PART_BYTES`] or [`PART_STEPS`], or one larger step alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatchUpPart {
@@ -130,6 +149,8 @@ pub(crate) enum ConnectionRequest {
     Receive(SealedStep),
     /// Attach a connection: answered with its key and this end's have, its first, and not yet subscribed.
     Attach {
+        /// Whom it leads to.
+        to: ToPeer,
         /// The connection's channel of events.
         events: mpsc::Sender<ConnectionEvent>,
         /// Where the answer goes.
@@ -290,9 +311,9 @@ impl ConnectionChannels {
                 let output = host.receive(None, &step, self.clock.now()).unwrap_or_default();
                 return self.send(host, output);
             }
-            ConnectionRequest::Attach { events, answer } => {
+            ConnectionRequest::Attach { to, events, answer } => {
                 self.drop_closed(host);
-                let (connection, have, output) = host.attach_connection(self.clock.now());
+                let (connection, have, output) = host.attach_connection(to, self.clock.now());
                 self.events.insert(connection, events);
                 if answer.send((connection, have)).is_err() {
                     self.detach(host, connection);

@@ -31,3 +31,6 @@ notices and tells its user. Agreed with the owner on 2026-12-26.
 
 Superseded in part, 2026-12-27, by D3261: a device whose user was an editor before keeps the steps it has. That a viewer
 who was never an editor gets none stands.
+
+Superseded in part, 2026-12-28, by D3269: a view also names the lock entries and people records its device knew, and which of two views
+counts goes by the people records first, then the sum of counters, then the id.

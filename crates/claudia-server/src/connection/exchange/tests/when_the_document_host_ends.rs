@@ -11,6 +11,7 @@ async fn a_connection_whose_document_host_ended_before_it_attached_closes_stoppi
     let (queue, _queued) = mpsc::channel(4);
     let attached = Exchange::attach(
         ConnectionSender::of(requests, mpsc::channel(4).0),
+        crate::host::ToPeer::SOME,
         Incoming::new(reader),
         queue,
     )
@@ -40,6 +41,7 @@ async fn a_connection_that_ends_tells_its_document_host() {
     let attaching = tokio::spawn(async move {
         let attached = Exchange::attach(
             ConnectionSender::of(requests, mpsc::channel(4).0),
+            crate::host::ToPeer::SOME,
             Incoming::new(reader),
             queue,
         )

@@ -33,6 +33,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `weak_password` or `made_by_older_version`, closing with 4401. The welcome's `user` and `role` come from the document's people. The device
   answers `roster`. The history names users who are away.
 - Who wrote on two devices of their own while these were apart is told "You also wrote on another device" (D3207).
+- The place a device keeps beside a document may have `also_wrote` in its table `apart` (D3207, issue 1248). An older claudia refuses a
+  place that has it.
 - HTTP: `GET /api/docs` names the files an older version made in `made_by_older_version`.
 - The files a device keeps beside a document (D3206): `author.toml` is gone; `openings.toml` has another form; `met.toml` is new; the
   place and the unfinished typing are kept for each user. The flag `--author-name` is gone, and so is the setting `author_name`: a
