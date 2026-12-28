@@ -50,3 +50,20 @@ impl VersionVector {
         self.0.insert(last.opening, last.counter);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::VersionVector;
+    use crate::replication::{Dot, OpeningId};
+
+    #[test]
+    fn the_total_adds_up_every_openings_last_counter_and_does_not_overflow() {
+        let mut vector = VersionVector::default();
+        assert_eq!(vector.total(), 0);
+        for (opening, counter) in [(1, 2), (2, 3), (3, u64::MAX)] {
+            let opening = OpeningId::from_random(opening);
+            vector.advance_to(Dot { opening, counter });
+        }
+        assert_eq!(vector.total(), u128::from(u64::MAX) + 5);
+    }
+}
