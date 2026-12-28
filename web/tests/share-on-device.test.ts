@@ -29,7 +29,7 @@ const people = (list: RosterEntry[] | null): DevicePeople => ({ list: async () =
 /** The Share window as `role` sees it, with `list` in the document. */
 function shown(list: RosterEntry[] | null, role = 'owner'): Promise<string> {
   const user = role === 'owner' ? 'Ana' : 'Ben'
-  return renderToString(createSSRApp(InviteDialog, { invitations: people(list), doc: 'Thesis', me: { user, role }, changes: 0 }))
+  return renderToString(createSSRApp(InviteDialog, { invitations: people(list), doc: 'Thesis', document: { id: 'd-1', name: 'Thesis', app: 'composes' }, me: { user, role }, changes: 0 }))
 }
 
 describe('the Share window', () => {
@@ -92,7 +92,7 @@ describe('somebody who is out', () => {
 
 it('all of it is said in German too', () => {
   const german = JSON.parse(readFileSync('public/i18n/de.json', 'utf8')) as Record<string, string>
-  const files = ['lib/document-form.ts', 'lib/protocol-4/invitations.ts', 'components/dialogs/InviteDialog.vue', 'components/start/DocumentForm.vue', 'components/document/TextToCopyScreen.vue']
+  const files = ['lib/document-form.ts', 'lib/protocol-4/invitations.ts', 'components/dialogs/InviteDialog.vue', 'components/dialogs/OneTimeCode.vue', 'components/start/DocumentForm.vue', 'components/document/TextToCopyScreen.vue']
   for (const file of files) {
     const words = [...readFileSync(`app/${file}`, 'utf8').matchAll(/\bt\('([^']+)'/g)].map((found) => found[1] ?? '')
     expect(words.length, file).toBeGreaterThan(1)

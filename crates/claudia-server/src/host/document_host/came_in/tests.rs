@@ -379,6 +379,45 @@ fn a_branch_somebody_wrote_on_before_they_were_confirmed_is_noted_once_they_are(
     assert!(!desktop.told.iter().any(told_again), "{:?}", desktop.told);
 }
 
+/// Ana wrote too, on a device that met nobody yet: a step of his that does not count is none she is told of at the first meeting,
+/// and once he is confirmed she is told once.
+#[test]
+fn who_is_not_confirmed_at_the_first_meeting_is_told_of_once_they_are() {
+    let mut ana = Device::anas("first-met-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let mut desktop = Device::anas("first-met-desktop");
+    desktop.takes_all_of(&mut ana);
+    let mut ben = Device::locked("first-met-ben");
+    ben.takes_all_of(&mut ana);
+    ben.ben_comes_in(&code).unwrap();
+    let (connection, theirs, _) = ben.host.attach_connection(NOW);
+    ben.host.keep_first_have(connection, theirs);
+    ben.host.caught_up_received(connection, NOW);
+    ben.host.detach_connection(connection);
+    ben.host.device_apart(NOW);
+    ben.types("Apart. ").unwrap();
+    let things = ben.has();
+    desktop.types("Here. ").unwrap();
+    desktop.text();
+
+    let (connection, _, _) = desktop.host.attach_connection(NOW);
+    let (_, bens, _) = ben.host.attach_connection(NOW);
+    desktop.host.keep_first_have(connection, bens);
+    let is_record = |thing: &&Thing| matches!(thing, Thing::Record(_));
+    for thing in things.iter().filter(|thing| !is_record(thing)) {
+        desktop.takes(thing);
+    }
+    assert_eq!(desktop.host.met.also_wrote, None);
+    for thing in things.iter().filter(is_record) {
+        desktop.takes(thing);
+    }
+    let output = desktop.host.caught_up_received(connection, NOW);
+    desktop.told.extend(output.windows.into_iter().map(|(_, event)| event));
+    let of_ben = |event: &&WindowEvent| matches!(event, WindowEvent::OtherWroteApart(_));
+    assert_eq!(desktop.told.iter().filter(of_ben).count(), 1, "{:?}", desktop.told);
+    assert_eq!(desktop.host.branches().others.len(), 1);
+}
+
 /// What somebody releases before they are confirmed counts nowhere else, so what the file came with is let go only then.
 #[test]
 fn what_a_file_came_with_is_let_go_once_who_came_in_is_confirmed() {

@@ -50,3 +50,15 @@ is not told from the crash. The release of a device that met only one knowing as
 claim's author made elsewhere (D3070); steps made between the two then no longer wait, on every device alike. Second opinion
 (Fable), taken in: the device's own claim, and the newer copy. Follows `doc/notes/e18-13-architecture.md`, agreed by the owner on
 2026-12-23.
+
+Amended 2026-12-28 (Taiga issue 1247), agreed with the owner: two devices that dial each other have two connections, and the one that
+is caught up first may have attached once the other had brought everything. So the first haves of that one connection alone no longer
+decide:
+
+- **Claims that came with the file** are those that were here before the first connection attached since the document opened, also
+  when that connection is gone, not only before the one that is caught up.
+- **That somebody else wrote too** is noted in `met.toml` (`also_wrote`) as their step comes, at a document's first meeting. It counts
+  if who made the step had not seen the last step made here before the first connection attached whose other end had it. The author
+  is told once a connection is caught up, or as they sign in.
+
+What a person sees stays as decided. A device that was apart decides as before (D3207).

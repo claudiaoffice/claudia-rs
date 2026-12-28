@@ -22,6 +22,7 @@ const { t } = useI18n()
 const form = props.documentForm
 
 const documentField = ref<HTMLInputElement | null>(null)
+const nameField = ref<HTMLInputElement | null>(null)
 /** The first control of "Or start a new one", for File ▸ New in the native menu. */
 const createButton = ref<HTMLButtonElement | null>(null)
 const chosenKey = computed(() => keyOf({ origin: props.origin, app: form.docApp, id: form.meantId }))
@@ -41,10 +42,15 @@ async function useCode(on: boolean) {
   form.withCode = on
   form.error = form.codeError = form.password = ''
   await nextTick()
-  if (on) (form.doc && form.user ? codeField.value : documentField.value)?.focus()
+  if (on) (!form.doc ? documentField.value : !form.user ? nameField.value : codeField.value)?.focus()
   else codeLink.value?.focus()
 }
-defineExpose({ focusDocument, showStartNew })
+/** The document `id`, already in the form, has just come from another device: its code is asked for. */
+function openArrived(id: string) {
+  form.hasArrived(id)
+  return useCode(true)
+}
+defineExpose({ focusDocument, showStartNew, openArrived })
 </script>
 
 <template>
@@ -55,7 +61,7 @@ defineExpose({ focusDocument, showStartNew })
     </p>
     <p v-if="form.withCode" class="hint">{{ t('For the first time you open a document you were invited to. From then on you use your password.') }}</p>
     <label class="field">{{ t('Document') }}<input ref="documentField" v-model="form.doc" name="document" autocomplete="off" :placeholder="t('budget-2027')" ></label>
-    <label class="field">{{ t('Your name') }}<input v-model="form.user" name="user" autocomplete="username" :placeholder="t('ann')" ></label>
+    <label class="field">{{ t('Your name') }}<input ref="nameField" v-model="form.user" name="user" autocomplete="username" :placeholder="t('ann')" ></label>
     <label v-if="form.recovering" class="field">
       {{ t('Recovery key') }}<input v-model="form.recoveryKey" name="recovery-key" autocomplete="off" spellcheck="false" :placeholder="t('ABCD-EFGH-…')" >
     </label>

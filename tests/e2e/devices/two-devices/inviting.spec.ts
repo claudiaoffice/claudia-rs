@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 import { expect, test, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice, HarnessDevices } from '../harness/devices.js'
 import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs, makeScenarioDevice, waitForText } from '../harness/composes-window.js'
+import { openShare } from '../harness/inviting.js'
 import { fillInDocumentForm } from '../harness/signing-in.js'
 
 // Each name with a password or a code is tried for about half a second on purpose (D3192), longer in a debug build, and these
@@ -26,13 +27,6 @@ async function anaWithThesis(devices: HarnessDevices, openWindow: OpenWindow): P
   await anas.write('Hello world')
   await expect.poll(() => keptParagraphs(ana, anas.doc), { timeout: IDLE_PASSED_MS }).toEqual(['Hello world'])
   return { ana, anas }
-}
-
-async function openShare(page: Page) {
-  await page.getByRole('menuitem', { name: 'File', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Manage' }).click()
-  await page.getByRole('menuitem', { name: /^Share/ }).click()
-  return page.getByRole('dialog', { name: 'Share this document' })
 }
 
 /** Ana invites `name` in her window, and closes the Share window: the code she was shown. */

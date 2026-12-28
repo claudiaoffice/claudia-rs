@@ -12,7 +12,7 @@ use claudia_core::storage::Store;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{ConnectionKey, FirstHaves};
 use crate::host::{KnownBranches, OtherWrote, WindowEvent};
-use crate::program::{ApartBranch, AuthorPlace, Met, OtherBranch, PlaceBranch};
+use crate::program::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 
 impl<S: Store> DocumentHost<S>
 where
@@ -95,34 +95,12 @@ where
         let mut output = HostOutput::default();
         let mut met = self.met.clone();
         met.has_met = true;
-        if let Some(mut first) = self.first_haves(connection) {
-            let now = first.clone();
-            // Two devices dial each other, and one of the two connections is closed (D3161), maybe after it brought steps.
-            let mut others_lacked = false;
-            let typed_unseen = std::mem::take(&mut self.typed_unseen);
-            if let Some(before) = self.before_meeting.take() {
-                first.ours = before.ours;
-                others_lacked = before.others_lacked;
-            }
-            if let Some(after) = met.alone_after.take() {
-                // No place was left that had it (D3218): others wrote if a step of theirs came since, as for one apart.
-                let wrote = self.others_wrote_since(after, &now);
-                if others_lacked || self.wrote_here_since(after, &now) {
-                    met.also_wrote = wrote.off_main.or(met.also_wrote);
-                    met.came_together = wrote.on_main.or(met.came_together);
-                } else if typed_unseen {
-                    // The other device could not know, and merges what was written apart there into main.
-                    let first = wrote.on_main.or(wrote.off_main.map(|(_, author)| author));
-                    met.came_together = first.or(met.came_together);
-                }
-            } else if !self.met.has_met && both_wrote(&first, others_lacked) {
-                // Somebody wrote in a copy of the file while it was written in here, on main, never apart (D3226).
-                met.also_wrote = self.branch_of_the_first(|step| first.brought(step));
-            }
-            if met.came_as_a_file {
-                met.to_let_go = self.claims_that_came_with_the_file(&first);
-                met.came_as_a_file = false;
-            }
+        if met.came_as_a_file && self.first_haves(connection).is_some() {
+            met.to_let_go = self.claims_that_came_with_the_file();
+            met.came_as_a_file = false;
+        }
+        if self.is_alone() {
+            self.end_alone(&mut met);
         }
         self.keep_met_or_close(met);
         if self.write_failed || self.user().is_none() {
@@ -146,57 +124,9 @@ where
         output
     }
 
-    /// The claims the document's file held when it came from elsewhere, as a connection with the first haves `first` is the
-    /// first to catch up since (D3228): those of other openings with no release that this end's first have holds, so not what
-    /// this catch-up brought, and whose opening is not present.
-    fn claims_that_came_with_the_file(&self, first: &FirstHaves) -> Vec<Dot> {
-        self.replica
-            .unreleased_claims()
-            .into_iter()
-            .filter(|claim| claim.opening != self.folder.opening() && !self.is_present(claim.opening))
-            .filter(|&claim| first.ours.locks.contains(claim))
-            .collect()
-    }
-
-    /// Does what the first meeting left to do for who is signed in: lets go of the claims that came with the file, and notes
-    /// the branch somebody wrote on in a copy of it. A crash before it is kept as done releases nothing twice.
-    pub(super) fn settle_what_was_met(&mut self, output: &mut HostOutput, now: HostNow) {
-        let met = self.met.clone();
-        let is_settled = met.to_let_go.is_empty() && met.also_wrote.is_none() && met.came_together.is_none();
-        if is_settled || !self.counts_everywhere() {
-            return;
-        }
-        self.release_claims(met.to_let_go.clone(), output, now);
-        if let Some(wrote) = met.also_wrote {
-            self.note_and_tell(wrote, false, output);
-        }
-        if let Some((author, main)) = met.came_together.zip(self.replica.history().creating_step()) {
-            // On a branch kept from before, their texts are apart (D3180).
-            let together = self.place().is_some_and(AuthorPlace::is_on_main);
-            self.note_and_tell((main, author), together, output);
-        }
-        if !self.write_failed {
-            self.keep_met_or_close(Met {
-                to_let_go: Vec::new(),
-                also_wrote: None,
-                came_together: None,
-                ..met
-            });
-        }
-    }
-
-    /// Keeps `met`; when it cannot be stored, the document closes, as when its store fails (D3093).
-    pub(super) fn keep_met_or_close(&mut self, met: Met) {
-        if self.keep_met(met).is_err() {
-            // Not the error, which names the document's folder (coding standards §6).
-            tracing::warn!("that the document met another device could not be stored; the document closes");
-            self.write_failed = true;
-        }
-    }
-
     /// Ends the live session before a connection takes this end's first have, by which a meeting is decided: while the device is
-    /// apart, or was the last that had the document (D3218). The words of a session not
-    /// yet ended are in no step, so a have taken before would miss them (Taiga #1063).
+    /// apart, or was the last that had the document (D3218). The words of a session not yet ended are in no step, so a have
+    /// taken before would miss them (Taiga #1063).
     pub(super) fn end_live_before_meeting(&mut self, now: HostNow) -> HostOutput {
         let mut output = HostOutput::default();
         if (self.is_apart() || self.is_alone())
@@ -328,50 +258,22 @@ where
     }
 
     /// The branch another device wrote on since the step `after` was the last here (D3207) and before the meeting whose first
-    /// haves are `first`, as [`branch_of_the_first`](Self::branch_of_the_first) picks it; `None` when none wrote.
+    /// haves are `first`: that of the first step main does not have, with its author, or main when it has all of them, made there
+    /// or merged since (Q7, D3130); `None` when none wrote.
     fn branch_others_wrote_on_since(&mut self, after: Dot, first: &FirstHaves) -> Option<(Dot, AuthorId)> {
-        let wrote = self.others_wrote_since(after, first);
-        self.branch_to_name(&wrote)
-    }
-
-    /// What other devices wrote since the step `after` was the last here, and before the meeting whose first haves are `first`.
-    pub(super) fn others_wrote_since(&mut self, after: Dot, first: &FirstHaves) -> OthersWrote {
         let came = |&step: &Dot| first.ours.steps.contains(step) || first.theirs.steps.contains(step);
         let came: BTreeSet<Dot> = self.steps_of_others_since(after).filter(came).collect();
-        self.what_others_wrote(|step| came.contains(&step))
+        let wrote = self.what_others_wrote(|step| came.contains(&step));
+        let main = self.replica.history().creating_step();
+        wrote.off_main.or(main.zip(wrote.on_main))
     }
 
     /// The steps that came from other devices after `after`.
     pub(super) fn steps_of_others_since(&self, after: Dot) -> impl Iterator<Item = Dot> + '_ {
-        self.steps_since(after)
-            .filter(|step| !self.folder.made_here(step.opening))
-    }
-
-    /// The steps that came or were made here after `after`.
-    fn steps_since(&self, after: Dot) -> impl Iterator<Item = Dot> + '_ {
         let steps = self.replica.history().steps();
         let from = steps.iter().position(|step| step.id == after).map_or(0, |at| at + 1);
-        steps[from..].iter().map(|step| step.id)
-    }
-
-    /// Whether somebody wrote here, before the meeting whose first haves are `first`, what others may not have known: since the
-    /// step `after`, or before it when the other end lacks it.
-    fn wrote_here_since(&self, after: Dot, first: &FirstHaves) -> bool {
-        let made_here = |step: Dot| self.folder.made_here(step.opening) && first.ours.steps.contains(step);
-        self.steps_since(after).any(made_here) || !first.theirs.steps.includes(&first.ours.steps)
-    }
-
-    /// The branch of the first of the steps that `came` and that main does not have, with its author, or main when it has all of
-    /// them, made there or merged since (Q7, D3130, D3218); `None` when none came.
-    fn branch_of_the_first(&mut self, came: impl Fn(Dot) -> bool) -> Option<(Dot, AuthorId)> {
-        let wrote = self.what_others_wrote(came);
-        self.branch_to_name(&wrote)
-    }
-
-    /// The one branch a note names when the author's own work is apart from it: the one off main first.
-    fn branch_to_name(&self, wrote: &OthersWrote) -> Option<(Dot, AuthorId)> {
-        let main = self.replica.history().creating_step();
-        wrote.off_main.or(main.zip(wrote.on_main))
+        let since = steps[from..].iter().map(|step| step.id);
+        since.filter(|step| !self.folder.made_here(step.opening))
     }
 
     /// The first of the steps that `came` and that main does not have, and the first that it has, made there or merged since.
@@ -543,7 +445,7 @@ where
 
     /// Stores `place` and keeps it; when it cannot be stored, the document closes (D3093), said, and the place stays
     /// as it was. Returns whether it was stored.
-    fn keep_place(&mut self, place: AuthorPlace) -> bool {
+    pub(super) fn keep_place(&mut self, place: AuthorPlace) -> bool {
         let Some(user) = self.user() else {
             return false;
         };
@@ -588,12 +490,4 @@ pub(super) struct OthersWrote {
     pub(super) off_main: Option<(Dot, AuthorId)>,
     /// The author of the first step that main has.
     pub(super) on_main: Option<AuthorId>,
-}
-
-/// Whether both devices wrote while apart, on the two first haves of the connection (Q3): each holds a step the other lacks.
-/// The other lacked one also when `others_lacked` says so of an earlier connection, which may have brought it since.
-fn both_wrote(first: &FirstHaves, others_lacked: bool) -> bool {
-    let lacks = |one: &VersionVector, other: &VersionVector| !one.includes(other);
-    let wrote_here = others_lacked || lacks(&first.theirs.steps, &first.ours.steps);
-    wrote_here && lacks(&first.ours.steps, &first.theirs.steps)
 }

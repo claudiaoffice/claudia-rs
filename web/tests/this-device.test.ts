@@ -213,6 +213,32 @@ describe('Send Document…', () => {
     expect(await drawn(SendDocumentDialog, told(), { ...props, onlyUser: true })).toContain('Only you can open “Thesis” so far.')
   })
 
+  it('[must not break: E18.14] keeps the code of who was just invited in sight, and begins with whom to send to', async () => {
+    const invited = { user: 'Ben', code: 'K7QM-4PXR' }
+    const words = await drawn(SendDocumentDialog, told({ places: [bens], sent: [sent] }), { ...props, invited })
+    expect(words).toContain('Ben’s code: K7QM-4PXR Tell Ben yourself; it isn’t sent along. Copy')
+    expect(words, 'an older offer is for somebody else').not.toContain('Waiting for')
+    expect(words).toMatch(/To Ben’s laptop .*Send Not now$/)
+    expect(await drawn(SendDocumentDialog, told({ places: [bens], sent: [sent] }), props)).toContain('Waiting for')
+  })
+
+  it('has a place chosen that is online, and for who was just invited one without the document', async () => {
+    const studio = { ...bens, id: 'b-2', name: 'Studio PC', documents: [] }
+    const away = { ...studio, id: 'b-3', name: 'Attic PC', state: 'offline' as const }
+    const chosen = async (places: Place[], more = {}) => {
+      now.value = told({ places })
+      const app = createSSRApp(SendDocumentDialog, { ...props, ...more })
+      app.component('TransText', TransText)
+      app.component('AppIcon', { template: '<i />' })
+      return /class="on place".*?class="name"[^>]*>([^<]*)</s.exec(await renderToString(app))?.[1]
+    }
+    const invited = { user: 'Ben', code: 'K7QM-4PXR' }
+    expect(await chosen([away, bens, studio])).toBe('Ben’s laptop')
+    expect(await chosen([away, bens, studio], { invited })).toBe('Studio PC')
+    expect(await chosen([away, bens], { invited })).toBe('Ben’s laptop')
+    expect(await chosen([away], { invited })).toBe('Attic PC')
+  })
+
   it('offers the places known first', async () => {
     const places = [
       bens,

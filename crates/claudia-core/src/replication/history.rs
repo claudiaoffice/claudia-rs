@@ -245,12 +245,12 @@ impl<P: Payload> History<P> {
         self.numbers.get(&dot).copied()
     }
 
-    /// Whether the delivered step number `earlier` is in the causal past of number `later` by their parents: whether
+    /// Whether the step `earlier` of [`History::steps`] is in the causal past of the step `later` of them by their parents: whether
     /// `later`'s author had seen it. Only the parents count, not the opening's previous step, which may be on another
     /// branch, nor what a refused step had seen. The walk passes over steps stamped before `earlier`, which cannot
     /// follow it.
     #[must_use]
-    pub(crate) fn has_seen(&self, later: usize, earlier: usize) -> bool {
+    pub fn has_seen(&self, later: usize, earlier: usize) -> bool {
         let lamport = self.delivered[earlier].lamport;
         let mut walked = BTreeSet::new();
         let mut walking = vec![later];

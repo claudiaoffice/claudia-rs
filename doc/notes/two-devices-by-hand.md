@@ -52,11 +52,11 @@ this computer only.
    "This place".
 3. In Ana's, create the document "Thesis" as `Ana`, with a password of at least 8 characters with a capital letter, a
    small letter and a digit, and write a line or two.
-4. Choose File ▸ Manage ▸ Send Document… (Ctrl+Shift+Alt+J), give Ben's address, `127.0.0.1:8776`, and press Send.
+4. Choose File ▸ Manage ▸ Share…, invite `Ben`, who may edit, and press "Send it to a device…". Note his one-time code, which stays in
+   sight there, give his address, `127.0.0.1:8776`, and press Send. (File ▸ Manage ▸ Send Document… sends without inviting.)
 5. Ben's front page asks "Ana's laptop wants to send you Thesis". Press Accept. Ana's window says that he has accepted, and
    `Thesis.claudia` is in `/tmp/claudia/ben/Claudia`.
-6. In Ana's window choose File ▸ Manage ▸ Share…, invite `Ben`, who may edit, and note the one-time code: it is shown this once.
-7. Press Open… in Ben's, then "I have a one-time code", and open "Thesis" as `Ben` with the code and a password he chooses. Type in
+6. Press Open… in Ben's, and open "Thesis" as `Ben` with the code and a password he chooses. Type in
    both. From then on he opens it with his password. A device makes nothing in the document until somebody signed in on it.
 
 On Windows, give folders such as `C:\claudia\ana`, and run the same lines in PowerShell with `target\debug\claudia.exe`.

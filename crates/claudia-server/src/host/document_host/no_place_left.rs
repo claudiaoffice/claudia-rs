@@ -14,9 +14,8 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// No place is left that has the document, at `now`. That this device waits for nobody is kept on the disk first, with the
-    /// last step it has, by which the next meeting knows what others wrote since (D3207), and the claims of others, which nobody
-    /// would let go. Then who is signed in goes back to main with what they wrote apart; who signs in later does so then.
+    /// No place is left that has the document, at `now`. That this device waits for nobody is kept on the disk first, with
+    /// the claims of others, which nobody would let go. Then who is signed in goes back to main with what they wrote apart; who signs in later does so then.
     ///
     /// Returns whether it was done: not while a connection is attached, which may still say caught up. Then it is to be asked
     /// again.
@@ -28,17 +27,15 @@ where
         if !self.met.has_met {
             return (true, output);
         }
-        let last = self.replica.history().steps().last().map(|step| step.id);
         let mut to_let_go = self.met.to_let_go.clone();
         to_let_go.extend(
             self.claims_of_others()
                 .filter(|claim| !self.met.to_let_go.contains(claim)),
         );
-        self.before_meeting = None;
         let was_apart = self.is_apart();
         self.keep_met_or_close(Met {
             has_met: false,
-            alone_after: last,
+            alone: true,
             to_let_go,
             ..self.met.clone()
         });
@@ -97,6 +94,6 @@ where
 
     /// Whether the last place that has the document was removed, and the document met no other device since.
     pub(super) fn is_alone(&self) -> bool {
-        !self.met.has_met && self.met.alone_after.is_some()
+        !self.met.has_met && self.met.alone
     }
 }

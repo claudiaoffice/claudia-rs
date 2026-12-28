@@ -13,4 +13,5 @@ mod locked;
 mod meeting;
 mod no_place_left;
 mod pair;
+mod two_connections;
 mod who_else_wrote;

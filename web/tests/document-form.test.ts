@@ -338,6 +338,35 @@ describe('coming in with a one-time code', () => {
     expect(openOnDevice).not.toHaveBeenCalled()
   })
 
+  it('[must not break: E18.14] is what a document that has just arrived asks for, and none chosen instead', () => {
+    const { form } = formOn([THESIS, listed('b-2', 'Diary')])
+    form.hasArrived('a-1')
+    form.choose('a-1', 'composes')
+    expect(form.withCode.value, 'the list comes later than the document').toBe(true)
+    form.code.value = 'AAAA-AAAA'
+    form.choose('b-2', 'composes')
+    expect(form.withCode.value).toBe(false)
+    // By hand, it is for whatever is chosen.
+    form.withCode.value = true
+    form.choose('a-1', 'composes')
+    expect(form.withCode.value).toBe(true)
+    form.hasArrived('b-2')
+    expect(form.code.value, 'typed for another document').toBe('')
+  })
+
+  it('is not asked for to start a new document', () => {
+    const { form } = formOn()
+    form.hasArrived('a-1')
+    form.startNew()
+    expect([form.withCode.value, form.startingNew.value, form.doc.value]).toEqual([false, true, ''])
+  })
+
+  it('stays asked for by who said that they have one, whatever document they choose', () => {
+    const { form } = bens()
+    form.choose('a-1', 'composes')
+    expect(form.withCode.value).toBe(true)
+  })
+
   it('is offered on a claudia device only', () => {
     expect(formOn().form.takesCodes.value).toBe(true)
     expect(formOn([THESIS], { onDevice: false }).form.takesCodes.value).toBe(false)

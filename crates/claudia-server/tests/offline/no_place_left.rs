@@ -105,7 +105,7 @@ fn must_not_break_when_they_meet_again_and_both_wrote_each_keeps_their_text_and_
         // Ana's device is one of two again.
         pair.unlink();
         assert!(pair.ana.host().waits_to_go_apart());
-        assert_eq!(pair.ana.met().alone_after, None);
+        assert!(!pair.ana.met().alone);
     }
 }
 
@@ -481,4 +481,88 @@ fn what_is_still_to_be_told_outlasts_another_meeting() {
     }
     pair.signs_in(Who::Ana);
     assert_eq!(told(&mut pair, Who::Ana), by("Ben", false));
+}
+
+/// Two devices that dial each other have two connections, and the first may close for the second before it was caught up. Whoever
+/// removed the last place is told all the same, whichever is caught up first, and also when claudia was killed in between.
+#[test]
+fn she_is_told_whichever_of_two_connections_catches_up_first() {
+    for (case, second_first, breaks, killed) in [
+        ("second", true, false, false),
+        ("first", false, false, false),
+        ("breaks", false, true, false),
+        ("killed", false, true, true),
+    ] {
+        for apart in [false, true] {
+            let mut pair = Pair::met(&format!("alone-two-{case}-{apart}"), &[DOG]);
+            pair.no_place_left(Who::Ana);
+            if apart {
+                pair.grace_over(Who::Ben);
+            }
+            pair.types_after(Who::Ana, "brown", " red");
+            pair.types_after(Who::Ben, "dog", "!");
+            pair.link_until_caught_up();
+            if breaks {
+                pair.unlink();
+                if killed {
+                    pair.kill_and_start_again(Who::Ana);
+                }
+                pair.link();
+            } else {
+                let bens = pair.ben.host().have();
+                let second = pair.attach_another(Who::Ana, bens);
+                if second_first {
+                    pair.caught_up_on(Who::Ana, second);
+                }
+                pair.caught_up_received(Who::Ana);
+                pair.caught_up_received(Who::Ben);
+            }
+            let hers = if apart { RED } else { BOTH };
+            assert_eq!(pair.text(Who::Ana), hers, "{case}");
+            assert_eq!(told(&mut pair, Who::Ana), by("Ben", !apart), "{case}");
+            assert_eq!(told_together(&mut pair, Who::Ana).len(), usize::from(!apart), "{case}");
+        }
+    }
+}
+
+/// A third device, which wrote nothing, is caught up before Ben's words come: she is told of him all the same.
+#[test]
+fn a_device_that_wrote_nothing_and_catches_up_first_hides_nobody() {
+    let mut pair = Pair::met("alone-third", &[DOG]);
+    let nothing_new = pair.ana.host().have();
+    pair.no_place_left(Who::Ana);
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    let third = pair.attach_another(Who::Ana, nothing_new);
+    let haves = pair.attach_link();
+    pair.caught_up_on(Who::Ana, third);
+    assert_eq!(told(&mut pair, Who::Ana), []);
+    pair.catch_up_both(&haves);
+    pair.caught_up_received(Who::Ana);
+    assert_eq!(pair.text(Who::Ana), BOTH);
+    assert_eq!(told_together(&mut pair, Who::Ana), [Some("Ben".to_owned())]);
+}
+
+/// She works on a branch kept from before and wrote nothing since: that Ben wrote is no news to her branch, as for a device that was
+/// apart there (D3180).
+#[test]
+fn on_a_kept_branch_she_is_told_nothing_when_only_he_wrote() {
+    for locked in [false, true] {
+        let mut pair = ana_wrote_apart(&format!("kept-silent-{locked}"));
+        pair.types_after(Who::Ben, "dog", "!");
+        pair.link();
+        pair.unlink();
+        pair.no_place_left(Who::Ana);
+        // As somebody new, he works on main.
+        pair.kill_and_start_again_as(Who::Ben, "Cleo");
+        pair.types_after(Who::Ben, "quick", " and");
+        if locked {
+            pair.start_again_locked(Who::Ana);
+        }
+        pair.link();
+        if locked {
+            pair.signs_in(Who::Ana);
+        }
+        assert_eq!(told(&mut pair, Who::Ana), by("Ben", false), "{locked}");
+    }
 }

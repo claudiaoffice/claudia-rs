@@ -319,6 +319,7 @@ const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('Th
       v-if="dialog === 'share' && session.invitations"
       :invitations="session.invitations"
       :doc="labelOf({ id: state.doc, name: state.name })"
+      :document="{ id: state.doc, name: state.name ?? '', app }"
       :me="state.me"
       :changes="state.peopleChanges ?? 0"
       @close="dialog = null"

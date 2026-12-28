@@ -19,8 +19,9 @@ Ana removes the last place that has "Thesis". From then on the document is as on
 
 As long as another place has the document, connected or not, nothing changes. Ben's device is told nothing (D3215).
 
-**If the document meets another device again**, whoever sends it, D3207 decides, counted from the last step her device had before she was
-alone: `alone_after` in the document's `met.toml`, which goes at that meeting.
+**If the document meets another device again**, whoever sends it, whether both wrote is judged as at the first meeting of a copied file
+(D3228 as amended): the other wrote too if who made their step had not seen the last step made on her device. That she is alone is
+`alone` in the document's `met.toml`, which goes at that meeting.
 
 | Since then | What happens |
 | --- | --- |

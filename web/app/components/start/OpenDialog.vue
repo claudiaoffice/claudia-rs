@@ -317,7 +317,10 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   if (props.pickFile) chooseFile()
   form.user = rememberedText('claudia.user')
-  if (props.choose) form.doc = props.choose
+  if (props.choose) {
+    form.doc = props.choose
+    void formView.value?.openArrived(props.choose)
+  }
   if (!form.doc && !props.startFresh) form.doc = rememberedText('claudia.doc')
   if (props.startFresh) formView.value?.focusDocument()
   listed = loadServer()
@@ -333,12 +336,12 @@ function chooseMine(entry: MineEntry) {
   servers.openOn(entry.origin, `${entry.origin}/?app=${encodeURIComponent(entry.app)}&doc=${encodeURIComponent(entry.id)}`)
 }
 
-/** "Open…" of a document that has just come from another device: it is chosen, for name and password. */
+/** "Open…" of a document that has just come from another device: it is chosen, for the name and the one-time code. */
 async function openArrived(id: string, app: string) {
   collections.shown = null
   await loadServer()
   form.choose(id, app)
-  formView.value?.focusDocument()
+  void formView.value?.openArrived(id)
 }
 
 /** Open a File… (sheet 10, B2). */
@@ -371,9 +374,7 @@ function findDocument() {
  * the focus, and the "start a new one" part of the form is marked until something else is done. */
 function startNew() {
   focusPage()
-  form.error = ''
-  form.doc = ''
-  form.startingNew = true
+  form.startNew()
   void nextTick(() => formView.value?.showStartNew())
 }
 </script>

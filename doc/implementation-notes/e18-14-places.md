@@ -56,7 +56,8 @@ with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png
 | Item | Where | What it is |
 | --- | --- | --- |
 | `no_place_left` | `host/document_host/no_place_left.rs` | What the document host does: keeps it in `met.toml`, lets go of others' claims, goes back to main |
-| `alone_after` | `program/met.rs` | The step from which the next meeting counts what others wrote |
+| `alone` | `program/met.rs` | That the last place was removed, until the document meets another device again |
+| `keep_who_also_wrote` | `host/document_host/first_meeting.rs` | Judges who else wrote as their steps come, as for a copied file (Taiga issue 1247) |
 | `without_place` | `places/known.rs`, `places/managing.rs` | The documents whose last place was removed, kept with the removal in one write |
 | `tell_without_place` | `connection/dialling.rs` | Tells the document hosts, again until each has kept it |
 
@@ -67,6 +68,8 @@ with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png
 - *Two notes.* `also_wrote` in `met.toml` is work that stays on a branch, `came_together` work that is on main. Both can be left to tell.
 - *A have can be too old.* Typing that a crash left is in no step until its author signs in, so a device that meets another before that can't
   say that somebody wrote here. `typed_unseen` remembers it, for the note.
+- *On a branch kept from before*, nothing written on main ever follows the author's steps. So those count only if the other end lacks them:
+  else she would be told of whatever is written on main, though she wrote nothing.
 - *In the log:* nothing new. On the disk, `places.toml` names the documents by their ids, until their document hosts were told.
 
 ## BITV
