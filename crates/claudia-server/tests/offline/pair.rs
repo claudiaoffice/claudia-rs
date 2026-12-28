@@ -9,18 +9,27 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_document_file::JsonLinesStore;
+use claudia_encrypt::DeviceId;
 use claudia_server::Error;
 use claudia_server::host::{
     CatchUpPart, ConnectionEvent, ConnectionKey, DocumentHost, Have, HostNow, HostOutput, RequestToken, ShownText,
-    TextEdit, WindowCharId, WindowEvent, WindowId,
+    TextEdit, ToPeer, WindowCharId, WindowEvent, WindowId,
 };
 use claudia_server::program::{AuthorPlace, DocumentFolder, Met, Settings};
 
 use crate::common::Scratch;
+
+/// A connection to a device that is none of the two.
+pub(crate) const SOMEBODY: ToPeer = ToPeer {
+    device: DeviceId([3; 32]),
+    replaces_one: false,
+};
 
 /// Which of the two devices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +41,8 @@ pub(crate) enum Who {
 /// One device: its document host, its window and what the window was told, and its end of the link.
 pub(crate) struct Side {
     scratch: Scratch,
+    /// By what other devices know this one.
+    pub(crate) device: DeviceId,
     /// What the device's user is called.
     name: &'static str,
     host: Option<DocumentHost<JsonLinesStore>>,
@@ -48,6 +59,8 @@ pub(crate) struct Pair {
     pub(crate) ben: Side,
     /// The clock of both, in whole seconds.
     pub(crate) now: u64,
+    /// Whether the link, as it comes up, is kept in place of an earlier connection (D3161).
+    pub(crate) link_replaces_one: bool,
 }
 
 impl Pair {
@@ -58,7 +71,12 @@ impl Pair {
         let now = 100;
         let ana = Side::new(&format!("offline-{test}-ana"), "Ana", &made, now);
         let ben = Side::new(&format!("offline-{test}-ben"), "Ben", &made, now);
-        Self { ana, ben, now }
+        Self {
+            ana,
+            ben,
+            now,
+            link_replaces_one: false,
+        }
     }
 
     /// Two devices as [`Pair::new`] gives them, linked once and unlinked again: each has met the other.
@@ -123,9 +141,15 @@ impl Pair {
     /// The link comes up as [`Pair::link`] has it, up to the two first haves, Ana's and Ben's, which it returns.
     pub(crate) fn attach_link(&mut self) -> (Have, Have) {
         let now = self.time();
-        let (ana_key, ana_have, ana_output) = self.ana.host().attach_connection(now);
+        let (to_ben, to_ana) = [self.ben.device, self.ana.device]
+            .map(|device| ToPeer {
+                device,
+                replaces_one: self.link_replaces_one,
+            })
+            .into();
+        let (ana_key, ana_have, ana_output) = self.ana.host().attach_connection(to_ben, now);
         self.route(Who::Ana, ana_output);
-        let (ben_key, ben_have, ben_output) = self.ben.host().attach_connection(now);
+        let (ben_key, ben_have, ben_output) = self.ben.host().attach_connection(to_ana, now);
         self.route(Who::Ben, ben_output);
         self.ana.link = Some(ana_key);
         self.ben.link = Some(ben_key);
@@ -145,10 +169,21 @@ impl Pair {
         self.catch_up(Who::Ben, ana_have);
     }
 
-    /// `who`'s end of one more connection attaches, whose other end has `theirs`. It is not the link: nothing is sent on it.
+    /// `who`'s end of one more connection to the other of the two attaches, whose other end has `theirs`. It is not the link:
+    /// nothing is sent on it.
     pub(crate) fn attach_another(&mut self, who: Who, theirs: Have) -> ConnectionKey {
+        let device = self.side(other(who)).device;
+        self.attach_to(who, device, theirs)
+    }
+
+    /// As [`Pair::attach_another`], to `device`, maybe one that is none of the two.
+    pub(crate) fn attach_to(&mut self, who: Who, device: DeviceId, theirs: Have) -> ConnectionKey {
+        let to = ToPeer {
+            device,
+            replaces_one: false,
+        };
         let now = self.time();
-        let (key, _, output) = self.side(who).host().attach_connection(now);
+        let (key, _, output) = self.side(who).host().attach_connection(to, now);
         self.route(who, output);
         self.side(who).host().keep_first_have(key, theirs);
         key
@@ -370,6 +405,15 @@ impl Pair {
     }
 }
 
+/// The id of the device whose document folder is `folder`: each has its own.
+fn device_of(folder: &str) -> DeviceId {
+    let mut hasher = DefaultHasher::new();
+    folder.hash(&mut hasher);
+    let mut id = [0; 32];
+    id[..8].copy_from_slice(&hasher.finish().to_be_bytes());
+    DeviceId(id)
+}
+
 /// Puts a folder in place of `file`.
 fn block(file: &std::path::Path) {
     let _ = std::fs::remove_file(file);
@@ -386,6 +430,7 @@ fn other(who: Who) -> Who {
 impl Side {
     /// A device of the user `name` whose document folder holds the steps of `made`, opened at `now`, with one window.
     fn new(folder: &str, name: &'static str, made: &Replica, now: u64) -> Self {
+        let device = device_of(folder);
         let scratch = Scratch::new(folder);
         write_settings(&scratch);
         let folder = document_folder(scratch.path()).unwrap();
@@ -402,6 +447,7 @@ impl Side {
         let (host, window, welcomed) = open_host(name, &scratch, now);
         Self {
             scratch,
+            device,
             name,
             host: Some(host),
             window,
@@ -468,14 +514,14 @@ impl Side {
     /// A connection of another end attaches and says caught up with no first have, as no honest peer does.
     pub(crate) fn caught_up_without_a_first_have(&mut self) {
         let now = HostNow { wall_seconds: 0 };
-        let (key, _, _) = self.host().attach_connection(HostNow { wall_seconds: 0 });
+        let (key, _, _) = self.host().attach_connection(SOMEBODY, HostNow { wall_seconds: 0 });
         let output = self.host().caught_up_received(key, now);
         self.keep_told(output.windows);
     }
 
     /// A connection of another end attaches and goes before it caught up: what the window is told.
     pub(crate) fn attached_and_gone(&mut self) -> Vec<WindowEvent> {
-        let (key, _, _) = self.host().attach_connection(HostNow { wall_seconds: 0 });
+        let (key, _, _) = self.host().attach_connection(SOMEBODY, HostNow { wall_seconds: 0 });
         let output = self.host().detach_connection(key);
         output.windows.into_iter().map(|(_, event)| event).collect()
     }

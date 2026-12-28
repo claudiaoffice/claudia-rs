@@ -47,6 +47,7 @@ fn must_not_break_a_place_kept_is_read_again_after_a_restart() {
             from: BTreeSet::from([dot(7, 3), dot(9, 12)]),
             after: dot(9, 14),
             started: Some(dot(5, 1)),
+            also_wrote: Some((dot(6, 2), AuthorId(0xab))),
         }),
         others: Vec::new(),
     };
@@ -93,6 +94,7 @@ fn every_place_reads_back_as_it_was_kept() {
                 from: BTreeSet::from([dot(7, 3)]),
                 after: dot(9, 14),
                 started: None,
+                also_wrote: None,
             }),
             ..AuthorPlace::default()
         },
@@ -142,6 +144,7 @@ fn a_place_file_the_program_did_not_write_is_refused() {
         "format = 1\nbranch = \"MAIN\"\n",
         "format = 1\nbranch = \"main\"\n[apart]\non = \"main\"\nfrom = [\"x\"]\nafter = \"00000000000000ab-1f\"\n",
         "format = 1\nbranch = \"00000000000000ab-1f\"\nmerging = \"00000000000000ab-1f\"\n",
+        "format = 1\nbranch = \"main\"\n[apart]\non = \"main\"\nfrom = []\nafter = \"00000000000000ab-1f\"\n[apart.also_wrote]\nbranch = \"x\"\nauthor = \"00000000000000ab\"\n",
         "format = 1\nbranch = \"main\"\n[[others]]\nbranch = \"x\"\n",
         "format = 1\nbranch = \"main\"\n[[others]]\nbranch = \"00000000000000ab-1f\"\nauthor = \"ab\"\n",
     ] {

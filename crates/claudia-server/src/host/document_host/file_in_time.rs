@@ -179,13 +179,16 @@ where
         };
         let apart_known = match &place.apart {
             None | Some(ApartBranch::OnKept) => true,
-            Some(ApartBranch::FromMain { from, after, started }) => {
-                from.iter().chain([after]).chain(started).all(|&id| self.has_step(id))
-            }
+            Some(ApartBranch::FromMain {
+                from, after, started, ..
+            }) => from.iter().chain([after]).chain(started).all(|&id| self.has_step(id)),
         };
         if !(on_known && apart_known) {
             place.branch = PlaceBranch::Main;
             place.apart = None;
+        }
+        if let Some(ApartBranch::FromMain { also_wrote, .. }) = &mut place.apart {
+            *also_wrote = also_wrote.filter(|&(branch, _)| self.has_step(branch));
         }
         place.others.retain(|other| self.has_step(other.branch));
         place

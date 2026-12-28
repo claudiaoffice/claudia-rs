@@ -21,7 +21,7 @@ use super::wire::{ClosingReason, DeviceId, Message, Received, encode};
 use crate::documents::{ConnectionSender, Documents};
 use crate::host::{
     BODY_LIMIT, CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace,
-    PeopleBytes, PeopleHave, PresenceOutbox, StepRefusal,
+    PeopleBytes, PeopleHave, PresenceOutbox, StepRefusal, ToPeer,
 };
 use crate::places::{Places, Reached};
 use crate::program::DocumentId;
@@ -156,7 +156,11 @@ where
     let Some(keeping) = kept else {
         return Ended::Closed(ClosingReason::Twice);
     };
-    let exchange = match Exchange::attach(met.host, incoming, queue.clone()).await {
+    let to = ToPeer {
+        device: met.device,
+        replaces_one: keeping.replaces_one(),
+    };
+    let exchange = match Exchange::attach(met.host, to, incoming, queue.clone()).await {
         Ok(exchange) => exchange,
         Err(ended) => return ended,
     };
@@ -206,14 +210,15 @@ impl<R> Drop for Exchange<R> {
 }
 
 impl<R: AsyncRead + Unpin> Exchange<R> {
-    /// Attaches the connection to `host` and sends which people records and key slots this end has (D3203), then its first
+    /// Attaches the connection, which leads `to` a device, to `host` and sends which people records and key slots this end has (D3203), then its first
     /// have (D3162).
     async fn attach(
         host: ConnectionSender,
+        to: ToPeer,
         incoming: Incoming<R>,
         queue: mpsc::Sender<Vec<u8>>,
     ) -> Result<Self, Ended> {
-        let Some((connection, have, events)) = host.attach().await else {
+        let Some((connection, have, events)) = host.attach(to).await else {
             return Err(Ended::Closed(ClosingReason::Stopping));
         };
         let outbox = Arc::new(PresenceOutbox::default());

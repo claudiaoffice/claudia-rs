@@ -51,6 +51,8 @@ pub(super) struct Keeping {
     kept: Arc<KeptConnections>,
     key: (Dot, [u8; 8]),
     number: u64,
+    /// Whether it is kept in place of an earlier one.
+    replaces_one: bool,
     twice: watch::Receiver<bool>,
 }
 
@@ -75,7 +77,9 @@ impl KeptConnections {
     ) -> Option<Keeping> {
         let mut kept = self.lock();
         let key = (document, theirs);
-        if let Some(live) = kept.live.get(&key) {
+        let live = kept.live.get(&key);
+        let replaces_one = live.is_some();
+        if let Some(live) = live {
             if !new_one_kept(live.dialled_here, dialled_here, ours, theirs) {
                 drop(kept);
                 self.counts.send_modify(|counts| counts.met += 1);
@@ -104,6 +108,7 @@ impl KeptConnections {
             kept: Arc::clone(self),
             key,
             number,
+            replaces_one,
             twice: told,
         })
     }
@@ -128,6 +133,11 @@ impl KeptConnections {
 }
 
 impl Keeping {
+    /// Whether this connection is kept in place of an earlier one, which closes "twice" (D3161).
+    pub(super) fn replaces_one(&self) -> bool {
+        self.replaces_one
+    }
+
     /// Completes once another connection is kept in this one's place. Safe to cancel. Its sender goes only with this
     /// connection's entry, which is replaced only after it was set, so the wait ends only once it was.
     pub(super) async fn replaced(&mut self) {

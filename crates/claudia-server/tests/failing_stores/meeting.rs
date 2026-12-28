@@ -2,11 +2,18 @@
 //! written apart is where it was.
 
 use claudia_core::storage::{MemoryStore, Store};
-use claudia_server::host::{DocumentHost, Have, HostNow, RequestToken, TextEdit};
+use claudia_encrypt::DeviceId;
+use claudia_server::host::{DocumentHost, Have, HostNow, RequestToken, TextEdit, ToPeer};
 use claudia_server::program::PlaceBranch;
 
 use super::failing_store::{FailingStore, Then, kept};
 use super::{LETTER, NOW, Scratch, opened, steps_in};
+
+/// A connection to the other device.
+const SOMEBODY: ToPeer = ToPeer {
+    device: DeviceId([1; 32]),
+    replaces_one: false,
+};
 
 /// A device that met another and went apart, on which somebody is typing; and what the other had as they parted. Its store
 /// takes `succeed` steps more.
@@ -18,7 +25,7 @@ fn typing_apart(scratch: &Scratch, succeed: usize) -> (DocumentHost<FailingStore
     let mut host = opened(scratch, store);
     let window = host.attach(NOW).unwrap().0.window;
     let theirs = host.have();
-    let (connection, ..) = host.attach_connection(NOW);
+    let (connection, ..) = host.attach_connection(SOMEBODY, NOW);
     host.keep_first_have(connection, theirs.clone());
     host.caught_up_received(connection, NOW);
     host.detach_connection(connection);
@@ -38,7 +45,7 @@ fn typing_apart(scratch: &Scratch, succeed: usize) -> (DocumentHost<FailingStore
 fn typing_that_cannot_be_stored_as_a_connection_comes_closes_the_document() {
     let scratch = Scratch::new("apart-typing-fails");
     let (mut host, _) = typing_apart(&scratch, 0);
-    host.attach_connection(NOW);
+    host.attach_connection(SOMEBODY, NOW);
     assert!(host.store_failed() && host.is_apart());
 }
 
@@ -47,7 +54,7 @@ fn typing_that_cannot_be_stored_as_a_connection_comes_closes_the_document() {
 fn a_merge_that_cannot_be_stored_closes_the_document_and_waits_for_the_next_start() {
     let scratch = Scratch::new("apart-merge-fails");
     let (mut host, theirs) = typing_apart(&scratch, 1);
-    let (connection, ..) = host.attach_connection(NOW);
+    let (connection, ..) = host.attach_connection(SOMEBODY, NOW);
     host.keep_first_have(connection, theirs);
     assert!(!host.store_failed(), "what was typed is stored");
     let met = host.caught_up_received(connection, HostNow { wall_seconds: 1 });

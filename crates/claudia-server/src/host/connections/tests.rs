@@ -50,7 +50,14 @@ fn subscribed(
 ) -> (ConnectionKey, mpsc::Receiver<ConnectionEvent>) {
     let (events, receiver) = mpsc::channel(room);
     let (answer, mut answered) = oneshot::channel();
-    channels.serve(host, ConnectionRequest::Attach { events, answer });
+    channels.serve(
+        host,
+        ConnectionRequest::Attach {
+            to: crate::host::ToPeer::SOME,
+            events,
+            answer,
+        },
+    );
     let (connection, theirs) = answered.try_recv().unwrap();
     let (answer, _answered) = oneshot::channel();
     channels.serve(
@@ -99,7 +106,14 @@ fn a_connection_that_closed_unsaid_before_caught_up_leaves_no_entry() {
     let mut channels = ConnectionChannels::default();
     let (events, receiver) = mpsc::channel(4);
     let (answer, mut answered) = oneshot::channel();
-    channels.serve(&mut host, ConnectionRequest::Attach { events, answer });
+    channels.serve(
+        &mut host,
+        ConnectionRequest::Attach {
+            to: crate::host::ToPeer::SOME,
+            events,
+            answer,
+        },
+    );
     let (gone, _) = answered.try_recv().unwrap();
     drop(receiver);
     assert_eq!(host.attached_connections(), 1);
@@ -185,7 +199,14 @@ fn a_connection_that_stopped_waiting_to_attach_is_forgotten() {
     let (events, _receiver) = mpsc::channel(4);
     let (answer, answered) = oneshot::channel();
     drop(answered);
-    channels.serve(&mut host, ConnectionRequest::Attach { events, answer });
+    channels.serve(
+        &mut host,
+        ConnectionRequest::Attach {
+            to: crate::host::ToPeer::SOME,
+            events,
+            answer,
+        },
+    );
     assert_eq!(host.attached_connections(), 0);
     assert!(channels.events.is_empty());
 }

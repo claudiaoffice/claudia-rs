@@ -61,6 +61,7 @@ where
                 from: self.offline_start(),
                 after,
                 started: None,
+                also_wrote: None,
             },
         });
         if !self.keep_place(place) {
@@ -107,14 +108,15 @@ where
         self.settle_what_was_met(&mut output, now);
         let was_apart = self.is_apart();
         if was_apart {
-            if let Some(first) = self.first_haves(connection) {
+            if let Some(first) = self.connections.judging(connection) {
                 let before = first.ours.steps.clone();
-                self.meet(&first, &before, now, &mut output);
+                self.meet(&[first], &before, now, &mut output);
             } else {
                 // A connection sends its have before its catch-up, so a caught up comes after it: not from an honest peer.
                 tracing::warn!("a connection caught up without a first have; the device stays apart");
             }
         }
+        self.connections.meetings_decided();
         if !was_connected || was_apart != self.is_apart() {
             self.tell_connected(&mut output);
         }
@@ -137,38 +139,42 @@ where
     /// Decides the meeting that came while the document was locked, if a connection is still caught up, now that who signs in
     /// is where they were.
     pub(super) fn meet_who_is_connected(&mut self, now: HostNow, output: &mut HostOutput) {
-        let first = self.connections.caught_up().find_map(|key| self.first_haves(key));
-        if let Some(first) = first {
+        let caught_up = self.connections.caught_up();
+        let met: Vec<FirstHaves> = caught_up.filter_map(|key| self.connections.judging(key)).collect();
+        if !met.is_empty() {
             // With what a crash left, which was written before the meeting.
             let before = self.version_vector().clone();
-            self.meet(&first, &before, now, output);
+            self.meet(&met, &before, now, output);
+            self.connections.meetings_decided();
         }
     }
 
-    /// The meeting decision (Q3), on the first haves `first` of a connection that is caught up: the live session ends first
+    /// The meeting decision (Q3), on `met`, the first haves that judge the meeting with each device met (D3182): the live session ends first
     /// (D3120); if both wrote, each stays on its branch, unmerged, and the windows are told of the other's (#1099, Q7);
     /// otherwise the offline branch, if started, is merged into main. A device apart on its kept branch decides nothing (Q5).
     ///
     /// The others wrote if a step of another device came since this one went apart, however it came: also over a connection
     /// that broke, or while the document was locked (D3207); not what they typed after this meeting. Here somebody wrote if
     /// the offline branch had started, `before` being the steps from before the meeting, or the other end lacked something,
-    /// as what was written in the grace.
-    fn meet(&mut self, first: &FirstHaves, before: &VersionVector, now: HostNow, output: &mut HostOutput) {
+    /// as what was written in the grace, now or as the place keeps it of a connection that is gone.
+    fn meet(&mut self, met: &[FirstHaves], before: &VersionVector, now: HostNow, output: &mut HostOutput) {
         let ended = self
             .parts()
             .is_some_and(|(sessions, mut parts)| sessions.end_live(&mut parts, output, now));
         let Some(mut place) = self.place().cloned().filter(|_| ended) else {
             return;
         };
-        if let Some(ApartBranch::FromMain { after, .. }) = place.apart.take() {
+        if let Some(ApartBranch::FromMain { after, also_wrote, .. }) = place.apart.take() {
             let started = match self.branch() {
                 Branch::Id(started) => Some(*started),
                 _ => None,
             };
-            let wrote_here = started.is_some_and(|started| before.contains(started))
-                || !first.theirs.steps.includes(&first.ours.steps);
-            let others = self.branch_others_wrote_on_since(after, first).filter(|_| wrote_here);
-            if let Some(others) = others {
+            let had_started = started.is_some_and(|started| before.contains(started));
+            let both_wrote = met.iter().find_map(|first| {
+                let wrote_here = had_started || !first.theirs.steps.includes(&first.ours.steps);
+                self.branch_others_wrote_on_since(after, first).filter(|_| wrote_here)
+            });
+            if let Some(others) = both_wrote.or(also_wrote) {
                 if let Some(branch) = started {
                     place.branch = PlaceBranch::Kept { branch };
                 }
@@ -188,6 +194,32 @@ where
             output.extend(back);
         }
         self.merge_if_waiting(now, output);
+    }
+
+    /// Keeps in the place which branch another device wrote on without having seen what was written here on main, as in the
+    /// grace, while this one is apart, as the last `delivered` steps came (D3207): the connection that brought them may go before
+    /// it is caught up, and by the next one's first haves neither end lacks anything (Taiga #1248). While the document is locked
+    /// nothing is kept, nor is main: what is written there she finds in her text, at the latest after a restart.
+    pub(super) fn keep_who_also_wrote_apart(&mut self, delivered: usize) {
+        let Some(mut place) = self.place().cloned() else {
+            return;
+        };
+        let Some(ApartBranch::FromMain { also_wrote, .. }) = &mut place.apart else {
+            return;
+        };
+        let here = |step: Dot| {
+            let by_another = !self.folder.made_here(step.opening);
+            by_another
+                .then(|| self.connections.here_as_met(step).cloned())
+                .flatten()
+        };
+        let main = self.replica.history().creating_step();
+        *also_wrote = self
+            .first_to_write_beside_ours(*also_wrote, delivered, here)
+            .filter(|&(branch, _)| Some(branch) != main);
+        if self.place() != Some(&place) {
+            self.keep_place(place);
+        }
     }
 
     /// Notes in `place` the branch another device wrote on while apart, with the author of its first step that came, and
@@ -352,7 +384,9 @@ where
     /// was only read (D3228).
     pub(super) fn resume_place(&mut self, mut place: AuthorPlace, now: HostNow) -> HostOutput {
         self.set_place(place.clone());
-        if let Some(ApartBranch::FromMain { from, after, started }) = &mut place.apart
+        if let Some(ApartBranch::FromMain {
+            from, after, started, ..
+        }) = &mut place.apart
             && started.is_none()
         {
             *started = self.started_from(from);

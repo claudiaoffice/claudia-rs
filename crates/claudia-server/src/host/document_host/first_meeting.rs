@@ -4,7 +4,7 @@
 //! Devices that dial each other have two connections, and either may be the first that is caught up. So neither is judged by
 //! the first haves of that one alone: it may have attached once the other had brought everything (Taiga #1247).
 
-use claudia_core::replication::Dot;
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput};
@@ -16,22 +16,10 @@ where
 {
     /// Keeps which branch somebody wrote on in a copy of the file while it was written in here, on main and never apart, as the
     /// last `delivered` steps came (D3226): at once, as a later connection, also one after a restart, may show nothing of it
-    /// any more (Taiga #1247). The first branch that is not main counts, or main when there is none. A refused step does not:
-    /// whoever made it is told of once they count (D3209).
+    /// any more (Taiga #1247). A refused step does not count: whoever made it is told of once they count (D3209).
     pub(super) fn keep_who_also_wrote(&mut self, delivered: usize) {
-        let history = self.replica.history();
-        let main = history.creating_step();
-        let mut also_wrote = self.met.also_wrote;
-        let steps = history.steps();
-        for (number, step) in steps.iter().enumerate().skip(steps.len() - delivered) {
-            let is_news = match also_wrote {
-                None => true,
-                Some((branch, _)) => Some(branch) == main && Some(step.branch) != main,
-            };
-            if is_news && !history.is_refused(step.id) && self.was_written_beside_ours(number) {
-                also_wrote = Some((step.branch, step.author));
-            }
-        }
+        let here = |step| self.connections.here_as_first_met(step);
+        let also_wrote = self.first_to_write_beside_ours(self.met.also_wrote, delivered, here);
         if also_wrote != self.met.also_wrote {
             self.keep_met_or_close(Met {
                 also_wrote,
@@ -40,17 +28,43 @@ where
         }
     }
 
-    /// Whether the author of the step `number` had not seen all that was written here before the document first met who had that
-    /// step. The last step made here says it, as each follows those before it on a device that was never apart.
-    fn was_written_beside_ours(&self, number: usize) -> bool {
+    /// `noted`, or the branch of the first of the last `delivered` steps written beside ours, with its author, if that says more:
+    /// the first branch that is not main counts, or main when there is none. `here` tells the steps that were here as the devices
+    /// met of which one had a step; `None` for a step that is not judged.
+    pub(super) fn first_to_write_beside_ours(
+        &self,
+        noted: Option<(Dot, AuthorId)>,
+        delivered: usize,
+        here: impl Fn(Dot) -> Option<VersionVector>,
+    ) -> Option<(Dot, AuthorId)> {
+        let history = self.replica.history();
+        let main = history.creating_step();
+        let mut also_wrote = noted;
+        let steps = history.steps();
+        for (number, step) in steps.iter().enumerate().skip(steps.len() - delivered) {
+            let is_news = match also_wrote {
+                None => true,
+                Some((branch, _)) => Some(branch) == main && Some(step.branch) != main,
+            };
+            if is_news
+                && !history.is_refused(step.id)
+                && here(step.id).is_some_and(|here| self.was_written_beside_ours(number, &here))
+            {
+                also_wrote = Some((step.branch, step.author));
+            }
+        }
+        also_wrote
+    }
+
+    /// Whether the author of the step `number` had not seen all that was made here on main among the steps `here`. The last of them says
+    /// it, as each follows those before it.
+    fn was_written_beside_ours(&self, number: usize, here: &VersionVector) -> bool {
         let history = self.replica.history();
         let steps = history.steps();
-        let Some(here) = self.connections.here_as_first_met(steps[number].id) else {
-            return false;
-        };
-        let last_made_here = steps
-            .iter()
-            .rposition(|step| self.folder.made_here(step.id.opening) && here.contains(step.id));
+        let main = history.creating_step();
+        let last_made_here = steps.iter().rposition(|step| {
+            Some(step.branch) == main && self.folder.made_here(step.id.opening) && here.contains(step.id)
+        });
         last_made_here.is_some_and(|last| !history.has_seen(number, last))
     }
 

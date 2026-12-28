@@ -112,6 +112,9 @@ exclude_re = [
     # doc/implementation-notes/e18-14-sending.md.
     "replace (way_out|first_of_its_own) -> Option<IpAddr> with None",
     "replace computers_name -> String with",
+    # A connection's first have is kept only once, so the connection of the meeting going on is never the same one, and `<`
+    # and `<=` never differ. See doc/implementation-notes/e18-13-copy-while-typing.md.
+    "replace < with <= in AttachedConnections::keep_first_have",
     # Rights that are not only the owner's are set to it either way: these only set again what is set already.
     "replace & with (\\^|\\|) in close_to_others",
     # After a refused merge a view makes its content again when older steps join (D3197): doing so more often gives the same
