@@ -1,7 +1,7 @@
 # E18.14 · Sending a document to another device
 
 Taiga #1216, the first half of track B in `doc/notes/e18-14-architecture.md`. The decisions are D3212 to D3214, agreed with the
-owner on 2026-12-27. The list of other places, renaming, Connect, removing, and a different device at a known address are #1217.
+owner on 2026-12-27. The list of other places, renaming, Connect, removing, and a different device at a known address are #1217, in `e18-14-places.md`.
 
 | Item | Where | What it is |
 | --- | --- | --- |

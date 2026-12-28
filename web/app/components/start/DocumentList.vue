@@ -21,6 +21,8 @@ const props = defineProps<{
   /** The server this page is on, and its name in the sidebar. */
   origin: string
   placeLabel: string
+  /** While another place is shown, the ids of the documents both have: only these are listed. */
+  onBoth: string[] | null
   /** The tags of the place, with how many documents have each. */
   placeTags: Array<{ tag: string; count: number }>
   /** The apps of the server, whether every one is shown, and the one the lists are narrowed to ('' for all). */
@@ -70,8 +72,10 @@ const mineHere = computed(() => {
   const described = entries.map((e) => ({ ...e, ...detailsOf(e) }))
   return filterByTag(filterListed(described, props.query, props.shownApp), tagFilter.value)
 })
-const placeDocs = computed(() => filterByTag(filterListed(props.documents, props.query, props.shownApp), tagFilter.value))
-const placeCount = computed(() => filterListed(props.documents, '', props.shownApp).length)
+/** The documents of the place shown. */
+const shownDocs = computed(() => props.documents.filter((d) => !props.onBoth || props.onBoth.includes(d.id)))
+const placeDocs = computed(() => filterByTag(filterListed(shownDocs.value, props.query, props.shownApp), tagFilter.value))
+const placeCount = computed(() => filterListed(shownDocs.value, '', props.shownApp).length)
 const searchWords = computed(() => props.query.split(/\s+/).filter(Boolean))
 
 /** What names a listed document of this place in Mine and in collections. */
@@ -151,7 +155,7 @@ async function openMenu(row: string) {
   </div>
   <div v-if="list.shown === null" class="list" data-testid="server-documents">
     <div class="list-head">
-      <h2>{{ isSuite ? t('{place} · {count}', { place: placeLabel, count: placeCount }) : t('On this server') }}</h2>
+      <h2>{{ onBoth ? t('On both · {count}', { count: placeCount }) : isSuite ? t('{place} · {count}', { place: placeLabel, count: placeCount }) : t('On this server') }}</h2>
       <div class="filters">
         <select v-if="placeTags.length" v-model="tagFilter" class="filter" data-testid="tag-filter" :aria-label="t('Which tags')">
           <option value="">{{ t('all tags') }}</option>
@@ -164,6 +168,7 @@ async function openMenu(row: string) {
       </div>
     </div>
     <p v-if="listError" class="hint">{{ listError }}</p>
+    <p v-else-if="onBoth && !placeCount" class="hint">{{ t('You have no document in common yet.') }}</p>
     <p v-else-if="!placeCount" class="hint">{{ t('Nothing yet. Create the first document.') }}</p>
     <ul v-else>
       <li v-for="d in placeDocs" :key="d.app + ' ' + d.id" draggable="true" @dragstart="list.dragStart($event, placeKey(d))">
@@ -212,6 +217,7 @@ async function openMenu(row: string) {
         </div>
       </li>
     </ul>
+    <p v-if="onBoth" class="hint both">{{ t('Changes reach each other by themselves while both places are online. To send another document, open it and choose File ▸ Manage ▸ Send Document…') }}</p>
   </div>
 </template>
 
@@ -231,6 +237,9 @@ h2 {
 }
 .mine {
   margin-bottom: 18px;
+}
+.both {
+  margin-top: 10px;
 }
 .mine li,
 .list li {

@@ -36,17 +36,31 @@ export interface SentOffer {
   to: string
   to_address: string | null
   file: OfferedFile
-  state: 'connecting' | 'waiting' | 'accepted' | 'declined' | 'not_reached' | 'busy' | 'own_device'
+  state: 'connecting' | 'waiting' | 'accepted' | 'declined' | 'not_reached' | 'busy' | 'own_device' | 'other_device'
 }
 
 /** Another device this one knows. */
 export interface Place {
   id: string
+  /** As this person calls it, else as it calls itself. */
   name: string
   /** `null` when it can't be reached, and connects by itself. */
   address: string | null
-  online: boolean
+  state: 'online' | 'offline' | 'connecting' | 'not_reached' | 'other_device'
+  /** The different device that answers at its address. */
+  other: { name: string; address: string } | null
+  /** The ids of the documents both had when it last told; some may have gone here since. */
+  documents: string[]
 }
+
+/** What the person changes of a place: its name on this device, and its address; `null` for what stays. */
+export interface PlaceChange {
+  name: string | null
+  address: string | null
+}
+/** Why a place's address was not changed: the device's own word for it, or `unreachable`. */
+export type PlaceRefusal = 'other_device' | 'own_device' | 'no_address' | 'no_place' | 'unreachable'
+const PLACE_REFUSALS: readonly string[] = ['other_device', 'own_device', 'no_address', 'no_place']
 
 /** All the device tells. */
 export interface DeviceTold {
@@ -95,10 +109,10 @@ export function useDeviceAt(origin: string, deps?: Partial<DeviceDeps>) {
     }
   }
 
-  async function post(path: string, body?: unknown): Promise<Response | null> {
+  async function post(path: string, body?: unknown, signal?: AbortSignal): Promise<Response | null> {
     try {
       const sent = body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
-      return await ask(`${origin}/api/device/${path}`, { method: 'POST', ...sent })
+      return await ask(`${origin}/api/device/${path}`, { method: 'POST', ...sent, ...(signal ? { signal } : {}) })
     } catch {
       return null
     }
@@ -118,7 +132,33 @@ export function useDeviceAt(origin: string, deps?: Partial<DeviceDeps>) {
     await post(`offers/${encodeURIComponent(offer)}/${action}`)
   }
 
-  return { told, inDialog, follow, send, act }
+  /** Calls this device `name`: whether that was done. */
+  async function renameDevice(name: string): Promise<boolean> {
+    return !!(await post('name', { name }))?.ok
+  }
+
+  /** Changes the place `id`: done, or why its address was not changed, and which other device answered there. The address stays as it
+   *  is once `signal` says so before that is known. */
+  async function changePlace(id: string, change: PlaceChange, signal?: AbortSignal): Promise<{ done: true } | { refused: PlaceRefusal; device?: string }> {
+    const answer = await post(`places/${id}`, change, signal)
+    if (answer?.ok) return { done: true }
+    const said = (await answer?.json().catch(() => null)) as { error?: string; device?: string } | null | undefined
+    const refused = said?.error && PLACE_REFUSALS.includes(said.error) ? (said.error as PlaceRefusal) : 'unreachable'
+    return { refused, ...(said?.device ? { device: said.device } : {}) }
+  }
+
+  /** Dials the place `id` now: the device tells how that goes. */
+  async function connect(id: string): Promise<void> {
+    await post(`places/${id}/connect`)
+  }
+
+  /** Removes the place `id`: whether it is gone. */
+  async function removePlace(id: string): Promise<boolean> {
+    const answer = await post(`places/${id}/remove`)
+    return !!answer && (answer.ok || answer.status === 404)
+  }
+
+  return { told, inDialog, follow, send, act, renameDevice, changePlace, connect, removePlace }
 }
 
 export type Device = ReturnType<typeof useDeviceAt>
@@ -131,6 +171,17 @@ export function useThisDevice(): Device {
     own.follow()
   }
   return own
+}
+
+/** What is said of a place beside its name. */
+export function placeWords(place: Place): string {
+  return {
+    online: () => t('online'),
+    offline: () => t('not online'),
+    connecting: () => t('connecting…'),
+    not_reached: () => t('not reached'),
+    other_device: () => t('a different device answers'),
+  }[place.state]()
 }
 
 /** Whether `address`, as typed, is an IPv6 address, or meant as one: no other address has two colons. claudia is reached at IPv4
@@ -161,6 +212,6 @@ export function receivedToTell(told: DeviceTold | null): ReceivedOffer[] {
 
 /** The offers of this person a page shows a notice for: those that ended, but for the ones a dialog shows. */
 export function sentToTell(told: DeviceTold | null, inDialog: ReadonlySet<string>): SentOffer[] {
-  const ended = ['accepted', 'declined', 'not_reached', 'busy']
+  const ended = ['accepted', 'declined', 'not_reached', 'busy', 'other_device']
   return (told?.sent ?? []).filter((offer) => ended.includes(offer.state) && !inDialog.has(offer.offer))
 }

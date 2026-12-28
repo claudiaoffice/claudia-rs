@@ -1,5 +1,6 @@
 //! The device for claudia's pages, `/api/device` (D3214): this device's name and address, its places and the offers, all of
-//! it at once each time something changed, at `/api/device/events`; and what the person does with offers. It holds names,
+//! it at once each time something changed, at `/api/device/events`; and what the person does with offers and places (D3215). It
+//! holds names,
 //! which are people's own words: no log may hold what it sends (coding standards §6).
 
 use std::sync::Arc;
@@ -19,7 +20,8 @@ use super::json;
 use crate::connection::wire::{OfferId, OfferedApp};
 use crate::documents::Documents;
 use crate::places::{
-    DeviceAddress, NoLongerPossible, OfferedFile, Places, SendTo, device_of_text, offer_of_text, offer_text,
+    AddressChange, DeviceAddress, NoLongerPossible, OfferedFile, PlaceRefusal, Places, SendTo, device_of_text,
+    offer_of_text, offer_text,
 };
 use crate::program::DocumentId;
 
@@ -47,6 +49,9 @@ pub(super) fn router(device: Device) -> Router {
         .route("/api/device/events", get(events))
         .route("/api/device/offers", post(send))
         .route("/api/device/offers/{offer}/{action}", post(act))
+        .route("/api/device/name", post(rename_this_device))
+        .route("/api/device/places/{place}", post(change_place))
+        .route("/api/device/places/{place}/{action}", post(act_on_place))
         .with_state(device)
 }
 
@@ -155,6 +160,95 @@ async fn file_of(documents: &Documents, id: &str) -> Option<(DocumentId, Offered
     // The one app whose documents this program serves yet.
     let app = OfferedApp::Composes;
     Some((id, OfferedFile { name, app, size }))
+}
+
+/// What this device is to be called.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Renaming {
+    name: String,
+}
+
+/// What a place is to be called on this device, as it calls itself when that is empty, and where it is reached. `null` leaves either
+/// as it is.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Changing {
+    name: Option<String>,
+    /// As the person typed it.
+    address: Option<String>,
+}
+
+/// Why an address was not changed: a different device answered there.
+#[derive(Serialize)]
+struct AnotherAnswered {
+    error: &'static str,
+    /// What it calls itself.
+    device: String,
+}
+
+async fn rename_this_device(State(device): State<Device>, body: Bytes) -> Response {
+    let Ok(Renaming { name }) = serde_json::from_slice(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if device.places.rename_this_device(&name) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        refused(StatusCode::UNPROCESSABLE_ENTITY, "no_name")
+    }
+}
+
+/// Renames a place at once; gives it another address once it is known who answers there, unless the page goes before.
+async fn change_place(State(device): State<Device>, Path(place): Path<String>, body: Bytes) -> Response {
+    let Ok(Changing { name, address }) = serde_json::from_slice(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(place) = device_of_text(&place).filter(|&place| device.places.is_place(place)) else {
+        return cannot(PlaceRefusal::NoPlace);
+    };
+    if let Some(name) = name
+        && let Err(refusal) = device.places.rename(place, &name)
+    {
+        return cannot(refusal);
+    }
+    let Some(address) = address else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    let Some(address) = DeviceAddress::typed(&address) else {
+        return refused(StatusCode::UNPROCESSABLE_ENTITY, "no_address");
+    };
+    match device.places.move_to(place, address).await {
+        Ok(AddressChange::Kept) => StatusCode::NO_CONTENT.into_response(),
+        Ok(AddressChange::OtherDevice(device)) => {
+            let error = "other_device";
+            json(StatusCode::CONFLICT, &AnotherAnswered { error, device })
+        }
+        Ok(AddressChange::OwnDevice) => refused(StatusCode::CONFLICT, "own_device"),
+        Ok(AddressChange::Overtaken) => refused(StatusCode::CONFLICT, "overtaken"),
+        Ok(AddressChange::NoPlace) => cannot(PlaceRefusal::NoPlace),
+        Err(refusal) => cannot(refusal),
+    }
+}
+
+async fn act_on_place(State(device): State<Device>, Path((place, action)): Path<(String, String)>) -> Response {
+    let act = match action.as_str() {
+        "connect" => Places::connect_now,
+        "remove" => Places::remove,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let done = device_of_text(&place).ok_or(PlaceRefusal::NoPlace);
+    match done.and_then(|place| act(&device.places, place)) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(refusal) => cannot(refusal),
+    }
+}
+
+/// What the person asked of a place can't be done.
+fn cannot(refusal: PlaceRefusal) -> Response {
+    match refusal {
+        PlaceRefusal::NoPlace => refused(StatusCode::NOT_FOUND, "no_place"),
+        PlaceRefusal::NoAddress => refused(StatusCode::CONFLICT, "no_address"),
+    }
 }
 
 async fn act(State(device): State<Device>, Path((offer, action)): Path<(String, String)>) -> Response {

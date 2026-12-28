@@ -8,6 +8,7 @@ use tokio::sync::watch;
 
 use super::{Documents, HostState, wait_for_the_end};
 use crate::Error;
+use crate::host::WindowRequest;
 use crate::program::DocumentId;
 
 /// How fetching a document ended.
@@ -49,6 +50,22 @@ where
         }
     }
 
+    /// The document `id` no longer comes: the document host that waits for it ends, unless it came. No device is told of it then.
+    pub(crate) fn stop_fetching(&self, id: DocumentId) {
+        if self.data.has_document(id) {
+            return;
+        }
+        if let Some(host) = self
+            .documents()
+            .get(&id)
+            .filter(|document| document.fetched)
+            .and_then(|document| document.host.as_ref())
+        {
+            // One that ended already drops it.
+            let _ = host.windows.send(WindowRequest::LeaveFile { goes_on_with: None });
+        }
+    }
+
     /// The documents of the working folder, and those that are being fetched into it: the ones this device tells its places
     /// of (D3187).
     #[must_use]
@@ -75,4 +92,38 @@ pub(super) enum NotHere {
     Refuse,
     /// Starts a first replica of it (D3190).
     FirstReplica,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use claudia_core::replication::{Dot, OpeningId};
+    use claudia_document_file::JsonLinesStore;
+
+    use super::*;
+    use crate::program::DataFolder;
+
+    /// As when the place it came from is removed: no other device is told of the document then.
+    #[tokio::test]
+    async fn a_document_that_no_longer_comes_is_not_here() {
+        let folder = std::env::temp_dir().join(format!("claudia-server-stops-fetching-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let documents = Arc::new(Documents::<JsonLinesStore>::new(DataFolder::lock(&folder).unwrap()));
+        let opening = OpeningId::from_random(0x99);
+        let thesis = DocumentId::of_creating_step(Dot { opening, counter: 1 });
+        documents.stop_fetching(thesis);
+        let fetching = tokio::spawn({
+            let documents = Arc::clone(&documents);
+            async move { documents.fetch(thesis).await }
+        });
+        while documents.here().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        documents.stop_fetching(thesis);
+        assert_eq!(fetching.await.unwrap(), FetchEnded::LookAgain);
+        assert!(documents.here().is_empty());
+        documents.stop().await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

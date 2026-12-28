@@ -36,6 +36,12 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - **claudia is reached on the network from the start**, at port 8766 of its IPv4 addresses (D3212). `listen = false` in
   `settings.toml` turns it off; `--listen` wins over the settings. Nothing sent between devices is encrypted yet, and no device
   proves who it is.
+- **Places on the front page** (D3215, #1217). Each device one has met is in the list, also after a restart, with whether it is online
+  and the documents both have. Connect tries at once; the pencil renames the place on this device or changes its address, and removes
+  it. The pencil under "This place" renames this device. If a different device answers at a place's address, the page says so and no
+  document goes there.
+- HTTP: `/api/device/places/{id}`, with `/connect` and `/remove`, and `/api/device/name`; in `/api/device/events`, a place has `state`,
+  `other` and `documents`, and no longer `online` (D3215).
 - The option `--device` is gone: a document is sent, and places connect by themselves (D3212). A window's `hello` for a document not
   here is refused at once, unless the document is on its way.
 - New files in the data folder: `device.toml`, with the device's key and name, and `places.toml` (D3212).

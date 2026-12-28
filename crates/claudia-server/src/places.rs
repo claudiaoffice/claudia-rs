@@ -10,6 +10,7 @@ mod address;
 pub(crate) mod hex;
 mod known;
 mod links;
+mod managing;
 mod names;
 mod offers;
 mod person;
@@ -19,7 +20,7 @@ mod tests;
 mod this_device;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -31,10 +32,12 @@ pub use address::{DEVICE_PORT, DeviceAddress, OwnAddress};
 use known::KnownPlaces;
 use links::CurrentLink;
 pub(crate) use links::{Met, PlaceLink, Reached, ToSay};
+pub use managing::{AddressChange, PlaceRefusal};
+use managing::{Check, OtherDevice, Try};
 use offers::Offers;
 pub use offers::{OfferedFile, ReceivedState, SentState};
 pub use person::{NoLongerPossible, SendTo};
-pub use shown::{DeviceShown, FileShown, OwnDeviceShown, PlaceShown, ReceivedShown, SentShown};
+pub use shown::{DeviceShown, FileShown, OtherShown, OwnDeviceShown, PlaceShown, ReceivedShown, SentShown};
 pub(crate) use shown::{device_of_text, offer_of_text, offer_text};
 pub use this_device::ThisDevice;
 
@@ -46,10 +49,16 @@ use crate::program::DocumentId;
 /// An offer that is not finished outlives a break this long; after a longer one it no longer stands.
 pub const SHORT_BREAK: Duration = Duration::from_secs(10);
 
+/// What other devices tell of themselves is written at most this often, so that none can keep the disk busy.
+const WRITE_TOLD_EVERY: Duration = Duration::from_secs(1);
+
 /// This device, the places it knows, its connections to them and the offers, for the whole run of the program.
 #[derive(Debug)]
 pub struct Places {
-    this: ThisDevice,
+    /// This device's id, which stays the same.
+    id: DeviceId,
+    /// The data folder, where this device and its places are kept.
+    data: PathBuf,
     state: Mutex<State>,
     /// What the pages show, sent each time it changed.
     shown: watch::Sender<Arc<DeviceShown>>,
@@ -59,7 +68,16 @@ pub struct Places {
 
 /// What changes while the program runs.
 struct State {
+    this: ThisDevice,
     known: KnownPlaces,
+    /// The places the person wants connected now, and how that went.
+    tries: BTreeMap<DeviceId, Try>,
+    /// The places at whose address another device answered.
+    others: BTreeMap<DeviceId, OtherDevice>,
+    /// The addresses that are dialled before they are kept, by number.
+    checks: BTreeMap<u64, Check>,
+    /// The number of the next of them.
+    next_check: u64,
     /// The one connection to each device that counts, a stranger's too.
     links: BTreeMap<DeviceId, CurrentLink>,
     /// The number of the next connection.
@@ -93,17 +111,24 @@ impl Places {
     /// gives no random numbers for a new device's key.
     pub fn open(data: &Path) -> Result<Self, Error> {
         let this = ThisDevice::load(data)?;
+        let id = this.id;
         let state = State {
+            this,
             known: KnownPlaces::load(data)?,
+            tries: BTreeMap::new(),
+            others: BTreeMap::new(),
+            checks: BTreeMap::new(),
+            next_check: 0,
             links: BTreeMap::new(),
             next_link: 0,
             offers: Offers::default(),
             own_address: OwnAddress::TurnedOff,
             refused: Refusals::default(),
         };
-        let shown = watch::Sender::new(Arc::new(DeviceShown::of(&this, &state)));
+        let shown = watch::Sender::new(Arc::new(DeviceShown::of(&state)));
         Ok(Self {
-            this,
+            id,
+            data: data.to_owned(),
             state: Mutex::new(state),
             shown,
             changed: watch::Sender::new(()),
@@ -112,8 +137,8 @@ impl Places {
 
     /// This device.
     #[must_use]
-    pub fn this_device(&self) -> &ThisDevice {
-        &self.this
+    pub fn this_device(&self) -> ThisDevice {
+        self.state().this.clone()
     }
 
     /// What the pages show, now and each time it changes.
@@ -152,8 +177,13 @@ impl Places {
     #[cfg(test)]
     pub(crate) fn know(&self, device: DeviceId, address: Option<&str>) {
         let address = address.and_then(DeviceAddress::typed);
-        let name = String::new();
-        self.change(|state| state.known.keep(device, known::KnownPlace { name, address }));
+        self.change(|state| state.known.meet(device, String::new(), address));
+    }
+
+    /// The connection to `device` is to say this device's tags again, as when a document was named.
+    #[cfg(test)]
+    pub(crate) fn tags_are_to_be_said(&self, device: DeviceId) {
+        self.change(|state| state.tell(device, ToSay::Tags));
     }
 
     /// Told at every change from now on.
@@ -211,8 +241,13 @@ impl Places {
             let Some(place) = state.known.get(device) else {
                 return Some(None);
             };
-            let common = state.links.get(&device)?.common.contains(&document);
-            common.then(|| place.address.clone()).flatten().map(Some)
+            let link = state.links.get(&device)?;
+            let common = link.common.contains(&document);
+            // Where the device is now: at the address kept for it there may be another one.
+            common
+                .then(|| link.reached_at(place.address.as_ref()))
+                .flatten()
+                .map(Some)
         })
         .await
     }
@@ -304,12 +339,26 @@ impl Places {
         }
     }
 
+    /// Writes, as long as this is polled, what other devices tell of themselves: at most once a second.
+    pub(crate) async fn write_what_is_told(&self) -> ! {
+        loop {
+            self.once(|state| state.known.is_unwritten().then_some(())).await;
+            self.write_told();
+            tokio::time::sleep(WRITE_TOLD_EVERY).await;
+        }
+    }
+
+    /// Writes what other devices told since the last time, as before the program ends.
+    pub(crate) fn write_told(&self) {
+        self.state().known.write_told();
+    }
+
     /// Changes the state, and tells who follows it.
     fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
         let mut state = self.state();
         let changed = change(&mut state);
         state.offers.forget_the_oldest();
-        let shown = DeviceShown::of(&self.this, &state);
+        let shown = DeviceShown::of(&state);
         // Under the lock, so that the pages see the changes in their order.
         self.shown.send_if_modified(|before| {
             let differs = **before != shown;
@@ -335,7 +384,12 @@ impl State {
         // Once accepted, its device is a place and dialled as one.
         let wanted = sent.is_open() && sent.device.is_none_or(|device| !self.links.contains_key(&device));
         wanted
-            .then(|| sent.address.clone().map(|address| (address, sent.device)))
+            .then(|| {
+                // A place is looked for where it is known to be now.
+                let place = sent.device.and_then(|device| self.known.get(device));
+                let address = place.map_or(&sent.address, |place| &place.address);
+                address.clone().map(|address| (address, sent.device))
+            })
             .flatten()
     }
 

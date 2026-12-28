@@ -134,7 +134,7 @@ impl State {
             SendTo::Address(address) => (Some(address.clone()), None, String::new()),
             SendTo::Place(device) => {
                 let place = self.known.get(*device)?;
-                (place.address.clone(), Some(*device), place.name.clone())
+                (place.address.clone(), Some(*device), place.shown_name().to_owned())
             }
         };
         let the_same = |sent: &&Sent| {

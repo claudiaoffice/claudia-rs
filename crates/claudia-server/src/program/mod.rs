@@ -191,6 +191,7 @@ impl Program {
         // The document hosts first, so that each connection closes saying the program stops; then the diallers.
         self.documents.stop().await;
         drop(connections);
+        self.places.write_told();
         served
     }
 }

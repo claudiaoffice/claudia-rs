@@ -24,7 +24,7 @@ async fn shows(device: &Device, wanted: impl Fn(&DeviceShown) -> bool) {
 }
 
 fn is_online(shown: &DeviceShown) -> bool {
-    shown.places.iter().all(|place| place.online) && !shown.places.is_empty()
+    shown.places.iter().all(|place| place.state == "online") && !shown.places.is_empty()
 }
 
 /// Must not break: E18.14. The key risk of sending: Ana is told that Ben accepted, and he has no document, or not all of it.

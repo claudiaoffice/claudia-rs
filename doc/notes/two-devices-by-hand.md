@@ -78,6 +78,10 @@ firewall must let TCP port 8766 through. Two virtual machines with everything se
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Declining, and taking back                     | Send again: Ben declines, or Ana presses Don't send while his claudia asks                                                                              |
 | Nobody there                                   | Send to an address where no claudia runs                                                                                                                |
+| What both have                                 | Click the other laptop under "Other places": only the common documents are listed, and both see the same ones                                         |
+| Away and back                                  | Stop Ben's claudia, press Connect on Ana's page ("not reached"), start his again and press Connect                                                      |
+| Another name, another address, removing        | The pencil beside the place; the one under "This place" renames one's own laptop, which the other sees                                                  |
+| A different device                             | Stop Ben's claudia and start one with a new data folder at his address (`--listen 127.0.0.1:8776`): Ana's page says that a different device answers      |
 | Finding each other again                       | Stop both claudias, start them again, and type in "Thesis" in one: it arrives in the other                                                               |
 | Each other's caret, held words and typing      | Type in one window and watch the other: the other's caret with their name, their held words marked, their letters as they type                         |
 | A refusal in someone's held words              | While Ana types, Ben types a letter inside the words marked as hers: it never appears, and his window says "Ana is typing here"                       |
