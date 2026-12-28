@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{PeopleChange, PeopleRecord, PublicKey, Role, User};
-use crate::replication::AuthorId;
+use super::{PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role, User};
+use crate::replication::{AuthorId, OpeningId};
 use crate::storage::{KeySlotHash, PeopleRecordId};
 
 /// Why somebody who came in with a code is no user, or no more.
@@ -81,7 +81,7 @@ pub enum ToDecide {
 struct Invitation<'a> {
     name: &'a str,
     role: Role,
-    signing: &'a PublicKey,
+    keys: &'a PublicKeys,
     key_slot: KeySlotHash,
     locator: [u8; 32],
     replaces: &'a BTreeSet<PeopleRecordId>,
@@ -121,6 +121,10 @@ pub(super) struct Outcome {
     pub(super) spent_slots: BTreeSet<KeySlotHash>,
     /// The slots of those that still do.
     pub(super) open_slots: BTreeSet<KeySlotHash>,
+    /// The keys and roles of those that still do.
+    pub(super) open_invitations: Vec<(PublicKeys, Role)>,
+    /// Whether somebody was confirmed whose own record is not here, so that their keys are not known.
+    pub(super) lacks_acceptance: bool,
     /// What the holders of a code sign with, and how many came in with each.
     pub(super) codes_sign_with: BTreeMap<PublicKey, usize>,
 }
@@ -149,20 +153,19 @@ impl<'a> CameIn<'a> {
         for (&id, record) in records.iter().filter(|(_, record)| record.signer == *owner) {
             came_in.owner_said(id, &record.change);
         }
-        for invitations in came_in.people.values_mut() {
-            for (id, invitation) in invitations {
-                invitation.accepted = accepted(records, *id, invitation);
+        let locks_until = confirmed_until(records, owner);
+        let mut accepting: BTreeMap<PeopleRecordId, Vec<(PeopleRecordId, &PeopleRecord)>> = BTreeMap::new();
+        for (&id, &record) in records {
+            if let PeopleChange::Accepted { invitation, .. } = record.change {
+                accepting.entry(invitation).or_default().push((id, record));
             }
         }
-        for (_, record) in records.iter().filter(|(_, record)| record.signer == *owner) {
-            if let PeopleChange::Confirmed {
-                acceptance,
-                locks_until,
-                ..
-            } = &record.change
-            {
-                came_in.confirm(*acceptance, locks_until);
-            }
+        for (id, invitation) in came_in.people.values_mut().flatten() {
+            let by = accepting.remove(id).unwrap_or_default();
+            invitation.accepted = by
+                .into_iter()
+                .filter_map(|(id, record)| accepted(id, record, invitation, &locks_until))
+                .collect();
         }
         came_in
     }
@@ -183,7 +186,7 @@ impl<'a> CameIn<'a> {
                 let invitation = Invitation {
                     name,
                     role: *role,
-                    signing: &keys.signing,
+                    keys,
                     key_slot: *key_slot,
                     locator: *locator,
                     replaces,
@@ -198,21 +201,6 @@ impl<'a> CameIn<'a> {
             }
             PeopleChange::Voided { invitations } => self.voided.extend(invitations),
             _ => {}
-        }
-    }
-
-    /// Notes at who came in by `acceptance` that they are confirmed, and how far their locks don't count: of two confirmations,
-    /// as two devices of the owner may make, the farther.
-    fn confirm(&mut self, acceptance: PeopleRecordId, locks_until: &BTreeMap<crate::replication::OpeningId, u64>) {
-        let everybody = self.people.values_mut().flat_map(BTreeMap::values_mut);
-        for by in everybody.flat_map(|invitation| &mut invitation.accepted) {
-            if by.id == acceptance {
-                by.user.confirmed = true;
-                for (&opening, &until) in locks_until {
-                    let known = by.user.locks_until.entry(opening).or_default();
-                    *known = until.max(*known);
-                }
-            }
         }
     }
 
@@ -262,7 +250,13 @@ impl<'a> CameIn<'a> {
             slots.insert(invitation.key_slot);
             if !spent {
                 standing.insert(id);
+                outcome
+                    .open_invitations
+                    .push((invitation.keys.clone(), invitation.role));
             }
+            let accepted_here = |confirmed: &PeopleRecordId| invitation.accepted.iter().any(|by| by.id == *confirmed);
+            let confirmed_here = self.confirmed.get(&id);
+            outcome.lacks_acceptance |= confirmed_here.is_some_and(|confirmed| !confirmed.iter().all(accepted_here));
             let used = spent || !invitation.accepted.is_empty();
             let state = match (self.replaced.contains(&id), used) {
                 (true, _) => CodeState::Replaced,
@@ -270,7 +264,10 @@ impl<'a> CameIn<'a> {
                 (false, false) => CodeState::Open(id),
             };
             outcome.codes.push((invitation.locator, state));
-            *outcome.codes_sign_with.entry(invitation.signing.clone()).or_default() += invitation.accepted.len();
+            *outcome
+                .codes_sign_with
+                .entry(invitation.keys.signing.clone())
+                .or_default() += invitation.accepted.len();
             for by in &invitation.accepted {
                 if let Some(why) = self.why_out(id, by, taken) {
                     outcome.out.insert(by.author, (by.user.clone(), why));
@@ -348,32 +345,54 @@ impl<'a> CameIn<'a> {
     }
 }
 
-/// Who came in with the code of `invitation`, whose id is `id`: by records signed with the key its slot holds.
-fn accepted<'a>(
-    records: &BTreeMap<PeopleRecordId, &'a PeopleRecord>,
-    id: PeopleRecordId,
-    invitation: &Invitation<'a>,
-) -> Vec<Acceptance> {
-    let by = |(&by, record): (&PeopleRecordId, &&'a PeopleRecord)| match &record.change {
-        PeopleChange::Accepted {
-            invitation: accepted,
-            user,
-            keys,
-            key_slot,
+/// Everybody who was confirmed, by their record, and how far their locks don't count: of two confirmations, as two devices of the
+/// owner may make, the farther. Only what `owner` signed among `records` confirms anybody.
+fn confirmed_until(
+    records: &BTreeMap<PeopleRecordId, &PeopleRecord>,
+    owner: &PublicKey,
+) -> BTreeMap<PeopleRecordId, BTreeMap<OpeningId, u64>> {
+    let mut confirmed: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
+    for record in records.values().filter(|record| record.signer == *owner) {
+        if let PeopleChange::Confirmed {
+            acceptance,
+            locks_until,
             ..
-        } if *accepted == id && record.signer == *invitation.signing => Some(Acceptance {
-            id: by,
-            author: *user,
-            user: User {
-                name: invitation.name.to_owned(),
-                role: invitation.role,
-                keys: keys.clone(),
-                key_slot: Some(*key_slot),
-                confirmed: false,
-                locks_until: BTreeMap::new(),
-            },
-        }),
-        _ => None,
+        } = &record.change
+        {
+            let known = confirmed.entry(*acceptance).or_default();
+            for (&opening, &until) in locks_until {
+                let known = known.entry(opening).or_default();
+                *known = until.max(*known);
+            }
+        }
+    }
+    confirmed
+}
+
+/// Who came in by `record`, whose id is `id`; `None` when it isn't signed with the key that the slot of `invitation` holds.
+fn accepted(
+    id: PeopleRecordId,
+    record: &PeopleRecord,
+    invitation: &Invitation<'_>,
+    confirmed: &BTreeMap<PeopleRecordId, BTreeMap<OpeningId, u64>>,
+) -> Option<Acceptance> {
+    let PeopleChange::Accepted {
+        user, keys, key_slot, ..
+    } = &record.change
+    else {
+        return None;
     };
-    records.iter().filter_map(by).collect()
+    let confirmed = confirmed.get(&id);
+    (record.signer == invitation.keys.signing).then(|| Acceptance {
+        id,
+        author: *user,
+        user: User {
+            name: invitation.name.to_owned(),
+            role: invitation.role,
+            keys: keys.clone(),
+            key_slot: Some(*key_slot),
+            confirmed: confirmed.is_some(),
+            locks_until: confirmed.cloned().unwrap_or_default(),
+        },
+    })
 }

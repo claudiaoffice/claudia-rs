@@ -3,11 +3,11 @@
 use super::*;
 use crate::replication::{LockEntry, LockKind, Rights, Step};
 
-const BEN: AuthorId = AuthorId(0xb);
+pub(super) const BEN: AuthorId = AuthorId(0xb);
 const ANAS: AuthorId = ANA;
 
 /// An invitation of `name` as `role`, whose slot holds the keys called `code`, in place of `replaces`.
-fn invited(name: &str, role: Role, code: &str, replaces: &[u8]) -> PeopleChange {
+pub(super) fn invited(name: &str, role: Role, code: &str, replaces: &[u8]) -> PeopleChange {
     PeopleChange::Invited {
         name: name.to_owned(),
         compared_name: name.to_lowercase(),
@@ -33,7 +33,7 @@ fn locator(code: &str) -> [u8; 32] {
     [number_of(code); 32]
 }
 
-fn accepted(invitation: u8, user: AuthorId, whose: &str) -> PeopleChange {
+pub(super) fn accepted(invitation: u8, user: AuthorId, whose: &str) -> PeopleChange {
     PeopleChange::Accepted {
         invitation: id(invitation),
         user,
@@ -43,7 +43,7 @@ fn accepted(invitation: u8, user: AuthorId, whose: &str) -> PeopleChange {
     }
 }
 
-fn confirmed(invitation: u8, acceptance: u8) -> PeopleChange {
+pub(super) fn confirmed(invitation: u8, acceptance: u8) -> PeopleChange {
     PeopleChange::Confirmed {
         invitation: id(invitation),
         acceptance: id(acceptance),
@@ -51,7 +51,7 @@ fn confirmed(invitation: u8, acceptance: u8) -> PeopleChange {
     }
 }
 
-fn voided(invitations: &[u8]) -> PeopleChange {
+pub(super) fn voided(invitations: &[u8]) -> PeopleChange {
     PeopleChange::Voided {
         invitations: invitations.iter().map(|&invitation| id(invitation)).collect(),
     }

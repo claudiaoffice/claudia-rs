@@ -786,6 +786,10 @@ The keys of a document's four parts from one people record on, which begins it (
 Whoever the keys of an epoch are sealed for: a user, an open invitation or the recovery key (`KeyHolder`, D3193).
 _not_: holder (glossary), what an object is at.
 
+**Shared epoch**
+An epoch whose keys were sealed later for key holders who lacked them (`EpochShared`, D3264).
+_not_: shared document.
+
 **Epoch entry**
 What gives one key holder the keys of an epoch (D3263). All look alike, and unused ones stand among them.
 
