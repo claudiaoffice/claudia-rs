@@ -13,6 +13,8 @@ test.describe.configure({ timeout: 180_000 })
 
 type OpenWindow = (device: HarnessDevice) => Promise<HarnessWindow>
 
+/** How long a code may take to be tried, which is slow on purpose, on a computer that is busy too. */
+const TRIED_MS = 30_000
 /** How long news may take from one device to the other's windows. */
 const HEARD_MS = 15_000
 
@@ -66,7 +68,7 @@ test('[must not break: E18.14] Ben comes in with his code and chooses his own pa
   const front = await openWindow(ben)
   // A code mistyped is said at its field, and small letters and no dash are taken.
   await openWithCode(front, 'Ben', 'AAAA-AAAA')
-  await expect(front.page.getByRole('alert')).toHaveText('This isn’t the code for Ben. Check the code and the name.')
+  await expect(front.page.getByRole('alert')).toHaveText('This isn’t the code for Ben. Check the code and the name.', { timeout: TRIED_MS })
   await front.page.getByLabel('One-time code').fill(code.replace('-', '').toLowerCase())
   await front.page.getByRole('button', { name: 'Open', exact: true }).click()
   await waitForText(front)
@@ -89,7 +91,7 @@ test('[must not break: E18.14] Ben comes in with his code and chooses his own pa
   expect(await ben.stop()).toBe(0)
   await ben.start()
   await openWithCode(again, 'Ben', code)
-  await expect(again.page.getByRole('alert')).toHaveText('This code has already been used. If that wasn’t you, tell the person who invited you.')
+  await expect(again.page.getByRole('alert')).toHaveText('This code has already been used. If that wasn’t you, tell the person who invited you.', { timeout: TRIED_MS })
 })
 
 test('A lost code is replaced, and a name is taken only once', async ({ devices, openWindow }) => {
@@ -115,7 +117,7 @@ test('A lost code is replaced, and a name is taken only once', async ({ devices,
   await ana.connectTo(ben, anas.doc)
   const front = await openWindow(ben)
   await openWithCode(front, 'Ben', lost)
-  await expect(front.page.getByRole('alert')).toHaveText('This code has been replaced by a newer one. Ask for the new code.')
+  await expect(front.page.getByRole('alert')).toHaveText('This code has been replaced by a newer one. Ask for the new code.', { timeout: TRIED_MS })
   await front.page.getByLabel('One-time code').fill(code)
   await front.page.getByRole('button', { name: 'Open', exact: true }).click()
   await waitForText(front)
