@@ -566,3 +566,27 @@ fn on_a_kept_branch_she_is_told_nothing_when_only_he_wrote() {
         assert_eq!(told(&mut pair, Who::Ana), by("Ben", false), "{locked}");
     }
 }
+
+/// Both texts came together, and the last place is removed once more: when the two meet again and both wrote, the note is there
+/// already, and she is not told a second time.
+#[test]
+fn that_both_texts_came_together_is_told_once_also_over_two_meetings() {
+    let mut pair = Pair::met("alone-together-twice", &[DOG]);
+    for (hers, his) in [(" red", "!"), (" and", "?")] {
+        for who in [Who::Ana, Who::Ben] {
+            pair.no_place_left(who);
+        }
+        pair.types_after(Who::Ana, "brown", hers);
+        pair.types_after(Who::Ben, "dog", his);
+        pair.ana.take_told();
+        pair.link();
+        assert!(same_steps(&mut pair));
+        assert_eq!(told_together(&mut pair, Who::Ana), [Some("Ben".to_owned())]);
+        let events = pair.ana.take_told();
+        let notes = events
+            .iter()
+            .filter(|event| matches!(event, WindowEvent::OtherWroteApart(_)));
+        assert_eq!(notes.count(), usize::from(hers == " red"));
+        pair.unlink();
+    }
+}
