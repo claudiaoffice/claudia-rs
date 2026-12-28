@@ -12,17 +12,15 @@ use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use claudia_office::{FileFormat, Loss, LossEffect, LossKind};
-use claudia_protocol::imports::{
-    FileToImport, ImportEnd, ImportEnded, ImportLoss, ImportLossEffect, ImportLossKind, ImportRefusal, ImportRefused,
-    ImportedFormat,
-};
+use claudia_protocol::imports::{FileToImport, ImportEnd, ImportEnded, ImportRefusal, ImportRefused};
 use futures_util::{StreamExt, stream};
 use serde::Serialize;
 use tokio::sync::watch;
 
 use super::json;
+use crate::held_by_token::HoldEnd;
 use crate::imports::{HeldImport, Imports, ReadFile, Refused};
+use crate::office_files::to_protocol::{file_format, losses};
 
 /// The header with the file's name, percent-encoded, as headers hold only ASCII. A page of another site cannot send one
 /// without being asked first, which nothing here answers.
@@ -144,10 +142,10 @@ impl Importing {
             import: held.token().to_owned(),
             suggested_name: suggested_name(&name),
             name,
-            format: format_code(format),
+            format: file_format(format),
             app,
             size,
-            losses: report.losses().map(loss).collect(),
+            losses: losses(&report),
         });
         let held_for = self.imports.limits.held_for;
         let told = stream::once(std::future::ready(first));
@@ -181,7 +179,10 @@ struct Interrupted;
 async fn end_of(mut held: HeldImport, held_for: std::time::Duration, mut stopping: watch::Receiver<bool>) -> ImportEnd {
     tokio::select! {
         biased;
-        end = held.ended() => end,
+        end = held.ended() => match end {
+            HoldEnd::Used => ImportEnd::Used,
+            HoldEnd::Replaced => ImportEnd::Replaced,
+        },
         () = stopped(&mut stopping) => ImportEnd::Stopping,
         () = tokio::time::sleep(held_for) => ImportEnd::Expired,
     }
@@ -201,7 +202,7 @@ fn refused(refused: Refused, most_bytes: Option<u64>) -> Response {
     };
     let answer = ImportRefused {
         error: refused.why,
-        named_as: refused.named_as.map(format_code),
+        named_as: refused.named_as.map(file_format),
         looks_like: refused.looks_like,
         most_bytes,
     };
@@ -232,51 +233,6 @@ fn suggested_name(name: &str) -> String {
     };
     let short: String = without_ending.trim().chars().take(LONGEST_NAME).collect();
     short.trim_end().to_owned()
-}
-
-fn format_code(format: FileFormat) -> ImportedFormat {
-    match format {
-        FileFormat::Docx => ImportedFormat::Docx,
-        FileFormat::Odt => ImportedFormat::Odt,
-    }
-}
-
-fn loss(loss: &Loss) -> ImportLoss {
-    ImportLoss {
-        kind: loss_kind(loss.kind()),
-        effect: match loss.effect() {
-            LossEffect::Gone => ImportLossEffect::Gone,
-            LossEffect::Changed => ImportLossEffect::Changed,
-        },
-        count: loss.count().get(),
-        details: loss.details().map(str::to_owned).collect(),
-    }
-}
-
-fn loss_kind(kind: LossKind) -> ImportLossKind {
-    match kind {
-        LossKind::Comment => ImportLossKind::Comment,
-        LossKind::HeaderOrFooter => ImportLossKind::HeaderOrFooter,
-        LossKind::Macro => ImportLossKind::Macro,
-        LossKind::Picture => ImportLossKind::Picture,
-        LossKind::Drawing => ImportLossKind::Drawing,
-        LossKind::Chart => ImportLossKind::Chart,
-        LossKind::EmbeddedFile => ImportLossKind::EmbeddedFile,
-        LossKind::DigitalSignature => ImportLossKind::DigitalSignature,
-        LossKind::TextLook => ImportLossKind::TextLook,
-        LossKind::PageLayout => ImportLossKind::PageLayout,
-        LossKind::TrackedChange => ImportLossKind::TrackedChange,
-        LossKind::Table => ImportLossKind::Table,
-        LossKind::FormField => ImportLossKind::FormField,
-        LossKind::TextBox => ImportLossKind::TextBox,
-        LossKind::Link => ImportLossKind::Link,
-        LossKind::UpdatingField => ImportLossKind::UpdatingField,
-        LossKind::Formula => ImportLossKind::Formula,
-        LossKind::Symbol => ImportLossKind::Symbol,
-        LossKind::HiddenText => ImportLossKind::HiddenText,
-        LossKind::Footnote => ImportLossKind::Footnote,
-        LossKind::SomethingUnknown => ImportLossKind::SomethingUnknown,
-    }
 }
 
 #[cfg(test)]

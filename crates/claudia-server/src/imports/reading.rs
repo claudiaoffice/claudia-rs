@@ -10,7 +10,8 @@ use claudia_protocol::handshake::App;
 use claudia_protocol::imports::{ImportRefusal, OtherFileKind};
 use tokio::sync::OwnedSemaphorePermit;
 
-use super::{ImportFormat, Imports};
+use super::Imports;
+use crate::office_files::OfficeFileFormat;
 
 /// What was read of a file: all that a document made of it starts with but its name, and what the person is told before.
 pub(crate) struct ReadFile {
@@ -81,7 +82,7 @@ impl Imports {
 }
 
 /// Reads the file `bytes`, called `name`, as the first of `formats` that it is.
-fn read(formats: &[ImportFormat], name: &str, bytes: &[u8], limits: &ReadLimits) -> Result<ReadFile, Refused> {
+fn read(formats: &[OfficeFileFormat], name: &str, bytes: &[u8], limits: &ReadLimits) -> Result<ReadFile, Refused> {
     for format in formats {
         let (content, report) = match (format.read)(bytes, limits.clone()) {
             Ok(read) => read,

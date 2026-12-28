@@ -10,6 +10,8 @@ pub mod documents;
 #[cfg(test)]
 extern crate self as claudia_server;
 mod error;
+mod exports;
+mod held_by_token;
 pub mod host;
 mod imports;
 #[cfg(test)]
@@ -17,6 +19,7 @@ mod logged;
 #[cfg(test)]
 #[path = "../tests/new_document/mod.rs"]
 mod new_document;
+mod office_files;
 pub mod people_records;
 pub mod places;
 pub mod program;
