@@ -1,4 +1,4 @@
-# The gate (coding standards §1, D3000) on Linux and Windows, the web UI, the layout library and the npm audit: on
+# The gate (coding standards §1, D3000) on Linux and Windows, the web UI, the layout library, LibreOffice and the npm audit: on
 # every push, on every pull request, once a week, and by hand. CI runs exactly what a developer runs: `cargo xtask
 # gate`, and in web/ and layout/ the npm scripts.
 #
@@ -279,6 +279,23 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run docs
+
+  # LibreOffice opens every kind of file claudia exports, and reads the same words (E18.10): the tests that
+  # `cargo xtask gate` leaves out as ignored, since not every computer has LibreOffice. Without it, they fail. A job of its
+  # own, so that nobody waits for its installation; Linux only, as the files are the same bytes on every system.
+  libreoffice:
+    name: LibreOffice
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install LibreOffice Writer, without its windows
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libreoffice-writer-nogui
+      - name: LibreOffice reads what claudia exports
+        run: cargo test --locked -p claudia-composes-office --test libreoffice -- --ignored
 
   # `npm audit` of every npm folder against the exceptions in npm-audit.toml (coding standards §7). It asks the npm
   # registry, so a new advisory turns it red in the weekly run, though nobody pushed.
