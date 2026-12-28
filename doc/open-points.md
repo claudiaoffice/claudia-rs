@@ -44,6 +44,10 @@ brings the owner only the points that the story touches. Rules:
   back the whole text, and D3240 says that an import is not undone. And typing over a selection
   takes two Ctrl+Z, one for the typing and one for the deleted words (D3126); Word needs one. That fix is in the keystroke
   grouping of `session.rs`; no format changes. *Matters when* undo becomes a story. (#1076, #1109)
+- **What others wrote can go out of sight with somebody who is removed.** Two cases: words typed in the cells of a table that Ben
+  inserted after his cut-off, and words typed in what only Ben's merge had brought in. They stay in the history, and are gone from
+  everyone's text alike, but nobody is told. Words typed in or beside Ben's own words stay. *Matters when* somebody can be removed
+  (#1231), and again when composes gets tables.
 - **Nobody is told when the kernel had to choose.** It knows each case, but no window says it: two people set the same
   property at once and one value lost (`Register::losers`); a removal crossed someone's work and went to a branch; a step is
   hidden until a lock ends (`BranchView::pending`); typing left by a crash no longer fits the document's file and was left
@@ -280,6 +284,12 @@ brings the owner only the points that the story touches. Rules:
 - **Anyone can end anyone's lock.** The kernel takes a release from any author. Only who claimed it, or an owner of the document
   when that device is gone for good, should be able to; the rights check (D3038) is the place. *Matters when* roles are
   checked, E18.9. (#1034)
+- **A false view that names steps nobody made** wins over every honest one until its maker is removed (D3269). An honest device needs
+  a way to say that this view is false, such as a signed note naming it, which then never counts. *Matters when* views are
+  sent to viewers, #1230.
+- **Which pictures and tables there are is said by a list of ids, not by their place.** A picture of a removed user that somebody else moved
+  keeps its place, so `Registers::ordered` still names it. Whoever reads objects by place must look in the list too, and whoever adds
+  one must put its id in a list. *Matters when* composes gets pictures or tables.
 - **Pruning old locks isn't safe between devices yet**, and none prunes. A newcomer that gets only the entries kept waits for
   ever for those pruned before them: it needs the floor too, taken in together with the entries (D3162), and today a floor that comes
   is passed over. And a device restored from an old backup can still hold a claim whose release the others have pruned; what it
