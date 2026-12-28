@@ -3,7 +3,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use claudia_core::replication::{Dot, OpeningId};
+use claudia_composes::ExchangeText;
+use claudia_core::replication::{Dot, OpeningId, Primitives};
 use claudia_core::storage::Store;
 
 use super::{Documents, HostState, OpenStore};
@@ -31,7 +32,6 @@ impl Default for Sources {
 }
 
 /// How a document host started gets its document.
-#[derive(Debug)]
 pub(super) enum HostStart {
     /// It opens it at once.
     Opening(HostOpening),
@@ -40,9 +40,12 @@ pub(super) enum HostStart {
     FirstReplica,
 }
 
-/// What a person says as they create a document.
+/// A document to create: what it starts with, and what a person says as they create it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DocumentToCreate {
+    /// What its creating step puts in beside its name, by the engine of its app: [`new_text`], or what was read of a file
+    /// (D3255).
+    pub start: Primitives,
     /// What the document is called, kept in the document, so that it travels with it (D3097); empty when they gave no name.
     pub name: String,
     /// What they are called in it, for good (D3197).
@@ -58,8 +61,23 @@ impl std::fmt::Debug for DocumentToCreate {
     }
 }
 
-/// How a document host opens its document.
-#[derive(Debug)]
+/// What a new, empty compose starts with.
+///
+/// # Panics
+///
+/// Never: an empty text fits into a creating step.
+#[must_use]
+pub fn new_text() -> Primitives {
+    #[expect(
+        clippy::expect_used,
+        reason = "one paragraph break fits into a creating step; a failure is a bug"
+    )]
+    ExchangeText::new(Vec::new())
+        .creating_step()
+        .expect("an empty text fits")
+}
+
+/// How a document host opens its document. Without `Debug`, as it holds the document's name and words (coding standards §6).
 pub(super) enum HostOpening {
     /// The document is in the working folder: its file is replayed.
     Existing {
@@ -74,6 +92,8 @@ pub(super) enum HostOpening {
         time: u64,
         /// What it is called.
         name: String,
+        /// What it starts with.
+        start: Primitives,
         /// Who creates it.
         founder: Box<Founder>,
     },
@@ -105,12 +125,17 @@ impl HostOpening {
                 let made = unlocked.and_then(Result::ok).unwrap_or_default();
                 Ok((host, made))
             }
-            Self::Create { time, name, founder } => {
+            Self::Create {
+                time,
+                name,
+                start,
+                founder,
+            } => {
                 let new = data.create_document(id, &name)?;
                 let now = HostNow { wall_seconds: time };
                 open_new(data, new, open_store, |host| {
                     let made = host.found(founder.holder(), founder.people, now)?;
-                    host.create(time, &name)?;
+                    host.create(time, start, &name)?;
                     Ok(made)
                 })
             }
@@ -165,7 +190,12 @@ where
     /// ended before it answered, as when it panics as it creates: it is not started again, as the file may hold no
     /// creating step (D3112).
     pub async fn create(&self, wanted: DocumentToCreate) -> Result<AttachedWindow, Error> {
-        let DocumentToCreate { name, user, password } = wanted;
+        let DocumentToCreate {
+            start,
+            name,
+            user,
+            password,
+        } = wanted;
         if user.trim().is_empty() {
             return Err(Error::NoUserName);
         }
@@ -175,7 +205,7 @@ where
         let id = self.draw_new_id()?;
         let founder = self.found(id, user.trim(), &password).await?;
         let holder = founder.holder();
-        self.start_creating(id, name, founder)?;
+        self.start_creating(id, name, start, founder)?;
         self.attach(id, holder, false).await
     }
 
@@ -210,8 +240,8 @@ where
         }
     }
 
-    /// Starts the document host that creates the document `id`, called `name`, for `founder`.
-    fn start_creating(&self, id: DocumentId, name: String, founder: Founder) -> Result<(), Error> {
+    /// Starts the document host that creates the document `id`, called `name`, which starts with `start`, for `founder`.
+    fn start_creating(&self, id: DocumentId, name: String, start: Primitives, founder: Founder) -> Result<(), Error> {
         let mut documents = self.documents();
         // Under the lock, so that `stop` waits for this document host too.
         if *self.stopping.borrow() {
@@ -219,7 +249,12 @@ where
         }
         let time = self.clock.tells((self.creating.clock)());
         let founder = Box::new(founder);
-        let create = HostOpening::Create { time, name, founder };
+        let create = HostOpening::Create {
+            time,
+            name,
+            start,
+            founder,
+        };
         self.start(&mut documents, id, HostStart::Opening(create));
         Ok(())
     }

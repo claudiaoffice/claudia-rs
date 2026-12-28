@@ -37,6 +37,8 @@ pub enum ErrorCode {
     NameTaken,
     /// An older version of the core made the document, which this one can't open.
     MadeByOlderVersion,
+    /// What a hello with `import` names is not held any more: nothing was made, and the file can be sent again (D3255).
+    ImportGone,
     /// No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).
     NotFound,
     /// A limit of the core was reached.

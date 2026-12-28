@@ -138,6 +138,14 @@ export class ComposesWindow {
     return opened
   }
 
+  /** The window on the document that `opens` leads to, as the import dialog does. */
+  static async openedBy(window: HarnessWindow, opens: () => Promise<void>, label = 'her window'): Promise<ComposesWindow> {
+    const requests = new AnsweredRequests(window)
+    await opens()
+    await waitForText(window)
+    return new ComposesWindow(window, requests, await shownDocument(window), label)
+  }
+
   /** Reloads the page, as a person reloads the window, and opens the document again from the start page. */
   async reopen(): Promise<void> {
     await this.window.page.reload()

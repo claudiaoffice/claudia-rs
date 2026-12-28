@@ -60,7 +60,6 @@ const navigate = (url: string) => {
 }
 const servers = reactive(useServerList({ origin, shell, inShell, navigate }))
 const collections = reactive(useCollections({ windowApp }))
-const imports = reactive(useFileImport({ origin, windowApp }))
 const several = reactive(useSeveralFiles({ origin, open: () => form.go('open') }))
 
 /** This place, as the person calls it: the device's name, once it said it. */
@@ -104,9 +103,13 @@ const signingIn = useDocumentForm({
   onDevice: () => !props.modal || !!props.onDevice,
   asksWhichFile: (id, name) => several.asks(id, name),
   keepOpened: (app, id) => { collections.remember({ origin: origin.value, app, id }); },
-  opened: (session) => { emit('opened', session); },
+  opened: (session) => {
+    if (left) session.close() // nobody is here to show it any more
+    else emit('opened', session)
+  },
 })
 const form = reactive(signingIn)
+const imports = reactive(useFileImport({ origin, windowApp, make: signingIn.importDocument }))
 const formView = ref<InstanceType<typeof DocumentForm> | null>(null)
 const notice = ref('')
 const changes = reactive(useListedDocumentChanges({
@@ -307,6 +310,7 @@ let stopRefreshing: (() => void) | null = null
 let left = false
 onBeforeUnmount(() => {
   left = true
+  imports.cancel()
   stopRefreshing?.()
 })
 
@@ -372,35 +376,6 @@ function startNew() {
   form.startingNew = true
   void nextTick(() => formView.value?.showStartNew())
 }
-
-/** An Office or OpenDocument file becomes a new document (D438): the usual create, with the upload. */
-async function importFile(values: { id: string; user: string; password: string; keep: boolean; description: string; tags: string[] }) {
-  await imports.importAs(async (file, onAnswered) => {
-    form.doc = values.id
-    form.user = values.user
-    form.password = values.password
-    form.newApp = file.app
-    await form.go('create', { upload: file.upload, keep: values.keep, description: values.description, tags: values.tags }, onAnswered)
-    return form.error
-  })
-}
-
-/** A Claudia file goes in as it is (D442), then is opened with its own name and password. */
-async function placeFile() {
-  form.busy = true
-  const placed = await imports.placeIncoming()
-  form.busy = false
-  if (!placed) return
-  await loadServer()
-  form.choose(placed.id, placed.app)
-  notice.value = t('{id} is here now. Open it with your name and password in it.', { id: placed.id })
-}
-
-function openExisting() {
-  const here = imports.existing()
-  if (here) form.choose(here.id, here.app)
-}
-
 </script>
 
 <template>
@@ -496,21 +471,7 @@ function openExisting() {
       @close="changes.editing = null"
       @save="changes.saveEditing"
     />
-    <ImportDialog
-      v-if="imports.incoming"
-      :file="imports.incoming"
-      :place="placeLabel"
-      :user="form.user"
-      :busy="form.busy"
-      :error="imports.error"
-      :phase="imports.phase"
-      :sent="imports.sent"
-      :counts="placeTags"
-      @close="imports.cancel"
-      @import="importFile"
-      @place="placeFile"
-      @existing="openExisting"
-    />
+    <ImportDialog v-if="imports.file" :imports="imports" :user="form.user" @choose="chooseFile" />
   <AboutDialog v-if="aboutOpen && windowApp" :app="windowApp" @close="aboutOpen = false" />
   </component>
 </template>

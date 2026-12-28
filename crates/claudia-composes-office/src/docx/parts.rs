@@ -117,7 +117,7 @@ fn read_body(part: &BodyPart<'_>, context: &mut FileContext) -> Result<TextDraft
 
 /// Keeps the notes that somebody wrote until the text refers to them.
 fn read_notes(part: &PartToRead<'_, Notes>, context: &mut FileContext, text: &mut TextDraft) -> Result<(), ReadError> {
-    let mut notes = part.read()?;
+    let mut notes = part.read_to_keep()?;
     while let Some(item) = notes.next_item()? {
         let words = notes.shown_words();
         let (key, note) = match item {

@@ -76,6 +76,8 @@ pub enum Error {
     SignedInAsAnother(UserName),
     /// The password chosen for a new user is too easy to guess.
     WeakPassword,
+    /// The file a document was to be made of is not held any more, or a document was made of it.
+    ImportGone,
     /// Somebody was to be a user of a document without a name, or with one too long.
     NoUserName,
     /// The name and the one-time code are nobody's.
@@ -161,6 +163,7 @@ impl std::fmt::Display for Error {
                 f,
                 "a password has at least 8 characters, with a capital letter, a small letter and a digit"
             ),
+            Self::ImportGone => write!(f, "the file is not held any more; choose it again to import it"),
             Self::NoUserName => write!(f, "whoever creates a document needs a name"),
             Self::MadeByOlderVersion => write!(f, "an older version of claudia made the document"),
             Self::DocumentHostEnded => write!(f, "the document could not be opened; try again"),
@@ -202,6 +205,7 @@ impl std::error::Error for Error {
             | Self::SignedInAsAnother(_)
             | Self::WeakPassword
             | Self::NoUserName
+            | Self::ImportGone
             | Self::MadeByOlderVersion
             | Self::DocumentHostEnded
             | Self::Stopping => None,
@@ -332,6 +336,10 @@ mod tests {
             (
                 Error::WeakPassword,
                 "a password has at least 8 characters, with a capital letter, a small letter and a digit",
+            ),
+            (
+                Error::ImportGone,
+                "the file is not held any more; choose it again to import it",
             ),
             (Error::NoUserName, "whoever creates a document needs a name"),
             (

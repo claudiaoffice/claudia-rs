@@ -5,6 +5,7 @@ const board = (cap, note, body, w = W) => ({ cap, note, body, w })
 const gone = (what, why) => ['loss', 'gone', what, why]
 const changed = (what, why) => ['loss', 'changed', what, why]
 const make = [['fields', ['Name', 'Report']], ['fields', ['Your name', 'Ana'], ['Password', '••••••••••']]]
+const seen = (file) => ['small', `Everyone on this document will see that it came from ${file}.`]
 const cannot = (says, then) => [['title', 'This file can’t be imported'], ['p', says], ['lead', then], ['small', 'No document was made.'], ['buttons', 'Choose another file…', 'Cancel']]
 
 export const mocks = [
@@ -19,7 +20,7 @@ export const mocks = [
           ['lead', 'claudia makes a text of it. Your file stays as it is.'], ...make,
           ['head', 'Comes along changed'],
           changed('Footnotes (2)', 'Their words come in as plain paragraphs at the end of the text.'),
-          ['small', 'Everything else comes along.'], ['buttons', 'Import', 'Cancel'],
+          ['small', 'Everything else comes along.'], seen('Report.docx'), ['buttons', 'Import', 'Cancel'],
         ]),
         board('B · A file with a lot in it', 'What is gone comes first, then what is changed. One line for each kind, with how many. The words are never those of the file format.', [
           ['title', 'Import a file'], ['file', 'Application.docx', 'Word · 1.2 MB'],
@@ -34,12 +35,12 @@ export const mocks = [
           changed('Table', 'Its words come in as plain text, row by row.'),
           changed('Form fields (2)', 'Their words come in as plain text.'),
           changed('Text box', 'Its words come in after the paragraph it belongs to.'),
-          ['small', 'Everything else comes along.'], ['buttons', 'Import', 'Cancel'],
+          ['small', 'Everything else comes along.'], seen('Application.docx'), ['buttons', 'Import', 'Cancel'],
         ]),
         board('C · Nothing is lost', 'The same dialog with one calm line, and no question more. OpenDocument looks the same as Word everywhere.', [
           ['title', 'Import a file'], ['file', 'Letter.odt', 'OpenDocument · 12 kB'],
           ['lead', 'claudia makes a text of it. Your file stays as it is.'], ['fields', ['Name', 'Letter']], make[1],
-          ['ok', 'Everything in this file comes along.'], ['buttons', 'Import', 'Cancel'],
+          ['ok', 'Everything in this file comes along.'], seen('Letter.odt'), ['buttons', 'Import', 'Cancel'],
         ]),
       ],
       [

@@ -21,7 +21,7 @@ export async function comeIn(device: WindowOwner, doc: string, code: string): Pr
   const until = Date.now() + KNOWN_MS
   for (;;) {
     try {
-      ;(await ScriptedWindow.open(device, doc, `${device.author}'s first window`, code)).close()
+      ;(await ScriptedWindow.open(device, doc, `${device.author}'s first window`, { one_time_code: code })).close()
       return
     } catch (error) {
       const notThereYet = error instanceof Refusal && ['code_wrong', 'restarted', 'not_found'].includes(error.code)

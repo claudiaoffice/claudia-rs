@@ -22,6 +22,6 @@ export async function fillInUser(form: Page | Locator, user: string, password = 
 
 /** The parameters of protocol 4's hello of `user`: opens the document of the socket, or creates one; with `code`, for the first
  *  time, choosing the password. */
-export function helloOf(user: string, create: boolean, code?: string): Record<string, unknown> {
-  return { protocol: 4, user, password: PASSWORD, create, ...(code === undefined ? {} : { one_time_code: code }) }
+export function helloOf(user: string, create: boolean): Record<string, unknown> {
+  return { protocol: 4, user, password: PASSWORD, create }
 }

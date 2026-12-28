@@ -105,15 +105,16 @@ export class ScriptedWindow {
   }
 
   /** Opens a window on `device` for the document `doc`, or creates a document for `'new'`, as `name` for messages: the person
-   *  whose device it is signs in, with the one-time code `code` if they were just invited. */
-  static async open(device: WindowOwner, doc: string, name: string, code?: string): Promise<ScriptedWindow> {
+   *  whose device it is signs in. `more` is put into its hello, such as the new document's name, or the one-time code of
+   *  somebody just invited. */
+  static async open(device: WindowOwner, doc: string, name: string, more: Record<string, unknown> = {}): Promise<ScriptedWindow> {
     const socket = new WebSocket(`${device.url.replace(/^http/, 'ws')}/api/docs/${doc}/ws`)
     await new Promise<void>((opened, failed) => {
       socket.onopen = () => { opened(); }
       socket.onerror = () => { failed(new Error(`${name} could not open its socket on ${device.name}`)); }
     })
     const window = new ScriptedWindow(name, socket)
-    const welcome = (await window.request('hello', helloOf(device.author, doc === 'new', code))) as {
+    const welcome = (await window.request('hello', { ...helloOf(device.author, doc === 'new'), ...more })) as {
       doc: string
       apart: boolean
       connected: boolean

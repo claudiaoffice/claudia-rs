@@ -11,6 +11,7 @@ pub mod documents;
 extern crate self as claudia_server;
 mod error;
 pub mod host;
+mod imports;
 #[cfg(test)]
 mod logged;
 #[cfg(test)]

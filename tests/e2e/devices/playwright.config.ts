@@ -7,8 +7,8 @@ import { defineConfig, devices } from '@playwright/test'
 
 export const browser = (variable: string) => (process.env[variable] ? { launchOptions: { executablePath: process.env[variable] } } : {})
 
-/** The convergence tests, which open no browser. */
-const CONVERGENCE = 'convergence/**/*.spec.ts'
+/** The tests that open no browser: convergence, and what of an import needs no dialog (Taiga #1233). */
+const NO_BROWSER = ['convergence/**/*.spec.ts', 'imports/**/*.spec.ts']
 /** The check on two VMs, which `playwright.vms.config.ts` runs. */
 const TWO_VMS = 'two-vms/**'
 
@@ -21,9 +21,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   projects: [
-    { name: 'firefox', testIgnore: [CONVERGENCE, TWO_VMS], use: { ...devices['Desktop Firefox'], ...browser('CLAUDIA_FIREFOX') } },
-    { name: 'chromium', testIgnore: [CONVERGENCE, TWO_VMS], use: { ...devices['Desktop Chrome'], ...browser('CLAUDIA_CHROMIUM') } },
+    { name: 'firefox', testIgnore: [...NO_BROWSER, TWO_VMS], use: { ...devices['Desktop Firefox'], ...browser('CLAUDIA_FIREFOX') } },
+    { name: 'chromium', testIgnore: [...NO_BROWSER, TWO_VMS], use: { ...devices['Desktop Chrome'], ...browser('CLAUDIA_CHROMIUM') } },
     // Devices with windows scripted over protocol 4 and no browser (Taiga #1064): run once, not once per browser.
-    { name: 'processes', testMatch: CONVERGENCE },
+    { name: 'processes', testMatch: NO_BROWSER },
   ],
 })

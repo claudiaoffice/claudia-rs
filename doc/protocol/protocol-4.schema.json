@@ -18,6 +18,15 @@
     },
     "error": {
       "$ref": "#/definitions/ProtocolError"
+    },
+    "file_to_import": {
+      "$ref": "#/definitions/FileToImport"
+    },
+    "import_refused": {
+      "$ref": "#/definitions/ImportRefused"
+    },
+    "import_ended": {
+      "$ref": "#/definitions/ImportEnded"
     }
   },
   "required": [
@@ -25,7 +34,10 @@
     "welcome",
     "methods",
     "events",
-    "error"
+    "error",
+    "file_to_import",
+    "import_refused",
+    "import_ended"
   ],
   "additionalProperties": false,
   "definitions": {
@@ -4134,6 +4146,13 @@
             "null"
           ]
         },
+        "import": {
+          "description": "Create it from this file, as [`FileToImport::import`](crate::imports::FileToImport) names it; with `create` only\n(D3255).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "locale": {
           "description": "The language of the window's interface.",
           "type": [
@@ -4496,6 +4515,11 @@
           "const": "made_by_older_version"
         },
         {
+          "description": "What a hello with `import` names is not held any more: nothing was made, and the file can be sent again (D3255).",
+          "type": "string",
+          "const": "import_gone"
+        },
+        {
           "description": "No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).",
           "type": "string",
           "const": "not_found"
@@ -4559,6 +4583,392 @@
           "description": "The document is held closed until somebody opens it again.",
           "type": "string",
           "const": "held"
+        }
+      ]
+    },
+    "FileToImport": {
+      "description": "A file the device has read: the first line of the answer, which then stays open.",
+      "type": "object",
+      "properties": {
+        "import": {
+          "description": "Names what was read in the `hello` that creates the document from it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The file's name, without folders, as it can be shown.",
+          "type": "string"
+        },
+        "format": {
+          "description": "What it is, by its content.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ImportedFormat"
+            }
+          ]
+        },
+        "app": {
+          "description": "The app its document will be of.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/App"
+            }
+          ]
+        },
+        "size": {
+          "description": "Its size in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "suggested_name": {
+          "description": "What the document could be called: the file's name without its ending. The person may type another.",
+          "type": "string"
+        },
+        "losses": {
+          "description": "What will not come along, or comes along changed: what is gone first. Empty when everything comes along.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ImportLoss"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "import",
+        "name",
+        "format",
+        "app",
+        "size",
+        "suggested_name",
+        "losses"
+      ]
+    },
+    "ImportedFormat": {
+      "description": "The formats of files that are imported, by the codes documents keep (D3247).",
+      "oneOf": [
+        {
+          "description": "Word.",
+          "type": "string",
+          "const": "docx"
+        },
+        {
+          "description": "An `OpenDocument` text.",
+          "type": "string",
+          "const": "odt"
+        }
+      ]
+    },
+    "ImportLoss": {
+      "description": "A line of the report on what an import loses (D3242).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it is about.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ImportLossKind"
+            }
+          ]
+        },
+        "effect": {
+          "description": "Whether it is gone or changed.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ImportLossEffect"
+            }
+          ]
+        },
+        "count": {
+          "description": "How many there were.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "details": {
+          "description": "Which ones, as the file calls them, such as a form field's title: at most three. The file's words, not claudia's.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "effect",
+        "count",
+        "details"
+      ]
+    },
+    "ImportLossKind": {
+      "description": "What an import can lose, by the codes documents keep (D3247, D3252). The window has the words.",
+      "oneOf": [
+        {
+          "description": "Remarks beside the text.",
+          "type": "string",
+          "const": "comment"
+        },
+        {
+          "description": "What stands at the top and bottom of every page.",
+          "type": "string",
+          "const": "header-or-footer"
+        },
+        {
+          "description": "A program in the file.",
+          "type": "string",
+          "const": "macro"
+        },
+        {
+          "description": "A picture.",
+          "type": "string",
+          "const": "picture"
+        },
+        {
+          "description": "Lines, arrows and shapes.",
+          "type": "string",
+          "const": "drawing"
+        },
+        {
+          "description": "A chart.",
+          "type": "string",
+          "const": "chart"
+        },
+        {
+          "description": "Another file inside this one.",
+          "type": "string",
+          "const": "embedded-file"
+        },
+        {
+          "description": "The signature of who vouched for the file.",
+          "type": "string",
+          "const": "digital-signature"
+        },
+        {
+          "description": "Bold words, headings, lists: how the text looks. Its count says nothing.",
+          "type": "string",
+          "const": "text-look"
+        },
+        {
+          "description": "Columns, page breaks, borders. Its count says nothing.",
+          "type": "string",
+          "const": "page-layout"
+        },
+        {
+          "description": "A change that somebody proposed: the text comes in as if it was accepted.",
+          "type": "string",
+          "const": "tracked-change"
+        },
+        {
+          "description": "A table.",
+          "type": "string",
+          "const": "table"
+        },
+        {
+          "description": "A field to fill in.",
+          "type": "string",
+          "const": "form-field"
+        },
+        {
+          "description": "A box with a text of its own.",
+          "type": "string",
+          "const": "text-box"
+        },
+        {
+          "description": "Where words lead.",
+          "type": "string",
+          "const": "link"
+        },
+        {
+          "description": "Words that a program keeps up to date, such as a table of contents.",
+          "type": "string",
+          "const": "updating-field"
+        },
+        {
+          "description": "A formula.",
+          "type": "string",
+          "const": "formula"
+        },
+        {
+          "description": "A sign that only its font shows.",
+          "type": "string",
+          "const": "symbol"
+        },
+        {
+          "description": "Words nobody saw in the file.",
+          "type": "string",
+          "const": "hidden-text"
+        },
+        {
+          "description": "A footnote or an endnote.",
+          "type": "string",
+          "const": "footnote"
+        },
+        {
+          "description": "Something claudia has no name for.",
+          "type": "string",
+          "const": "something-unknown"
+        }
+      ]
+    },
+    "ImportLossEffect": {
+      "description": "What became of what an import lost.",
+      "oneOf": [
+        {
+          "description": "It will not be in the document.",
+          "type": "string",
+          "const": "gone"
+        },
+        {
+          "description": "It will be there in another form.",
+          "type": "string",
+          "const": "changed"
+        }
+      ]
+    },
+    "ImportRefused": {
+      "description": "Why a file cannot be imported: the whole answer. Nothing is held then.",
+      "type": "object",
+      "properties": {
+        "error": {
+          "description": "Why.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ImportRefusal"
+            }
+          ]
+        },
+        "named_as": {
+          "description": "With `not_this_format`: what its name says it is.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ImportedFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "looks_like": {
+          "description": "With `not_this_format` and `unknown_kind`: what it is instead, if the device can tell.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OtherFileKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "most_bytes": {
+          "description": "With `file_too_large`: the most bytes a file may have.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "error"
+      ]
+    },
+    "ImportRefusal": {
+      "description": "Why a file cannot be imported. Each asks for words of its own, and for another way out.",
+      "oneOf": [
+        {
+          "description": "The request misses the file's name.",
+          "type": "string",
+          "const": "bad_request"
+        },
+        {
+          "description": "It is not what its name says.",
+          "type": "string",
+          "const": "not_this_format"
+        },
+        {
+          "description": "It is of a kind the device doesn't import, and doesn't claim otherwise.",
+          "type": "string",
+          "const": "unknown_kind"
+        },
+        {
+          "description": "It can only be read with a password.",
+          "type": "string",
+          "const": "password_protected"
+        },
+        {
+          "description": "It is broken.",
+          "type": "string",
+          "const": "damaged"
+        },
+        {
+          "description": "It has more in it than one document can be created with.",
+          "type": "string",
+          "const": "too_large"
+        },
+        {
+          "description": "The file itself is larger than the device takes.",
+          "type": "string",
+          "const": "file_too_large"
+        },
+        {
+          "description": "It did not come in time, or reading it took too long and was stopped.",
+          "type": "string",
+          "const": "took_too_long"
+        }
+      ]
+    },
+    "OtherFileKind": {
+      "description": "A kind of file that is told apart from those that are imported.",
+      "oneOf": [
+        {
+          "description": "A picture.",
+          "type": "string",
+          "const": "picture"
+        }
+      ]
+    },
+    "ImportEnded": {
+      "description": "The last line of an answer that stayed open: what was read is forgotten. When the connection only ends, it is too.",
+      "type": "object",
+      "properties": {
+        "ended": {
+          "description": "Why.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ImportEnd"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ended"
+      ]
+    },
+    "ImportEnd": {
+      "description": "Why what was read of a file is forgotten.",
+      "oneOf": [
+        {
+          "description": "The document was made.",
+          "type": "string",
+          "const": "used"
+        },
+        {
+          "description": "It was held for as long as it may be. The file can be sent again.",
+          "type": "string",
+          "const": "expired"
+        },
+        {
+          "description": "Newer ones took its place. The file can be sent again.",
+          "type": "string",
+          "const": "replaced"
+        },
+        {
+          "description": "The program stops.",
+          "type": "string",
+          "const": "stopping"
         }
       ]
     },

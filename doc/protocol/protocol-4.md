@@ -456,6 +456,7 @@ type Hello = {
   protocol: 4; user: User; password: string; one_time_code?: string   // with a code, the password is the one they choose (D3195)
   create?: boolean; locale?: string
   recovery_key?: string; access?: string
+  import?: string                                        // with create: the file it is made of (D3255), as below
 }
 type Welcome = {
   protocol: 4; supported: number[]                       // D3006
@@ -473,6 +474,24 @@ type Welcome = {
 A hello's `user` and `password` open the document for that user, and nobody else (D3206): `unauthorized` says that they are
 not right, never which of them, and the window closes with 4401. A hello that creates makes `user` the owner.
 
+`import` names a file that was read before, over HTTP (D3254). It is used up once the document was made, so that a hello refused
+for its password can be sent again; `import_gone` says that it is not held any more.
+
+```ts
+// POST /api/imports: the file is the body, its name the header x-claudia-name, percent-encoded. One JSON object on each line.
+type FileToImport = {                                    // 200, the first line; the file is held while the answer is open
+  import: string; name: string; format: 'docx' | 'odt'; app: 'composes' | 'computes' | 'creates'; size: number
+  suggested_name: string
+  losses: { kind: ImportLossKind; effect: 'gone' | 'changed'; count: number; details: string[] }[]   // the codes of D3252
+}
+type ImportEnded = { ended: 'used' | 'expired' | 'replaced' | 'stopping' }   // the last line, unless the page went first
+type ImportRefused = {                                   // 400, 413 or 422, the whole answer
+  error: 'bad_request' | 'not_this_format' | 'unknown_kind' | 'password_protected' | 'damaged' | 'too_large'
+       | 'file_too_large' | 'took_too_long'
+  named_as?: 'docx' | 'odt'; looks_like?: 'picture'; most_bytes?: number
+}
+```
+
 An answer that failed carries an error (D3005): the codes of protocol 3 stay, but `stale` (D3012), and
 `not_in_this_build` is new (D3128), for a method of the table above that this build of the core does not serve yet.
 The error is open: a client reads the fields it knows and passes over the rest.
@@ -488,6 +507,7 @@ type ErrorCode =
   | 'code_wrong' | 'code_used' | 'code_replaced'             // to a hello with a one-time code (D3195)
   | 'name_taken'                     // to `add_user`: somebody is called so, or invited
   | 'made_by_older_version'
+  | 'import_gone'                    // to a hello with import (D3255)
 type ProtocolError = {
   code: ErrorCode; message: string
   held_by?: User                     // with locked: who holds it, the author's name for their own other window;

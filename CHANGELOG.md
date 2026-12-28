@@ -9,6 +9,11 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 - Document file: the creating step of an imported document may set the registers `import-format`, `import-file` and
   `import-losses` (D3247). Older files have none.
+- HTTP: `POST /api/imports` takes a Word file, and answers with what will not come along or why it can't be imported. The answer stays
+  open for as long as what was read is held (D3254). Its lines are typed in the schema of protocol 4: `FileToImport`, `ImportRefused` and
+  `ImportEnded`.
+- Protocol 4: a `hello` with `create` takes `import`, the file the new document is made of; the new error code `import_gone`, closing
+  with 4400, says that it is not held any more (D3255). Both are additions. Protocol 4 stays 4.0, as it is not released yet (D3006).
 
 ### Sharing a document (E18.14)
 

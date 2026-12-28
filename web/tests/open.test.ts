@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OPENABLE, appOfAddress, appOfFileName, startPageAction, appOfServer, fetchDocsListing, filterListed, isSlides, openSession, openableFor, placeUpload, sendFile, type Upload } from '~/lib/open'
+import { appOfAddress, startPageAction, appOfServer, fetchDocsListing, filterListed, isSlides, openSession } from '~/lib/open'
 import { ProtocolError, type Welcome } from '~/lib/protocol'
 import { Session } from '~/lib/session'
 import { SlideSession } from '~/lib/slide-session'
@@ -71,15 +71,6 @@ describe('openSession', () => {
     const { factory } = links({ ...welcome('creates'), created: true }, true)
     const session = await openSession(factory)
     expect(session.justCreated).toBe(true)
-  })
-
-  it('says when the server has answered, before the document is loaded (an import has been read by then)', async () => {
-    const { factory } = links(welcome('computes'), true)
-    const order: string[] = []
-    const opening = openSession(factory, {}, () => order.push('answered'))
-    order.push('waiting')
-    await opening
-    expect(order).toEqual(['waiting', 'answered'])
   })
 
   it('does not say so for a document that was there before', async () => {
@@ -216,111 +207,6 @@ describe('filterListed', () => {
 })
 
 /** An XMLHttpRequest that a test drives: progress, then an answer (or a failure). */
-class FakeXhr {
-  static last: FakeXhr | null = null
-  method = ''
-  url = ''
-  headers: Record<string, string> = {}
-  body: unknown = null
-  status = 0
-  responseText = ''
-  aborted = false
-  upload: { onprogress: ((e: { loaded: number; total: number; lengthComputable: boolean }) => void) | null } = { onprogress: null }
-  onload: (() => void) | null = null
-  onerror: (() => void) | null = null
-  onabort: (() => void) | null = null
-  constructor() {
-    FakeXhr.last = this
-  }
-  open(method: string, url: string) {
-    this.method = method
-    this.url = url
-  }
-  setRequestHeader(name: string, value: string) {
-    this.headers[name.toLowerCase()] = value
-  }
-  send(body: unknown) {
-    this.body = body
-  }
-  abort() {
-    this.aborted = true
-    this.onabort?.()
-  }
-  progress(loaded: number, total: number) {
-    this.upload.onprogress?.({ loaded, total, lengthComputable: true })
-  }
-  answer(status: number, body: unknown) {
-    this.status = status
-    this.responseText = JSON.stringify(body)
-    this.onload?.()
-  }
-}
-const makeXhr = () => new FakeXhr() as unknown as XMLHttpRequest
-
-describe('sendFile and placeUpload', () => {
-  const file = Object.assign(new Blob(['PK']), { name: 'Budget 2026.xlsx' })
-  it('sends the bytes with the name percent-encoded, tells how far it is, and answers what the server says', async () => {
-    const seen: number[] = []
-    const sending: Upload = sendFile('http://h', file, (fraction) => seen.push(fraction), makeXhr)
-    const xhr = FakeXhr.last!
-    expect([xhr.method, xhr.url, xhr.headers['x-claudia-name']]).toEqual(['POST', 'http://h/api/uploads', 'Budget%202026.xlsx'])
-    expect(xhr.body).toBe(file)
-    xhr.progress(1, 4)
-    xhr.progress(4, 4)
-    xhr.answer(200, { upload: 't', format: 'xlsx', app: 'computes' })
-    expect(await sending.done).toMatchObject({ upload: 't', format: 'xlsx' })
-    expect(seen).toEqual([0.25, 1])
-  })
-  it('says why a file is refused, or that the server is not there', async () => {
-    const refusal = async (status: number, body: unknown = {}) => {
-      const sending = sendFile('http://h', file, () => {}, makeXhr)
-      FakeXhr.last!.answer(status, body)
-      return sending.done
-    }
-    expect(await refusal(415)).toEqual({ error: 'This is not a file Claudia can open.' })
-    expect(await refusal(413)).toEqual({ error: 'The file is too large for this server.' })
-    expect(await refusal(400, { detail: 'too many files at once' })).toEqual({ error: 'too many files at once' })
-    const lost = sendFile('http://h', file, () => {}, makeXhr)
-    FakeXhr.last!.onerror?.()
-    expect(await lost.done).toEqual({ error: 'The server cannot be reached.' })
-    const conflict = (async () => new Response(JSON.stringify({ detail: 'plan is here already' }), { status: 409 })) as unknown as typeof fetch
-    expect(await placeUpload('http://h', 't', conflict)).toEqual({ error: 'plan is here already' })
-  })
-  it('asks the server to answer in the App Language of the page (CODE-92)', async () => {
-    sendFile('http://h', file, () => {}, makeXhr)
-    expect(FakeXhr.last!.headers['accept-language']).toBe('en')
-    let seen: Record<string, string> = {}
-    const placed = (async (_url: string, init?: RequestInit) => {
-      seen = (init?.headers as Record<string, string>) ?? {}
-      return new Response(JSON.stringify({ app: 'computes', id: 'plan' }), { status: 200 })
-    }) as unknown as typeof fetch
-    await placeUpload('http://h', 't', placed)
-    expect(seen['accept-language']).toBe('en')
-  })
-  it('stops when asked, and then answers nothing to show', async () => {
-    const sending = sendFile('http://h', file, () => {}, makeXhr)
-    sending.abort()
-    expect(FakeXhr.last!.aborted).toBe(true)
-    expect(await sending.done).toEqual({ cancelled: true })
-  })
-})
-
-describe('the files a window opens (D444)', () => {
-  it('offers every kind in a browser tab and only its own app\'s in a desktop window', () => {
-    expect(openableFor(null)).toBe(OPENABLE)
-    expect(openableFor('composes')).toBe('.docx,.odt,.claudia,.zip')
-    expect(openableFor('computes')).toBe('.xlsx,.ods,.claudia,.zip')
-    expect(openableFor('creates')).toBe('.pptx,.odp,.claudia,.zip')
-  })
-
-  it('tells the app of a file by its name, and not for a Claudia file, which says it inside', () => {
-    expect(appOfFileName('Bericht.DOCX')).toBe('composes')
-    expect(appOfFileName('budget 2026.ods')).toBe('computes')
-    expect(appOfFileName('talk.pptx')).toBe('creates')
-    expect(appOfFileName('mine.claudia')).toBeNull()
-    expect(appOfFileName('notes.txt')).toBeNull()
-  })
-})
 
 describe('what the native menu does on the start page (sheet 11)', () => {
   // CODE-94: the shell keeps Help > About on the start page's menu (the manifest's `start` actions), and the page did

@@ -7,7 +7,7 @@ use claudia_composes::StepDescription;
 use claudia_core::replication::{AuthorId, Dot, Sequence};
 use claudia_core::storage::Store;
 
-use super::{DocumentHost, HostOutput, creating};
+use super::{DocumentHost, HostOutput};
 use crate::host::{RequestToken, WindowEvent, WindowId};
 
 /// A step's line in the history.
@@ -125,7 +125,7 @@ where
     fn lines_from(&mut self, from: usize) -> Vec<HistoryLine> {
         let branch = self.branch().clone();
         let (history, view) = self.replica.history_and_branch(&branch);
-        let key = creating::text();
+        let key = claudia_composes::body_key();
         let no_text = Sequence::default();
         let text = view.content().text(&key).unwrap_or(&no_text);
         let lines: Vec<(AuthorId, HistoryLine)> = self.listed.listed[from..]
