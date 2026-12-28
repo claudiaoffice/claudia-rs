@@ -299,3 +299,65 @@ fn what_was_typed_in_a_refused_merge_stands_once_another_merge_brings_it_in() {
     });
     assert_eq!(texts, ["hello rREed world"; 3]);
 }
+
+/// Ana typed in what only Ben's merge had brought in, and something else before. Without Ben her words there have no place,
+/// and Ctrl-Z goes on to what she did before.
+#[test]
+fn an_undo_goes_past_words_that_lost_their_place() {
+    let mut pair = Pair::new();
+    pair.ana_makes(vec![typing(&pair.ana, None, "hello")]);
+    let from = Branch::From(pair.ben.main().heads().clone());
+    let apart = typing(&pair.ben, Some(4), " red");
+    let Ok(apart) = pair.ben.make_on(HIM, 0, &from, Primitives(vec![apart]), &AllowAll) else {
+        unreachable!("nothing is held");
+    };
+    let branch = Branch::Id(apart.id);
+    pair.ana_makes(vec![typing(&pair.ana, Some(4), "!")]);
+    let merged = pair
+        .ben
+        .merge(HIM, 0, &Branch::Main, &[branch], Primitives::default(), &AllowAll);
+    assert!(merged.is_ok());
+    for step in pair.ben.history().steps() {
+        let Ok(_) = pair.ana.receive(step.clone(), &AllowAll);
+    }
+    let at = text(&pair.ana).find("red");
+    pair.ana_makes(vec![typing(&pair.ana, at, "RE")]);
+    let mut ana = pair.without_ben();
+    assert_eq!(text(&ana), "hello!");
+    let undone = ana.undo(HER, 0, &Branch::Main, &WithoutBen);
+    assert!(undone.is_ok(), "{undone:?}");
+    assert_eq!(text(&ana), "hello");
+}
+
+/// Ben set the value on his branch and merged it: without him neither is on main, and Ana's undo gives back what was there
+/// before him.
+#[test]
+fn an_undo_never_brings_back_a_refused_value_of_a_merged_branch() {
+    let thing = Dot {
+        opening: ANA,
+        counter: 1,
+    };
+    let mut pair = Pair::new();
+    let first = set(&pair.ana, thing, "colour", Value::Integer(1));
+    pair.ana_makes(vec![first]);
+    let from = Branch::From(pair.ben.main().heads().clone());
+    let his = set(&pair.ben, thing, "colour", Value::Integer(2));
+    let Ok(apart) = pair.ben.make_on(HIM, 0, &from, Primitives(vec![his]), &AllowAll) else {
+        unreachable!("nothing is held");
+    };
+    let branch = Branch::Id(apart.id);
+    pair.ben_makes(vec![typing(&pair.ben, None, "x")]);
+    let merged = pair
+        .ben
+        .merge(HIM, 0, &Branch::Main, &[branch], Primitives::default(), &AllowAll);
+    assert!(merged.is_ok());
+    for step in pair.ben.history().steps() {
+        let Ok(_) = pair.ana.receive(step.clone(), &AllowAll);
+    }
+    assert_eq!(value(&pair.ana, thing, "colour"), Some(&Value::Integer(2)));
+    let hers = set(&pair.ana, thing, "colour", Value::Integer(3));
+    pair.ana_makes(vec![hers]);
+    let mut ana = pair.without_ben();
+    assert!(ana.undo(HER, 0, &Branch::Main, &WithoutBen).is_ok());
+    assert_eq!(value(&ana, thing, "colour"), Some(&Value::Integer(1)));
+}

@@ -133,6 +133,9 @@ impl ComposeView {
     /// Whether of this view, whose id is `id`, and `other` of the same document, whose id is `other_id`, this one counts: the one
     /// whose device knew more people records; then the one made from more steps, claims and releases; then the one with the
     /// lower id. A view made from all another was made from, and more, so always counts before it.
+    ///
+    /// It takes the views at their word: compare only one whose people records are all known here, or a dishonest device could put
+    /// its view before every other by naming records that don't exist.
     pub fn counts_before<I: Ord>(&self, id: &I, other: &Self, other_id: &I) -> bool {
         (self.source.rank(), Reverse(id)) > (other.source.rank(), Reverse(other_id))
     }

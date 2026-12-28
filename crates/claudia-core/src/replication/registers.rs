@@ -104,7 +104,7 @@ impl Registers {
 
     /// The sets of the register `key` that a set naming `replaces` replaced: in place of a refused one, those that one would
     /// have replaced.
-    pub(crate) fn replaced(&self, key: &Key, replaces: &[Dot]) -> Vec<Dot> {
+    fn replaced(&self, key: &Key, replaces: &[Dot]) -> Vec<Dot> {
         let Some(refused) = self.refused.get(key) else {
             return replaces.to_vec();
         };

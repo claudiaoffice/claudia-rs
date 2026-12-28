@@ -1,7 +1,7 @@
 //! Undo per author and opening (D3031, D3074): the stacks, derived from the steps a branch holds, the inverse of a
 //! step, and what an undo passed over (D3059).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::content::taken;
 use super::{Content, Dot, DotRange, History, Key, Primitive, Primitives, Step, Value};
@@ -88,12 +88,13 @@ fn take(stack: &mut Vec<Dot>, step: Dot) -> bool {
 /// batch inverts in reverse order). Inserted characters and ids are deleted; a delete is revived; a revive is deleted
 /// again by the new step; a register is set back to the value its author saw before, replacing what stands now.
 /// A removal `held_out` of the branch removed nothing there, so it revives nothing: else its redo, having seen the
-/// work it crossed, would remove that work (D3058). `set_by` finds a step by its id, to read the value it set.
+/// work it crossed, would remove that work (D3058). `set_by` finds a step by its id, to read the value it set, and says whether
+/// it is applied on the branch.
 pub(crate) fn inverse<'a>(
     step: &Step<Primitives>,
     held_out: bool,
     content: &Content,
-    set_by: impl Fn(Dot) -> Option<&'a Step<Primitives>>,
+    set_by: impl Fn(Dot) -> Option<(&'a Step<Primitives>, bool)>,
 ) -> Primitives {
     let mut inverse = Vec::new();
     let mut registers = BTreeSet::new();
@@ -139,11 +140,9 @@ pub(crate) fn inverse<'a>(
             }),
             // A step that sets one register twice is set back once, to what its author saw before the first.
             Primitive::Set { register, replaces, .. } => registers.insert(register.clone()).then(|| {
-                // Not what a step refused since had set (D3197).
-                let replaced = content.registers().replaced(register, replaces);
                 content
                     .registers()
-                    .setting(register.clone(), before(register, &replaced, &set_by))
+                    .setting(register.clone(), before(register, replaces, &set_by))
             }),
         };
         inverse.extend(reversed);
@@ -153,20 +152,35 @@ pub(crate) fn inverse<'a>(
 }
 
 /// The value of the register `register` before a set that replaced the sets of `replaces`: the value of the one that
-/// stood with the greatest stamp, as the register reads it (D3037), or none.
-fn before<'a>(register: &Key, replaces: &[Dot], set_by: impl Fn(Dot) -> Option<&'a Step<Primitives>>) -> Option<Value> {
-    replaces
-        .iter()
-        .filter_map(|&id| {
-            let step = set_by(id)?;
-            let value = step.payload.0.iter().rev().find_map(|primitive| match primitive {
-                Primitive::Set {
-                    register: set, value, ..
-                } if set == register => Some(value),
-                _ => None,
-            })?;
-            Some(((step.stamp(), id), value))
-        })
-        .max_by_key(|&(order, _)| order)
-        .and_then(|(_, value)| value.clone())
+/// stood with the greatest stamp, as the register reads it (D3037), or none. A set that is not applied any more, as it was
+/// refused since or came with a merge that was (D3197), gives way to those it had replaced itself.
+fn before<'a>(
+    register: &Key,
+    replaces: &[Dot],
+    set_by: impl Fn(Dot) -> Option<(&'a Step<Primitives>, bool)>,
+) -> Option<Value> {
+    let mut stood = BTreeMap::new();
+    let mut walked = BTreeSet::new();
+    let mut walking = replaces.to_vec();
+    while let Some(id) = walking.pop() {
+        let Some((step, applied)) = set_by(id).filter(|_| walked.insert(id)) else {
+            continue;
+        };
+        let set = step.payload.0.iter().rev().find_map(|primitive| match primitive {
+            Primitive::Set {
+                register: set,
+                value,
+                replaces,
+            } if set == register => Some((value, replaces)),
+            _ => None,
+        });
+        match set {
+            Some((value, _)) if applied => {
+                stood.insert((step.stamp(), id), value);
+            }
+            Some((_, earlier)) => walking.extend(earlier),
+            None => {}
+        }
+    }
+    stood.pop_last().and_then(|(_, value)| value.clone())
 }
