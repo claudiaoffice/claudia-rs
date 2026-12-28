@@ -1,7 +1,7 @@
 ---
 id: D3218
 title: "Once the last place that has a document is removed, its author goes on on main and the device waits for nobody"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-28
 round: "E18.14 Devices find each other, documents can be shared: removing the last place (Taiga #1246)"
