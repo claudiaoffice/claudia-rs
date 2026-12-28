@@ -27,6 +27,8 @@ pub struct AttachedConnections {
     attached: BTreeMap<ConnectionKey, Attached>,
     /// Those that attached before the document had met another device.
     in_first_meeting: BTreeSet<ConnectionKey>,
+    /// The lock entries that were here as the first connection attached, also once it is gone; `None` before.
+    locks_before_any: Option<VersionVector>,
 }
 
 impl AttachedConnections {
@@ -34,6 +36,7 @@ impl AttachedConnections {
     pub(crate) fn attach(&mut self, ours: Have) -> ConnectionKey {
         let key = ConnectionKey(self.next);
         self.next += 1;
+        self.locks_before_any.get_or_insert_with(|| ours.locks.clone());
         let attached = Attached {
             ours,
             theirs: None,
@@ -60,11 +63,11 @@ impl AttachedConnections {
             .map(|first| first.ours.steps)
     }
 
-    /// Whether the lock entry `entry` was here before every connection attached.
-    pub(super) fn all_attached_after(&self, entry: Dot) -> bool {
-        self.attached
-            .values()
-            .all(|attached| attached.ours.locks.contains(entry))
+    /// Whether the lock entry `entry` was here before any connection attached, so that none brought it, nor one that is gone.
+    pub(super) fn was_here_before_any(&self, entry: Dot) -> bool {
+        self.locks_before_any
+            .as_ref()
+            .is_some_and(|before| before.contains(entry))
     }
 
     /// Whether `connection` is attached.

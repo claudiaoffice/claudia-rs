@@ -26,7 +26,8 @@ everything: by its first haves neither end lacks anything.
   at the next sign-in, but only once who is signed in is confirmed. It counts when who made it had not seen the last step made here
   before the connection attached that was the first whose other end had it. What the other end lacks says less: a first connection
   that closed for the second may have taken Ana's steps there. A refused step does not count (D3209).
-- **Claims that came with the file** are those that were here before every connection attached.
+- **Claims that came with the file** are those that were here before the first connection attached since the document opened,
+  which is kept also once that connection is gone.
 
 Limits, none of which loses a word:
 
@@ -34,5 +35,5 @@ Limits, none of which loses a word:
 - What Ben types between the two connections counts as written before the meeting if it comes over the second: a document
   host does not know that both connections are to one device. So does what Ana types after a connection broke and before Ben's
   words come over the next.
-- A claim that a connection brought before it broke, or before a restart, counts as one that came with the file. Its author's typing
-  goes on in a new session.
+- A claim that a connection brought before a restart counts as one that came with the file. Its author's typing goes on in a new
+  session.

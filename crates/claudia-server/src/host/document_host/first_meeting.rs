@@ -56,13 +56,13 @@ where
 
     /// The claims the document's file held when it came from elsewhere, as a connection is the first to catch up
     /// since (D3228): those of other openings with no release that were here before any connection attached, so not
-    /// what one of them brought, and whose opening is not present.
+    /// what one of them brought, also one that is gone, and whose opening is not present.
     pub(super) fn claims_that_came_with_the_file(&self) -> Vec<Dot> {
         self.replica
             .unreleased_claims()
             .into_iter()
             .filter(|claim| claim.opening != self.folder.opening() && !self.is_present(claim.opening))
-            .filter(|&claim| self.connections.all_attached_after(claim))
+            .filter(|&claim| self.connections.was_here_before_any(claim))
             .collect()
     }
 

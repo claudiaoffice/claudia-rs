@@ -421,8 +421,7 @@ impl Side {
             self.scratch.path().join("Letter.claudia"),
         )
         .unwrap();
-        let met = "format = 1\nhas_met = true\ncame_as_a_file = true\n";
-        std::fs::write(self.scratch.path().join("document").join("met.toml"), met).unwrap();
+        self.write_met("format = 1\nhas_met = true\ncame_as_a_file = true\n");
         self.open(now);
     }
 
@@ -479,6 +478,11 @@ impl Side {
         let (key, _, _) = self.host().attach_connection(HostNow { wall_seconds: 0 });
         let output = self.host().detach_connection(key);
         output.windows.into_iter().map(|(_, event)| event).collect()
+    }
+
+    /// Writes `text` as what the document's folder keeps of the document meeting others.
+    pub(crate) fn write_met(&self, text: &str) {
+        std::fs::write(self.scratch.path().join("document").join("met.toml"), text).unwrap();
     }
 
     /// The document's file as it is, and as a backup keeps it.

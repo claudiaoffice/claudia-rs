@@ -93,6 +93,26 @@ fn a_claim_the_first_of_two_connections_brought_is_not_let_go() {
     ));
 }
 
+/// Nor when the connection that brought it broke before it was caught up, or was closed as the second of two (D3161): in a copy,
+/// and where the author's own backup was put back in a document that had met nobody, which stays one that met nobody (D3228).
+#[test]
+fn a_claim_that_a_broken_connection_brought_is_not_let_go() {
+    for (test, has_met) in [("copied-broken", true), ("copied-broken-backup", false)] {
+        let mut pair = Pair::new(test, &[TEXT]);
+        pair.ben_copies_anas_file();
+        pair.ben
+            .write_met(&format!("format = 1\nhas_met = {has_met}\ncame_as_a_file = true\n"));
+        pair.kill_and_start_again(Who::Ben);
+        pair.types_live(Who::Ana, "brown", " red");
+        pair.link_until_caught_up();
+        pair.unlink();
+        pair.link();
+        assert!(!pair.ben.met().came_as_a_file);
+        let tried = tries_after(&mut pair, "quick");
+        assert!(matches!(tried, Err(EditRefusal::Locked { .. })), "{test}: {tried:?}");
+    }
+}
+
 /// Someone whose claim was let go while they typed loses no word: their session ends, and they type on in a new one.
 #[test]
 fn who_typed_on_elsewhere_loses_no_word_when_their_claim_is_let_go() {
