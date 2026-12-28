@@ -93,6 +93,19 @@ fn a_claim_the_first_of_two_connections_brought_is_not_let_go() {
     ));
 }
 
+/// In a document that did not come as a file, a claim of somebody who is not there holds as the devices meet: they may type on.
+#[test]
+fn a_claim_in_a_document_that_did_not_come_as_a_file_is_not_let_go() {
+    let mut pair = Pair::copied_while_someone_typed("copied-not", &[TEXT], "quick", " and very");
+    pair.ben
+        .write_met("format = 1\nhas_met = true\ncame_as_a_file = false\n");
+    pair.kill_and_start_again(Who::Ben);
+    assert!(!pair.ben.met().came_as_a_file);
+    pair.link();
+    let tried = tries_after(&mut pair, "quick");
+    assert!(matches!(tried, Err(EditRefusal::Locked { .. })), "{tried:?}");
+}
+
 /// Nor when the connection that brought it broke before it was caught up, or was closed as the second of two (D3161): in a copy,
 /// and where the author's own backup was put back in a document that had met nobody, which stays one that met nobody (D3228).
 #[test]
