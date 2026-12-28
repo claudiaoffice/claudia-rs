@@ -27,9 +27,19 @@ pub(super) struct KnownPlace {
     pub(super) address: Option<DeviceAddress>,
     /// The documents both had when the device last told.
     pub(super) documents: BTreeSet<DocumentId>,
+    /// The documents it had too at some time and that are not among `documents` any more, as when it deleted them: removing the
+    /// place ends the wait for them as well (D3218).
+    pub(super) had: BTreeSet<DocumentId>,
 }
 
 impl KnownPlace {
+    /// The documents both have are `common` now.
+    pub(super) fn has_in_common(&mut self, common: &BTreeSet<DocumentId>) {
+        self.had.append(&mut self.documents);
+        self.had.retain(|document| !common.contains(document));
+        self.documents.clone_from(common);
+    }
+
     /// What the pages call it.
     pub(super) fn shown_name(&self) -> &str {
         self.called.as_ref().unwrap_or(&self.name)
@@ -67,6 +77,8 @@ struct PlaceEntry {
     address: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     documents: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    had: Vec<String>,
 }
 
 impl PlaceEntry {
@@ -81,12 +93,15 @@ impl PlaceEntry {
             .as_deref()
             .map(shown_name)
             .filter(|called| !called.is_empty());
-        let documents = self.documents.iter().map(|document| document.parse().ok());
+        let documents = |texts: &[String]| -> Option<BTreeSet<DocumentId>> {
+            texts.iter().map(|document| document.parse().ok()).collect()
+        };
         let place = KnownPlace {
             name: shown_name(&self.name),
             called,
             address,
-            documents: documents.collect::<Option<_>>()?,
+            documents: documents(&self.documents)?,
+            had: documents(&self.had)?,
         };
         Some((DeviceId(of_hex(&self.device)?), place))
     }
@@ -214,6 +229,7 @@ impl KnownPlaces {
             name: place.name.clone(),
             called: place.called.clone(),
             documents: place.documents.iter().map(ToString::to_string).collect(),
+            had: place.had.iter().map(ToString::to_string).collect(),
             address: place.address.as_ref().map(DeviceAddress::shown),
         });
         let kept = PlacesFile {

@@ -535,3 +535,24 @@ async fn a_document_shared_again_is_not_without_a_place() {
     assert!(!ana.places.is_without_place(document(1)));
     assert_eq!(without_place(&ana).await, []);
 }
+
+/// Ben deleted his copy, so that both have nothing in common any more, and Ana removes his laptop: her document would wait forever, as
+/// no place is left that she could remove.
+#[tokio::test]
+async fn a_document_the_place_had_once_is_without_a_place_too() {
+    let (ana, mut ben, mut joined) = places_connected().await;
+    ben.has.clear();
+    ben.places.change(|state| state.tell(ana.id(), ToSay::Tags));
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ana.place().documents, Vec::<String>::new());
+    ana.places.write_told();
+    let again = Places::open(&ana.folder).unwrap();
+    again.remove(ben.id()).unwrap();
+    assert!(again.is_without_place(document(1)), "also after a restart");
+    // He has it again: it counts once.
+    ben.has.insert(document(1));
+    ben.places.change(|state| state.tell(ana.id(), ToSay::Tags));
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ana.place().documents, [document(1).to_string()]);
+    assert!(ana.places.state().known.get(ben.id()).unwrap().had.is_empty());
+}

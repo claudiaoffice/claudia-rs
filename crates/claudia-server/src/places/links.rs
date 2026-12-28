@@ -192,9 +192,7 @@ impl PlaceLink {
             };
             link.told |= told;
             if link.told {
-                state
-                    .known
-                    .told(self.device, |place| place.documents.clone_from(&common));
+                state.known.told(self.device, |place| place.has_in_common(&common));
             }
             link.common = common;
             if told {

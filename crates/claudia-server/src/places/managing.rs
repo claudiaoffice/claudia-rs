@@ -252,6 +252,7 @@ impl State {
 
     fn remove(&mut self, device: DeviceId) {
         let mut had = self.documents_of(device);
+        had.extend(self.known.get(device).into_iter().flat_map(|place| &place.had));
         // It came from there, though the place has not told of it yet.
         had.extend(self.offers.received.iter().filter_map(|received| match received.state {
             ReceivedState::Arrived(document) if received.device == device => Some(document),
