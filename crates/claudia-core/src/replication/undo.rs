@@ -139,9 +139,11 @@ pub(crate) fn inverse<'a>(
             }),
             // A step that sets one register twice is set back once, to what its author saw before the first.
             Primitive::Set { register, replaces, .. } => registers.insert(register.clone()).then(|| {
+                // Not what a step refused since had set (D3197).
+                let replaced = content.registers().replaced(register, replaces);
                 content
                     .registers()
-                    .setting(register.clone(), before(register, replaces, &set_by))
+                    .setting(register.clone(), before(register, &replaced, &set_by))
             }),
         };
         inverse.extend(reversed);

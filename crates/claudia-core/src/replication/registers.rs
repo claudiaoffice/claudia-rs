@@ -8,13 +8,18 @@ use super::{Dot, Key, PositionKey, Primitive, Register, Stamp, Value};
 /// a list is a register holding a [`Value::Position`], and its parent a register holding a [`Value::Id`]. The views
 /// read them with their rules: a list in key order, and parents without loops.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Registers(BTreeMap<Key, Register>);
+pub struct Registers {
+    registers: BTreeMap<Key, Register>,
+    /// The refused sets of each register (D3042), each with the sets it would have replaced: who replaced a refused set had
+    /// seen those too.
+    refused: BTreeMap<Key, BTreeMap<Dot, Vec<Dot>>>,
+}
 
 impl Registers {
     /// The register `key`, if it was ever set.
     #[must_use]
     pub fn get(&self, key: &Key) -> Option<&Register> {
-        self.0.get(key)
+        self.registers.get(key)
     }
 
     /// The value of the register `key`.
@@ -84,9 +89,39 @@ impl Registers {
         (last_set != Some(&thing)).then_some(parent)
     }
 
-    /// Takes in a set of the register `key`, as [`Register::set`].
+    /// Takes in a set of the register `key`, as [`Register::set`], replacing the sets that [`Registers::replaced`] gives.
     pub(crate) fn set(&mut self, key: &Key, id: Dot, stamp: Stamp, value: Option<Value>, replaces: &[Dot]) {
-        self.0.entry(key.clone()).or_default().set(id, stamp, value, replaces);
+        let gone = self.replaced(key, replaces);
+        let register = self.registers.entry(key.clone()).or_default();
+        register.set(id, stamp, value, &gone);
+    }
+
+    /// Takes in a refused set of the register `key`: it changes nothing, but what replaces it replaces `replaces` (D3197).
+    pub(crate) fn refuse(&mut self, key: &Key, id: Dot, replaces: &[Dot]) {
+        let refused = self.refused.entry(key.clone()).or_default();
+        refused.entry(id).or_default().extend(replaces);
+    }
+
+    /// The sets of the register `key` that a set naming `replaces` replaced: in place of a refused one, those that one would
+    /// have replaced.
+    pub(crate) fn replaced(&self, key: &Key, replaces: &[Dot]) -> Vec<Dot> {
+        let Some(refused) = self.refused.get(key) else {
+            return replaces.to_vec();
+        };
+        let mut counted = BTreeSet::new();
+        let mut walked = BTreeSet::new();
+        let mut walking = replaces.to_vec();
+        while let Some(id) = walking.pop() {
+            match refused.get(&id) {
+                // A dishonest step may name itself.
+                Some(before) if walked.insert(id) => walking.extend(before),
+                Some(_) => {}
+                None => {
+                    counted.insert(id);
+                }
+            }
+        }
+        counted.into_iter().collect()
     }
 
     /// The parent the register `property` of `thing` names, loops and all, with the stamp of its set.
@@ -100,7 +135,7 @@ impl Registers {
 
     /// The registers of things with `property`, by thing.
     fn of_property<'a>(&'a self, property: &'a str) -> impl Iterator<Item = (Dot, &'a Register)> {
-        self.0
+        self.registers
             .range(Key::of_document(property)..)
             .take_while(move |(key, _)| key.property == property)
             .filter_map(|(key, register)| key.thing.map(|thing| (thing, register)))

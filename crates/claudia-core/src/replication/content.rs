@@ -53,7 +53,7 @@ impl Content {
     }
 
     /// Applies the refused step `step`: what it inserts is inserted and deleted at once, so that what others wrote beside it
-    /// before it was refused has its place; nothing else of it counts (D3197).
+    /// before it was refused has its place, and a set of it gives way to those it replaced; nothing else of it counts (D3197).
     pub(crate) fn apply_refused(&mut self, step: &Step<Primitives>) {
         self.apply_as(step, false, step.lamport, true);
     }
@@ -89,6 +89,9 @@ impl Content {
                     if refused {
                         target.delete(inserted, step.id);
                     }
+                }
+                Primitive::Set { register, replaces, .. } if refused => {
+                    self.registers.refuse(register, step.id, replaces);
                 }
                 _ if refused => {}
                 Primitive::Delete { sequence, ranges } => {

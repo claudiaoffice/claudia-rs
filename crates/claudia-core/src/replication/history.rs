@@ -14,6 +14,12 @@ pub trait Rights<P> {
 
     /// Whether the claim or release `entry` was allowed: one refused holds nothing, or lets nothing go.
     fn allows_lock(&self, entry: &LockEntry) -> bool;
+
+    /// Whether a cut-off (D3197) is about the opening that made `entry`: a claim made there holds nothing, unless its author
+    /// released it there while that counted.
+    fn is_cut_off(&self, _entry: &LockEntry) -> bool {
+        false
+    }
 }
 
 /// Allows everything: for tests, and for a document whose people are not known, as while it is locked (D3206).
@@ -349,6 +355,12 @@ impl<P: Payload> History<P> {
     #[must_use]
     pub fn is_refused(&self, id: Dot) -> bool {
         self.refused.contains(&id)
+    }
+
+    /// Whether the delivered step `number` is refused and would have brought in steps of another branch.
+    pub(crate) fn is_refused_merge(&self, number: usize) -> bool {
+        self.is_refused(self.delivered[number].id)
+            && self.seen_by(number).count() < self.delivered[number].parents.len()
     }
 
     /// How far this replica has the steps of each opening.
