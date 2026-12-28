@@ -1,6 +1,7 @@
 //! The text an export takes (E18.10) is what the window draws at that moment, typing included; and taking it changes nothing.
 
 use claudia_core::replication::PARAGRAPH_BREAK;
+use claudia_exchange::ExchangeParagraph;
 use claudia_server::host::{ProvisionalId, TextEdit, WindowCharId, WindowId};
 
 use super::device::Device;
@@ -9,7 +10,7 @@ use super::window_mirror::WindowMirror;
 /// The text `window` would export, `¶` between paragraphs, as [`WindowMirror::drawn`] gives what it draws.
 fn exported(device: &mut Device, window: WindowId) -> Option<String> {
     let text = device.host().text_to_export(window)?;
-    let paragraphs: Vec<&str> = text.paragraphs().iter().map(|paragraph| paragraph.text()).collect();
+    let paragraphs: Vec<&str> = text.paragraphs().iter().map(ExchangeParagraph::text).collect();
     Some(paragraphs.join("¶"))
 }
 

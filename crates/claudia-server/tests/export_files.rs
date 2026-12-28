@@ -1,6 +1,6 @@
 //! A window's text becomes a Word file (Taiga #1235): the scenarios of `doc/specs/e18-10/word-export.feature` as far as the
 //! program answers for them, over real connections. What a file loses, how long one is held and what stops it is tested in
-//! `window/exporting/tests.rs`; that LibreOffice opens the files, in `claudia-composes-office`.
+//! `window/exporting/tests.rs`; that `LibreOffice` opens the files, in `claudia-composes-office`.
 
 #![expect(
     clippy::unwrap_used,
@@ -332,7 +332,7 @@ async fn must_not_break_only_the_text_leaves() {
     names.extend(on_this_day);
 
     let mut package = zip::ZipArchive::new(std::io::Cursor::new(&file)).unwrap();
-    assert!(package.comment().is_empty());
+    assert_eq!(package.comment(), b"");
     let mut everything = vec![(
         "the file as it is".to_owned(),
         String::from_utf8_lossy(&file).into_owned(),
@@ -365,7 +365,7 @@ async fn must_not_break_only_the_text_leaves() {
     }
 }
 
-/// "Words that are easily damaged on the way" and "An empty text", through the whole program and back. How LibreOffice reads them
+/// "Words that are easily damaged on the way" and "An empty text", through the whole program and back. How `LibreOffice` reads them
 /// is checked in `claudia-composes-office`.
 #[tokio::test]
 async fn words_that_are_easily_damaged_arrive_as_she_wrote_them() {

@@ -38,8 +38,8 @@ fn as_the_program() -> ExportLimits {
 
 impl Talk {
     /// The document reads `text`.
-    async fn reads(test: &str, text: &str, limits: ExportLimits) -> Self {
-        let scratch = Scratch::new(&format!("window-export-{test}"));
+    async fn reads(name: &str, text: &str, limits: ExportLimits) -> Self {
+        let scratch = Scratch::new(&format!("window-export-{name}"));
         let mut exports = None;
         let served = serve(Documents::new(scratch.data()), false, |windows| {
             let windows = windows.with_exports(Exports::new(limits, SLIDES));
