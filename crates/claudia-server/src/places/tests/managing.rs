@@ -488,6 +488,8 @@ async fn must_not_break_the_documents_of_the_last_place_are_kept_until_they_were
         let (ana, ben, joined) = places_connected().await;
         let joined = connected.then_some(joined);
         assert_eq!(without_place(&ana).await, []);
+        // Ben never accepted this one, so that it never had a place.
+        ana.sends(2, "Budget", &SendTo::Place(ben.id()));
         ana.places.remove(ben.id()).unwrap();
         assert_eq!(without_place(&ana).await, [document(1)], "{connected}");
         drop(joined);
@@ -555,4 +557,26 @@ async fn a_document_the_place_had_once_is_without_a_place_too() {
     joined.settle([&ana, &ben]).await;
     assert_eq!(ana.place().documents, [document(1).to_string()]);
     assert!(ana.places.state().known.get(ben.id()).unwrap().had.is_empty());
+}
+
+/// A document of Ben's just came, and his laptop did not tell yet that both have it: it counts, but not what another device sent.
+#[tokio::test]
+async fn a_document_that_just_came_from_the_place_is_without_a_place_too() {
+    let (mut ana, ben, mut joined) = places_connected().await;
+    let cleo = Side::new("Cleo's laptop", 3);
+    ben.sends(2, "Budget", &SendTo::Place(ana.id()));
+    joined.settle([&ana, &ben]).await;
+    let letter = cleo.sends(3, "Letter", &ana.at());
+    let mut to_cleo = Joined::new(&cleo, &ana, Reached::ForOffer(letter)).unwrap();
+    to_cleo.settle([&cleo, &ana]).await;
+    while let Some(asked) = ana.asked() {
+        ana.places.answer(asked, true).unwrap();
+    }
+    joined.settle([&ana, &ben]).await;
+    to_cleo.settle([&cleo, &ana]).await;
+    ana.fetches();
+    assert_eq!(ana.has.len(), 3);
+    ana.places.remove(ben.id()).unwrap();
+    let without = without_place(&ana).await;
+    assert_eq!(BTreeSet::from_iter(without), BTreeSet::from([document(1), document(2)]));
 }

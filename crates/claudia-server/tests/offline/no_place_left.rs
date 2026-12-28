@@ -409,6 +409,19 @@ fn must_not_break_she_is_told_when_they_meet_before_what_a_crash_left_is_recover
     }
 }
 
+/// The document is locked as they meet, and she wrote nothing: there is nothing to tell her.
+#[test]
+fn she_is_told_nothing_when_she_wrote_nothing_and_they_meet_before_she_signs_in() {
+    let mut pair = Pair::met("alone-locked-nothing", &[DOG]);
+    pair.no_place_left(Who::Ana);
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.start_again_locked(Who::Ana);
+    pair.link();
+    pair.signs_in(Who::Ana);
+    assert_eq!(pair.text(Who::Ana), HIS);
+    assert_eq!(told(&mut pair, Who::Ana), []);
+}
+
 /// A connection breaks before the two met, and she writes only afterwards: what she had as it attached says nothing of that.
 #[test]
 fn she_is_told_when_she_wrote_after_a_connection_that_broke() {
