@@ -31,3 +31,5 @@ someone from reading what is new, and their locked devices from getting it, agai
 
 "Holders are exactly today's" replaces D3193's "holders all still count", which would have left Dave out. Supersedes D3193 in part.
 Second opinion: Fable, twice. Agreed with the owner on 2026-12-27.
+
+Extended, 2026-12-28, by D3264: an epoch that only lacks somebody is shared with them, also by an editor's device, instead of a new one.

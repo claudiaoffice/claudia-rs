@@ -146,10 +146,11 @@ impl Scripted {
         self.send(&Message::Hello(hello)).await;
     }
 
-    /// Whether the device's next message is a hello for `document`.
+    /// Whether the device's next message is a hello for `document`, and neither one for another nor that of a place connection.
     pub(crate) async fn hears_hello_for(&mut self, document: DocumentId) -> bool {
         match self.message().await {
             Message::Hello(hello) => hello.document == self.naming.theirs(document),
+            Message::DeviceHello(_) => false,
             other => panic!("a hello first, not {other:?}"),
         }
     }

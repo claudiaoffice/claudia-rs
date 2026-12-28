@@ -172,6 +172,11 @@ its id series, the counter of its first character and its text (D3135).
 _not_: run (glossary), a stretch of a paragraph written by one author: one opening has one author, but an author's
 run may span several openings.
 
+**Compose view**
+The view (glossary) of a compose as a value and as bytes (`ComposeView`, D3269): the visible characters with their ids, and its **view
+source** (`ViewSource`), the steps, lock entries and people records its device knew.
+_not_: branch view, which holds a whole branch, deleted characters with it.
+
 **Text event batch**
 Protocol 4's `text` event (`TextEventBatch`): one change of the text, its operations in the order they apply, and the
 request that caused it, once (D3127).
@@ -270,6 +275,10 @@ A refused unit that Ctrl-Z goes past to undo the topmost unit allowed now. It st
 **Claim**
 The entry that starts a lock: who claims and which ids. Its parents, like a step's, say which branch it is on
 (D3032).
+
+**Cut-off**
+From where on nothing of an author counts, as somebody took a right from them (`CutOff`, D3197, D3268): for each opening the part that
+counts (`CountedPart`), and the openings begun knowing that they got the right back. It ends the claims they had not released.
 
 **Release**
 The entry that ends a claim.
@@ -785,6 +794,10 @@ The keys of a document's four parts from one people record on, which begins it (
 **Key holder**
 Whoever the keys of an epoch are sealed for: a user, an open invitation or the recovery key (`KeyHolder`, D3193).
 _not_: holder (glossary), what an object is at.
+
+**Shared epoch**
+An epoch whose keys were sealed later for key holders who lacked them (`EpochShared`, D3264).
+_not_: shared document.
 
 **Epoch entry**
 What gives one key holder the keys of an epoch (D3263). All look alike, and unused ones stand among them.

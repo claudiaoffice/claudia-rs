@@ -71,7 +71,7 @@ The words are the glossary's (`doc/glossary.md`) and the vocabulary's (`doc/voca
 The examples show single cases. The convergence harness (`crates/claudia-core/tests/convergence/`) plays random
 scenarios: three to five replicas typing, deleting, setting, moving, removing rows, restoring, switching and merging
 branches, claiming and releasing, undoing and redoing, with steps passed in random orders, some twice, about one in
-seven refused. At the end every replica, and every replica opened again from its store, must hold the same content,
+seven refused, and one author cut off and let back in now and then. At the end every replica, and every replica opened again from its store, must hold the same content,
 branches, crossings, pending steps and undo stacks. Its failures shrink to their smallest case and are kept as
 regression seeds (D3040).
 
@@ -82,7 +82,7 @@ regression seeds (D3040).
 | 1       | D3007, D3008, D3013, D3020, D3021, D3022, D3023, D3024, D3038, D3041, D3042, D3044, D3046, D3074 |
 | 2       | D3033, D3043, D3044, D3046, D3074                                             |
 | 3       | D3037, D3046, D3047, D3048, D3049, D3074                                      |
-| 4       | D3010, D3022, D3029, D3042, D3043, D3074                                      |
+| 4       | D3010, D3022, D3029, D3042, D3043, D3074, D3197, D3268                        |
 | 5       | D3027, D3036, D3055, D3056, D3057, D3074                                      |
 | 6       | D3030, D3034, D3036, D3037, D3056, D3058                                       |
 | 7       | D3030, D3031, D3059, D3065, D3071, D3072, D3074                               |

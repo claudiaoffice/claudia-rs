@@ -226,7 +226,13 @@ mod harness;
 
 /// Every replica keeps its steps in a file of its own. Opened again while its store is still open, which locks the file,
 /// it opens what is on the disk under another name: the file and the session, copied as they are.
-struct InFiles(Folder, usize);
+struct InFiles {
+    folder: Folder,
+    /// How many files there are.
+    files: usize,
+    /// The file each replica writes to since it was opened last.
+    current: std::collections::BTreeMap<usize, String>,
+}
 
 impl InFiles {
     fn open(&self, name: &str) -> JsonLinesStore {
@@ -235,11 +241,11 @@ impl InFiles {
     }
 
     fn file(&self, name: &str) -> std::path::PathBuf {
-        self.0.0.join(format!("{name}.jsonl"))
+        self.folder.0.join(format!("{name}.jsonl"))
     }
 
     fn session(&self, name: &str) -> std::path::PathBuf {
-        self.0.0.join(format!("{name}.session"))
+        self.folder.0.join(format!("{name}.session"))
     }
 }
 
@@ -251,8 +257,10 @@ impl harness::Stores for InFiles {
     }
 
     fn reopen(&mut self, replica: usize, _store: &JsonLinesStore) -> JsonLinesStore {
-        self.1 += 1;
-        let (name, again) = (replica.to_string(), format!("{replica}-again-{}", self.1));
+        self.files += 1;
+        let again = format!("{replica}-again-{}", self.files);
+        let before = self.current.insert(replica, again.clone());
+        let name = before.unwrap_or_else(|| replica.to_string());
         std::fs::copy(self.file(&name), self.file(&again)).unwrap();
         if self.session(&name).exists() {
             std::fs::copy(self.session(&name), self.session(&again)).unwrap();
@@ -268,7 +276,11 @@ proptest::proptest! {
     /// its file, is identical to the others.
     #[test]
     fn replicas_kept_in_files_converge_and_open_identical(scenario in harness::scenario(0..20, false)) {
-        let mut stores = InFiles(Folder::new("convergence"), 0);
+        let mut stores = InFiles {
+            folder: Folder::new("convergence"),
+            files: 0,
+            current: std::collections::BTreeMap::new(),
+        };
         let mut played = harness::play(&scenario, &mut stores);
         harness::assert_converged(&mut played, &mut stores)?;
     }

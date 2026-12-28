@@ -44,6 +44,10 @@ brings the owner only the points that the story touches. Rules:
   back the whole text, and D3240 says that an import is not undone. And typing over a selection
   takes two Ctrl+Z, one for the typing and one for the deleted words (D3126); Word needs one. That fix is in the keystroke
   grouping of `session.rs`; no format changes. *Matters when* undo becomes a story. (#1076, #1109)
+- **What others wrote can go out of sight with somebody who is removed.** Two cases: words typed in the cells of a table that Ben
+  inserted after his cut-off, and words typed in what only Ben's merge had brought in. They stay in the history, and are gone from
+  everyone's text alike, but nobody is told. Words typed in or beside Ben's own words stay. *Matters when* somebody can be removed
+  (#1231), and again when composes gets tables.
 - **Nobody is told when the kernel had to choose.** It knows each case, but no window says it: two people set the same
   property at once and one value lost (`Register::losers`); a removal crossed someone's work and went to a branch; a step is
   hidden until a lock ends (`BranchView::pending`); typing left by a crash no longer fits the document's file and was left
@@ -232,6 +236,13 @@ brings the owner only the points that the story touches. Rules:
   nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again.
   While it is locked it passes honest ones over, an invitation too: then somebody invited can't come in on that device, as their code stays
   "wrong". *Matters when* E18.9 seals the people part (#1226), before claudia is released.
+- **A record that says who somebody is can be crowded out.** Whoever has a one-time code and a changed claudia could fill a device with
+  records up to the limit, 8 acceptances of that code among them (D3205, D3208). Then that of the person whom the owner confirmed may be
+  passed over there, and nobody writes on that device while it is missing (D3264). Found by reading, not tried. *Matters when* the file is
+  sealed, E18.9: an acceptance that a confirmation names is always to be kept. (#1226)
+- **An editor can begin epochs without end.** Records signed by a user are kept however many there are (D3205), so an editor with a changed
+  claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). *Matters when* the file is sealed, E18.9: a
+  limit for each signer. (#1226)
 - **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
   long to open.
@@ -279,6 +290,12 @@ brings the owner only the points that the story touches. Rules:
 - **Anyone can end anyone's lock.** The kernel takes a release from any author. Only who claimed it, or an owner of the document
   when that device is gone for good, should be able to; the rights check (D3038) is the place. *Matters when* roles are
   checked, E18.9. (#1034)
+- **A false view that names steps nobody made** wins over every honest one until its maker is removed (D3269). An honest device needs
+  a way to say that this view is false, such as a signed note naming it, which then never counts. *Matters when* views are
+  sent to viewers, #1230.
+- **Which pictures and tables there are is said by a list of ids, not by their place.** A picture of a removed user that somebody else moved
+  keeps its place, so `Registers::ordered` still names it. Whoever reads objects by place must look in the list too, and whoever adds
+  one must put its id in a list. *Matters when* composes gets pictures or tables.
 - **Pruning old locks isn't safe between devices yet**, and none prunes. A newcomer that gets only the entries kept waits for
   ever for those pruned before them: it needs the floor too, taken in together with the entries (D3162), and today a floor that comes
   is passed over. And a device restored from an old backup can still hold a claim whose release the others have pruned; what it
@@ -310,3 +327,6 @@ brings the owner only the points that the story touches. Rules:
   anew (keep it, and redo it when a merge brings older steps); a branch view is rebuilt when a crossing or a lock changes it
   (deleted characters that know who deleted them, D3056); a merge walks its whole past; and the history and the in-memory store
   both hold every step. *Matters when* a benchmark or a person finds one slow. (#1037; see also the issue #1020)
+- **Working out the epochs of a document with very many users.** Who counted is worked out anew for each epoch, so the time grows with the
+  square of the number of changes (`doc/implementation-notes/e18-9-epochs.md`). *Matters when* a document has more than about 100 users.
+  (#1226)
