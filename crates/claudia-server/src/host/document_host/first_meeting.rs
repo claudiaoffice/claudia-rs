@@ -14,19 +14,21 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Keeps which branch somebody wrote on in a copy of the file, on main and never apart here, as the last `delivered` steps
-    /// came (D3226): at once, as neither end lacks anything any more once a second connection attaches or claudia is started
-    /// again (Taiga #1247). The first branch that is not main counts, or main when there is none.
+    /// Keeps which branch somebody wrote on in a copy of the file while it was written in here, on main and never apart, as the
+    /// last `delivered` steps came (D3226): at once, as a later connection, also one after a restart, may show nothing of it
+    /// any more (Taiga #1247). The first branch that is not main counts, or main when there is none.
     pub(super) fn keep_who_also_wrote(&mut self, delivered: usize) {
         let history = self.replica.history();
         let main = history.creating_step();
         let mut also_wrote = self.met.also_wrote;
-        for step in &history.steps()[history.steps().len() - delivered..] {
+        let steps = history.steps();
+        for number in steps.len() - delivered..steps.len() {
+            let step = &steps[number];
             let is_news = match also_wrote {
                 None => true,
                 Some((branch, _)) => Some(branch) == main && Some(step.branch) != main,
             };
-            if is_news && self.connections.both_had_written(step.id) {
+            if is_news && self.was_written_beside_ours(number) {
                 also_wrote = Some((step.branch, step.author));
             }
         }
@@ -38,8 +40,22 @@ where
         }
     }
 
-    /// The claims the document's file held when it came from elsewhere, as a connection is the first to
-    /// catch up since (D3228): those of other openings with no release that were here before any connection attached, so not
+    /// Whether the author of the step `number` had not seen all that was written here before the document first met who had that
+    /// step. The last step made here says it, as each follows those before it on a device that was never apart.
+    fn was_written_beside_ours(&self, number: usize) -> bool {
+        let history = self.replica.history();
+        let steps = history.steps();
+        let Some(here) = self.connections.here_as_first_met(steps[number].id) else {
+            return false;
+        };
+        let last_made_here = steps
+            .iter()
+            .rposition(|step| self.folder.made_here(step.id.opening) && here.contains(step.id));
+        last_made_here.is_some_and(|last| !history.has_seen(number, last))
+    }
+
+    /// The claims the document's file held when it came from elsewhere, as a connection is the first to catch up
+    /// since (D3228): those of other openings with no release that were here before any connection attached, so not
     /// what one of them brought, and whose opening is not present.
     pub(super) fn claims_that_came_with_the_file(&self) -> Vec<Dot> {
         self.unreleased_claims()

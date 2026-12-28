@@ -134,6 +134,11 @@ impl Pair {
         (ana_have, ben_have)
     }
 
+    /// Ana's end of the link catches Ben up, whose first have is `bens`, and nothing comes to her.
+    pub(crate) fn catch_up_ben(&mut self, bens: &Have) {
+        self.catch_up(Who::Ana, bens);
+    }
+
     /// Each end of the link, attached with the first haves Ana's and Ben's, catches the other up.
     pub(crate) fn catch_up_both(&mut self, (ana_have, ben_have): &(Have, Have)) {
         self.catch_up(Who::Ana, ben_have);
@@ -477,6 +482,17 @@ impl Side {
         let (key, _, _) = self.host().attach_connection(HostNow { wall_seconds: 0 });
         let output = self.host().detach_connection(key);
         output.windows.into_iter().map(|(_, event)| event).collect()
+    }
+
+    /// The document's file as it is, and as a backup keeps it.
+    pub(crate) fn backup(&self) -> Vec<u8> {
+        std::fs::read(self.scratch.path().join("Letter.claudia")).unwrap()
+    }
+
+    /// Stops the device and puts `backup` in place of the document's file.
+    pub(crate) fn put_back(&mut self, backup: &[u8]) {
+        drop(self.host.take());
+        std::fs::write(self.scratch.path().join("Letter.claudia"), backup).unwrap();
     }
 
     /// The author's place, as the document's folder keeps it.

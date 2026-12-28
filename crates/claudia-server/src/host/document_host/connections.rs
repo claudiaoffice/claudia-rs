@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{AllowAll, Dot, ReceiveError};
+use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
 #[cfg(doc)]
@@ -49,15 +49,14 @@ impl AttachedConnections {
         self.in_first_meeting.insert(connection);
     }
 
-    /// Whether `step` was written at another end while somebody wrote here too, before the document's first meeting (D3226):
-    /// by the connection that attached first of those whose other end had it. What was written here since is no news to a
-    /// later connection.
-    pub(super) fn both_had_written(&self, step: Dot) -> bool {
+    /// The steps that were here as the document first met who had `step`, which was not here (D3226): as the connection attached
+    /// that was the first of those whose other end had it. `None` for a step of no first meeting.
+    pub(super) fn here_as_first_met(&self, step: Dot) -> Option<VersionVector> {
         self.in_first_meeting
             .iter()
             .filter_map(|connection| self.attached.get(connection)?.first_haves())
             .find(|first| first.brought(step))
-            .is_some_and(|first| !first.theirs.steps.includes(&first.ours.steps))
+            .map(|first| first.ours.steps)
     }
 
     /// Whether the lock entry `entry` was here before every connection attached.

@@ -184,6 +184,7 @@ fn what_both_type_after_the_meeting_is_told_nobody() {
     for who in [Who::Ana, Who::Ben] {
         assert_eq!(times_told(&mut pair, who), 0);
         assert_eq!(pair.side(who).place(), AuthorPlace::default());
+        assert_eq!(pair.side(who).met().also_wrote, None);
         assert_eq!(pair.text(who), "The quick brown red fox jumps over the lazy old dog");
     }
 }
@@ -224,4 +225,73 @@ fn ana_is_told_of_the_branch_and_not_of_main() {
     let others = pair.ana.host().branches().others;
     assert_eq!(others.iter().map(|other| other.on_main).collect::<Vec<_>>(), [false]);
     assert_eq!(Some(others[0].branch), pair.ben.host().branches().own);
+}
+
+/// The first connection takes Ana's steps to Ben and goes before his come, as one does that closes for another between the two
+/// devices: by the next one's first haves Ben lacks nothing of hers. She is told, also when claudia restarts in between.
+#[test]
+fn a_connection_that_goes_before_bens_steps_came_changes_nothing() {
+    for restarts in [false, true] {
+        let mut pair = both_wrote_in_their_copies(&format!("two-gone-{restarts}"));
+        let (_, bens) = pair.attach_link();
+        pair.catch_up_ben(&bens);
+        pair.unlink();
+        if restarts {
+            pair.kill_and_start_again(Who::Ana);
+        }
+        pair.link();
+        for who in [Who::Ana, Who::Ben] {
+            assert_eq!(
+                (times_told(&mut pair, who), listed(&mut pair, who)),
+                (1, 1),
+                "{who:?}, {restarts}"
+            );
+        }
+    }
+}
+
+/// Ben copied the file once Ana had written, and went on from her words: nobody wrote beside the other.
+#[test]
+fn who_went_on_from_the_words_of_the_other_is_told_of_nobody() {
+    let mut pair = Pair::new("two-on", &[TEXT]);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.ben_copies_anas_file();
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ben, "brown", " red");
+    pair.link();
+    for who in [Who::Ana, Who::Ben] {
+        assert_eq!((times_told(&mut pair, who), listed(&mut pair, who)), (0, 0), "{who:?}");
+        assert_eq!(pair.text(who), "The quick brown red fox jumps over the lazy old dog");
+    }
+}
+
+/// Ana wrote nothing. Cleo's steps, which Ben lacks, are here as he attaches: they are not hers, and she is told of nobody.
+#[test]
+fn what_a_third_device_wrote_does_not_count_as_written_here() {
+    let mut pair = Pair::new("two-others", &[TEXT]);
+    let mut cleos = both_wrote_in_their_copies("two-others-cleo");
+    pair.ben_copies_anas_file();
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ben, "brown", " red");
+    std::mem::swap(&mut pair.ben, &mut cleos.ben);
+    pair.link_until_caught_up();
+    std::mem::swap(&mut pair.ben, &mut cleos.ben);
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ana);
+    assert_eq!((times_told(&mut pair, Who::Ana), listed(&mut pair, Who::Ana)), (0, 0));
+}
+
+/// Ben's steps came, and before a connection was caught up Ana put a backup back that lacks them: she is told of no branch that
+/// is not there.
+#[test]
+fn a_branch_the_file_lost_again_is_not_told() {
+    let mut pair = both_wrote_in_their_copies("two-backup");
+    let backup = pair.ana.backup();
+    pair.link_until_caught_up();
+    assert!(pair.ana.met().also_wrote.is_some());
+    pair.unlink();
+    pair.ana.put_back(&backup);
+    pair.kill_and_start_again(Who::Ana);
+    assert_eq!(pair.ana.met().also_wrote, None);
+    assert_eq!(listed(&mut pair, Who::Ana), 0);
 }
