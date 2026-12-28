@@ -116,6 +116,12 @@ impl Pair {
 
     /// The link comes up as [`Pair::link`] has it, up to the caught ups, which the test sends.
     pub(crate) fn link_until_caught_up(&mut self) {
+        let haves = self.attach_link();
+        self.catch_up_both(&haves);
+    }
+
+    /// The link comes up as [`Pair::link`] has it, up to the two first haves, Ana's and Ben's, which it returns.
+    pub(crate) fn attach_link(&mut self) -> (Have, Have) {
         let now = self.time();
         let (ana_key, ana_have, ana_output) = self.ana.host().attach_connection(now);
         self.route(Who::Ana, ana_output);
@@ -125,8 +131,29 @@ impl Pair {
         self.ben.link = Some(ben_key);
         self.ana.host().keep_first_have(ana_key, ben_have.clone());
         self.ben.host().keep_first_have(ben_key, ana_have.clone());
-        self.catch_up(Who::Ana, &ben_have);
-        self.catch_up(Who::Ben, &ana_have);
+        (ana_have, ben_have)
+    }
+
+    /// Each end of the link, attached with the first haves Ana's and Ben's, catches the other up.
+    pub(crate) fn catch_up_both(&mut self, (ana_have, ben_have): &(Have, Have)) {
+        self.catch_up(Who::Ana, ben_have);
+        self.catch_up(Who::Ben, ana_have);
+    }
+
+    /// `who`'s end of one more connection attaches, whose other end has `theirs`. It is not the link: nothing is sent on it.
+    pub(crate) fn attach_another(&mut self, who: Who, theirs: Have) -> ConnectionKey {
+        let now = self.time();
+        let (key, _, output) = self.side(who).host().attach_connection(now);
+        self.route(who, output);
+        self.side(who).host().keep_first_have(key, theirs);
+        key
+    }
+
+    /// The caught up of the other end of `connection`, one of `who`'s, comes.
+    pub(crate) fn caught_up_on(&mut self, who: Who, connection: ConnectionKey) {
+        let now = self.time();
+        let output = self.side(who).host().caught_up_received(connection, now);
+        self.route(who, output);
     }
 
     /// Each end subscribes the link to presence and previews, as a connection does once caught up (D3162), and the
@@ -172,10 +199,8 @@ impl Pair {
 
     /// The other end's caught up reaches `who`.
     pub(crate) fn caught_up_received(&mut self, who: Who) {
-        let now = self.time();
         let key = self.side(who).link.unwrap();
-        let output = self.side(who).host().caught_up_received(key, now);
-        self.route(who, output);
+        self.caught_up_on(who, key);
     }
 
     /// The link goes: each end detaches it, and its window is told.

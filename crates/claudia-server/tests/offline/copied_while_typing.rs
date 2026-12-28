@@ -76,6 +76,23 @@ fn a_claim_that_came_from_another_device_is_not_let_go() {
     ));
 }
 
+/// Nor by a second connection, which attaches once the first has brought that claim, and is caught up first (Taiga #1247).
+#[test]
+fn a_claim_the_first_of_two_connections_brought_is_not_let_go() {
+    let mut pair = Pair::new("copied-brought-first", &[TEXT]);
+    pair.ben_copies_anas_file();
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.link_until_caught_up();
+    let anas = pair.ana.host().have();
+    let second = pair.attach_another(Who::Ben, anas);
+    pair.caught_up_on(Who::Ben, second);
+    pair.caught_up_received(Who::Ben);
+    assert!(matches!(
+        tries_after(&mut pair, "quick"),
+        Err(EditRefusal::Locked { .. })
+    ));
+}
+
 /// Someone whose claim was let go while they typed loses no word: their session ends, and they type on in a new one.
 #[test]
 fn who_typed_on_elsewhere_loses_no_word_when_their_claim_is_let_go() {

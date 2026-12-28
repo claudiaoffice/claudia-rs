@@ -24,8 +24,8 @@ pub struct Met {
     pub came_as_a_file: bool,
     /// Those claims, when the first meeting came while the document was locked: whoever signs in next lets them go.
     pub to_let_go: Vec<Dot>,
-    /// The branch somebody wrote on in a copy of the file, and who, when the first meeting that showed it came while the
-    /// document was locked (D3226): whoever signs in next is told.
+    /// The branch somebody wrote on in a copy of the file, and who (D3226), from when it came until who is signed in is told,
+    /// as a connection is caught up or as they sign in.
     pub also_wrote: Option<(Dot, AuthorId)>,
 }
 

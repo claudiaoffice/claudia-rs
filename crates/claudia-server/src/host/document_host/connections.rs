@@ -3,7 +3,7 @@
 //! every other connection subscribed (P2P design, decision 7). What "connected" or "apart" means is not decided here
 //! (Taiga #1063): the core keeps each connection's two first haves and whether the other said caught up.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::{AllowAll, Dot, ReceiveError};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
@@ -24,6 +24,8 @@ pub struct AttachedConnections {
     /// the first replica's that handed it its connections.
     next: u64,
     attached: BTreeMap<ConnectionKey, Attached>,
+    /// Those that attached before the document had met another device.
+    in_first_meeting: BTreeSet<ConnectionKey>,
 }
 
 impl AttachedConnections {
@@ -40,6 +42,29 @@ impl AttachedConnections {
         };
         self.attached.insert(key, attached);
         key
+    }
+
+    /// Keeps that `connection` attached before the document had met another device.
+    fn count_to_first_meeting(&mut self, connection: ConnectionKey) {
+        self.in_first_meeting.insert(connection);
+    }
+
+    /// Whether `step` was written at another end while somebody wrote here too, before the document's first meeting (D3226):
+    /// by the connection that attached first of those whose other end had it. What was written here since is no news to a
+    /// later connection.
+    pub(super) fn both_had_written(&self, step: Dot) -> bool {
+        self.in_first_meeting
+            .iter()
+            .filter_map(|connection| self.attached.get(connection)?.first_haves())
+            .find(|first| first.brought(step))
+            .is_some_and(|first| !first.theirs.steps.includes(&first.ours.steps))
+    }
+
+    /// Whether the lock entry `entry` was here before every connection attached.
+    pub(super) fn all_attached_after(&self, entry: Dot) -> bool {
+        self.attached
+            .values()
+            .all(|attached| attached.ours.locks.contains(entry))
     }
 
     /// Whether `connection` is attached.
@@ -101,6 +126,7 @@ impl AttachedConnections {
     /// Forgets `connection`; one not attached is passed over.
     pub(crate) fn detach(&mut self, connection: ConnectionKey) {
         self.attached.remove(&connection);
+        self.in_first_meeting.remove(&connection);
     }
 }
 
@@ -118,6 +144,16 @@ struct Attached {
     subscribed_to_people: bool,
     /// Whether the other end said caught up.
     caught_up_received: bool,
+}
+
+impl Attached {
+    /// The two first haves, once the other's came.
+    fn first_haves(&self) -> Option<FirstHaves> {
+        Some(FirstHaves {
+            ours: self.ours.clone(),
+            theirs: self.theirs.clone()?,
+        })
+    }
 }
 
 impl<S: Store> DocumentHost<S>
@@ -148,7 +184,11 @@ where
     pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
         let output = self.end_live_while_apart(now);
         let have = self.have();
-        (self.connections.attach(have.clone()), have, output)
+        let connection = self.connections.attach(have.clone());
+        if !self.met.has_met {
+            self.connections.count_to_first_meeting(connection);
+        }
+        (connection, have, output)
     }
 
     /// Takes over `connections`, which a first replica's document host attached before its document came (Taiga
@@ -170,11 +210,7 @@ where
     /// The two first haves of `connection`, once the other's came (Taiga #1063).
     #[must_use]
     pub fn first_haves(&self, connection: ConnectionKey) -> Option<FirstHaves> {
-        let attached = self.connections.attached.get(&connection)?;
-        Some(FirstHaves {
-            ours: attached.ours.clone(),
-            theirs: attached.theirs.clone()?,
-        })
+        self.connections.attached.get(&connection)?.first_haves()
     }
 
     /// Keeps that the other end of `connection` said caught up, at `now`: its catch-up is taken in, so this device's
@@ -350,6 +386,7 @@ where
                 delivered
             }
         };
+        self.keep_who_also_wrote(delivered.len());
         let bringers: Vec<Vec<ConnectionKey>> = delivered
             .iter()
             .map(|&id| {
