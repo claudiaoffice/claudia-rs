@@ -261,6 +261,9 @@ fn happens() -> impl Strategy<Value = Happens> {
 }
 
 proptest! {
+    // Each case is many devices' work, so a quarter of the usual number.
+    #![proptest_config(ProptestConfig::with_cases(ProptestConfig::default().cases / 4))]
+
     /// Whatever happened apart, nobody writes with an epoch that somebody opens who isn't to; and once all have met, they soon
     /// write with one epoch, and everybody who counts has its keys.
     #[test]
@@ -304,6 +307,27 @@ proptest! {
                 prop_assert_eq!(*used, expected, "{}", user);
             }
         }
+
+        // What was begun apart and lacks somebody is shared when they ask. Then everybody can read everything.
+        let epochs = world.here(0).epochs();
+        for lacks in epochs.to_follow(&world.held(0, "Ana")) {
+            let with = epochs.lacking(lacks);
+            if !with.is_empty() {
+                world.make(0, "Ana", people.owners_heads().clone(), shared(lacks.0[0]));
+                world.sealed_for.entry(lacks.0[0]).or_default().extend(with.into_keys());
+            }
+        }
+        world.all_meet();
+        for device in 1..4 {
+            let user = world.devices[device].user;
+            if people.user(author_of(user)).is_some_and(|user| user.confirmed) {
+                prop_assert_eq!(world.held(device, user), world.held(0, "Ana"), "{} reads everything", user);
+            }
+        }
+        let made = world.made;
+        let used: BTreeSet<_> = writes(&mut world).into_iter().flatten().collect();
+        prop_assert_eq!((used.len(), world.made), (1, made), "still one for all, though it may be another");
+
         let sealed_for: BTreeSet<_> = world.here(0).epochs().key_holders().keys().cloned().collect();
         prop_assert_eq!(&world.sealed_for[&epoch.0[0]], &sealed_for);
     }

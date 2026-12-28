@@ -25,7 +25,8 @@ count if their signer was a confirmed owner or editor by these.
 
 1. It uses an epoch whose key holders are exactly today's, if it has the keys. Of several, one that follows another comes first, then
    the lowest id (D3193).
-2. Otherwise, if an epoch only lacks somebody, it seals that epoch's keys for them and uses it, also an editor's device.
+2. Otherwise, if of the epochs whose keys it has one follows all the others, and that one only lacks somebody, it seals its keys for
+   them and uses it, also an editor's device. If several were begun at once, step 4 joins them, so that who is new can read all of them.
 3. Otherwise, if there is a usable epoch whose keys it lacks, it asks for them. If nobody gives them in time, it goes on with 4.
 4. Otherwise it begins one, for everybody who counts today (D3260). It follows all epochs whose keys the device has and that no other of
    them follows.
@@ -38,7 +39,11 @@ count if their signer was a confirmed owner or editor by these.
   records that came later.
 - *Whoever came in and isn't confirmed yet* begins and shares none. They write with an epoch that is usable; if there is none, what they
   write stays on their device until there is.
-- *If somebody was confirmed whose own record isn't here yet*, nothing is begun or used until it comes, as their keys aren't known.
+- *If a user's own record isn't here yet*, nothing is begun or used until it comes, as their keys aren't known. Once they are out it holds
+  nobody up, but the epochs they may have keys of are not used.
+
+**An epoch begun apart** can come to light after somebody new was let in, and lack them. They ask for its keys (D3260). Whoever gives keys to
+anybody always says so by `EpochShared`: otherwise, once they are out, nobody would know that they can open it.
 
 **Notes.** *Example.* Carol may edit, then only look, and then edit again. The epoch from the beginning has the right people once more. But
 Ben, who came in between and is out, got a later one, and with it the keys of the first.

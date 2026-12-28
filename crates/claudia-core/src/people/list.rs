@@ -153,6 +153,12 @@ impl People {
         founder.into_iter().chain(others).map(|(&id, user)| (id, user))
     }
 
+    /// What everybody signs with who ever was a user, also when they are out.
+    pub(super) fn ever_signed_with(&self) -> BTreeSet<&PublicKey> {
+        let out = self.came_in.out.values().map(|(user, _)| user);
+        self.users.values().chain(out).map(|user| &user.keys.signing).collect()
+    }
+
     /// Who came in as `user` with a one-time code and is out, and why.
     #[must_use]
     pub fn out(&self, user: AuthorId) -> Option<(&User, WhyOut)> {

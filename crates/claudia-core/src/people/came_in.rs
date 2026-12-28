@@ -123,7 +123,7 @@ pub(super) struct Outcome {
     pub(super) open_slots: BTreeSet<KeySlotHash>,
     /// The keys and roles of those that still do.
     pub(super) open_invitations: Vec<(PublicKeys, Role)>,
-    /// Whether somebody was confirmed whose own record is not here, so that their keys are not known.
+    /// Whether somebody is a confirmed user whose own record is not here, so that their keys are not known.
     pub(super) lacks_acceptance: bool,
     /// What the holders of a code sign with, and how many came in with each.
     pub(super) codes_sign_with: BTreeMap<PublicKey, usize>,
@@ -254,9 +254,7 @@ impl<'a> CameIn<'a> {
                     .open_invitations
                     .push((invitation.keys.clone(), invitation.role));
             }
-            let accepted_here = |confirmed: &PeopleRecordId| invitation.accepted.iter().any(|by| by.id == *confirmed);
-            let confirmed_here = self.confirmed.get(&id);
-            outcome.lacks_acceptance |= confirmed_here.is_some_and(|confirmed| !confirmed.iter().all(accepted_here));
+            outcome.lacks_acceptance |= !taken && self.lacks_acceptance(id, invitation);
             let used = spent || !invitation.accepted.is_empty();
             let state = match (self.replaced.contains(&id), used) {
                 (true, _) => CodeState::Replaced,
@@ -309,6 +307,14 @@ impl<'a> CameIn<'a> {
         let replaceable = (person.clone(), not_replaced.copied().collect());
         outcome.replaceable.insert(compared.to_owned(), replaceable);
         outcome.invited.push(person);
+    }
+
+    /// Whether somebody was confirmed for `invitation`, whose id is `id`, who would be a user if their own record were here.
+    fn lacks_acceptance(&self, id: PeopleRecordId, invitation: &Invitation<'_>) -> bool {
+        let counts = !self.replaced.contains(&id) && !self.voided.contains(&id);
+        let confirmed = self.confirmed.get(&id).filter(|confirmed| confirmed.len() == 1);
+        let mut confirmed = confirmed.into_iter().flatten();
+        counts && confirmed.any(|acceptance| invitation.accepted.iter().all(|by| by.id != *acceptance))
     }
 
     /// Why `by`, who accepted the invitation `id`, is out; `None` when they are in. `taken` says whether somebody was confirmed

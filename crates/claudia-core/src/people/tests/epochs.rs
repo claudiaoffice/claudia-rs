@@ -254,13 +254,39 @@ fn an_epoch_whose_keys_somebody_has_who_is_out_is_not_used_again() {
     assert_eq!(records.writing(ANA, &[7]), uses(7));
 }
 
+/// Otherwise whoever is new couldn't read what was written with the later epoch.
+#[test]
+fn of_several_epochs_that_lack_somebody_the_newest_is_shared() {
+    let mut records = Records::with_bens_epoch(Role::Editor);
+    records.add(8, "Ana", &[7], invited("Carol", Role::Editor, "code 2", &[]));
+    assert_eq!(records.writing(ANA, &[3, 7]), shares(7, &[("code 2", ALL)]));
+}
+
+#[test]
+fn when_two_epochs_begun_at_once_lack_somebody_a_new_one_follows_both() {
+    let mut records = Records::with_ben(Role::Editor);
+    records.add(20, "Ana", &[6], begun(&[3]));
+    records.add(21, "Ben", &[6], begun(&[3]));
+    records.add(22, "Ana", &[20], invited("Carol", Role::Editor, "code 2", &[]));
+    assert_eq!(records.writing(ANA, &[3, 20, 21]), begins(&[20, 21]));
+    // Whoever knows of one shares it; that the other lacks somebody shows once it comes.
+    assert_eq!(records.writing(ANA, &[3, 20]), shares(20, &[("code 2", ALL)]));
+    records.add(23, "Ana", &[22], shared(20));
+    let epochs = records.epochs();
+    assert_eq!(epochs.lacking(id(21)), holders(&[("code 2", ALL)]));
+    assert_eq!(
+        (epochs.lacking(id(20)), epochs.lacking(id(99))),
+        (holders(&[]), holders(&[]))
+    );
+}
+
 #[test]
 fn who_may_edit_now_gets_the_two_keys_they_lacked() {
     let mut records = Records::with_bens_epoch(Role::Viewer);
     records.add(10, "Ana", &[7], invited("Ben", Role::Editor, "code 2", &[4]));
     records.add(11, "code 2", &[10], accepted(10, BEN, "Ben"));
     records.add(12, "Ana", &[10], confirmed(10, 11));
-    assert_eq!(records.writing(ANA, &[7]), shares(7, &[("Ben", ALL)]));
+    assert_eq!(records.writing(ANA, &[3, 7]), shares(7, &[("Ben", ALL)]));
     records.add(13, "Ana", &[12], shared(7));
     assert_eq!(records.holders_of(7), holders(&[("Ana", ALL), ("Ben", ALL)]));
 }
@@ -307,6 +333,26 @@ fn nobody_writes_while_the_keys_of_somebody_confirmed_are_missing() {
     assert!(records.stays_here(ANA, &[3]));
     records.0.insert(id(5), ben);
     assert_eq!(records.writing(ANA, &[3]), shares(3, &[("Ben", ALL)]));
+}
+
+/// Ben's own record never came here, and by now he is out. Whoever began epoch 7 had it, so Ben has the keys of that one, and
+/// of those before.
+#[test]
+fn who_is_out_holds_nobody_up_though_their_record_is_missing_but_an_epoch_they_may_open_is_not_used() {
+    let mut records = Records::with_bens_epoch(Role::Editor);
+    records.0.remove(&id(5));
+    records.add(8, "Ana", &[7], voided(&[4]));
+    assert_eq!(
+        records.holders_of(7),
+        holders(&[("Ana", ALL)]),
+        "as far as is known here"
+    );
+    assert_eq!(records.writing(ANA, &[3, 7]), begins(&[7]));
+    records.0.remove(&id(8));
+    records.add(8, "Ana", &[7], invited("Ben", Role::Editor, "code 2", &[4]));
+    assert_eq!(records.writing(ANA, &[3, 7]), begins(&[7]));
+    records.add(9, "Ana", &[8], begun(&[7]));
+    assert_eq!(records.writing(ANA, &[3, 7, 9]), uses(9));
 }
 
 #[test]

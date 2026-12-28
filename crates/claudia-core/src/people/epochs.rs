@@ -59,6 +59,8 @@ pub struct Epoch {
     pub holders: KeyHolders,
     /// Who can have its keys: its holders, and those of every epoch that follows it, directly or not.
     readers: KeyHolders,
+    /// Whether somebody else can have them too, who was confirmed but whose own record is not here.
+    unknown_reader: bool,
 }
 
 /// What a device does that wants to write.
@@ -73,8 +75,9 @@ pub enum EpochForWriting {
         /// Who lacks its keys, and which they get.
         with: KeyHolders,
     },
-    /// This epoch would do, but the device lacks its keys: it asks the others for them. If none gives them in time, it begins one
-    /// that follows [`Epochs::to_follow`], as somebody may have begun this one to hold everybody up.
+    /// This epoch would do, but the device lacks its keys: it asks the others for them. If none gives them in time, the device of
+    /// a confirmed user begins one that follows [`Epochs::to_follow`], as somebody may have begun this one to hold everybody up.
+    /// That of somebody who isn't confirmed yet waits on, as nobody would know an epoch they begin.
     Ask(PeopleRecordId),
     /// It begins an epoch for everybody in [`Epochs::key_holders`], which follows these.
     Begin(BTreeSet<PeopleRecordId>),
@@ -138,7 +141,10 @@ struct Past {
 
 /// The pasts of the records about epochs. Many of these build on the same, so each is worked out once.
 struct Pasts<'a> {
-    records: &'a BTreeMap<PeopleRecordId, &'a PeopleRecord>,
+    /// The records that say who counts: the owner's, and those of who came in.
+    records: BTreeMap<PeopleRecordId, &'a PeopleRecord>,
+    /// What everybody signs with who ever was a user.
+    signers: BTreeSet<&'a PublicKey>,
     owner: &'a PublicKeys,
     known: BTreeMap<&'a BTreeSet<PeopleRecordId>, Option<Past>>,
 }
@@ -146,9 +152,12 @@ struct Pasts<'a> {
 impl<'a> Pasts<'a> {
     /// The past of `record`, if its signer might begin or share an epoch by it.
     fn of(&mut self, record: &'a PeopleRecord) -> Option<&Past> {
+        if !self.signers.contains(&record.signer) {
+            return None;
+        }
         let past = match self.known.entry(&record.knew) {
             Entry::Occupied(known) => known.into_mut(),
-            Entry::Vacant(new) => new.insert(past(self.records, self.owner, &record.knew)),
+            Entry::Vacant(new) => new.insert(past(&self.records, self.owner, &record.knew)),
         };
         let past = past.as_ref()?;
         past.counting.may_begin.contains(&record.signer).then_some(past)
@@ -198,8 +207,16 @@ impl Epochs {
         let records = &Known::from(first, records.get(&first)?, records).records;
         let owner = &people.user(people.founder())?.keys;
         let writers = people.users().filter(|(_, user)| user.role != Role::Viewer);
+        let says_who_counts = |record: &PeopleRecord| {
+            record.signer == owner.signing || matches!(record.change, PeopleChange::Accepted { .. })
+        };
         let mut pasts = Pasts {
-            records,
+            records: records
+                .iter()
+                .filter(|(_, record)| says_who_counts(record))
+                .map(|(&id, &record)| (id, record))
+                .collect(),
+            signers: people.ever_signed_with(),
             owner,
             known: BTreeMap::new(),
         };
@@ -223,6 +240,7 @@ impl Epochs {
                 key_hashes: *key_hashes,
                 readers: holders.clone(),
                 holders,
+                unknown_reader: past.counting.lacks_somebody,
             };
             epochs.insert(id, epoch);
         }
@@ -234,14 +252,17 @@ impl Epochs {
             {
                 add(&mut shared.holders, &past.counting.holders);
                 add(&mut shared.readers, &past.counting.holders);
+                shared.unknown_reader |= past.counting.lacks_somebody;
             }
         }
         let followers_first = followers_first(&epochs, &links);
         for id in &followers_first {
-            let readers = epochs.get(id).map_or_default(|epoch| epoch.readers.clone());
+            let Some(epoch) = epochs.get(id) else { continue };
+            let (readers, unknown_reader) = (epoch.readers.clone(), epoch.unknown_reader);
             for followed in links.get(id).into_iter().flatten() {
                 if let Some(followed) = epochs.get_mut(followed) {
                     add(&mut followed.readers, &readers);
+                    followed.unknown_reader |= unknown_reader;
                 }
             }
         }
@@ -280,24 +301,29 @@ impl Epochs {
             return None;
         }
         // Nobody can have its keys who is not to have them now.
-        let is_safe = |epoch: &Epoch| lacking(&epoch.readers, &self.now.holders).is_empty();
-        let safe = || self.begun.iter().filter(|(_, epoch)| is_safe(epoch));
-        let usable: BTreeSet<_> = safe()
-            .filter(|(_, epoch)| epoch.holders == self.now.holders)
+        let is_safe = |epoch: &Epoch| !epoch.unknown_reader && lacking(&epoch.readers, &self.now.holders).is_empty();
+        let usable: BTreeSet<_> = self
+            .begun
+            .iter()
+            .filter(|(_, epoch)| is_safe(epoch) && epoch.holders == self.now.holders)
             .map(|(&id, _)| id)
             .collect();
         let usable_here = usable.intersection(held).copied().collect();
         if let Some(&epoch) = self.newest(&usable_here).first() {
             return Some(EpochForWriting::Use(epoch));
         }
-        if may_begin && let Some((&epoch, shared)) = safe().find(|(id, _)| held.contains(id)) {
-            let with = lacking(&self.now.holders, &shared.holders);
+        // Of several that no other follows, those who are new would get one, and could not read what the others sealed.
+        let newest = self.to_follow(held);
+        if let (true, Some(&epoch), 1) = (may_begin, newest.first(), newest.len())
+            && self.get(epoch).is_some_and(is_safe)
+        {
+            let with = self.lacking(epoch);
             return Some(EpochForWriting::Share { epoch, with });
         }
         if let Some(&epoch) = self.newest(&usable).first() {
             return Some(EpochForWriting::Ask(epoch));
         }
-        may_begin.then(|| EpochForWriting::Begin(self.to_follow(held)))
+        may_begin.then_some(EpochForWriting::Begin(newest))
     }
 
     /// Those of the epochs `held` that a new one follows: all that no other of them follows.
@@ -305,6 +331,14 @@ impl Epochs {
     pub fn to_follow(&self, held: &BTreeSet<PeopleRecordId>) -> BTreeSet<PeopleRecordId> {
         let known = held.iter().filter(|id| self.begun.contains_key(id));
         self.newest(&known.copied().collect())
+    }
+
+    /// Who counts now and lacks keys of the epoch `id`, and which they are to get: when one of them asks for them. Giving them
+    /// is always said by [`PeopleChange::EpochShared`], as otherwise nobody would know that they have them.
+    #[must_use]
+    pub fn lacking(&self, id: PeopleRecordId) -> KeyHolders {
+        let epoch = self.begun.get(&id);
+        epoch.map_or_default(|epoch| lacking(&self.now.holders, &epoch.holders))
     }
 
     /// Who is to have the keys of an epoch begun now.

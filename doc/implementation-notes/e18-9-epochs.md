@@ -18,6 +18,7 @@ writes. The decision is D3264. Nothing makes such records yet, so nothing change
   than they had. The code's entry goes with the epoch that begins at the confirmation.
 - *Reading the first time:* the record of an epoch is sealed with the keys of those it follows, but holds the hashes its own keys are checked
   by. A new user has only the newest keys, so they open the older ones with them first, and check after.
+- *Who asks for the keys of an epoch they lack* gets what `Epochs::lacking` says, and always with an `EpochShared` record.
 - *Waiting a random time* before sharing or beginning (D3260), and how long to wait after asking, is the device's.
 - *When it may write nothing* (`None`), the step is kept on the device.
 
@@ -36,13 +37,13 @@ writes. The decision is D3264. Nothing makes such records yet, so nothing change
 
 ## Measured
 
-`cargo run --release -p claudia-core --example epochs`, on 2026-12-28 on a development machine:
+`cargo run --release -p claudia-core --example epochs`, on 2026-12-28 on a development machine under very heavy load, so rather too slow (the best of three):
 
 | Users | Records | Epochs | The list of people | The epochs |
 | --- | --- | --- | --- | --- |
 | 10 | 52 | 11 | 0.4 ms | 3 ms |
-| 30 | 152 | 31 | 0.9 ms | 22 ms |
-| 100 | 502 | 101 | 2.8 ms | 912 ms |
+| 30 | 152 | 31 | 0.9 ms | 27 ms |
+| 100 | 502 | 101 | 2.8 ms | 258 ms |
 
 It is needed once after each change of the people, when somebody writes. Who came in is now worked out in one pass over the records;
 before, there was one for each invitation.

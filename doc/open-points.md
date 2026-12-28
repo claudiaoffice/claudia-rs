@@ -232,6 +232,10 @@ brings the owner only the points that the story touches. Rules:
   nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again.
   While it is locked it passes honest ones over, an invitation too: then somebody invited can't come in on that device, as their code stays
   "wrong". *Matters when* E18.9 seals the people part (#1226), before claudia is released.
+- **A record that says who somebody is can be crowded out.** Whoever has a one-time code and a changed claudia could fill a device with
+  records up to the limit, 8 acceptances of that code among them (D3205, D3208). Then that of the person whom the owner confirmed may be
+  passed over there, and nobody writes on that device while it is missing (D3264). Found by reading, not tried. *Matters when* the file is
+  sealed, E18.9: an acceptance that a confirmation names is always to be kept. (#1226)
 - **An editor can begin epochs without end.** Records signed by a user are kept however many there are (D3205), so an editor with a changed
   claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). *Matters when* the file is sealed, E18.9: a
   limit for each signer. (#1226)
