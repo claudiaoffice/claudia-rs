@@ -13,6 +13,8 @@ export interface AlsoWrote {
   name: string
   /** Whether it is this window's own person, who wrote on another device of theirs (D3207): a name is one user's in a document. */
   own: boolean
+  /** Whether both texts are together in the document already, as after this person had removed the last place that has it (D3218). */
+  together: boolean
 }
 
 /** The part of a window's state this module keeps. */
@@ -75,7 +77,7 @@ export class OtherDevices {
     if (branch.kind !== 'offline' && branch.kind !== 'main') return
     // A note told again names its author once their presence has come (Taiga #1063).
     const noted = this.state.alsoWrote.find((note) => note.branch === branch.id)
-    const who = { name: branch.label, own: branch.label === user }
+    const who = { name: branch.label, own: branch.label === user, together: branch.together ?? false }
     if (noted) Object.assign(noted, who)
     else this.state.alsoWrote.push({ branch: branch.id, ...who })
   }

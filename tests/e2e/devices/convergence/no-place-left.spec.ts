@@ -64,9 +64,12 @@ test("Ana removed Ben's device and shares with Cleo, who has the document from B
     await Promise.all([writes(anas, 0, ' alone'), writes(bens, 1, ' with Cleo'), writes(cleos, 2, ' with Ben')])
     await converge({ devices: [ben, cleo], doc: mesh.doc }, are([FIRST, `${SECOND} with Cleo`, `${THIRD} with Ben`]))
     await ana.connectTo(cleo, mesh.doc)
-    // Nobody was apart: every word is in the document of all three.
+    // Nobody was apart: every word is in the document of all three, and she who removed the last place is told.
     const all = [`${FIRST} alone`, `${SECOND} with Cleo`, `${THIRD} with Ben`]
     await converge(mesh, are(all))
+    await expect.poll(async () => (await anas.cameTogetherWith()).length, { timeout: 10_000 }).toBe(1)
+    expect([ben.author, cleo.author]).toContain((await anas.cameTogetherWith())[0])
+    for (const window of [bens, cleos]) expect(window.wasSent('offline_branch'), `${window.name} is told nothing`).toBe(false)
     for (const window of [anas, bens, cleos]) {
       expect(await window.texts()).toEqual(all)
       window.close()
@@ -76,7 +79,7 @@ test("Ana removed Ben's device and shares with Cleo, who has the document from B
   }
 })
 
-test('Both removed the other, wrote at the same place, and share the document again', async ({ devices }) => {
+test('[must not break: E18.14] Both removed the other, wrote at the same place, and share the document again', async ({ devices }) => {
   const mesh = await startMesh(devices, 2, [[1, 0]])
   const [ana, ben] = mesh.devices as [HarnessDevice, HarnessDevice]
   try {
@@ -86,6 +89,34 @@ test('Both removed the other, wrote at the same place, and share the document ag
     await Promise.all([writes(windows[0], 0, ' one'), writes(windows[1], 0, ' two')])
     await ana.connectTo(ben, mesh.doc)
     await converge(mesh, areOneOf([`${FIRST} one two`, SECOND, THIRD], [`${FIRST} two one`, SECOND, THIRD]))
+    await toldOfEachOther(windows)
+    for (const window of windows) window.close()
+  } finally {
+    await mesh.down()
+  }
+})
+
+/** Both removed the last place, so both are told of the other. */
+async function toldOfEachOther([anas, bens]: readonly [ScriptedWindow, ScriptedWindow]): Promise<void> {
+  await expect.poll(() => anas.cameTogetherWith(), { timeout: 10_000 }).toEqual(['Ben'])
+  await expect.poll(() => bens.cameTogetherWith(), { timeout: 10_000 }).toEqual(['Ana'])
+}
+
+test('[must not break: E18.14] Both removed the other, Ana deleted a sentence that Ben changed, and they share the document again', async ({ devices }) => {
+  const mesh = await startMesh(devices, 2, [[1, 0]])
+  const [ana, ben] = mesh.devices as [HarnessDevice, HarnessDevice]
+  try {
+    await Promise.all([removePlaces(ana), removePlaces(ben)])
+    const windows = [await mesh.open(ana), await mesh.open(ben)] as const
+    await Promise.all(windows.map(waitsForNobody))
+    await windows[0].deletesTextOf(1)
+    await windows[0].texts()
+    await writes(windows[1], 1, ' and more')
+    await writes(windows[0], 2, ' too')
+    await ben.connectTo(ana, mesh.doc)
+    // What he typed stays, though the sentence it was in is gone.
+    await converge(mesh, are([FIRST, ' and more', `${THIRD} too`]))
+    await toldOfEachOther(windows)
     for (const window of windows) window.close()
   } finally {
     await mesh.down()

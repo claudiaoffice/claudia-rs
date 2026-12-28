@@ -266,3 +266,23 @@ test('Ana shares the document with Ben again, and both wrote meanwhile', async (
   expect(await bens.paragraphs()).toEqual(['Hello world by Ben'])
   expect(await keptParagraphs(ben, anas.doc), 'main is what Ana wrote, on both').toEqual(['Hello world by Ana'])
 })
+
+test('Both removed the other’s laptop, wrote, and share the document again: both texts come together, and both are told', async ({ devices, openWindow }) => {
+  const { ana, ben, anas } = await twoPlaces(devices, openWindow)
+  const bens = await ComposesWindow.open(await openWindow(ben), anas.doc, "Ben's window")
+  await removePlace(await frontPage(await openWindow(ana)), 'Ben’s laptop')
+  await removePlace(await frontPage(await openWindow(ben)), 'Ana’s laptop')
+  for (const window of [anas, bens]) await waitsForNobody(window)
+  await anas.press('Control+Home')
+  await anas.type('Ana: ')
+  await bens.press('Control+End')
+  await bens.type(' by Ben')
+  await Promise.all([anas.settle(), bens.settle()])
+  await ana.connectTo(ben, anas.doc)
+  const note = (name: string) => `${name} also wrote in this document while you didn’t share it. Both texts are together in it now.`
+  await expect.poll(() => anas.alsoWrote(), { timeout: PLACE_MS }).toEqual([note('Ben')])
+  await expect.poll(() => bens.alsoWrote(), { timeout: PLACE_MS }).toEqual([note('Ana')])
+  await textReads(ana, [anas, bens], ['Ana: Hello world by Ben'])
+  await anas.reopen()
+  await expect.poll(() => anas.alsoWrote(), { message: 'after the window is loaded again', timeout: SHOW_MS }).toEqual([note('Ben')])
+})
