@@ -37,3 +37,28 @@ Superseded in part, 2026-12-27, by D3207: point 2 is gone, that both wrote when 
 device now keeps the last step it had as it went apart, and others wrote if a step of another device came after it. So the branch
 named in point 4 is that of the first of those steps. When the meeting comes while the document is locked, the user who signs in
 decides it. What stands: the rest.
+
+Amended 2026-12-28 (Taiga issue 1248), agreed with the owner: two devices that dial each other may have two connections, and what is
+decided must not depend on which is caught up first. So a meeting is with a device, not over a connection:
+
+- The meeting is judged by the two first haves of the **first connection to that device**, whichever of its connections is caught up
+  first. What is typed once that one is there does not count as written apart, at either end.
+- A connection belongs to the same meeting while another one to the device is attached, or when it is kept in that one's place
+  (D3161), whose end may reach the document first. When a connection broke and none took its place, the next one begins a new
+  meeting: what was typed since counts as written apart, so the branch is kept and nothing is mixed unasked.
+- For this a connection tells its document host, as it attaches, which device it leads to. That is kept in memory only: it is not
+  stored, not logged, and nothing new goes between devices.
+- When a user signs in and several devices are caught up, both wrote if that is so with any of them.
+
+*Example.* Only Ben wrote apart. Both laptops dial, and Ana types between the two connections. Before, her words and his each stayed on
+a branch when the second connection was caught up first. Ben's device could not tell this from a first connection to Cleo, who has
+nothing new, while Ana did write apart.
+
+*Limits*, in which no words are lost:
+
+- When one end sees the first connection break and the other sees it replaced, the two may still judge differently: one keeps a branch
+  that could have been merged.
+- For a user who is signed in, the first device to be caught up decides. If that is Cleo, who has nothing new, Ana's branch goes into
+  main although Ben, who is still catching up, wrote too.
+
+Second opinion: Fable.

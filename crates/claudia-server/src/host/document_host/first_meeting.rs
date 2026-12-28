@@ -6,11 +6,10 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AuthorId, Branch, Dot};
+use claudia_core::replication::{AuthorId, Branch, Dot, VersionVector};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput};
-use crate::host::connections::FirstHaves;
 use crate::program::{Met, PlaceBranch};
 
 impl<S: Store> DocumentHost<S>
@@ -19,8 +18,7 @@ where
 {
     /// Keeps which branch somebody wrote on in a copy of the file while it was written in here, on main and never apart, as the
     /// last `delivered` steps came (D3226): at once, as a later connection, also one after a restart, may show nothing of it
-    /// any more (Taiga #1247). The first branch that is not main counts, or main when there is none. A refused step does not:
-    /// whoever made it is told of once they count (D3209).
+    /// any more (Taiga #1247). A refused step does not count: whoever made it is told of once they count (D3209).
     ///
     /// Once the last place was removed (D3218), what somebody wrote on main is kept on its own: both texts are together there.
     pub(super) fn keep_who_also_wrote(&mut self, delivered: usize) {
@@ -39,13 +37,14 @@ where
             let Some((first, before)) = self.connections.as_first_met(step.id) else {
                 continue;
             };
-            if self.was_written_beside_ours(number, &first, &kept) {
+            // Who works on main never follows what was written on a kept branch: it counts only if the other end lacked it.
+            let counts = |id: Dot, branch: Dot| {
+                first.ours.steps.contains(id) && !(kept.contains(&branch) && first.theirs.steps.contains(id))
+            };
+            if self.was_written_beside_ours(number, counts) {
                 if before.alone && Some(step.branch) == main {
                     met.came_together.get_or_insert(step.author);
-                } else if met
-                    .also_wrote
-                    .is_none_or(|(branch, _)| Some(branch) == main && Some(step.branch) != main)
-                {
+                } else if self.says_more(step.branch, met.also_wrote) {
                     met.also_wrote = Some((step.branch, step.author));
                 }
             } else if before.typed_unseen {
@@ -58,16 +57,47 @@ where
         }
     }
 
-    /// Whether the author of the step `number` had not seen all that was written here before the document first met who had that
-    /// step, with the first haves `first`. The last step made here says it, as each follows those before it on a device that was
-    /// never apart. One on a branch of `kept` says it only if the other end lacked it: who works elsewhere never follows it.
-    fn was_written_beside_ours(&self, number: usize, first: &FirstHaves, kept: &BTreeSet<Dot>) -> bool {
+    /// `noted`, or the branch of the first of the last `delivered` steps written beside ours on main, with its author, if that
+    /// says more. `here` tells the steps that were here as the devices met of which one had a step; `None` for a step that is not
+    /// judged.
+    pub(super) fn first_to_write_beside_main(
+        &self,
+        noted: Option<(Dot, AuthorId)>,
+        delivered: usize,
+        here: impl Fn(Dot) -> Option<VersionVector>,
+    ) -> Option<(Dot, AuthorId)> {
         let history = self.replica.history();
-        let last_made_here = history.steps().iter().rposition(|step| {
-            self.folder.made_here(step.id.opening)
-                && first.ours.steps.contains(step.id)
-                && !(kept.contains(&step.branch) && first.theirs.steps.contains(step.id))
-        });
+        let main = history.creating_step();
+        let mut also_wrote = noted;
+        let steps = history.steps();
+        for (number, step) in steps.iter().enumerate().skip(steps.len() - delivered) {
+            if self.says_more(step.branch, also_wrote)
+                && !history.is_refused(step.id)
+                && here(step.id).is_some_and(|here| {
+                    self.was_written_beside_ours(number, |id, branch| Some(branch) == main && here.contains(id))
+                })
+            {
+                also_wrote = Some((step.branch, step.author));
+            }
+        }
+        also_wrote
+    }
+
+    /// Whether that somebody wrote on `branch` says more than `noted`: the first branch that is not main counts, or main when
+    /// there is none.
+    fn says_more(&self, branch: Dot, noted: Option<(Dot, AuthorId)>) -> bool {
+        let main = self.replica.history().creating_step();
+        noted.is_none_or(|(noted, _)| Some(noted) == main && Some(branch) != main)
+    }
+
+    /// Whether the author of the step `number` had not seen all of the steps made here that count, as `counts` says of a step's id
+    /// and its branch. The last of them says it, as each follows those before it.
+    fn was_written_beside_ours(&self, number: usize, counts: impl Fn(Dot, Dot) -> bool) -> bool {
+        let history = self.replica.history();
+        let last_made_here = history
+            .steps()
+            .iter()
+            .rposition(|step| self.folder.made_here(step.id.opening) && counts(step.id, step.branch));
         last_made_here.is_some_and(|last| !history.has_seen(number, last))
     }
 

@@ -37,6 +37,7 @@ async fn a_connection_that_loses_is_refused_and_one_that_wins_tells_the_one_it_r
     let mut first = kept.keep(letter(), SMALLER, LARGER, true).unwrap();
     assert!(kept.keep(letter(), SMALLER, LARGER, false).is_none());
     let second = kept.keep(letter(), SMALLER, LARGER, true).unwrap();
+    assert!(!first.replaces_one() && second.replaces_one());
     first.replaced().await;
     assert_eq!(
         *kept.counts().borrow(),

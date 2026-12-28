@@ -3,9 +3,7 @@
 //! every other connection subscribed (P2P design, decision 7). What "connected" or "apart" means is not decided here
 //! (Taiga #1063): the core keeps each connection's two first haves and whether the other said caught up.
 
-use std::collections::BTreeMap;
-
-use claudia_core::replication::{Dot, ReceiveError, VersionVector};
+use claudia_core::replication::{Dot, ReceiveError};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
 #[cfg(doc)]
@@ -15,168 +13,13 @@ use super::who_writes::Counts;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
+    ToPeer,
 };
 
-/// The connections attached to a document host, and those a first replica's document host attached before its
-/// document came, which the document host takes over as they stand (Taiga #1062, D3191).
-#[derive(Debug, Default)]
-pub struct AttachedConnections {
-    /// The key the next connection attached gets: keys are never given twice in one document host, nor before it in
-    /// the first replica's that handed it its connections.
-    next: u64,
-    attached: BTreeMap<ConnectionKey, Attached>,
-    /// Those that attached before the document had met another device.
-    in_first_meeting: BTreeMap<ConnectionKey, BeforeMeeting>,
-    /// The lock entries that were here as the first connection attached, also once it is gone; `None` before.
-    locks_before_any: Option<VersionVector>,
-}
+mod attached;
 
-impl AttachedConnections {
-    /// Attaches a connection, not yet subscribed, to which this end's first have is `ours`: its key.
-    pub(crate) fn attach(&mut self, ours: Have) -> ConnectionKey {
-        let key = ConnectionKey(self.next);
-        self.next += 1;
-        self.locks_before_any.get_or_insert_with(|| ours.locks.clone());
-        let attached = Attached {
-            ours,
-            theirs: None,
-            subscribed: false,
-            subscribed_to_people: false,
-            caught_up_received: false,
-        };
-        self.attached.insert(key, attached);
-        key
-    }
-
-    /// Keeps that `connection` attached before the document had met another device, which stood as `before` says.
-    fn count_to_first_meeting(&mut self, connection: ConnectionKey, before: BeforeMeeting) {
-        self.in_first_meeting.insert(connection, before);
-    }
-
-    /// What was here, and there, as the document first met who had `step`, which was not here (D3226): the first haves of the
-    /// connection that was the first of those whose other end had it, and how the document stood. `None` for a step of no first
-    /// meeting.
-    pub(super) fn as_first_met(&self, step: Dot) -> Option<(FirstHaves, BeforeMeeting)> {
-        self.in_first_meeting
-            .iter()
-            .filter_map(|(connection, &before)| Some((self.attached.get(connection)?.first_haves()?, before)))
-            .find(|(first, _)| first.brought(step))
-    }
-
-    /// Whether the lock entry `entry` was here before any connection attached, so that none brought it, nor one that is gone.
-    pub(super) fn was_here_before_any(&self, entry: Dot) -> bool {
-        self.locks_before_any
-            .as_ref()
-            .is_some_and(|before| before.contains(entry))
-    }
-
-    /// Whether `connection` is attached.
-    pub(crate) fn has(&self, connection: ConnectionKey) -> bool {
-        self.attached.contains_key(&connection)
-    }
-
-    /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.
-    pub(crate) fn keep_first_have(&mut self, connection: ConnectionKey, theirs: Have) {
-        if let Some(attached) = self.attached.get_mut(&connection) {
-            attached.theirs.get_or_insert(theirs);
-        }
-    }
-
-    /// Subscribes `connection` to every step delivered, as with the last part of catch-up.
-    pub(crate) fn subscribe(&mut self, connection: ConnectionKey) {
-        if let Some(attached) = self.attached.get_mut(&connection) {
-            attached.subscribed = true;
-        }
-    }
-
-    /// Subscribes `connection` to every people record and key slot that is new here.
-    pub(crate) fn subscribe_to_people(&mut self, connection: ConnectionKey) {
-        if let Some(attached) = self.attached.get_mut(&connection) {
-            attached.subscribed_to_people = true;
-        }
-    }
-
-    /// The connections subscribed to people records and key slots, in the order they attached.
-    pub(super) fn subscribed_to_people(&self) -> impl Iterator<Item = ConnectionKey> + '_ {
-        let subscribed = self
-            .attached
-            .iter()
-            .filter(|(_, attached)| attached.subscribed_to_people);
-        subscribed.map(|(&key, _)| key)
-    }
-
-    /// Keeps that the other end of `connection` said caught up.
-    pub(crate) fn caught_up_received(&mut self, connection: ConnectionKey) {
-        if let Some(attached) = self.attached.get_mut(&connection) {
-            attached.caught_up_received = true;
-        }
-    }
-
-    /// The connections whose other end said caught up.
-    pub(super) fn caught_up(&self) -> impl Iterator<Item = ConnectionKey> + '_ {
-        let caught_up = self.attached.iter().filter(|(_, attached)| attached.caught_up_received);
-        caught_up.map(|(&key, _)| key)
-    }
-
-    /// The connections whose other end said caught up, which are kept as not caught up from now on.
-    fn take_caught_up(&mut self) -> Vec<ConnectionKey> {
-        self.attached
-            .iter_mut()
-            .filter_map(|(&key, attached)| std::mem::take(&mut attached.caught_up_received).then_some(key))
-            .collect()
-    }
-
-    /// Whether any is attached.
-    pub(super) fn any(&self) -> bool {
-        !self.attached.is_empty()
-    }
-
-    /// Whether any attached before the document had met another device, and is attached still.
-    pub(super) fn any_in_first_meeting(&self) -> bool {
-        !self.in_first_meeting.is_empty()
-    }
-
-    /// Forgets `connection`; one not attached is passed over.
-    pub(crate) fn detach(&mut self, connection: ConnectionKey) {
-        self.attached.remove(&connection);
-        self.in_first_meeting.remove(&connection);
-    }
-}
-
-/// What a document host keeps of one connection.
-#[derive(Debug)]
-struct Attached {
-    /// This end's first have, told when it attached.
-    ours: Have,
-    /// The other end's first have, once it came.
-    theirs: Option<Have>,
-    /// Whether it is sent every step delivered: from the last part of catch-up on.
-    subscribed: bool,
-    /// Whether it is sent every people record and key slot that is new here: once it was sent those the other end lacked
-    /// (D3203).
-    subscribed_to_people: bool,
-    /// Whether the other end said caught up.
-    caught_up_received: bool,
-}
-
-/// How a document that met no other device yet stood as a connection attached.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct BeforeMeeting {
-    /// Whether the last place that has the document had been removed (D3218).
-    pub(super) alone: bool,
-    /// Whether, then, a crash had left typing unfinished that the first have says nothing of, as nobody was signed in.
-    pub(super) typed_unseen: bool,
-}
-
-impl Attached {
-    /// The two first haves, once the other's came.
-    fn first_haves(&self) -> Option<FirstHaves> {
-        Some(FirstHaves {
-            ours: self.ours.clone(),
-            theirs: self.theirs.clone()?,
-        })
-    }
-}
+pub use attached::AttachedConnections;
+pub(super) use attached::BeforeMeeting;
 
 impl<S: Store> DocumentHost<S>
 where
@@ -200,13 +43,13 @@ where
             .map(|(&key, _)| key)
     }
 
-    /// Attaches a connection at `now`, not yet subscribed: its key, this end's first have, and what attaching gave.
+    /// Attaches a connection that leads `to` a device at `now`, not yet subscribed: its key, this end's first have, and what attaching gave.
     /// Before a meeting that is to be decided, the live session ends first, so that the first have holds every word written
     /// until then (Taiga #1063).
-    pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
+    pub fn attach_connection(&mut self, to: ToPeer, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
         let output = self.end_live_before_meeting(now);
         let have = self.have();
-        let connection = self.connections.attach(have.clone());
+        let connection = self.connections.attach(to, have.clone());
         if !self.met.has_met {
             let alone = self.is_alone();
             let typed_unseen = alone && self.user().is_none() && self.folder.has_unfinished_typing();
@@ -240,8 +83,8 @@ where
 
     /// Keeps that the other end of `connection` said caught up, at `now`: its catch-up is taken in, so this device's
     /// acknowledgement goes to every connection subscribed (D3162). The device is connected (D3164), the document has
-    /// met another device, and the first connection to catch up after the device was apart decides on its first haves
-    /// (Taiga #1063).
+    /// met another device, and the first connection to catch up after the device was apart decides (Taiga #1063), on the
+    /// first haves of the first connection to that device (D3182).
     pub fn caught_up_received(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
         let was_connected = self.connected();
         if !self.connections.has(connection) {
@@ -412,6 +255,7 @@ where
             }
         };
         self.keep_who_also_wrote(delivered.len());
+        self.keep_who_also_wrote_apart(delivered.len());
         let bringers: Vec<Vec<ConnectionKey>> = delivered
             .iter()
             .map(|&id| {

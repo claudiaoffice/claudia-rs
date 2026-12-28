@@ -339,7 +339,7 @@ fn a_branch_somebody_wrote_on_before_they_were_confirmed_is_noted_once_they_are(
     ben.takes_all_of(&mut ana);
     ben.ben_comes_in(&code).unwrap();
     // Apart since he met somebody, and writing there.
-    let (connection, theirs, _) = ben.host.attach_connection(NOW);
+    let (connection, theirs, _) = ben.host.attach_connection(crate::host::ToPeer::SOME, NOW);
     ben.host.keep_first_have(connection, theirs);
     ben.host.caught_up_received(connection, NOW);
     ben.host.detach_connection(connection);
@@ -390,7 +390,7 @@ fn who_is_not_confirmed_at_the_first_meeting_is_told_of_once_they_are() {
     let mut ben = Device::locked("first-met-ben");
     ben.takes_all_of(&mut ana);
     ben.ben_comes_in(&code).unwrap();
-    let (connection, theirs, _) = ben.host.attach_connection(NOW);
+    let (connection, theirs, _) = ben.host.attach_connection(crate::host::ToPeer::SOME, NOW);
     ben.host.keep_first_have(connection, theirs);
     ben.host.caught_up_received(connection, NOW);
     ben.host.detach_connection(connection);
@@ -400,8 +400,8 @@ fn who_is_not_confirmed_at_the_first_meeting_is_told_of_once_they_are() {
     desktop.types("Here. ").unwrap();
     desktop.text();
 
-    let (connection, _, _) = desktop.host.attach_connection(NOW);
-    let (_, bens, _) = ben.host.attach_connection(NOW);
+    let (connection, _, _) = desktop.host.attach_connection(crate::host::ToPeer::SOME, NOW);
+    let (_, bens, _) = ben.host.attach_connection(crate::host::ToPeer::SOME, NOW);
     desktop.host.keep_first_have(connection, bens);
     let is_record = |thing: &&Thing| matches!(thing, Thing::Record(_));
     for thing in things.iter().filter(|thing| !is_record(thing)) {
@@ -458,7 +458,7 @@ fn who_is_not_confirmed_goes_on_on_their_branch_without_the_last_place() {
     let entry = ana.host.replica.lock_entries()[0].clone();
     ben.takes(&Thing::Lock(SealedLock::seal(&entry)));
     ben.ben_comes_in(&code).unwrap();
-    let (connection, theirs, _) = ben.host.attach_connection(NOW);
+    let (connection, theirs, _) = ben.host.attach_connection(crate::host::ToPeer::SOME, NOW);
     ben.host.keep_first_have(connection, theirs);
     ben.host.caught_up_received(connection, NOW);
     ben.host.detach_connection(connection);
