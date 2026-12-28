@@ -88,6 +88,8 @@ export function useDocumentForm(options: DocumentFormOptions) {
   /** "I have a one-time code": the form for the first time somebody opens a document they were invited to (Taiga #1214). */
   const withCode = ref(false)
   const code = ref('')
+  /** The document that has just come from another device, which asks for a code by itself; '' for none. */
+  const arrived = ref('')
   /** What is wrong with the code, said under its field. */
   const codeError = ref('')
   const takesCodes = computed(() => options.onDevice())
@@ -119,6 +121,18 @@ export function useDocumentForm(options: DocumentFormOptions) {
     chosen.value = id
     docApp.value = docAppName
     startingNew.value = false
+    // The code was for the document that came, not for one chosen instead.
+    if (arrived.value && arrived.value !== id) {
+      arrived.value = ''
+      withCode.value = false
+    }
+  }
+
+  /** The document `id` has just come from another device. Who opens it for the first time was invited and has a code; who has a
+   * password goes Back. (The device can't tell: who is invited is sealed from E18.9 on.) */
+  function hasArrived(id: string) {
+    arrived.value = id
+    withCode.value = true
   }
 
   // A name typed by hand belongs to whichever app has a document of that name here (the old address then decides); in
@@ -304,7 +318,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
 
   return {
     doc, user, password, error, wait, busy, fresh, canRecover, recovering, recoveryKey, takesCodes, withCode, code, codeError, docApp, newApp, startingNew, meantId,
-    templateChoice, templateError, choose, create, createFromTemplate, proceed, go, importDocument,
+    templateChoice, templateError, choose, hasArrived, create, createFromTemplate, proceed, go, importDocument,
   }
 }
 

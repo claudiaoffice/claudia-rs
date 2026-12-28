@@ -21,7 +21,7 @@ export type ServerSession = Session | TextSession | SlideSession
 export interface LeaveOptions {
   /** File ▸ New: with the name of a new document. */
   startFresh?: boolean
-  /** With this document chosen, by its id, as one that has just come from another device. */
+  /** With this document chosen, by its id, which has just come from another device: its one-time code is asked for. */
   choose?: string
 }
 

@@ -4,6 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import { isIpv6, nameOf, useThisDevice, type SendRefusal, type SendTo } from '~/lib/this-device'
+import OneTimeCode from '~/components/dialogs/OneTimeCode.vue'
 import Modal from '~/components/ui/Modal.vue'
 import PlaceDialog from '~/components/start/PlaceDialog.vue'
 
@@ -14,21 +15,29 @@ const props = defineProps<{
   app: 'computes' | 'composes' | 'creates'
   /** Whether the person is its only user so far. */
   onlyUser: boolean
+  /** Whom the person has just invited, with their one-time code: it is shown only now, so it stays in sight here (mock 3, C). */
+  invited?: { user: string; code: string }
 }>()
-const emit = defineEmits<{ close: []; share: [] }>()
+const emit = defineEmits<{ close: [sent: boolean]; share: [] }>()
 const { t } = useI18n()
 const { told, inDialog, send, act } = useThisDevice()
 
 /** Stands for a device by its address among the places. */
 const ANOTHER = ''
 const places = computed(() => told.value?.places ?? [])
+const online = computed(() => places.value.filter((place) => place.state === 'online'))
+/** For somebody just invited, rather a place that doesn't have the document yet. */
+const without = props.invited && online.value.find((place) => !place.documents.includes(props.document))
 /** The place chosen, by its id, or another device. */
-const to = ref((places.value.find((place) => place.state === 'online') ?? places.value[0])?.id ?? ANOTHER)
+const to = ref((without ?? online.value[0] ?? places.value[0])?.id ?? ANOTHER)
 const address = ref('')
 const refusal = ref<SendRefusal | null>(null)
 const busy = ref(false)
+/** An offer of the document that is still open: this window goes on with it, unless it is for somebody just invited, whose
+ *  device is still to be chosen. */
+const stillOpen = props.invited ? undefined : told.value?.sent.findLast((sent) => sent.document === props.document && ['connecting', 'waiting'].includes(sent.state))
 /** The offer this window is about: one still open when it opens, else the one it makes. */
-const offer = ref(told.value?.sent.findLast((sent) => sent.document === props.document && ['connecting', 'waiting'].includes(sent.state))?.offer ?? '')
+const offer = ref(stillOpen?.offer ?? '')
 const shown = computed(() => told.value?.sent.find((sent) => sent.offer === offer.value) ?? null)
 const state = computed(() => shown.value?.state ?? null)
 const waits = computed(() => state.value === 'connecting' || state.value === 'waiting')
@@ -148,20 +157,30 @@ function closeChanging() {
   startAnew()
 }
 
-function takeBack() {
+/** Closes this window: whether the document is on its way then. */
+const close = () => emit('close', waits.value || state.value === 'accepted')
+
+const form = ref<HTMLFormElement | null>(null)
+/** Takes the offer back. Who has a code to pass on stays here with it, and can send to another device. */
+async function takeBack() {
   void act(offer.value, 'take-back')
-  emit('close')
+  if (!props.invited) return emit('close', false)
+  offer.value = ''
+  await nextTick()
+  form.value?.querySelector<HTMLInputElement>('input[autofocus]')?.focus()
 }
 </script>
 
 <template>
-  <Modal :title="t('Send document')" @close="emit('close')">
+  <!-- a click beside it would lose the code, which is shown only now -->
+  <Modal :title="t('Send document')" :locked="!!invited" @close="close">
     <div class="document">
       <AppIcon :size="30" :app="app" />
       <p><span class="name">{{ title }}</span><span class="muted small">{{ kind }}</span></p>
     </div>
+    <OneTimeCode v-if="invited" :code="invited.code" :user="invited.user" />
 
-    <form v-if="asks" class="form" data-testid="send-document" novalidate @submit.prevent="submit">
+    <form v-if="asks" ref="form" class="form" data-testid="send-document" novalidate @submit.prevent="submit">
       <div v-if="onlyUser" class="box warn">
         <TransText tag="p" :text="t('Only you can open “{document}” so far. To let someone else open it, invite them first. {share}')">
           <template #document>{{ title }}</template>
@@ -193,7 +212,7 @@ function takeBack() {
       <div class="buttons">
         <button v-if="state === 'other_device' && sentTo && to === sentTo.id" class="btn primary" type="button" @click="changing = true">{{ t('Change the address…') }}</button>
         <button v-else class="btn primary" type="submit" :disabled="busy || (byAddress && !address.trim())">{{ problem ? t('Try again') : t('Send') }}</button>
-        <button class="btn" type="button" @click="emit('close')">{{ t('Cancel') }}</button>
+        <button class="btn" type="button" @click="close">{{ invited ? t('Not now') : t('Cancel') }}</button>
       </div>
     </form>
 
@@ -218,7 +237,7 @@ function takeBack() {
     </div>
     <PlaceDialog v-if="changing && sentTo" :place="sentTo" @close="closeChanging" @removed="closeChanging" />
     <div v-if="!asks" class="buttons">
-      <button ref="first" class="btn primary" type="button" @click="emit('close')">{{ state === 'accepted' ? t('Done') : t('Close') }}</button>
+      <button ref="first" class="btn primary" type="button" @click="close">{{ state === 'accepted' ? t('Done') : t('Close') }}</button>
       <button v-if="waits" class="btn" type="button" @click="takeBack">{{ t('Don’t send') }}</button>
       <button v-if="state === 'declined'" class="btn" type="button" @click="again">{{ t('Send again') }}</button>
     </div>
