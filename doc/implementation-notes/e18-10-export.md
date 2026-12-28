@@ -161,6 +161,15 @@ single key takes 0.26 s anyway (`e18-10-device.md`).
   the release come one after the other, so a window drew the words twice for a moment, and an export then kept them twice.
 - `web`: only those names, in three files and two tests.
 
+## Beside E18.9
+
+- **`ComposeView`** (D3269) is not the text that is exported. It is what the document holds, with ids, for the devices of people who may only
+  look. An export is what one window draws, with its author's pending words and others' typing, and without ids (`text_to_export`).
+- **Cut-offs** (D3268), once the server uses them, neither hide a preview wrongly nor show words twice, as the code stands. A claim that ends
+  with a cut-off no longer holds, so its preview is forgotten in the finishing step, before previews are read. A refused result
+  hides its preview as any result does: the lock session is over, and its words don't count. Read, not tested: no cut-off reaches the
+  server yet. Whoever connects them has to end with `finish` after judging again, as `follow_the_people` and signing in do.
+
 ## Assumptions
 
 - A preview is laid over the text as `window-marks.ts` and `editor-marks.ts` do it. The rule is there twice, once in each language.
