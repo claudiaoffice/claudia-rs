@@ -34,3 +34,18 @@ export async function sendAndAccept(from: SendingDevice, to: SendingDevice, addr
   await acts(to, offer, 'accept')
   await Promise.all([acts(to, offer, 'dismiss'), acts(from, offer, 'dismiss')])
 }
+
+/** The person of `device` removes every place of it. */
+export async function removePlaces(device: SendingDevice): Promise<void> {
+  const events = new WebSocket(`${device.url.replace(/^http/, 'ws')}/api/device/events`)
+  const first = new Promise<string>((resolve, reject) => {
+    events.addEventListener('message', (event) => { resolve(String(event.data)); }, { once: true })
+    events.addEventListener('error', () => { reject(new Error(`${device.name} does not say what its places are`)); }, { once: true })
+  })
+  const { places } = JSON.parse(await first) as { places: { id: string }[] }
+  events.close()
+  for (const { id } of places) {
+    const answer = await post(device, `places/${id}/remove`)
+    if (!answer.ok) throw new Error(`${device.name} could not remove a place: ${String(answer.status)}`)
+  }
+}
