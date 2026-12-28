@@ -23,8 +23,8 @@ impl OneTimeCode {
     }
 
     /// The code of 40 random bits, five for each character.
-    fn of_bits(bits: [u8; 5]) -> Self {
-        let bits = bits.into_iter().fold(0_u64, |bits, byte| bits << 8 | u64::from(byte));
+    fn of_bits([a, b, c, d, e]: [u8; 5]) -> Self {
+        let bits = u64::from_be_bytes([0, 0, 0, a, b, c, d, e]);
         let character = |at: usize| {
             let five = bits >> (5 * (CHARACTERS - 1 - at)) & 31;
             char::from(ALPHABET[usize::try_from(five).unwrap_or_default()])

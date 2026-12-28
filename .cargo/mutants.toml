@@ -96,8 +96,6 @@ exclude_re = [
     "replace > with (==|<|>=) in refuse",
     # Five bits joined one by one never overlap: `|` and `^` give the same value there.
     "replace \\| with \\^ in RecoveryKey::to_text",
-    # Nor do the eight bits of each byte: the same.
-    "replace \\| with \\^ in OneTimeCode::of_bits",
     # Another empty list is still an empty list.
     "root_hint_subjects -> &\\[DistinguishedName\\] with Vec::leak\\(Vec::new\\(\\)\\)",
     # These make a part or a text of an office file never end: the tests notice them, but only after they took all the

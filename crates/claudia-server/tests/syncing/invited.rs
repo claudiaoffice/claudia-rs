@@ -67,8 +67,8 @@ async fn text(window: &AttachedWindow) -> String {
     chunks.map(|chunk| chunk.text).collect()
 }
 
-/// `window` types `typed` at the head of the first paragraph, once nobody else holds it: what somebody typed can come before the
-/// news that they let go of its place.
+/// `window` types `typed` at the head of the first paragraph, once nobody else holds it: what somebody typed comes in a
+/// message before the one that lets go of its place. No lock ends by itself in these tests, so one never let go of fails them.
 async fn types(window: &AttachedWindow, typed: &str) -> Result<(), EditRefusal> {
     let typing = async {
         loop {
