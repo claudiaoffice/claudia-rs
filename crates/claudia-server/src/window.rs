@@ -22,8 +22,9 @@ use claudia_document_file::JsonLinesStore;
 use claudia_protocol::errors::ErrorCode;
 use tokio::sync::watch;
 
-use crate::documents::Documents;
+use crate::documents::{DocumentToCreate, Documents};
 use crate::host::AttachedWindow;
+use crate::imports::Imports;
 use crate::program::DocumentId;
 use close::Close;
 use handshake::HelloRefused;
@@ -46,6 +47,8 @@ const MAX_FRAME: usize = 16 * 1024 * 1024;
 pub(crate) struct Windows<S = JsonLinesStore> {
     documents: Arc<Documents<S>>,
     stopping: watch::Receiver<bool>,
+    /// The files read that a hello can make a document of.
+    imports: Arc<Imports>,
     /// How long a window may take to send its hello.
     hello_wait: Duration,
 }
@@ -59,6 +62,7 @@ where
         Self {
             documents,
             stopping,
+            imports: Arc::default(),
             hello_wait: HELLO_WAIT,
         }
     }
@@ -66,6 +70,11 @@ where
     /// Set as the program stops.
     pub(crate) fn stopping(&self) -> watch::Receiver<bool> {
         self.stopping.clone()
+    }
+
+    /// The files read that a hello can make a document of (D3254).
+    pub(crate) fn imports(&self) -> Arc<Imports> {
+        Arc::clone(&self.imports)
     }
 
     /// These windows, given `wait` to send their hello, as for tests.
@@ -176,7 +185,13 @@ where
         let created = hello.create == Some(true);
         let attached = if created {
             let wanted = handshake::document_to_create(&request, &hello).map_err(NotOpened::Refused)?;
-            self.documents.create(wanted).await
+            match &hello.import {
+                Some(import) => {
+                    let make = async |start| self.documents.create(DocumentToCreate { start, ..wanted }).await;
+                    self.imports.held.make(import, make).await
+                }
+                None => self.documents.create(wanted).await,
+            }
         } else {
             match id.parse::<DocumentId>() {
                 Ok(id) => self.documents.open_as(id, &hello.user.0, &hello.password).await,
@@ -200,6 +215,7 @@ impl<S> Clone for Windows<S> {
         Self {
             documents: Arc::clone(&self.documents),
             stopping: self.stopping.clone(),
+            imports: Arc::clone(&self.imports),
             hello_wait: self.hello_wait,
         }
     }

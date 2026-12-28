@@ -46,6 +46,8 @@ pub enum Limit {
     Parts,
     /// How deep elements are nested.
     Depth,
+    /// The bytes of XML that are held at a time.
+    Held,
 }
 
 impl Error {
@@ -101,6 +103,7 @@ impl fmt::Display for Limit {
             Self::Ratio => "how much it unpacks",
             Self::Parts => "its number of parts",
             Self::Depth => "how deep its elements are nested",
+            Self::Held => "how much of it is held at a time",
         })
     }
 }
@@ -149,6 +152,10 @@ mod tests {
             (
                 Error::TooLarge(Limit::Depth),
                 "the file is beyond a limit: how deep its elements are nested",
+            ),
+            (
+                Error::TooLarge(Limit::Held),
+                "the file is beyond a limit: how much of it is held at a time",
             ),
             (Error::Stopped, "reading was stopped"),
             (Error::NoSuchPart("a.xml".into()), "the package has no part a.xml"),

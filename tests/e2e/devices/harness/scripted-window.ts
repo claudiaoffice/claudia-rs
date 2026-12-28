@@ -93,15 +93,16 @@ export class ScriptedWindow {
     return this.welcomedTo
   }
 
-  /** Opens a window on `device` for the document `doc`, or creates a document for `'new'`, as `name` for messages. */
-  static async open(device: HarnessDevice, doc: string, name: string): Promise<ScriptedWindow> {
+  /** Opens a window on `device` for the document `doc`, or creates a document for `'new'`, as `name` for messages; `more`
+   *  is put into its hello, such as the new document's name. */
+  static async open(device: HarnessDevice, doc: string, name: string, more: Record<string, unknown> = {}): Promise<ScriptedWindow> {
     const socket = new WebSocket(`ws://127.0.0.1:${String(device.port)}/api/docs/${doc}/ws`)
     await new Promise<void>((opened, failed) => {
       socket.onopen = () => { opened(); }
       socket.onerror = () => { failed(new Error(`${name} could not open its socket on ${device.name}`)); }
     })
     const window = new ScriptedWindow(name, socket)
-    const welcome = (await window.request('hello', helloOf(USER, doc === 'new'))) as {
+    const welcome = (await window.request('hello', { ...helloOf(USER, doc === 'new'), ...more })) as {
       doc: string
       apart: boolean
       connected: boolean

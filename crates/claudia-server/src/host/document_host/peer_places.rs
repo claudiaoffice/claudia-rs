@@ -314,7 +314,7 @@ where
     /// the text's order. No stretch when none of them shows; `after` is then the character that shows before where they
     /// stand, `None` at the head of the text. `None` when none of them is in the text, which leaves nothing to draw.
     fn held_in_the_text(&self, holds: &[DotRange]) -> Option<HeldPlace> {
-        let text = self.replica.content().text(&super::creating::text())?;
+        let text = self.replica.content().text(&claudia_composes::body_key())?;
         let held = |dot: Dot| holds.iter().any(|range| range.overlaps(DotRange::of(dot)));
         let mut after = None;
         let mut first_held = false;

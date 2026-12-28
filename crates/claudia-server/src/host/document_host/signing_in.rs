@@ -6,7 +6,7 @@ use claudia_core::replication::{AuthorId, Branch, Dot};
 use claudia_core::storage::{PeopleRecordId, Store};
 
 use super::sessions::{LiveText, Sessions};
-use super::{DocumentHost, HostNow, HostOutput, HostParts, ShownTextChange, creating};
+use super::{DocumentHost, HostNow, HostOutput, HostParts, ShownTextChange};
 use crate::Error;
 use crate::error::UserName;
 use crate::host::PeopleBytes;
@@ -98,7 +98,7 @@ where
         self.signed_in = Some(SignedIn {
             user,
             people,
-            sessions: Sessions::new(user, creating::text(), self.radius),
+            sessions: Sessions::new(user, claudia_composes::body_key(), self.radius),
             place: AuthorPlace::default(),
         });
         let mut output = self.recover(now);

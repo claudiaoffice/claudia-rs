@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::close::Close;
 use super::dispatch::error;
 use super::frames;
-use crate::documents::DocumentToCreate;
+use crate::documents::{DocumentToCreate, new_text};
 use crate::{Error, UserName};
 
 /// The most characters a name given as a document is created may have (D3097).
@@ -62,7 +62,14 @@ pub(super) fn read(text: &str) -> Result<(RequestId, Hello), HelloRefused> {
         }
         Some(_) => return Err(HelloRefused::bad(id, "the protocol is a number")),
     }
-    let hello = serde_json::from_value(request.params).map_err(|error| HelloRefused::bad(id, error.to_string()))?;
+    let hello: Hello =
+        serde_json::from_value(request.params).map_err(|error| HelloRefused::bad(id, error.to_string()))?;
+    if hello.import.is_some() && hello.create != Some(true) {
+        return Err(HelloRefused::bad(
+            Some(request.id),
+            "only a new document is made of a file",
+        ));
+    }
     Ok((request.id, hello))
 }
 
@@ -77,6 +84,7 @@ pub(super) fn document_to_create(id: &RequestId, hello: &Hello) -> Result<Docume
         Ok(name.to_owned())
     };
     Ok(DocumentToCreate {
+        start: new_text(),
         name: named("the document's name", hello.name.as_deref().unwrap_or_default())?,
         user: named("the user's name", &hello.user.0)?,
         password: hello.password.clone(),
@@ -87,6 +95,7 @@ pub(super) fn document_to_create(id: &RequestId, hello: &Hello) -> Result<Docume
 pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
     let (code, close) = match failed {
         Error::NotADocumentId | Error::NoUserName => (ErrorCode::BadRequest, Close::BadHello),
+        Error::ImportGone => (ErrorCode::ImportGone, Close::BadHello),
         Error::NoSuchDocument => (ErrorCode::NotFound, Close::NotFound),
         Error::DocumentHostEnded | Error::FileChanging | Error::SeveralFiles => {
             (ErrorCode::Restarted, Close::Restarted)
@@ -112,6 +121,7 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
         | Error::SignedInAsAnother(_)
         | Error::WeakPassword
         | Error::NoUserName
+        | Error::ImportGone
         | Error::MadeByOlderVersion
         | Error::StoreFailed => failed.to_string(),
         _ => close.reason().to_owned(),
@@ -165,6 +175,23 @@ mod tests {
     }
 
     #[test]
+    fn only_a_hello_that_creates_names_a_file() {
+        let hello = |more: &str| {
+            let params = format!(r#"{{"protocol": 4, "user": "x", "password": "", "import": "ab"{more}}}"#);
+            read(&format!(r#"{{"id": 1, "method": "hello", "params": {params}}}"#))
+        };
+        assert_eq!(hello(r#", "create": true"#).unwrap().1.import.as_deref(), Some("ab"));
+        for more in ["", r#", "create": false"#] {
+            let refused = hello(more).unwrap_err();
+            assert_eq!(
+                (refused.refused.code, refused.close),
+                (ErrorCode::BadRequest, Close::BadHello)
+            );
+            assert_eq!(refused.id, Some(RequestId::Number(1)));
+        }
+    }
+
+    #[test]
     fn who_is_told_that_somebody_else_is_signed_in_is_told_who() {
         let another = Error::SignedInAsAnother(UserName("Ana".to_owned()));
         let refused = not_opened(RequestId::Number(1), &another);
@@ -188,6 +215,7 @@ mod tests {
             (Error::Stopping, ErrorCode::Unavailable, Close::GoingAway),
             (Error::WrongNameOrPassword, ErrorCode::Unauthorized, Close::NotSignedIn),
             (Error::WeakPassword, ErrorCode::WeakPassword, Close::NotSignedIn),
+            (Error::ImportGone, ErrorCode::ImportGone, Close::BadHello),
             (Error::NoUserName, ErrorCode::BadRequest, Close::BadHello),
             (
                 Error::MadeByOlderVersion,

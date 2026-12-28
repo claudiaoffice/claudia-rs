@@ -1,23 +1,15 @@
-//! Creating a document (Taiga #1046): its creating step, which names it and main and holds the first paragraph break
-//! of its text (D3055, D3045); and the check, as a document opens, that its file holds the document its folder names.
+//! Creating a document (Taiga #1046): its creating step, which names it and main (D3055) and holds what the
+//! document starts with, whatever its app; and the check, as a document opens, that its file holds the document its folder names.
 
-use claudia_core::replication::{AllowAll, Key, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Value};
+use claudia_core::replication::{AllowAll, Key, Primitive, Primitives, Replica, Value};
 use claudia_core::storage::{SealedStep, Store};
 
 use super::DocumentHost;
 use crate::Error;
 use crate::program::{DocumentFolder, DocumentId};
 
-/// The name of the text the device's windows read and type in, in a compose (D3111).
-const TEXT: &str = "body";
-
 /// The register of the document that holds its name (D3097).
 const NAME: &str = "name";
-
-/// The key of the text the device's windows read and type in (D3111).
-pub(crate) fn text() -> Key {
-    Key::of_document(TEXT)
-}
 
 /// The name the creating step `step` gives its document (D3097), as it came from another device; `None` when it gives
 /// none, or cannot be read. Never log it (coding standards §6).
@@ -42,20 +34,15 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Creates the document in this document host's empty replica: makes its creating step, of the first paragraph
-    /// break of its text (D3045) and its name `name`, if that is not empty (D3097), by who is signed in at `time`, in
-    /// whole seconds since 1970 (D3055). Its dot is
-    /// the document's id, as the opening that creates it makes no other dot first (D3110).
+    /// Creates the document in this document host's empty replica: makes its creating step, of `start`,
+    /// which the engine of its app made (D3255), and its name `name`, if that is not empty (D3097), by who is signed in at
+    /// `time`, in whole seconds since 1970 (D3055). Its dot is the document's id, as the opening that creates it makes no other dot first (D3110).
     ///
     /// # Errors
     ///
     /// When the replica holds a step already, or the store fails; then no step is made.
-    pub fn create(&mut self, time: u64, name: &str) -> Result<(), Error> {
-        let mut primitives = vec![Primitive::Insert {
-            sequence: text(),
-            after: None,
-            text: PARAGRAPH_BREAK.to_string(),
-        }];
+    pub fn create(&mut self, time: u64, start: Primitives, name: &str) -> Result<(), Error> {
+        let Primitives(mut primitives) = start;
         if !name.is_empty() {
             primitives.push(Primitive::Set {
                 register: Key::of_document(NAME),

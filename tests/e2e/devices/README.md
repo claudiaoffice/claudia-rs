@@ -29,6 +29,8 @@ configured here.
 | `two-vms/two-vms.spec.ts` | Two VMs, each running claudia, type in one document (Taiga #1106); run by `tests/vm/vms.sh check`, never in CI |
 | `harness/scripted-window.ts` | `ScriptedWindow`: a window on a device scripted over protocol 4 with no browser: a hello, `replace_text` a key at a time, `look`, and every event it was sent (Taiga #1064) |
 | `harness/faulty-link.ts` | `FaultyLink`: a relay between two devices that reads the peer protocol's frames, and drops, holds back or delays those of a kind, each way, or is cut and back (Taiga #1064) |
+| `harness/importing.ts` | `pickFile`: sends a file to a device as the import dialog does, and holds or cancels it (Taiga #1233) |
+| `imports/*.spec.ts` | The scenarios of `doc/specs/e18-10/word-import.feature` that need a device but no dialog (Taiga #1233), in the project `processes` |
 | `harness/convergence.ts` | `startMesh`: two or three devices sharing a new document, each pair dialling through a `FaultyLink`; `converge`, which waits until they show one main (Taiga #1064) |
 | `convergence/*.spec.ts` | Convergence with real processes: three devices, late claims, faults, restarts, meeting after being apart (Taiga #1064); the project `processes`, with no browser |
 

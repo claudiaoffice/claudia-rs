@@ -464,6 +464,7 @@ export type ErrorCode =
   | 'signed_in_as_another'
   | 'weak_password'
   | 'made_by_older_version'
+  | 'import_gone'
   | 'not_found'
   | 'unavailable'
   | 'sealed'
@@ -477,6 +478,77 @@ export type ErrorCode =
   | 'not_saved'
   | 'restarted'
   | 'held'
+/**
+ * The formats of files that are imported, by the codes documents keep (D3247).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportedFormat".
+ */
+export type ImportedFormat = 'docx' | 'odt'
+/**
+ * What an import can lose, by the codes documents keep (D3247, D3252). The window has the words.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportLossKind".
+ */
+export type ImportLossKind =
+  | 'comment'
+  | 'header-or-footer'
+  | 'macro'
+  | 'picture'
+  | 'drawing'
+  | 'chart'
+  | 'embedded-file'
+  | 'digital-signature'
+  | 'text-look'
+  | 'page-layout'
+  | 'tracked-change'
+  | 'table'
+  | 'form-field'
+  | 'text-box'
+  | 'link'
+  | 'updating-field'
+  | 'formula'
+  | 'symbol'
+  | 'hidden-text'
+  | 'footnote'
+  | 'something-unknown'
+/**
+ * What became of what an import lost.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportLossEffect".
+ */
+export type ImportLossEffect = 'gone' | 'changed'
+/**
+ * Why a file cannot be imported. Each asks for words of its own, and for another way out.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportRefusal".
+ */
+export type ImportRefusal =
+  | 'bad_request'
+  | 'not_this_format'
+  | 'unknown_kind'
+  | 'password_protected'
+  | 'damaged'
+  | 'too_large'
+  | 'file_too_large'
+  | 'took_too_long'
+/**
+ * A kind of file that is told apart from those that are imported.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OtherFileKind".
+ */
+export type OtherFileKind = 'picture'
+/**
+ * Why what was read of a file is forgotten.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportEnd".
+ */
+export type ImportEnd = 'used' | 'expired' | 'replaced' | 'stopping'
 
 /**
  * Protocol 4 between the core and its clients (doc/protocol/protocol-4.md).
@@ -487,6 +559,9 @@ export interface Protocol {
   methods: Methods
   events: Events
   error: ProtocolError
+  file_to_import: FileToImport
+  import_refused: ImportRefused
+  import_ended: ImportEnded
 }
 /**
  * The client's first frame; credentials change with the cryptography (M9).
@@ -515,6 +590,11 @@ export interface Hello {
    * What the new document is called, when this hello makes it (D3097).
    */
   name?: string | null
+  /**
+   * Create it from this file, as [`FileToImport::import`](crate::imports::FileToImport) names it; with `create` only
+   * (D3255).
+   */
+  import?: string | null
   /**
    * The language of the window's interface.
    */
@@ -2655,4 +2735,100 @@ export interface ProtocolError {
    * With `too_many_tries`: the whole seconds to wait.
    */
   retry_after?: number | null
+}
+/**
+ * A file the device has read: the first line of the answer, which then stays open.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FileToImport".
+ */
+export interface FileToImport {
+  /**
+   * Names what was read in the `hello` that creates the document from it.
+   */
+  import: string
+  /**
+   * The file's name, without folders, as it can be shown.
+   */
+  name: string
+  /**
+   * What it is, by its content.
+   */
+  format: ImportedFormat
+  /**
+   * The app its document will be of.
+   */
+  app: App
+  /**
+   * Its size in bytes.
+   */
+  size: number
+  /**
+   * What the document could be called: the file's name without its ending. The person may type another.
+   */
+  suggested_name: string
+  /**
+   * What will not come along, or comes along changed: what is gone first. Empty when everything comes along.
+   */
+  losses: ImportLoss[]
+}
+/**
+ * A line of the report on what an import loses (D3242).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportLoss".
+ */
+export interface ImportLoss {
+  /**
+   * What it is about.
+   */
+  kind: ImportLossKind
+  /**
+   * Whether it is gone or changed.
+   */
+  effect: ImportLossEffect
+  /**
+   * How many there were.
+   */
+  count: number
+  /**
+   * Which ones, as the file calls them, such as a form field's title: at most three. The file's words, not claudia's.
+   */
+  details: string[]
+}
+/**
+ * Why a file cannot be imported: the whole answer. Nothing is held then.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportRefused".
+ */
+export interface ImportRefused {
+  /**
+   * Why.
+   */
+  error: ImportRefusal
+  /**
+   * With `not_this_format`: what its name says it is.
+   */
+  named_as?: ImportedFormat | null
+  /**
+   * With `not_this_format` and `unknown_kind`: what it is instead, if the device can tell.
+   */
+  looks_like?: OtherFileKind | null
+  /**
+   * With `file_too_large`: the most bytes a file may have.
+   */
+  most_bytes?: number | null
+}
+/**
+ * The last line of an answer that stayed open: what was read is forgotten. When the connection only ends, it is too.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ImportEnded".
+ */
+export interface ImportEnded {
+  /**
+   * Why.
+   */
+  ended: ImportEnd
 }
