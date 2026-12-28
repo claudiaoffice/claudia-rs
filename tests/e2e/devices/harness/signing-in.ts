@@ -20,8 +20,7 @@ export async function fillInUser(form: Page | Locator, user: string, password = 
   await form.locator('input[name=password]').fill(password)
 }
 
-/** The parameters of protocol 4's hello of `user`: opens the document of the socket, or creates one; with `code`, for the first
- *  time, choosing the password. */
+/** The parameters of protocol 4's hello of `user`: opens the document of the socket, or creates one. */
 export function helloOf(user: string, create: boolean): Record<string, unknown> {
   return { protocol: 4, user, password: PASSWORD, create }
 }
