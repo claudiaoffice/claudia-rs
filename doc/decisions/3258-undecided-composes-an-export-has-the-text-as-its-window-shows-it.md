@@ -16,7 +16,8 @@ Ben reads. Her own words are in the file as well, also those that wait for Cem t
 
 - **It is the text at Export, not at Save.** What anybody types while Ana reads what the file can't hold is not in it.
 - **Others' typing is laid over the text as the web draws it** (D3133): in place of the words it replaces, up to the end of their
-  paragraph. Where two people type in one place before that is decided, both are in the file, as both are on the screen.
+  paragraph. Where two people type in one place before that is decided, both are in the file, as both are on the screen. Once the
+  finished words are here, their preview goes, though the lock is not released yet: nothing is there twice.
 - **Asking changes nothing.** Ana's lock session goes on, no step is made, and the history has no line of it.
 - **Whoever is shown the text can export it:** who may only look, and who is out of the document but may still copy their text (D3195). They
   get what their window shows and nothing else.

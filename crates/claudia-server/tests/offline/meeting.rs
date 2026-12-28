@@ -460,20 +460,3 @@ fn the_history_names_someone_who_wrote_apart_after_a_restart() {
         [named(" big", "Ben"), named(" red", "Ana")]
     );
 }
-
-/// "Ana and Cem have each written while they were apart" (E18.10): each exports only their own words, as each sees them.
-#[test]
-fn each_exports_their_own_words_after_both_wrote_apart() {
-    let mut pair = Pair::met("export-apart", &["Come along."]);
-    for who in [Who::Ana, Who::Ben] {
-        pair.grace_over(who);
-    }
-    pair.types_after(Who::Ana, "along.", " By train.");
-    pair.types_after(Who::Ben, "along.", " By car.");
-    pair.link();
-    for (who, reads) in [(Who::Ana, "Come along. By train."), (Who::Ben, "Come along. By car.")] {
-        let window = pair.side(who).window;
-        let text = pair.side(who).host().text_to_export(window).unwrap();
-        assert_eq!(text.paragraphs()[0].text(), reads);
-    }
-}

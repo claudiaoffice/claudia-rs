@@ -65,6 +65,17 @@ fn several_previews_are_all_drawn_also_where_they_overlap() {
     assert_eq!(drawn(&text, &race), ["ABwo"]);
 }
 
+/// Two who type at one place without replacing anything: both are drawn, in the order the window is sent them.
+#[test]
+fn previews_at_one_place_keep_their_order() {
+    let same = [
+        preview(Some(3), None, "x"),
+        preview(Some(0), None, "0"),
+        preview(Some(3), None, "y"),
+    ];
+    assert_eq!(drawn(&held("¶one"), &same), ["0onexy"]);
+}
+
 #[test]
 fn a_preview_of_characters_the_window_does_not_hold_is_not_drawn() {
     let text = held("¶one");

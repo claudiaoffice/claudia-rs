@@ -83,8 +83,8 @@ socket.onmessage = async ({ data }) => {
 | --- | --- | --- |
 | Ana exports a text to Word | `export_files.rs`, `must_not_break_ana_exports_what_she_typed_just_now`; `libreoffice.rs`, `must_not_break_libreoffice_reads_what_was_written` | saved as "Report.docx"; says that everything is in it; Word itself |
 | The words Ana typed just now | the same; `lock_sessions/exports.rs`, `must_not_break_each_window_exports_what_it_draws_while_one_types` | sends its unsent typing first |
-| Cem is typing in the same text | `syncing`, `what_someone_is_typing_on_another_device_is_exported_as_the_window_shows_it` | |
-| Ana and Cem have each written while they were apart | `offline`, `each_exports_their_own_words_after_both_wrote_apart` | |
+| Cem is typing in the same text | `syncing`, `what_someone_is_typing_on_another_device_is_exported_as_the_window_shows_it`; `offline/exports.rs`, `must_not_break_words_whose_lock_session_just_ended_are_exported_once` | |
+| Ana and Cem have each written while they were apart | `offline/exports.rs`, `each_exports_their_own_words_after_both_wrote_apart` | |
 | Words that are easily damaged; an empty text | `libreoffice.rs`; `export_files.rs`, `words_that_are_easily_damaged_arrive_as_she_wrote_them` | Word itself |
 | What Ana deleted; the file doesn't say who wrote the text | `export_files.rs`, `must_not_break_only_the_text_leaves` | says before that history, chat and who wrote what stay |
 | The document stays as it is | `lock_sessions/exports.rs`, `an_export_ends_no_lock_session_and_makes_no_step` | |
@@ -157,12 +157,16 @@ single key takes 0.26 s anyway (`e18-10-device.md`).
 
 - The import: its list of formats and what it holds moved to `office_files/` and `held_by_token.rs`, with the same behaviour and tests.
 - The protocol: `ImportLoss`, `ImportLossKind`, `ImportLossEffect` and `ImportedFormat` lost their "Import". On the wire nothing changed.
+- Previews between devices (`peer_places.rs`, E18.9): a preview is shown no more once the result of its lock session is here. The result and
+  the release come one after the other, so a window drew the words twice for a moment, and an export then kept them twice.
 - `web`: only those names, in three files and two tests.
 
 ## Assumptions
 
 - A preview is laid over the text as `window-marks.ts` and `editor-marks.ts` do it. The rule is there twice, once in each language.
 - Characters nobody can see and no office file can hold are left out without a word, as in every exchange value (D3248).
+- While two devices catch up, a preview can be here before its claim. Whether its result is here too can't be told then, so for that moment
+  words can still be shown, and exported, twice. No test has met it.
 - A window that asks for another export wants the one before no more.
 
 ## Not done
