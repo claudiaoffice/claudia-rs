@@ -12,7 +12,7 @@ use claudia_core::storage::Store;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{ConnectionKey, FirstHaves};
 use crate::host::{KnownBranches, OtherWrote, WindowEvent};
-use crate::program::{ApartBranch, AuthorPlace, Met, OtherBranch, PlaceBranch};
+use crate::program::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 
 impl<S: Store> DocumentHost<S>
 where
@@ -95,21 +95,9 @@ where
         let mut output = HostOutput::default();
         let mut met = self.met.clone();
         met.has_met = true;
-        if let Some(mut first) = self.first_haves(connection) {
-            // Two devices dial each other, and one of the two connections is closed (D3161), maybe after it brought steps.
-            let mut others_lacked = false;
-            if let Some(before) = self.before_meeting.take() {
-                first.ours = before.ours;
-                others_lacked = before.others_lacked;
-            }
-            // Somebody wrote in a copy of the file while it was written in here, on main, never apart (D3226).
-            if !self.met.has_met && both_wrote(&first, others_lacked) {
-                met.also_wrote = self.branch_of_the_first(|step| first.brought(step));
-            }
-            if met.came_as_a_file {
-                met.to_let_go = self.claims_that_came_with_the_file(&first);
-                met.came_as_a_file = false;
-            }
+        if met.came_as_a_file && self.first_haves(connection).is_some() {
+            met.to_let_go = self.claims_that_came_with_the_file();
+            met.came_as_a_file = false;
         }
         self.keep_met_or_close(met);
         if self.write_failed || self.user().is_none() {
@@ -131,51 +119,6 @@ where
             self.tell_connected(&mut output);
         }
         output
-    }
-
-    /// The claims the document's file held when it came from elsewhere, as a connection with the first haves `first` is the
-    /// first to catch up since (D3228): those of other openings with no release that this end's first have holds, so not what
-    /// this catch-up brought, and whose opening is not present.
-    fn claims_that_came_with_the_file(&self, first: &FirstHaves) -> Vec<Dot> {
-        self.replica
-            .unreleased_claims()
-            .into_iter()
-            .filter(|claim| claim.opening != self.folder.opening() && !self.is_present(claim.opening))
-            .filter(|&claim| first.ours.locks.contains(claim))
-            .collect()
-    }
-
-    /// Does what the first meeting left to do for who is signed in: lets go of the claims that came with the file, and notes
-    /// the branch somebody wrote on in a copy of it. A crash before it is kept as done releases nothing twice.
-    pub(super) fn settle_what_was_met(&mut self, output: &mut HostOutput, now: HostNow) {
-        let met = self.met.clone();
-        if (met.to_let_go.is_empty() && met.also_wrote.is_none()) || !self.counts_everywhere() {
-            return;
-        }
-        self.release_claims(met.to_let_go.clone(), output, now);
-        if let Some(wrote) = met.also_wrote
-            && let Some(mut place) = self.place().cloned()
-            && let Some(told) = self.note_other(wrote, &mut place)
-            && self.keep_place(place)
-        {
-            self.tell_windows(output, &told);
-        }
-        if !self.write_failed {
-            self.keep_met_or_close(Met {
-                to_let_go: Vec::new(),
-                also_wrote: None,
-                ..met
-            });
-        }
-    }
-
-    /// Keeps `met`; when it cannot be stored, the document closes, as when its store fails (D3093).
-    fn keep_met_or_close(&mut self, met: Met) {
-        if self.keep_met(met).is_err() {
-            // Not the error, which names the document's folder (coding standards §6).
-            tracing::warn!("that the document met another device could not be stored; the document closes");
-            self.write_failed = true;
-        }
     }
 
     /// Ends the live session while the device is apart, before a connection takes this end's first have: the words
@@ -249,7 +192,7 @@ where
 
     /// Notes in `place` the branch another device wrote on while apart, with the author of its first step that came, and
     /// returns what the windows are told of it; `None` when it is main and the author is on main too.
-    fn note_other(&self, (branch, author): (Dot, AuthorId), place: &mut AuthorPlace) -> Option<WindowEvent> {
+    pub(super) fn note_other(&self, (branch, author): (Dot, AuthorId), place: &mut AuthorPlace) -> Option<WindowEvent> {
         let on_main = matches!(place.branch, PlaceBranch::Main | PlaceBranch::Merging { .. });
         if on_main && Some(branch) == self.replica.history().creating_step() {
             return None;
@@ -469,7 +412,7 @@ where
 
     /// Stores `place` and keeps it; when it cannot be stored, the document closes (D3093), said, and the place stays
     /// as it was. Returns whether it was stored.
-    fn keep_place(&mut self, place: AuthorPlace) -> bool {
+    pub(super) fn keep_place(&mut self, place: AuthorPlace) -> bool {
         let Some(user) = self.user() else {
             return false;
         };
@@ -505,12 +448,4 @@ where
             .windows
             .extend(self.windows.iter().map(|&window| (window, event.clone())));
     }
-}
-
-/// Whether both devices wrote while apart, on the two first haves of the connection (Q3): each holds a step the other lacks.
-/// The other lacked one also when `others_lacked` says so of an earlier connection, which may have brought it since.
-fn both_wrote(first: &FirstHaves, others_lacked: bool) -> bool {
-    let lacks = |one: &VersionVector, other: &VersionVector| !one.includes(other);
-    let wrote_here = others_lacked || lacks(&first.theirs.steps, &first.ours.steps);
-    wrote_here && lacks(&first.ours.steps, &first.theirs.steps)
 }

@@ -39,6 +39,7 @@ where
         met.came_as_a_file |= went_back || replaced;
         // Not this device's own backup: somebody may go on writing in the file it was copied from (D3226).
         met.has_met |= (went_back || replaced) && self.others_wrote();
+        met.also_wrote = met.also_wrote.filter(|&(branch, _)| self.has_step(branch));
         self.keep_met(met)?;
         self.folder.notice_crashes()
     }

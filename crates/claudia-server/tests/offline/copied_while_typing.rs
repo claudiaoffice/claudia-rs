@@ -76,6 +76,56 @@ fn a_claim_that_came_from_another_device_is_not_let_go() {
     ));
 }
 
+/// Nor by a second connection, which attaches once the first has brought that claim, and is caught up first (Taiga #1247).
+#[test]
+fn a_claim_the_first_of_two_connections_brought_is_not_let_go() {
+    let mut pair = Pair::new("copied-brought-first", &[TEXT]);
+    pair.ben_copies_anas_file();
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.link_until_caught_up();
+    let anas = pair.ana.host().have();
+    let second = pair.attach_another(Who::Ben, anas);
+    pair.caught_up_on(Who::Ben, second);
+    pair.caught_up_received(Who::Ben);
+    assert!(matches!(
+        tries_after(&mut pair, "quick"),
+        Err(EditRefusal::Locked { .. })
+    ));
+}
+
+/// In a document that did not come as a file, a claim of somebody who is not there holds as the devices meet: they may type on.
+#[test]
+fn a_claim_in_a_document_that_did_not_come_as_a_file_is_not_let_go() {
+    let mut pair = Pair::copied_while_someone_typed("copied-not", &[TEXT], "quick", " and very");
+    pair.ben
+        .write_met("format = 1\nhas_met = true\ncame_as_a_file = false\n");
+    pair.kill_and_start_again(Who::Ben);
+    assert!(!pair.ben.met().came_as_a_file);
+    pair.link();
+    let tried = tries_after(&mut pair, "quick");
+    assert!(matches!(tried, Err(EditRefusal::Locked { .. })), "{tried:?}");
+}
+
+/// Nor when the connection that brought it broke before it was caught up, or was closed as the second of two (D3161): in a copy,
+/// and where the author's own backup was put back in a document that had met nobody, which stays one that met nobody (D3228).
+#[test]
+fn a_claim_that_a_broken_connection_brought_is_not_let_go() {
+    for (test, has_met) in [("copied-broken", true), ("copied-broken-backup", false)] {
+        let mut pair = Pair::new(test, &[TEXT]);
+        pair.ben_copies_anas_file();
+        pair.ben
+            .write_met(&format!("format = 1\nhas_met = {has_met}\ncame_as_a_file = true\n"));
+        pair.kill_and_start_again(Who::Ben);
+        pair.types_live(Who::Ana, "brown", " red");
+        pair.link_until_caught_up();
+        pair.unlink();
+        pair.link();
+        assert!(!pair.ben.met().came_as_a_file);
+        let tried = tries_after(&mut pair, "quick");
+        assert!(matches!(tried, Err(EditRefusal::Locked { .. })), "{test}: {tried:?}");
+    }
+}
+
 /// Someone whose claim was let go while they typed loses no word: their session ends, and they type on in a new one.
 #[test]
 fn who_typed_on_elsewhere_loses_no_word_when_their_claim_is_let_go() {
