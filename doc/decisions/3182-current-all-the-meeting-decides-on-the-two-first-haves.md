@@ -52,5 +52,13 @@ decided must not depend on which is caught up first. So a meeting is with a devi
 
 *Example.* Only Ben wrote apart. Both laptops dial, and Ana types between the two connections. Before, her words and his each stayed on
 a branch when the second connection was caught up first. Ben's device could not tell this from a first connection to Cleo, who has
-nothing new, while Ana did write apart. *Limit:* when one end sees the first connection break and the other sees it replaced, the two
-may still judge differently: one keeps a branch that could have been merged. No words are lost. Second opinion: Fable.
+nothing new, while Ana did write apart.
+
+*Limits*, in which no words are lost:
+
+- When one end sees the first connection break and the other sees it replaced, the two may still judge differently: one keeps a branch
+  that could have been merged.
+- For a user who is signed in, the first device to be caught up decides. If that is Cleo, who has nothing new, Ana's branch goes into
+  main although Ben, who is still catching up, wrote too.
+
+Second opinion: Fable.
