@@ -39,6 +39,9 @@ pub(crate) struct Locks {
     /// The entries the rights check refuses: kept and passed on, but a claim among them holds nothing, and a release lets
     /// nothing go.
     refused: BTreeSet<Dot>,
+    /// The entries of openings that a cut-off is about (D3197): a claim among them holds nothing, unless its author's own
+    /// release is among them too and counts. No later release brings it back.
+    cut_off: BTreeSet<Dot>,
     version_vector: VersionVector,
     lamport: u64,
     buffer: Vec<LockEntry>,
@@ -158,22 +161,44 @@ impl Locks {
         if !rights.allows_lock(&entry) {
             self.refused.insert(entry.id);
         }
+        if rights.is_cut_off(&entry) {
+            self.cut_off.insert(entry.id);
+        }
         // An entry after nothing, which no honest claim is once a document has its creating step, counts on main.
         let branch = branch_of(&entry.parents, history).unwrap_or(Branch::Main);
         self.delivered.insert(entry.id, Delivered { entry, branch });
     }
 
-    /// Judges every entry again by `rights` (D3197), and says whether one is refused now that was not, or the other way
-    /// round.
+    /// Judges every entry again by `rights` (D3197), and says whether one counts now that did not, or the other way round.
     pub(crate) fn judge_again(&mut self, rights: &impl Rights<Primitives>) -> bool {
-        let refused: BTreeSet<Dot> = self
-            .entries()
-            .filter(|entry| !rights.allows_lock(entry))
-            .map(|entry| entry.id)
-            .collect();
-        let changed = refused != self.refused;
+        let ids = |keep: &dyn Fn(&LockEntry) -> bool| -> BTreeSet<Dot> {
+            self.entries()
+                .filter(|entry| keep(entry))
+                .map(|entry| entry.id)
+                .collect()
+        };
+        let before = ids(&|entry| !self.counts(entry));
+        let refused = ids(&|entry| !rights.allows_lock(entry));
+        let cut_off = ids(&|entry| rights.is_cut_off(entry));
         self.refused = refused;
-        changed
+        self.cut_off = cut_off;
+        before
+            != self
+                .entries()
+                .filter(|entry| !self.counts(entry))
+                .map(|entry| entry.id)
+                .collect()
+    }
+
+    /// Whether `entry` has any effect: it is not refused, nor a claim that ended with a cut-off.
+    fn counts(&self, entry: &LockEntry) -> bool {
+        !self.refused.contains(&entry.id) && !self.ended_with_a_cut_off(entry)
+    }
+
+    /// Whether `entry` is a claim a cut-off is about that its author had not released.
+    fn ended_with_a_cut_off(&self, entry: &LockEntry) -> bool {
+        let own = |release: &LockEntry| release.author == entry.author && self.cut_off.contains(&release.id);
+        entry.is_claim() && self.cut_off.contains(&entry.id) && !self.releases_of(entry.id).any(own)
     }
 
     /// The entry `id`, if it is delivered and not pruned.
@@ -202,13 +227,13 @@ impl Locks {
             .filter_map(|&release| self.entry(release))
     }
 
-    /// The claims that cover `branch`, released or not, but those refused.
+    /// The claims that cover `branch` and count, released or not.
     fn every_claim_on<'a, 'b>(&'a self, branch: &'b Branch) -> impl Iterator<Item = &'a LockEntry> + use<'a, 'b> {
         self.delivered
             .values()
             .filter(move |delivered| &delivered.branch == branch)
             .map(|delivered| &delivered.entry)
-            .filter(|entry| entry.is_claim() && !self.refused.contains(&entry.id))
+            .filter(|entry| entry.is_claim() && self.counts(entry))
     }
 
     /// The branch the entry `id` covers.
@@ -222,9 +247,11 @@ impl Locks {
             for release in self.releases.remove(claim).unwrap_or_default() {
                 self.delivered.remove(&release);
                 self.refused.remove(&release);
+                self.cut_off.remove(&release);
             }
             self.delivered.remove(claim);
             self.refused.remove(claim);
+            self.cut_off.remove(claim);
         }
     }
 

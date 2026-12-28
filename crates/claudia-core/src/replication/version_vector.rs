@@ -31,6 +31,12 @@ impl VersionVector {
         other.0.iter().all(|(&opening, &last)| self.last(opening) >= last)
     }
 
+    /// The sum of its counters: greater than that of every other version vector it includes.
+    #[must_use]
+    pub fn total(&self) -> u128 {
+        self.0.values().copied().map(u128::from).sum()
+    }
+
     /// Takes in that everything `other` has is here too.
     pub(crate) fn join(&mut self, other: &Self) {
         for (&opening, &last) in &other.0 {
