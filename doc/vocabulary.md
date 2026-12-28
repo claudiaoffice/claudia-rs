@@ -84,6 +84,10 @@ What was read of a file the person picked, until a document is made of it or its
 the token that names it in a hello (`HeldImport`, D3254). The file itself is not kept.
 _not_: held words (`held` of protocol 4), which somebody types in.
 
+**Import request**
+The window's request that sends a picked file, kept until the document is there: letting go of it is Cancel (`ImportRequest`, D3254).
+_not_: held import, which is what the device has of it.
+
 **Import format**
 A file format that this build imports, and into which app's documents (`ImportFormat`, D3255).
 _not_: file format (`FileFormat`), which is one that claudia has a name for.

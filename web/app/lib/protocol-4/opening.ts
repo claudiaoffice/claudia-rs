@@ -18,6 +18,8 @@ export interface DeviceOpening {
   user: string
   password: string
   create?: boolean
+  /** The file a new document is made of, as the device named it when it read it (D3255). */
+  import?: string
   locale?: string
   socket?: (url: string) => SocketLike
 }
@@ -84,6 +86,7 @@ function socketOf(opening: DeviceOpening, doc: string, create: boolean): WindowS
   if (create) {
     hello.create = true
     if (opening.name !== undefined) hello.name = opening.name
+    if (opening.import !== undefined) hello.import = opening.import
   }
   if (opening.locale !== undefined) hello.locale = opening.locale
   return new WindowSocket({ url: opening.url(doc), hello, socket: opening.socket })
