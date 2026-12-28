@@ -2,10 +2,11 @@
 // The Share window on a claudia device (E18.14, Taiga #1214; mock 1): who is in the document, and inviting somebody with a
 // one-time code, which is shown once. Changing what somebody may do, removing them and the recovery key come with E18.9.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import OneTimeCode from '~/components/dialogs/OneTimeCode.vue'
+import SendDocumentDialog from '~/components/dialogs/SendDocumentDialog.vue'
 import InfoMark from '~/components/ui/InfoMark.vue'
 import Modal from '~/components/ui/Modal.vue'
 import TransText from '~/components/ui/TransText.vue'
-import { writeClipboardText } from '~/lib/clipboard'
 import { useI18n } from '~/lib/i18n'
 import { roleName } from '~/lib/people'
 import type { RosterEntry } from '~/lib/protocol-4.generated'
@@ -16,6 +17,8 @@ const props = defineProps<{
   invitations: DevicePeople
   /** What the document is called. */
   doc: string
+  /** What is sent to who was invited: the document's id, its own name, and its app. */
+  document: { id: string; name: string; app: 'computes' | 'composes' | 'creates' }
   me: { user: string; role: string }
   /** Counts the changes of the list. */
   changes: number
@@ -35,7 +38,8 @@ const busy = ref(false)
 const asksFor = ref<string | null>(null)
 /** The code just made, and for whom: shown until the person goes on, and then gone. */
 const made = ref<{ code: string; user: string; again: boolean } | null>(null)
-const copied = ref('')
+/** Whether the document is being sent to whom the code was just made for. */
+const sending = ref(false)
 const usedTwice = computed(() => people.value.filter((person) => person.state === 'code_used_twice').map((person) => person.user))
 
 async function load() {
@@ -80,16 +84,10 @@ async function makes(user: string, again: boolean, ask: () => Promise<Invited>):
   return answer
 }
 
-async function copy() {
-  copied.value = ''
-  const done = await writeClipboardText(made.value?.code ?? '')
-  copied.value = done ? t('Copied.') : t('Your browser would not copy it: select the code and copy it yourself.')
-}
-
 /** Forgets the code: it can't be shown again. */
 function goOn() {
   made.value = null
-  copied.value = ''
+  sending.value = false
 }
 
 /** How `person` stands, when they are no user like the others. */
@@ -111,14 +109,19 @@ const getsNewCode = (person: RosterEntry) => isOwner && ['invited', 'unconfirmed
 </script>
 
 <template>
+  <SendDocumentDialog
+    v-if="made && sending"
+    :document="document.id"
+    :name="document.name"
+    :app="document.app"
+    :only-user="false"
+    :invited="made"
+    @close="(sent) => (sent ? emit('close') : goOn())"
+  />
   <!-- a click beside it would lose the code, which is shown only now -->
-  <Modal v-if="made" :key="'made'" :title="made.again ? t('A new code for {user}', { user: made.user }) : t('{user} is invited', { user: made.user })" locked @close="goOn">
+  <Modal v-else-if="made" :key="'made'" :title="made.again ? t('A new code for {user}', { user: made.user }) : t('{user} is invited', { user: made.user })" locked @close="goOn">
     <p>{{ made.again ? t('Tell {user} this code yourself.', { user: made.user }) : t('Tell {user} this code yourself, by phone for example:', { user: made.user }) }}</p>
-    <div class="made">
-      <code data-testid="one-time-code">{{ made.code }}</code>
-      <button class="btn" type="button" @click="copy">{{ t('Copy') }}</button>
-    </div>
-    <p class="hint" role="status">{{ copied }}</p>
+    <OneTimeCode :code="made.code" />
     <p v-if="made.again" class="lead">{{ t('It works once and is shown only now.') }}</p>
     <template v-else>
       <TransText tag="p" class="lead" :text="t('{user} opens “{doc}” with the name {name} and this code, and chooses a password. The code works once.', { user: made.user, doc })">
@@ -126,7 +129,14 @@ const getsNewCode = (person: RosterEntry) => isOwner && ['invited', 'unconfirmed
       </TransText>
       <p class="note"><InfoMark /><span>{{ t('The code is shown only now, and is not sent with the document. If it gets lost, make a new one in Share.') }}</span></p>
     </template>
-    <div class="buttons"><button class="btn primary" type="button" @click="goOn">{{ t('Done') }}</button></div>
+    <div v-if="made.again" class="buttons"><button class="btn primary" type="button" @click="goOn">{{ t('Done') }}</button></div>
+    <div v-else class="send">
+      <p>{{ t('{user} also needs the document itself.', { user: made.user }) }}</p>
+      <div class="buttons">
+        <button class="btn primary" type="button" @click="sending = true">{{ t('Send it to a device…') }}</button>
+        <button class="btn" type="button" @click="goOn">{{ t('Done') }}</button>
+      </div>
+    </div>
   </Modal>
   <Modal v-else-if="asksFor !== null" :key="'asks'" :title="t('Make a new code for {user}?', { user: asksFor })" @close="asksFor = null">
     <p>{{ t('The old code stops working. On a device that isn’t connected right now, it stops working once that device is connected again.') }}</p>
@@ -190,21 +200,6 @@ p {
 .standing.wrong {
   color: var(--rose);
 }
-.made {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 18px;
-  border-radius: 12px;
-  background: var(--mist);
-  color: var(--ink); /* `--mist` stays light in dark mode; the code must not go unreadable there */
-}
-.made code {
-  font: 500 28px/1.3 var(--font-mono);
-  letter-spacing: 0.06em;
-  user-select: all;
-}
 .note {
   display: flex;
   gap: 10px;
@@ -226,10 +221,12 @@ h3 {
   color: var(--muted);
 }
 .people,
+.send,
 .form {
   display: grid;
   gap: 12px;
 }
+.send,
 .form {
   padding-top: 14px;
   border-top: 1px solid var(--line);
