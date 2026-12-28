@@ -1,5 +1,5 @@
-//! LibreOffice opens what claudia exports, and reads the same words: the scenarios "in Word and LibreOffice" of
-//! `doc/specs/e18-10/word-export.feature`. These tests start LibreOffice, so they run only when they are asked for, and fail
+//! `LibreOffice` opens what claudia exports, and reads the same words: the scenarios "in Word and `LibreOffice`" of
+//! `doc/specs/e18-10/word-export.feature`. These tests start `LibreOffice`, so they run only when they are asked for, and fail
 //! where it is missing; the job "libreoffice" of the gate runs them on every push:
 //!
 //! ```sh
@@ -22,7 +22,7 @@ use claudia_composes_office::{WordFormat, read_text, write_text};
 use claudia_exchange::ExchangeParagraph;
 use claudia_office_package::{ReadLimits, StopSignal};
 
-/// A folder for the files and the LibreOffice profile of one test, made anew.
+/// A folder for the files and the `LibreOffice` profile of one test, made anew.
 fn folder(test: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("libreoffice-{test}"));
     let _ = std::fs::remove_dir_all(&folder);
@@ -30,7 +30,7 @@ fn folder(test: &str) -> PathBuf {
     folder
 }
 
-/// Has LibreOffice open each of `files` in `folder` and save it as `kind` there. It has a profile of its own, so that it neither
+/// Has `LibreOffice` open each of `files` in `folder` and save it as `kind` there. It has a profile of its own, so that it neither
 /// meets one that is open nor changes how a person set theirs up.
 fn saved_as(kind: &str, folder: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     let program = std::env::var("CLAUDIA_SOFFICE").unwrap_or_else(|_| "soffice".to_owned());
@@ -59,7 +59,7 @@ fn exported(folder: &Path, name: &str, lines: &[&str]) -> PathBuf {
     path
 }
 
-/// The paragraphs of a flat `OpenDocument` text as LibreOffice saves it: their words, with `\t` for a tab and `\n` for the end
+/// The paragraphs of a flat `OpenDocument` text as `LibreOffice` saves it: their words, with `\t` for a tab and `\n` for the end
 /// of a line. Not read with claudia's own reader, which is on trial here.
 fn paragraphs(flat: &Path) -> Vec<String> {
     let xml = std::fs::read_to_string(flat).unwrap();
@@ -137,7 +137,7 @@ fn libreoffice_reads_a_very_long_text() {
     assert!(read == lines, "{} paragraphs, not {}", read.len(), lines.len());
 }
 
-/// "Ben corrects a word in LibreOffice", saves the file and sends it back: only that word is another.
+/// "Ben corrects a word in `LibreOffice`", saves the file and sends it back: only that word is another.
 #[test]
 #[ignore = "needs LibreOffice: cargo test -p claudia-composes-office --test libreoffice -- --ignored"]
 fn a_word_corrected_in_libreoffice_comes_back() {
