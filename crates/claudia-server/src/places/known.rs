@@ -40,6 +40,8 @@ impl KnownPlace {
 pub(super) struct KnownPlaces {
     file: PathBuf,
     places: BTreeMap<DeviceId, KnownPlace>,
+    /// The documents whose last place was removed, until each document host was told (D3218).
+    without_place: BTreeSet<DocumentId>,
     /// Whether another device told something that is not on the disk yet.
     unwritten: bool,
 }
@@ -48,6 +50,8 @@ pub(super) struct KnownPlaces {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct PlacesFile {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    without_place: Vec<String>,
     places: Vec<PlaceEntry>,
 }
 
@@ -104,9 +108,17 @@ impl KnownPlaces {
                 reason: "a place in it has no device id, or an address or a document that is none".into(),
             });
         };
+        let without_place = kept.without_place.iter().map(|document| document.parse().ok());
+        let Some(without_place) = without_place.collect() else {
+            return Err(Error::Corrupt {
+                path: file,
+                reason: "a document without a place in it is none".into(),
+            });
+        };
         Ok(Self {
             file,
             places,
+            without_place,
             unwritten: false,
         })
     }
@@ -172,7 +184,25 @@ impl KnownPlaces {
 
     /// Forgets `device`.
     pub(super) fn forget(&mut self, device: DeviceId) {
+        self.remove(device, []);
+    }
+
+    /// Forgets `device`, which was the last place that has `documents`: kept with it in one write, so that a crash loses neither.
+    pub(super) fn remove(&mut self, device: DeviceId, documents: impl IntoIterator<Item = DocumentId>) {
         if self.places.remove(&device).is_some() {
+            self.without_place.extend(documents);
+            self.write();
+        }
+    }
+
+    /// The documents whose last place was removed, and whose document hosts are still to be told.
+    pub(super) fn without_place(&self) -> &BTreeSet<DocumentId> {
+        &self.without_place
+    }
+
+    /// The document host of `document` was told, or a place has it again.
+    pub(super) fn told_without_place(&mut self, document: DocumentId) {
+        if self.without_place.remove(&document) {
             self.write();
         }
     }
@@ -187,6 +217,7 @@ impl KnownPlaces {
             address: place.address.as_ref().map(DeviceAddress::shown),
         });
         let kept = PlacesFile {
+            without_place: self.without_place.iter().map(ToString::to_string).collect(),
             places: places.collect(),
         };
         if let Err(error) = versioned::write_private(&self.file, &kept) {
@@ -273,6 +304,8 @@ mod tests {
                 "{entry}"
             );
         }
+        std::fs::write(data.join(FILE), "format = 1\nwithout_place = [\"12\"]\nplaces = []\n").unwrap();
+        assert!(matches!(KnownPlaces::load(&data), Err(Error::Corrupt { .. })));
         std::fs::remove_dir_all(&data).unwrap();
     }
 

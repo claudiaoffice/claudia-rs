@@ -1,14 +1,17 @@
 //! What this device's person does with the places (D3215): renames one, gives it another address, connects now, removes it; and
 //! renames this device. And what the diallers find at the places' addresses.
 
+use std::collections::BTreeSet;
+
 use claudia_encrypt::DeviceId;
 use tokio::sync::oneshot;
 
 use super::links::ToSay;
 use super::names::shown_name;
-use super::offers::{ReceivedState, SentState};
+use super::offers::{ReceivedState, Sent, SentState};
 use super::{DeviceAddress, Places, State};
 use crate::connection::wire::{Message, OfferAnswer};
+use crate::program::DocumentId;
 
 /// How far a Connect that the person pressed has come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +214,30 @@ impl Places {
         });
     }
 
+    /// Completes once there are documents whose last place was removed and whose document hosts were not told yet: those. One
+    /// that a place has again is not among them.
+    pub(crate) async fn without_place(&self) -> BTreeSet<DocumentId> {
+        self.once(|state| {
+            let documents = state.known.without_place();
+            (!documents.is_empty()).then(|| documents.clone())
+        })
+        .await
+    }
+
+    /// Whether `document` is still without a place; if one has it again, its document host needs not be told any more.
+    pub(crate) fn is_without_place(&self, document: DocumentId) -> bool {
+        let mut state = self.state();
+        if state.is_with_a_place_but(document, None) {
+            state.known.told_without_place(document);
+        }
+        state.known.without_place().contains(&document)
+    }
+
+    /// The document host of `document` was told that no place is left that has it.
+    pub(crate) fn told_without_place(&self, document: DocumentId) {
+        self.state().known.told_without_place(document);
+    }
+
     /// Completes once `device` is no place.
     pub(crate) async fn no_place_any_more(&self, device: DeviceId) {
         self.once(|state| (!state.known.has(device)).then_some(())).await;
@@ -224,7 +251,14 @@ impl State {
     }
 
     fn remove(&mut self, device: DeviceId) {
-        self.known.forget(device);
+        let mut had = self.documents_of(device);
+        // It came from there, though the place has not told of it yet.
+        had.extend(self.offers.received.iter().filter_map(|received| match received.state {
+            ReceivedState::Arrived(document) if received.device == device => Some(document),
+            _ => None,
+        }));
+        had.retain(|&document| !self.is_with_a_place_but(document, Some(device)));
+        self.known.remove(device, had);
         self.tries.remove(&device);
         self.others.remove(&device);
         self.end_checks(device, &AddressChange::NoPlace);
@@ -260,6 +294,24 @@ impl State {
         }
         self.tell_what_was_taken_back(device);
         self.tell(device, ToSay::LetGo);
+    }
+
+    /// The documents the place `device` has too, as far as this device knows: as it told, or accepted and still to be told.
+    fn documents_of(&self, device: DeviceId) -> BTreeSet<DocumentId> {
+        let mut documents = self.known.get(device).map_or_default(|place| place.documents.clone());
+        if let Some(link) = self.links.get(&device) {
+            documents.extend(&link.common);
+        }
+        let accepted = |sent: &&Sent| sent.device == Some(device) && sent.state == SentState::Accepted && !sent.settled;
+        documents.extend(self.offers.sent.iter().filter(accepted).map(|sent| sent.document));
+        documents
+    }
+
+    /// Whether a place other than `but` has `document`.
+    fn is_with_a_place_but(&self, document: DocumentId, but: Option<DeviceId>) -> bool {
+        self.known
+            .iter()
+            .any(|(device, _)| Some(device) != but && self.documents_of(device).contains(&document))
     }
 
     /// The addresses `device` was to be given are not looked at any more: whoever waits is told `why`.
