@@ -74,11 +74,13 @@ fn every_place_reads_back_as_it_was_kept() {
                     branch: dot(6, 2),
                     author: Some(AuthorId(0xab)),
                     author_name: Some("Ben".to_owned()),
+                    together: true,
                 },
                 OtherBranch {
                     branch: dot(7, 1),
                     author: None,
                     author_name: None,
+                    together: false,
                 },
             ],
         },

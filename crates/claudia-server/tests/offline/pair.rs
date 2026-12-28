@@ -321,6 +321,12 @@ impl Pair {
         side.host = Some(DocumentHost::open(folder, &settings(&side.scratch), open_store).unwrap());
     }
 
+    /// `who`'s device is killed and started again, and nobody signs in yet.
+    pub(crate) fn kill_and_start_again_locked(&mut self, who: Who) {
+        drop(self.side(who).host.take());
+        self.start_again_locked(who);
+    }
+
     /// `who` signs in to their locked document, in a new window.
     pub(crate) fn signs_in(&mut self, who: Who) {
         let now = self.time();

@@ -1385,6 +1385,11 @@ export interface Branch {
    * Its last step; none: it has none.
    */
   head: StepId | null
+  /**
+   * On main as somebody else wrote on it: whether this window's person wrote on it too meanwhile, not sharing the document, so
+   * that both texts are together in it.
+   */
+  together?: boolean
 }
 /**
  * `peek_branch`: which line to look at.

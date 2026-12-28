@@ -154,6 +154,7 @@ where
     pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
         let output = self.end_live_before_meeting(now);
         let have = self.have();
+        self.typed_unseen |= self.is_alone() && self.user().is_none() && self.folder.has_unfinished_typing();
         if !self.met.has_met && self.before_meeting.is_none() {
             self.before_meeting = Some(BeforeMeeting {
                 ours: have.clone(),

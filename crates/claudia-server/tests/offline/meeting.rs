@@ -67,6 +67,7 @@ fn must_not_break_when_both_wrote_each_keeps_their_own_text_and_is_told() {
             branch: ben_branch,
             author_name: Some("Ben".to_owned()),
             on_main: false,
+            together: false,
         })]
     );
     assert_eq!(
@@ -75,6 +76,7 @@ fn must_not_break_when_both_wrote_each_keeps_their_own_text_and_is_told() {
             branch: ana_branch,
             author_name: Some("Ana".to_owned()),
             on_main: false,
+            together: false,
         })]
     );
     assert_eq!(pair.ana.place().apart, None);
@@ -282,6 +284,7 @@ fn must_not_break_the_others_branch_is_listed_after_a_restart() {
                 branch: ben_branch,
                 author_name: Some("Ben".to_owned()),
                 on_main: false,
+                together: false,
             }],
         }
     );
@@ -374,6 +377,7 @@ fn the_note_names_the_branch_written_in_this_absence_not_one_both_had() {
             branch: ben_branch,
             author_name: Some("Ben".to_owned()),
             on_main: false,
+            together: false,
         })]
     );
 }

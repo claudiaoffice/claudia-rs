@@ -258,6 +258,7 @@ mod tests {
             branch: step,
             author_name: Some("Ben".to_owned()),
             on_main: false,
+            together: false,
         }));
         assert_eq!(apart["event"], json!("offline_branch"));
         assert_eq!(apart["data"]["branch"]["label"], json!("Ben"));

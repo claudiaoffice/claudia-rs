@@ -34,6 +34,8 @@ pub struct OtherBranch {
     pub author: Option<AuthorId>,
     /// Its author's name, from their presence, once known; else the window says "another device".
     pub author_name: Option<String>,
+    /// Whether it is main, on which this device's author wrote too meanwhile: both texts are together in it (D3218).
+    pub together: bool,
 }
 
 /// Where the author's work goes when the device is not apart.
@@ -101,6 +103,8 @@ struct OtherFile {
     author: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    together: bool,
 }
 
 /// The place file's table of where the device is apart.
@@ -120,6 +124,11 @@ enum ApartFile {
 const MAIN: &str = "main";
 
 impl AuthorPlace {
+    /// Whether what the author wrote is on main, or about to be merged into it.
+    pub(crate) fn is_on_main(&self) -> bool {
+        matches!(self.branch, PlaceBranch::Main | PlaceBranch::Merging { .. })
+    }
+
     /// The place as the file at `path` keeps it; the default when there is none.
     pub(super) fn read(path: &Path) -> Result<Self, Error> {
         let Some(file) = versioned::read::<PlaceFile>(path)? else {
@@ -159,6 +168,7 @@ impl AuthorPlace {
                         .map(|digits| versioned::hex(path, digits).map(AuthorId))
                         .transpose()?,
                     author_name: other.name.clone(),
+                    together: other.together,
                 })
             })
             .collect::<Result<_, Error>>()?;
@@ -192,6 +202,7 @@ impl AuthorPlace {
                     branch: text(&other.branch),
                     author: other.author.map(|author| versioned::hex_of(author.0.to_be_bytes())),
                     name: other.author_name.clone(),
+                    together: other.together,
                 })
                 .collect(),
         };

@@ -116,6 +116,8 @@ pub struct DocumentHost<S> {
     met: Met,
     /// How things stood before the document met another device for the first time; `None` once it has.
     before_meeting: Option<BeforeMeeting>,
+    /// Whether a connection attached that was not told of typing a crash left unfinished, as nobody was signed in to finish it.
+    typed_unseen: bool,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
     /// How the store says how the document's file stands (D3225).
@@ -177,6 +179,7 @@ where
             acknowledgements: acknowledgements::Acknowledgements::default(),
             met,
             before_meeting: None,
+            typed_unseen: false,
             places: peer_places::PeerPlaces::default(),
             file_state: |_| FileState::AsItWas,
             file_at: |_, _| None,

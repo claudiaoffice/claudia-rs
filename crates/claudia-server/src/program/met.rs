@@ -30,6 +30,9 @@ pub struct Met {
     /// The last step this device had as the last place that has the document was removed (D3218), until the document meets
     /// another device again: what came after it from others was written meanwhile (D3207).
     pub alone_after: Option<Dot>,
+    /// Who else wrote on main while no place was left that has the document, when the author here did too (D3218): whoever signs
+    /// in next is told that both texts are together.
+    pub came_together: Option<AuthorId>,
 }
 
 /// The file, its dots as D3110 writes them.
@@ -45,6 +48,8 @@ struct MetFile {
     also_wrote: Option<AlsoWroteFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     alone_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    came_together: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -74,6 +79,10 @@ impl Met {
                 .map(|wrote| Ok::<_, Error>((dot(&wrote.branch)?, AuthorId(versioned::hex(&path, &wrote.author)?))))
                 .transpose()?,
             alone_after: file.alone_after.as_deref().map(dot).transpose()?,
+            came_together: file
+                .came_together
+                .map(|author| versioned::hex(&path, &author).map(AuthorId))
+                .transpose()?,
         })
     }
 
@@ -88,6 +97,9 @@ impl Met {
                 author: versioned::hex_of(author.0.to_be_bytes()),
             }),
             alone_after: self.alone_after.map(|dot| DotText(dot).to_string()),
+            came_together: self
+                .came_together
+                .map(|author| versioned::hex_of(author.0.to_be_bytes())),
         };
         versioned::write(&folder.join(MET), &file)
     }
@@ -114,6 +126,7 @@ mod tests {
             to_let_go: vec![dot(1), dot(0x1f)],
             also_wrote: Some((dot(2), AuthorId(0xcd))),
             alone_after: Some(dot(7)),
+            came_together: Some(AuthorId(0xef)),
         };
         met.write(&folder).unwrap();
         let again = Met::read(&folder).unwrap();

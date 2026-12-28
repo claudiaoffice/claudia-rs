@@ -285,20 +285,187 @@ fn what_cannot_be_kept_closes_the_document() {
     assert!(pair.ana.host().store_failed() && pair.ana.host().is_apart());
 }
 
-/// Ben removed Ana's device too, so neither was apart: both wrote on main, and no word is lost.
+/// Who else wrote on main while `who` had no place left: they are told that both texts are together.
+fn told_together(pair: &mut Pair, who: Who) -> Vec<Option<String>> {
+    let others = pair.side(who).host().branches().others;
+    let together = others.into_iter().filter(|other| other.together);
+    together
+        .map(|other| {
+            assert_eq!(other.branch, MAIN);
+            other.author_name
+        })
+        .collect()
+}
+
+const BOTH: &str = "The quick brown red fox jumps over the lazy dog!";
+
+/// Must not break: E18.14. Ben removed Ana's device too, so neither was apart: both wrote on main, no word is lost, and both are
+/// told, as both removed the last place.
 #[test]
-fn when_both_removed_the_other_both_texts_come_together() {
+fn must_not_break_when_both_removed_the_other_both_texts_come_together_and_both_are_told() {
     let mut pair = Pair::met("alone-both", &[DOG]);
     for who in [Who::Ana, Who::Ben] {
         pair.no_place_left(who);
     }
     pair.types_after(Who::Ana, "brown", " red");
     pair.types_after(Who::Ben, "dog", "!");
+    pair.ana.take_told();
     pair.link();
-    let both = "The quick brown red fox jumps over the lazy dog!";
     assert_eq!(
         (pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()),
-        (both, both)
+        (BOTH, BOTH)
     );
     assert!(same_steps(&mut pair));
+    assert_eq!(told_together(&mut pair, Who::Ana), [Some("Ben".to_owned())]);
+    assert_eq!(told_together(&mut pair, Who::Ben), [Some("Ana".to_owned())]);
+    let events = pair.ana.take_told();
+    let notes = events
+        .iter()
+        .filter(|event| matches!(event, WindowEvent::OtherWroteApart(_)));
+    assert_eq!(notes.count(), 1);
+    // The note is there after a restart, and the next meeting makes no second one.
+    pair.kill_and_start_again(Who::Ana);
+    pair.link();
+    assert_eq!(told_together(&mut pair, Who::Ana).len(), 1);
+}
+
+/// Ben didn't remove hers and yet was not apart, as when he goes on with a third device: she alone is told.
+#[test]
+fn only_who_removed_the_last_place_is_told_that_both_texts_came_together() {
+    let mut pair = Pair::met("alone-only-ana", &[DOG]);
+    pair.no_place_left(Who::Ana);
+    pair.types_after(Who::Ana, "brown", " red");
+    // His grace is not over.
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    assert_eq!(
+        (pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()),
+        (BOTH, BOTH)
+    );
+    assert_eq!(told_together(&mut pair, Who::Ana), [Some("Ben".to_owned())]);
+    assert_eq!(told(&mut pair, Who::Ben), []);
+}
+
+/// The texts come together while the document is locked: she is told as she signs in, also after another start.
+#[test]
+fn that_both_texts_came_together_while_the_document_was_locked_is_told_as_she_signs_in() {
+    let mut pair = Pair::met("alone-together-locked", &[DOG]);
+    pair.no_place_left(Who::Ana);
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.start_again_locked(Who::Ana);
+    pair.link();
+    pair.unlink();
+    pair.start_again_locked(Who::Ana);
+    pair.signs_in(Who::Ana);
+    assert_eq!(told_together(&mut pair, Who::Ana), [Some("Ben".to_owned())]);
+    assert_eq!(pair.ana.met().came_together, None);
+}
+
+/// She works on a branch kept from before, and Ben wrote on main: his text is apart from hers, and the note says so.
+#[test]
+fn on_a_kept_branch_nothing_came_together() {
+    let mut pair = ana_wrote_apart("kept-together");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    pair.unlink();
+    pair.no_place_left(Who::Ana);
+    pair.types_after(Who::Ana, "lazy", " old");
+    // As somebody new, he works on main.
+    pair.kill_and_start_again_as(Who::Ben, "Cleo");
+    pair.types_after(Who::Ben, "quick", " and");
+    pair.link();
+    assert_eq!(pair.text(Who::Ana), HERS);
+    assert_eq!(told_together(&mut pair, Who::Ana), Vec::<Option<String>>::new());
+    let told = told(&mut pair, Who::Ana);
+    assert_eq!(told, [by("Ben", false), by("Cleo", true)].concat());
+}
+
+/// Must not break: E18.14. A crash left her typing unfinished, and the two meet before she signs in: Ben's device can't know that she
+/// wrote, and merges what he wrote. No word is lost, and she is told that both texts are together.
+#[test]
+fn must_not_break_she_is_told_when_they_meet_before_what_a_crash_left_is_recovered() {
+    for signs_in_before_caught_up in [false, true] {
+        let mut pair = Pair::met(&format!("alone-crash-{signs_in_before_caught_up}"), &[DOG]);
+        pair.no_place_left(Who::Ana);
+        pair.grace_over(Who::Ben);
+        pair.types_after(Who::Ben, "dog", "!");
+        pair.types_live(Who::Ana, "brown", " red");
+        pair.kill_and_start_again_locked(Who::Ana);
+        pair.link_until_caught_up();
+        if signs_in_before_caught_up {
+            pair.signs_in(Who::Ana);
+        }
+        pair.caught_up_received(Who::Ana);
+        pair.caught_up_received(Who::Ben);
+        if !signs_in_before_caught_up {
+            pair.signs_in(Who::Ana);
+        }
+        assert_eq!(
+            (pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()),
+            (BOTH, BOTH)
+        );
+        assert_eq!(told_together(&mut pair, Who::Ana), [Some("Ben".to_owned())]);
+    }
+}
+
+/// A connection breaks before the two met, and she writes only afterwards: what she had as it attached says nothing of that.
+#[test]
+fn she_is_told_when_she_wrote_after_a_connection_that_broke() {
+    let mut pair = Pair::met("alone-breaks-first", &[DOG]);
+    pair.no_place_left(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.link_until_caught_up();
+    pair.unlink();
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    assert_eq!((pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()), (RED, HIS));
+    assert_eq!(told(&mut pair, Who::Ana), by("Ben", false));
+    assert_eq!(told(&mut pair, Who::Ben), by("Ana", true));
+}
+
+/// What Ben wrote apart came over a connection that broke, and then the last place was removed: no meeting may ever tell of it, so
+/// she is told as she goes on.
+#[test]
+fn what_came_before_the_last_place_was_removed_is_told_too() {
+    for locked in [false, true] {
+        let mut pair = ana_wrote_apart(&format!("came-before-{locked}"));
+        pair.types_after(Who::Ben, "dog", "!");
+        if locked {
+            pair.start_again_locked(Who::Ana);
+        }
+        pair.link_until_caught_up();
+        pair.unlink();
+        pair.no_place_left(Who::Ana);
+        if locked {
+            pair.signs_in(Who::Ana);
+        }
+        assert_eq!(told(&mut pair, Who::Ana), by("Ben", false), "{locked}");
+        assert_eq!(
+            (pair.text(Who::Ana).as_str(), pair.ana.place().branch),
+            (RED, PlaceBranch::Main)
+        );
+        // Nor twice, once they meet.
+        pair.link();
+        assert_eq!(told(&mut pair, Who::Ana), by("Ben", false), "{locked}");
+    }
+}
+
+/// What a meeting left to tell her waits until she signs in, also over another removal and another meeting.
+#[test]
+fn what_is_still_to_be_told_outlasts_another_meeting() {
+    let mut pair = Pair::met("alone-still-to-tell", &[DOG]);
+    pair.no_place_left(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.start_again_locked(Who::Ana);
+    for _ in 0..2 {
+        pair.link();
+        pair.unlink();
+        pair.no_place_left(Who::Ana);
+    }
+    pair.signs_in(Who::Ana);
+    assert_eq!(told(&mut pair, Who::Ana), by("Ben", false));
 }

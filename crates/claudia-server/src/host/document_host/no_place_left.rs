@@ -1,9 +1,12 @@
 //! The person removed the last place that has the document (D3218): this device no longer waits for others, and its author goes
 //! on on main, as in a document that was never on another device.
 
+use std::collections::BTreeSet;
+
 use claudia_core::replication::Dot;
 use claudia_core::storage::Store;
 
+use super::apart::OthersWrote;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::program::{ApartBranch, Met, PlaceBranch};
 
@@ -25,10 +28,7 @@ where
         if !self.met.has_met {
             return (true, output);
         }
-        let before = match self.place().and_then(|place| place.apart.as_ref()) {
-            Some(ApartBranch::FromMain { after, .. }) => Some(*after),
-            _ => self.replica.history().steps().last().map(|step| step.id),
-        };
+        let last = self.replica.history().steps().last().map(|step| step.id);
         let mut to_let_go = self.met.to_let_go.clone();
         to_let_go.extend(
             self.claims_of_others()
@@ -38,7 +38,7 @@ where
         let was_apart = self.is_apart();
         self.keep_met_or_close(Met {
             has_met: false,
-            alone_after: before,
+            alone_after: last,
             to_let_go,
             ..self.met.clone()
         });
@@ -72,12 +72,22 @@ where
         let Some(mut place) = self.place().cloned().filter(|_| ended) else {
             return;
         };
-        if let Some(ApartBranch::FromMain { .. }) = place.apart.take()
+        let mut wrote = OthersWrote::default();
+        if let Some(ApartBranch::FromMain { after, .. }) = place.apart.take()
             && let Some(offline) = self.started_branch()
         {
             place.branch = PlaceBranch::Merging { offline };
+            // It came over a connection that broke, or while the document was locked: no meeting will tell of it any more.
+            let came: BTreeSet<_> = self.steps_of_others_since(after).collect();
+            wrote = self.what_others_wrote(|step| came.contains(&step));
         }
         self.come_back_to(place, output, now);
+        if let Some(wrote) = wrote.off_main {
+            self.note_and_tell(wrote, false, output);
+        }
+        if let Some((main, author)) = self.replica.history().creating_step().zip(wrote.on_main) {
+            self.note_and_tell((main, author), true, output);
+        }
     }
 
     /// Whether this device waits for others to be back: what the windows' bar says.
