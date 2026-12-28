@@ -119,3 +119,27 @@ pub(super) fn why_out(why: claudia_core::people::WhyOut) -> WhyOut {
         claudia_core::people::WhyOut::Replaced => WhyOut::CodeReplaced,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_roster_says_how_each_person_stands() {
+        for (invited, code_tried_again, stands) in [
+            (None, false, RosterState::User),
+            (None, true, RosterState::UserCodeTriedAgain),
+            (Some(InvitationState::Open), false, RosterState::Invited),
+            (Some(InvitationState::Unconfirmed), false, RosterState::Unconfirmed),
+            (Some(InvitationState::UsedTwice), false, RosterState::CodeUsedTwice),
+        ] {
+            let person = ListedPerson {
+                name: "Ben".to_owned(),
+                role: Role::Editor,
+                invited,
+                code_tried_again,
+            };
+            assert_eq!(state(&person), stands, "{person:?}");
+        }
+    }
+}

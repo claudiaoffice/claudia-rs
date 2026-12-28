@@ -67,17 +67,26 @@ async fn text(window: &AttachedWindow) -> String {
     chunks.map(|chunk| chunk.text).collect()
 }
 
-/// `window` types `typed` at the head of the first paragraph.
+/// `window` types `typed` at the head of the first paragraph, once nobody else holds it: what somebody typed can come before the
+/// news that they let go of its place.
 async fn types(window: &AttachedWindow, typed: &str) -> Result<(), EditRefusal> {
-    let edit = TextEdit {
-        after: Some(WindowCharId::Real(DOCUMENT.creating_step())),
-        remove: None,
-        text: typed.to_owned(),
+    let typing = async {
+        loop {
+            let edit = TextEdit {
+                after: Some(WindowCharId::Real(DOCUMENT.creating_step())),
+                remove: None,
+                text: typed.to_owned(),
+            };
+            let done = window.replace_text(RequestToken("1".to_owned()), edit).await;
+            // Reading the text ends the lock session, so that what was typed is a step.
+            text(window).await;
+            match done {
+                Err(EditRefusal::Locked { .. }) => tokio::time::sleep(Duration::from_millis(20)).await,
+                done => return done.map(|_| ()),
+            }
+        }
     };
-    let done = window.replace_text(RequestToken("1".to_owned()), edit).await;
-    // Reading the text ends the lock session, so that what was typed is a step.
-    text(window).await;
-    done.map(|_| ())
+    tokio::time::timeout(WITHIN, typing).await.unwrap()
 }
 
 /// Completes once `window` shows `wanted`.

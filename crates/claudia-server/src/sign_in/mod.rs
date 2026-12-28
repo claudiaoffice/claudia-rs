@@ -221,8 +221,9 @@ fn is_out(who: &SlotHolder, people: &KeptPeople) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use claudia_core::people::{PeopleChange, PeopleRecord, Role};
     use claudia_core::replication::{Dot, OpeningId};
-    use claudia_core::storage::SealedKeySlot;
+    use claudia_core::storage::{SealedKeySlot, SealedPeopleRecord};
 
     use super::*;
 
@@ -267,5 +268,81 @@ mod tests {
         assert_eq!(again(1, typed("Ana", "Thesis-2028"), &[1, 2]), None);
         assert_eq!(again(1, ana, &[1]), None, "her slot is gone");
         assert_eq!(again(2, ana, &[2]), None, "another document");
+    }
+
+    /// Two came in with one code, and Ana's device voided it. Neither takes the other's place, which a document host started
+    /// again would give them; Ana does.
+    #[test]
+    fn who_is_out_takes_nobodys_place() {
+        let id = DocumentId::of_creating_step(Dot {
+            opening: OpeningId::from_random(9),
+            counter: 1,
+        });
+        let cost = PasswordCost::cheap();
+        let founder = Founder::of(id, "Ana", "Thesis-2027", cost).unwrap();
+        let ana = founder.holder();
+        let mut people = KeptPeople {
+            records: Vec::new(),
+            key_slots: Vec::new(),
+            dropped_key_slots: std::collections::BTreeSet::new(),
+        };
+        let keep = |people: &mut KeptPeople, bytes: Vec<u8>| {
+            let id = people_records::id_of(&bytes);
+            people.records.push(SealedPeopleRecord { id, bytes });
+            id
+        };
+        for record in founder.people.records.clone() {
+            keep(&mut people, record);
+        }
+        let says = |knew: PeopleRecordId, change| {
+            let record = PeopleRecord {
+                signer: people_records::public_key(&ana.signing),
+                knew: [knew].into(),
+                change,
+            };
+            people_records::signed(&record, &ana.signing).unwrap()
+        };
+        let (code, made) = invitations::invitation(id, ana.first_people_record, "Ben", cost).unwrap();
+        let slot = KeySlotHash(claudia_encrypt::sha256(&made.key_slot));
+        people.key_slots.push(SealedKeySlot {
+            hash: slot,
+            bytes: made.key_slot,
+        });
+        let invited = PeopleChange::Invited {
+            name: "Ben".to_owned(),
+            compared_name: "ben".to_owned(),
+            role: Role::Editor,
+            user: None,
+            keys: made.keys,
+            key_slot: slot,
+            locator: made.locator,
+            replaces: [].into(),
+        };
+        let invitation = keep(&mut people, says(ana.first_people_record, invited));
+        let [one, other] = ["Garden-2028", "Garden-2029"]
+            .map(|password| invitations::come_in(id, &people, "Ben", &code, password, cost).unwrap());
+        keep(&mut people, one.record);
+        keep(&mut people, other.record);
+        let voided = PeopleChange::Voided {
+            invitations: [invitation].into(),
+        };
+        keep(&mut people, says(invitation, voided));
+        assert!(is_out(&one.holder, &people) && is_out(&other.holder, &people) && !is_out(&ana, &people));
+
+        let sign_ins = SignIns::default();
+        let recognised = sign_ins.recognised("Ben", "Garden-2028").unwrap();
+        let holder = one.holder.clone();
+        sign_ins.remember(
+            id,
+            SignedIn {
+                holder,
+                slot,
+                recognised,
+            },
+        );
+        sign_ins.make_way(id, &other.holder, &people);
+        assert_eq!(sign_ins.of(id), Some(one.holder));
+        sign_ins.make_way(id, &ana, &people);
+        assert_eq!(sign_ins.of(id), None);
     }
 }

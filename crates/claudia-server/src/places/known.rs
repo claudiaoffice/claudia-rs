@@ -1,7 +1,7 @@
 //! The places this device knows, kept in `<data>/places.toml` (D3212): the devices whose person, or whose document, was
-//! accepted once.
+//! accepted once, what this person calls them, and the documents both have (D3215).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use claudia_encrypt::DeviceId;
@@ -11,24 +11,37 @@ use super::DeviceAddress;
 use super::hex::{of_hex, to_hex};
 use super::names::shown_name;
 use crate::Error;
-use crate::program::versioned;
+use crate::program::{DocumentId, versioned};
 
 /// The file's name in the data folder.
 const FILE: &str = "places.toml";
 
 /// A device this one knows.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct KnownPlace {
     /// What the device calls itself. Never logged (coding standards §6).
     pub(super) name: String,
+    /// What this person calls it, if they gave it a name of their own. Never logged, and told to nobody.
+    pub(super) called: Option<String>,
     /// Where it is reached; `None` when it can't be, and connects by itself.
     pub(super) address: Option<DeviceAddress>,
+    /// The documents both had when the device last told.
+    pub(super) documents: BTreeSet<DocumentId>,
+}
+
+impl KnownPlace {
+    /// What the pages call it.
+    pub(super) fn shown_name(&self) -> &str {
+        self.called.as_ref().unwrap_or(&self.name)
+    }
 }
 
 /// The places known, and the file they are kept in.
 pub(super) struct KnownPlaces {
     file: PathBuf,
     places: BTreeMap<DeviceId, KnownPlace>,
+    /// Whether another device told something that is not on the disk yet.
+    unwritten: bool,
 }
 
 /// What `places.toml` holds.
@@ -45,18 +58,33 @@ struct PlaceEntry {
     device: String,
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    called: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     address: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    documents: Vec<String>,
 }
 
 impl PlaceEntry {
-    /// The place, unless the entry names no device or no address.
+    /// The place, unless the entry names no device, or an address or a document that is none.
     fn read(&self) -> Option<(DeviceId, KnownPlace)> {
         let address = match &self.address {
             Some(address) => Some(DeviceAddress::typed(address)?),
             None => None,
         };
-        let name = shown_name(&self.name);
-        Some((DeviceId(of_hex(&self.device)?), KnownPlace { name, address }))
+        let called = self
+            .called
+            .as_deref()
+            .map(shown_name)
+            .filter(|called| !called.is_empty());
+        let documents = self.documents.iter().map(|document| document.parse().ok());
+        let place = KnownPlace {
+            name: shown_name(&self.name),
+            called,
+            address,
+            documents: documents.collect::<Option<_>>()?,
+        };
+        Some((DeviceId(of_hex(&self.device)?), place))
     }
 }
 
@@ -73,10 +101,14 @@ impl KnownPlaces {
         let Some(places) = places else {
             return Err(Error::Corrupt {
                 path: file,
-                reason: "a place in it has no device id, or an address that is none".into(),
+                reason: "a place in it has no device id, or an address or a document that is none".into(),
             });
         };
-        Ok(Self { file, places })
+        Ok(Self {
+            file,
+            places,
+            unwritten: false,
+        })
     }
 
     pub(super) fn get(&self, device: DeviceId) -> Option<&KnownPlace> {
@@ -101,6 +133,43 @@ impl KnownPlaces {
         self.write();
     }
 
+    /// Changes what is known of `device`, if it is a place.
+    pub(super) fn change(&mut self, device: DeviceId, change: impl FnOnce(&mut KnownPlace)) {
+        if let Some(mut place) = self.places.get(&device).cloned() {
+            change(&mut place);
+            self.keep(device, place);
+        }
+    }
+
+    /// Changes what is known of `device`, if it is a place, by what that device told: written [later](Self::write_told), as
+    /// another device can tell something new without end.
+    pub(super) fn told(&mut self, device: DeviceId, change: impl FnOnce(&mut KnownPlace)) {
+        if let Some(place) = self.places.get_mut(&device) {
+            let before = place.clone();
+            change(place);
+            self.unwritten |= *place != before;
+        }
+    }
+
+    /// Whether something told waits to be written.
+    pub(super) fn is_unwritten(&self) -> bool {
+        self.unwritten
+    }
+
+    /// Writes what other devices told since the last time.
+    pub(super) fn write_told(&mut self) {
+        if self.unwritten {
+            self.write();
+        }
+    }
+
+    /// `device`, which calls itself `name`, is a place, reached at `address`: a new one, or one known, whose own name and
+    /// documents stay.
+    pub(super) fn meet(&mut self, device: DeviceId, name: String, address: Option<DeviceAddress>) {
+        let known = self.places.get(&device).cloned().unwrap_or_default();
+        self.keep(device, KnownPlace { name, address, ..known });
+    }
+
     /// Forgets `device`.
     pub(super) fn forget(&mut self, device: DeviceId) {
         if self.places.remove(&device).is_some() {
@@ -108,10 +177,13 @@ impl KnownPlaces {
         }
     }
 
-    fn write(&self) {
+    fn write(&mut self) {
+        self.unwritten = false;
         let places = self.places.iter().map(|(device, place)| PlaceEntry {
             device: to_hex(&device.0),
             name: place.name.clone(),
+            called: place.called.clone(),
+            documents: place.documents.iter().map(ToString::to_string).collect(),
             address: place.address.as_ref().map(DeviceAddress::shown),
         });
         let kept = PlacesFile {
@@ -140,6 +212,7 @@ mod tests {
         let place = |name: &str, address: Option<&str>| KnownPlace {
             name: name.into(),
             address: address.and_then(DeviceAddress::typed),
+            ..KnownPlace::default()
         };
         let mut known = KnownPlaces::load(&data).unwrap();
         assert_eq!(known.iter().count(), 0);
@@ -155,12 +228,44 @@ mod tests {
         assert!(!again.has(DeviceId([2; 32])) && again.has(DeviceId([1; 32])));
     }
 
+    /// What the person calls a place and what both have stay when it is met again; what the device tells is written later.
+    #[test]
+    fn a_place_met_again_keeps_the_persons_name_and_the_documents() {
+        let data = folder("again");
+        let ben = DeviceId([1; 32]);
+        let thesis: DocumentId = "0000000000000a7a-1".parse().unwrap();
+        let mut known = KnownPlaces::load(&data).unwrap();
+        known.meet(ben, "Ben's laptop".into(), None);
+        assert_eq!(known.get(ben).unwrap().shown_name(), "Ben's laptop");
+        known.change(ben, |place| place.called = Some("Ben at home".into()));
+        known.told(ben, |place| place.documents = [thesis].into());
+        assert!(known.is_unwritten());
+        let on_disk = KnownPlaces::load(&data).unwrap();
+        assert!(on_disk.get(ben).unwrap().documents.is_empty());
+        known.write_told();
+        assert!(!known.is_unwritten());
+        known.told(ben, |place| place.documents = [thesis].into());
+        known.told(DeviceId([2; 32]), |place| place.name = "nobody".into());
+        assert!(!known.is_unwritten(), "nothing new");
+        known.meet(ben, "Ben's desktop".into(), DeviceAddress::typed("192.168.1.23"));
+        let mut again = KnownPlaces::load(&data).unwrap();
+        std::fs::remove_dir_all(&data).unwrap();
+        let place = again.get(ben).unwrap();
+        assert_eq!(
+            (place.shown_name(), place.name.as_str()),
+            ("Ben at home", "Ben's desktop")
+        );
+        assert_eq!(place.documents, [thesis].into());
+        again.change(DeviceId([2; 32]), |_| unreachable!("it is no place"));
+    }
+
     #[test]
     fn a_file_with_a_place_that_is_none_is_refused() {
         let data = folder("refused");
         for entry in [
             "device = \"12\"\nname = \"Ben\"",
             &format!("device = \"{}\"\nname = \"Ben\"\naddress = \"a b\"", "00".repeat(32)),
+            &format!("device = \"{}\"\nname = \"Ben\"\ndocuments = [\"12\"]", "00".repeat(32)),
         ] {
             std::fs::write(data.join(FILE), format!("format = 1\n[[places]]\n{entry}\n")).unwrap();
             assert!(
@@ -177,8 +282,7 @@ mod tests {
         let data = folder("unwritable");
         std::fs::create_dir_all(data.join("places.toml.tmp")).unwrap();
         let mut known = KnownPlaces::load(&data).unwrap();
-        let (name, address) = ("Ben's laptop".into(), None);
-        known.keep(DeviceId([1; 32]), KnownPlace { name, address });
+        known.meet(DeviceId([1; 32]), "Ben's laptop".into(), None);
         std::fs::remove_dir_all(&data).unwrap();
         assert!(known.has(DeviceId([1; 32])));
     }

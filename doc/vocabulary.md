@@ -655,6 +655,10 @@ The place connection to a device that counts, of the two there may be when both 
 D3212).
 _not_: device link, a window's link to its own device.
 
+**Online** (of a place)
+Connected, and the other device showed that this one is a place of its own (D3215).
+_not_: reachable, connected (which a stranger is too).
+
 **Stranger**
 A device that is no place of this one. It may offer a document, and learns nothing but this device's name and id (D3213).
 

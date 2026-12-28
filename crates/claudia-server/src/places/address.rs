@@ -77,6 +77,11 @@ impl DeviceAddress {
         at(&host.to_lowercase(), port)
     }
 
+    /// Whether it is on the computer at `ip`, by its number: a name is not looked up.
+    pub(super) fn is_on(&self, ip: IpAddr) -> bool {
+        self.host == ip.to_canonical().to_string()
+    }
+
     /// The address as a person reads and types it: without the port when it is the usual one.
     #[must_use]
     pub fn shown(&self) -> String {
