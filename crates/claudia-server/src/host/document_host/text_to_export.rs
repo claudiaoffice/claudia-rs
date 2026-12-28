@@ -38,14 +38,17 @@ struct Overlay<'a> {
 /// `web/app/lib/protocol-4`): a preview's words in place of those it replaces, which end with their paragraph; one whose
 /// characters the window doesn't hold is not drawn.
 fn as_drawn(held: &[ShownChar], previews: &[&TypingPreview]) -> ExchangeText {
-    let overlays = overlays(held, previews);
+    let mut overlays = overlays(held, previews);
+    // Walked once beside the characters; those at one place stay in their order.
+    overlays.sort_by_key(|overlay| overlay.at);
+    let mut overlays = overlays.into_iter().peekable();
     let mut paragraphs = Vec::new();
     let mut words = String::new();
     // What stands before the first break belongs to the first paragraph (D3073).
     let mut begun = false;
     let mut replaced_until = 0;
     for index in 0..=held.len() {
-        for overlay in overlays.iter().filter(|overlay| overlay.at == index) {
+        while let Some(overlay) = overlays.next_if(|overlay| overlay.at == index) {
             words.push_str(overlay.text);
             replaced_until = replaced_until.max(overlay.until);
         }

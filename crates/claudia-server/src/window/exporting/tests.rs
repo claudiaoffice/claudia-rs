@@ -207,7 +207,7 @@ async fn must_not_break_she_types_on_while_a_file_is_made_and_one_given_up_stops
     talk.something_is_made().await;
     // Answered while the export before it is not.
     talk.types(4, "Not ").await;
-    // Another export gives this one up, and one more waits for nobody: two are made at a time.
+    // Another export gives this one up, whose thread ends, and has what she typed meanwhile.
     talk.exports(5).await;
     assert_eq!(talk.refusal(3).await, json!("export_cancelled"));
     assert_eq!(

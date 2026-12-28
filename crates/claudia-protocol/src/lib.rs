@@ -39,7 +39,8 @@ use schemars::{Schema, json_schema};
 pub const SCHEMA_PATH: &str = "doc/protocol/protocol-4.schema.json";
 
 /// The JSON Schema of protocol 4 (draft-07, D3015): the handshake, every method and every event typed so far, the
-/// error of an answer that failed, the lines of the answer to a file sent for import, what fetches an exported file, and the types they use as named definitions.
+/// error of an answer that failed, the lines of the answer to a file sent for import, what fetches an exported file, and
+/// the types they use as named definitions.
 #[must_use]
 pub fn schema() -> Schema {
     let mut generator = SchemaSettings::draft07().into_generator();

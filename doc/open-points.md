@@ -78,8 +78,10 @@ brings the owner only the points that the story touches. Rules:
 - **Two names for importing.** The front page's button says "Open a File…", the menu "Import from Disk…" and the dialog "Import a file". The
   button opens no claudia file any more, so it could say "Import a File…". It needs the owner, as it is in the menu workbook's words.
   *Matters when* the front page is next touched. (#1233)
-- **An exported Word file was never opened in Word.** Only LibreOffice was tried, with plain paragraphs. *Matters when* the first
-  export is offered to a person. (#995)
+- **An exported Word file was never opened in Word.** LibreOffice is tried on every push. The owner opens a few files in Word before
+  the export is offered to others. *Matters when* the first export is offered to a person. (#995)
+- **Exported files are counted, not weighed.** Eight are held at most (D3256), which is little for texts. With pictures they can have 100 MB
+  each. *Matters when* an exported file can hold pictures. (#1235)
 
 ## Decided, not carried out yet
 

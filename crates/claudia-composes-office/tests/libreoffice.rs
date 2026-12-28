@@ -34,7 +34,8 @@ fn folder(test: &str) -> PathBuf {
 /// meets one that is open nor changes how a person set theirs up.
 fn saved_as(kind: &str, folder: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     let program = std::env::var("CLAUDIA_SOFFICE").unwrap_or_else(|_| "soffice".to_owned());
-    let profile = format!("-env:UserInstallation=file://{}", folder.join("profile").display());
+    let profile = folder.join("profile").display().to_string().replace(' ', "%20");
+    let profile = format!("-env:UserInstallation=file://{profile}");
     let output = Command::new(&program)
         .args([&profile, "--headless", "--convert-to", kind, "--outdir"])
         .arg(folder)
