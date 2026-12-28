@@ -298,6 +298,49 @@ export type AllPeople = 'all'
  */
 export type RosterState = 'user' | 'user_code_tried_again' | 'invited' | 'unconfirmed' | 'code_used_twice'
 /**
+ * The formats of other programs' files that are imported and exported, by the codes documents keep (D3247).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FileFormat".
+ */
+export type FileFormat = 'docx' | 'odt'
+/**
+ * What an import or an export can lose, by the codes documents keep (D3247, D3252). The window has the words, for each way
+ * its own.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "LossKind".
+ */
+export type LossKind =
+  | 'comment'
+  | 'header-or-footer'
+  | 'macro'
+  | 'picture'
+  | 'drawing'
+  | 'chart'
+  | 'embedded-file'
+  | 'digital-signature'
+  | 'text-look'
+  | 'page-layout'
+  | 'tracked-change'
+  | 'table'
+  | 'form-field'
+  | 'text-box'
+  | 'link'
+  | 'updating-field'
+  | 'formula'
+  | 'symbol'
+  | 'hidden-text'
+  | 'footnote'
+  | 'something-unknown'
+/**
+ * What became of what an import or an export lost.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "LossEffect".
+ */
+export type LossEffect = 'gone' | 'changed'
+/**
  * A step was applied, by anyone: a viewer hears its step and version only.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -483,6 +526,8 @@ export type ErrorCode =
   | 'name_taken'
   | 'made_by_older_version'
   | 'import_gone'
+  | 'export_failed'
+  | 'export_cancelled'
   | 'not_found'
   | 'unavailable'
   | 'sealed'
@@ -496,48 +541,6 @@ export type ErrorCode =
   | 'not_saved'
   | 'restarted'
   | 'held'
-/**
- * The formats of files that are imported, by the codes documents keep (D3247).
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "ImportedFormat".
- */
-export type ImportedFormat = 'docx' | 'odt'
-/**
- * What an import can lose, by the codes documents keep (D3247, D3252). The window has the words.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "ImportLossKind".
- */
-export type ImportLossKind =
-  | 'comment'
-  | 'header-or-footer'
-  | 'macro'
-  | 'picture'
-  | 'drawing'
-  | 'chart'
-  | 'embedded-file'
-  | 'digital-signature'
-  | 'text-look'
-  | 'page-layout'
-  | 'tracked-change'
-  | 'table'
-  | 'form-field'
-  | 'text-box'
-  | 'link'
-  | 'updating-field'
-  | 'formula'
-  | 'symbol'
-  | 'hidden-text'
-  | 'footnote'
-  | 'something-unknown'
-/**
- * What became of what an import lost.
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "ImportLossEffect".
- */
-export type ImportLossEffect = 'gone' | 'changed'
 /**
  * Why a file cannot be imported. Each asks for words of its own, and for another way out.
  *
@@ -580,6 +583,7 @@ export interface Protocol {
   file_to_import: FileToImport
   import_refused: ImportRefused
   import_ended: ImportEnded
+  fetch_file: FetchFile
 }
 /**
  * The client's first frame; credentials change with the cryptography (M9).
@@ -1094,6 +1098,16 @@ export interface Methods {
     params: SetPage
     result: Done
     effect: 'print'
+  }
+  export_office: {
+    params: ExportOffice
+    result: FileToSave
+    effect: 'read'
+  }
+  cancel_export: {
+    params: Empty
+    result: Empty
+    effect: 'private'
   }
 }
 /**
@@ -2279,6 +2293,67 @@ export interface SetPage {
   setup: PageSetup
 }
 /**
+ * `export_office`: into which format. The document is taken as the window shows it when this comes.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "ExportOffice".
+ */
+export interface ExportOffice {
+  /**
+   * The format.
+   */
+  format: FileFormat
+}
+/**
+ * `export_office`'s answer, which comes once the file is made; other requests are answered meanwhile. The device holds the
+ * file for this window until it cancels, asks for another or closes, and for half an hour at most.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FileToSave".
+ */
+export interface FileToSave {
+  /**
+   * Names the file in [`FetchFile`]. Whoever has it can fetch the file, so it stays out of addresses and logs.
+   */
+  export: string
+  /**
+   * What the file is.
+   */
+  format: FileFormat
+  /**
+   * Its size in bytes.
+   */
+  size: number
+  /**
+   * What will not be in the file, or will be changed in it: what is gone first. Empty when it holds everything.
+   */
+  losses: Loss[]
+}
+/**
+ * A line of the report on what an import or an export loses (D3242).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "Loss".
+ */
+export interface Loss {
+  /**
+   * What it is about.
+   */
+  kind: LossKind
+  /**
+   * Whether it is gone or changed.
+   */
+  effect: LossEffect
+  /**
+   * How many there were.
+   */
+  count: number
+  /**
+   * Which ones, as the file or the document calls them, such as a form field's title: at most three. Their words, not claudia's.
+   */
+  details: string[]
+}
+/**
  * Every event: what its data carries.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -2848,7 +2923,7 @@ export interface FileToImport {
   /**
    * What it is, by its content.
    */
-  format: ImportedFormat
+  format: FileFormat
   /**
    * The app its document will be of.
    */
@@ -2864,31 +2939,7 @@ export interface FileToImport {
   /**
    * What will not come along, or comes along changed: what is gone first. Empty when everything comes along.
    */
-  losses: ImportLoss[]
-}
-/**
- * A line of the report on what an import loses (D3242).
- *
- * This interface was referenced by `Protocol`'s JSON-Schema
- * via the `definition` "ImportLoss".
- */
-export interface ImportLoss {
-  /**
-   * What it is about.
-   */
-  kind: ImportLossKind
-  /**
-   * Whether it is gone or changed.
-   */
-  effect: ImportLossEffect
-  /**
-   * How many there were.
-   */
-  count: number
-  /**
-   * Which ones, as the file calls them, such as a form field's title: at most three. The file's words, not claudia's.
-   */
-  details: string[]
+  losses: Loss[]
 }
 /**
  * Why a file cannot be imported: the whole answer. Nothing is held then.
@@ -2904,7 +2955,7 @@ export interface ImportRefused {
   /**
    * With `not_this_format`: what its name says it is.
    */
-  named_as?: ImportedFormat | null
+  named_as?: FileFormat | null
   /**
    * With `not_this_format` and `unknown_kind`: what it is instead, if the device can tell.
    */
@@ -2925,4 +2976,17 @@ export interface ImportEnded {
    * Why.
    */
   ended: ImportEnd
+}
+/**
+ * The body of `POST /api/exports`. The answer is the file, as often as it is asked for, or 404 when it isn't held any more:
+ * then the window asks for the export again.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "FetchFile".
+ */
+export interface FetchFile {
+  /**
+   * Which file.
+   */
+  export: string
 }

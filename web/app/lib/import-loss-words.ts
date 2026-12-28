@@ -1,7 +1,7 @@
 // The words for what an import loses (D3242, D3252). The device tells codes; what a person reads of each is here, once, for
 // every app and every file format.
 import { translate as t } from './i18n'
-import type { ImportLoss, ImportLossEffect, ImportLossKind } from './protocol-4.generated'
+import type { Loss, LossEffect, LossKind } from './protocol-4.generated'
 
 /** A line of the report. */
 export interface LossLine {
@@ -17,12 +17,12 @@ export interface LossLine {
 /** The words for one, and for several, which may say how many with `{count}`. */
 type OneOrMore = () => [one: string, more: string]
 
-interface LossWords extends Partial<Record<ImportLossEffect, OneOrMore>> {
+interface LossWords extends Partial<Record<LossEffect, OneOrMore>> {
   title: OneOrMore
 }
 
 /** What is said of something whose words don't foresee that it is gone, or changed: always true, if not more. */
-const HINTS: Record<ImportLossEffect, OneOrMore> = {
+const HINTS: Record<LossEffect, OneOrMore> = {
   gone: () => [t('It won’t be in the document.'), t('They won’t be in the document.')],
   changed: () => [t('It comes along in another form.'), t('They come along in another form.')],
 }
@@ -30,7 +30,7 @@ const HINTS: Record<ImportLossEffect, OneOrMore> = {
 /** `words`, however many there are. */
 const always = (words: string): [string, string] => [words, words]
 
-const WORDS: Record<ImportLossKind, LossWords> = {
+const WORDS: Record<LossKind, LossWords> = {
   comment: {
     title: () => [t('Comment'), t('Comments ({count})')],
     gone: () => [t('What it says won’t be in the document.'), t('What they say won’t be in the document.')],
@@ -123,7 +123,7 @@ const WORDS: Record<ImportLossKind, LossWords> = {
 const MOST_DETAILS = 3
 
 /** What a person reads of `loss`. */
-export function lossLine({ kind, effect, count, details }: ImportLoss): LossLine {
+export function lossLine({ kind, effect, count, details }: Loss): LossLine {
   const words = WORDS[kind]
   const which = count === 1 ? 0 : 1
   return {

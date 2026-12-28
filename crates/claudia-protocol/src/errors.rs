@@ -39,6 +39,10 @@ pub enum ErrorCode {
     MadeByOlderVersion,
     /// What a hello with `import` names is not held any more: nothing was made, and the file can be sent again (D3255).
     ImportGone,
+    /// The file of an export could not be made: nothing is held, and the window can ask again (D3256).
+    ExportFailed,
+    /// To an export the window gave up before its file was made: it cancelled, or asked for another.
+    ExportCancelled,
     /// No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).
     NotFound,
     /// A limit of the core was reached.

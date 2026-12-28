@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use crate::command_event::CommandEvent;
 use crate::composes::{Done, PageSetup, Proposal};
 use crate::empty::Empty;
+use crate::exports::{ExportOffice, FileToSave};
 use crate::presence_events::{HeldEvent, PeopleEvent};
 use crate::previews::PreviewsEvent;
 use crate::session::{Branch, ChatMessage, Checkpoint, LogEntry, Person, UndoState};
@@ -132,6 +133,9 @@ protocol_table! {
         sections(Empty) -> Sections, Read;
         page(Empty) -> PageSetup, View;
         set_page(SetPage) -> Done, Print;
+        // Export (Taiga #1235)
+        export_office(ExportOffice) -> FileToSave, Read;
+        cancel_export(Empty) -> Empty, Private;
     }
     events {
         // M2 (part 3d)
@@ -221,8 +225,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_the_19_methods_of_m2_the_21_of_m3_and_the_2_for_inviting_each_once() {
-        assert_eq!(METHODS.len(), 42);
+    fn the_table_has_the_19_methods_of_m2_the_21_of_m3_the_2_for_inviting_and_the_2_for_export_each_once() {
+        assert_eq!(METHODS.len(), 44);
         let names: HashSet<_> = METHODS.iter().map(|method| method.name).collect();
         assert_eq!(names.len(), METHODS.len());
         for dropped in ["answer_restore", "propose_restore", "changes_since", "restore_policy"] {
@@ -240,6 +244,10 @@ mod tests {
         assert_eq!(effect("hold"), Effect::Shared);
         assert_eq!(effect("replace_text"), Effect::Command);
         assert_eq!(effect("set_page"), Effect::Print);
+        assert_eq!(
+            (effect("export_office"), effect("cancel_export")),
+            (Effect::Read, Effect::Private)
+        );
         assert_eq!(
             (effect("add_user"), effect("new_code")),
             (Effect::People, Effect::People)

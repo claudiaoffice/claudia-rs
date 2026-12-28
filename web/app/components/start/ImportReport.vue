@@ -3,14 +3,14 @@
 import { computed } from 'vue'
 import { useI18n } from '~/lib/i18n'
 import { lossLine } from '~/lib/import-loss-words'
-import type { ImportLoss, ImportLossEffect } from '~/lib/protocol-4.generated'
+import type { Loss, LossEffect } from '~/lib/protocol-4.generated'
 
 const { t } = useI18n()
 
-const props = defineProps<{ losses: ImportLoss[] }>()
+const props = defineProps<{ losses: Loss[] }>()
 
 const groups = computed(() => {
-  const heads: [ImportLossEffect, string][] = [['gone', t('Won’t come along')], ['changed', t('Comes along changed')]]
+  const heads: [LossEffect, string][] = [['gone', t('Won’t come along')], ['changed', t('Comes along changed')]]
   return heads
     .map(([effect, head]) => ({ effect, head, lines: props.losses.filter((loss) => loss.effect === effect).map((loss) => ({ kind: loss.kind, ...lossLine(loss) })) }))
     .filter(({ lines }) => lines.length > 0)
