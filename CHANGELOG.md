@@ -45,6 +45,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   and the documents both have. Connect tries at once; the pencil renames the place on this device or changes its address, and removes
   it. The pencil under "This place" renames this device. If a different device answers at a place's address, the page says so and no
   document goes there.
+- After the last place that has a document is removed, claudia no longer waits for other devices: what was written apart is in the
+  document, and writing goes on in it (D3218, #1246).
 - HTTP: `/api/device/places/{id}`, with `/connect` and `/remove`, and `/api/device/name`; in `/api/device/events`, a place has `state`,
   `other` and `documents`, and no longer `online` (D3215).
 - The option `--device` is gone: a document is sent, and places connect by themselves (D3212). A window's `hello` for a document not
