@@ -16,6 +16,7 @@ mod presence_outbox;
 mod wall_clock;
 mod window_event;
 
+use claudia_composes::ExchangeText;
 use claudia_core::replication::VersionVector;
 use claudia_core::storage::{KeptPeople, PeopleRecordId, Store};
 use claudia_document_file::FileState;
@@ -138,6 +139,13 @@ pub(crate) enum WindowRequest {
         window: WindowId,
         /// Where the text goes.
         answer: oneshot::Sender<ShownText>,
+    },
+    /// The text `window` shows, for an export: nothing changes by asking (E18.10).
+    TextToExport {
+        /// The window.
+        window: WindowId,
+        /// Where the text goes.
+        answer: oneshot::Sender<ExchangeText>,
     },
     /// The branches a window lists (protocol 4's `branches`, Taiga #1063).
     Branches {
@@ -561,6 +569,12 @@ where
                 // A window detached already is answered nothing: dropping the answer tells it so. One that stopped
                 // waiting is gone: its detach follows.
                 if let Some(text) = text {
+                    let _ = answer.send(text);
+                }
+            }
+            WindowRequest::TextToExport { window, answer } => {
+                // As above.
+                if let Some(text) = self.host.text_to_export(window) {
                     let _ = answer.send(text);
                 }
             }

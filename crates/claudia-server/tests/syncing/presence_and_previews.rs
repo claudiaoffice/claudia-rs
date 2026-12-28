@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use claudia_composes::TextAnchor;
 use claudia_server::host::{
-    AttachedWindow, PlaceWindow, PreviewId, RequestToken, TextEdit, Typist, WindowEvent, WindowPlace,
+    AttachedWindow, PlaceWindow, PreviewId, RequestToken, TextEdit, Typist, WindowCharId, WindowEvent, WindowPlace,
 };
 
 use crate::devices::{Device, creating_step};
@@ -100,6 +100,33 @@ async fn what_someone_types_on_one_device_is_previewed_on_the_other_under_their_
     assert!(matches!(preview.id, PreviewId::Claim(_)));
     assert_eq!(preview.typist, Typist::OtherDevice(Some("Ana".to_owned())));
     assert_eq!((preview.text.as_str(), preview.caret), ("red", 3));
+}
+
+/// "Cem is typing in the same text" (E18.10): what somebody types on another device is in the file as the window shows it, and
+/// they go on typing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn what_someone_is_typing_on_another_device_is_exported_as_the_window_shows_it() {
+    let (a, b) = two_devices().await;
+    let (anas, cems) = (a.window().await, b.window().await);
+    let typed = |after, text: &str| TextEdit {
+        after,
+        remove: None,
+        text: text.to_owned(),
+    };
+    let done = cems
+        .replace_text(RequestToken("1".to_owned()), typed(None, "Hurry!"))
+        .await
+        .unwrap();
+    let shown = async {
+        while anas.text_to_export().await.unwrap().paragraphs()[0].text() != "Hurry!" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(SEEN_WITHIN, shown).await.unwrap();
+    // His lock session lives: he types on at a place that only it knows.
+    assert!(matches!(done.caret, Some(WindowCharId::Provisional(_))));
+    let on = cems.replace_text(RequestToken("2".to_owned()), typed(done.caret, " Now."));
+    assert!(on.await.is_ok());
 }
 
 /// The next `joined` or `left` event of `window`; fails after [`SEEN_WITHIN`].

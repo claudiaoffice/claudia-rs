@@ -129,7 +129,7 @@ impl Previews {
 
     /// The previews `window` is to show: every one kept but those it types in, and those that hold no character that
     /// was there before and read nothing, which show nothing (D3133).
-    fn shown_to(&self, window: WindowId) -> impl Iterator<Item = &TypingPreview> {
+    pub(super) fn shown_to(&self, window: WindowId) -> impl Iterator<Item = &TypingPreview> {
         self.latest
             .values()
             .filter(move |kept| kept.typed_in != Some(window))

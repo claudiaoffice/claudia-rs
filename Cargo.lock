@@ -382,6 +382,7 @@ dependencies = [
  "claudia-core",
  "claudia-document-file",
  "claudia-encrypt",
+ "claudia-exchange",
  "claudia-office",
  "claudia-protocol",
  "dirs",
@@ -402,6 +403,7 @@ dependencies = [
  "tracing-subscriber",
  "whoami",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

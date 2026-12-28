@@ -462,6 +462,7 @@ mod recovery;
 mod signing_in;
 #[cfg(test)]
 mod tests;
+mod text_to_export;
 mod welcome;
 mod who_writes;
 

@@ -20,6 +20,13 @@ pub(super) struct WindowsShown {
     held: BTreeMap<WindowId, Vec<ShownChar>>,
 }
 
+impl WindowsShown {
+    /// The characters `window` holds; `None` when it is not attached.
+    pub(super) fn held_by(&self, window: WindowId) -> Option<&[ShownChar]> {
+        self.held.get(&window).map(Vec::as_slice)
+    }
+}
+
 /// What a window should show: its characters in order, and, for a text with no visible break, the id of the paragraph
 /// that holds them (D3073).
 struct ShouldShow {
