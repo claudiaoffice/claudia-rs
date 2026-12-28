@@ -2,7 +2,7 @@
 // The form of the front page that opens a document or creates one: its name, the person's name and password, the way back in
 // with the recovery key, the collections the document is in, and "Or start a new one". What it does is
 // `useDocumentForm`'s; this shows it.
-import { computed, ref, type Reactive } from 'vue'
+import { computed, nextTick, ref, type Reactive } from 'vue'
 import type { Collections } from '~/lib/collections'
 import type { DocumentForm } from '~/lib/document-form'
 import { useI18n } from '~/lib/i18n'
@@ -34,6 +34,16 @@ function showStartNew() {
   createButton.value?.scrollIntoView({ block: 'nearest' })
   focusDocument()
 }
+/** The first field still to fill in with a code, or the link that leads there: the focus stays where the person is. */
+const codeField = ref<HTMLInputElement | null>(null)
+const codeLink = ref<HTMLButtonElement | null>(null)
+async function useCode(on: boolean) {
+  form.withCode = on
+  form.error = form.codeError = form.password = ''
+  await nextTick()
+  if (on) (form.doc && form.user ? codeField.value : documentField.value)?.focus()
+  else codeLink.value?.focus()
+}
 defineExpose({ focusDocument, showStartNew })
 </script>
 
@@ -43,15 +53,33 @@ defineExpose({ focusDocument, showStartNew })
     <p v-if="form.recovering" class="hint" data-testid="recovery-loses-notes">
       {{ t('The recovery key gives you a new password and keeps your role. It cannot open your private notes: your scrapbook in this document starts empty again.') }}
     </p>
+    <p v-if="form.withCode" class="hint">{{ t('For the first time you open a document you were invited to. From then on you use your password.') }}</p>
     <label class="field">{{ t('Document') }}<input ref="documentField" v-model="form.doc" name="document" autocomplete="off" :placeholder="t('budget-2027')" ></label>
     <label class="field">{{ t('Your name') }}<input v-model="form.user" name="user" autocomplete="username" :placeholder="t('ann')" ></label>
     <label v-if="form.recovering" class="field">
       {{ t('Recovery key') }}<input v-model="form.recoveryKey" name="recovery-key" autocomplete="off" spellcheck="false" :placeholder="t('ABCD-EFGH-…')" >
     </label>
+    <template v-if="form.withCode">
+      <label class="field">
+        {{ t('One-time code') }}<input
+          ref="codeField"
+          v-model="form.code"
+          class="code"
+          name="one-time-code"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          :aria-invalid="form.codeError ? 'true' : undefined"
+          :aria-describedby="form.codeError ? 'code-error' : undefined"
+        >
+      </label>
+      <p v-if="form.codeError" id="code-error" class="error" role="alert">{{ form.codeError }}</p>
+    </template>
     <label class="field">
-      {{ form.recovering ? t('New password') : t('Password') }}
-      <PasswordInput v-model="form.password" name="password" :autocomplete="form.recovering ? 'new-password' : 'current-password'" />
+      {{ form.recovering ? t('New password') : form.withCode ? t('Choose a password') : t('Password') }}
+      <PasswordInput v-model="form.password" name="password" :autocomplete="form.recovering || form.withCode ? 'new-password' : 'current-password'" />
     </label>
+    <p v-if="form.withCode" class="hint">{{ t('At least 8 characters, with a capital letter, a small letter and a digit. It opens this document only.') }}</p>
     <p v-if="form.error" class="error" role="alert">{{ form.error }}</p>
     <div role="status">
       <p v-if="form.wait.said" class="error wait" data-testid="login-wait">
@@ -65,12 +93,14 @@ defineExpose({ focusDocument, showStartNew })
       </template>
       <template v-else>
         <button class="btn primary" type="submit" :disabled="form.busy || form.wait.waiting">{{ t('Open') }}</button>
+        <button v-if="form.withCode" class="btn" type="button" :disabled="form.busy" @click="useCode(false)">{{ t('Back') }}</button>
       </template>
     </div>
     <p v-if="form.recovering" class="hint">
       {{ t('The recovery key was shown to the owner when the document was made (or when they made a new one). With it you choose a new password; you keep what you were allowed to do.') }}
     </p>
-    <template v-else>
+    <template v-else-if="!form.withCode">
+      <p v-if="form.takesCodes" class="hint"><button ref="codeLink" class="link" type="button" @click="useCode(true)">{{ t('I have a one-time code') }}</button></p>
       <p v-if="form.canRecover" class="hint"><button class="link" type="button" @click="form.recovering = true">{{ t('I forgot my password') }}</button></p>
       <fieldset v-if="form.docApp && collections.collections.length" class="in-collections">
         <legend>{{ t('In collections') }}</legend>
@@ -124,6 +154,12 @@ form.document-form input {
 .error {
   color: var(--rose);
   margin: 0;
+}
+.code {
+  letter-spacing: 0.06em;
+}
+.code[aria-invalid] {
+  border-color: var(--rose);
 }
 .link {
   border: 0;

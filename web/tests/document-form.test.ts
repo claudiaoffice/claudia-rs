@@ -292,3 +292,54 @@ describe('who is not let in', () => {
     expect(formOn([THESIS], { onDevice: false }).form.canRecover.value).toBe(true)
   })
 })
+
+describe('coming in with a one-time code', () => {
+  /** The form filled in as Ben, who has a code. */
+  function bens() {
+    const { form, opened } = formOn()
+    form.user.value = 'Ben'
+    form.withCode.value = true
+    form.code.value = ' k7qm-4pxr '
+    return { form, opened }
+  }
+
+  it('[must not break: E18.14] sends the code and the password he chose, and forgets the code', async () => {
+    const { form, opened } = bens()
+    await form.go('open')
+    expect(openOnDevice).toHaveBeenCalledWith(expect.objectContaining({ doc: 'a-1', user: 'Ben', password: 'Thesis-2027', code: 'k7qm-4pxr' }))
+    expect(opened).toHaveBeenCalled()
+    expect([form.code.value, form.withCode.value]).toEqual(['', false])
+    await form.go('open')
+    expect(openOnDevice).toHaveBeenLastCalledWith(expect.objectContaining({ code: undefined }))
+  })
+
+  it('says what is wrong with the code under its field, and keeps what was typed', async () => {
+    const { form, opened } = bens()
+    for (const [code, words] of [
+      ['code_wrong', 'This isn’t the code for Ben. Check the code and the name.'],
+      ['code_used', 'This code has already been used. If that wasn’t you, tell the person who invited you.'],
+      ['code_replaced', 'This code has been replaced by a newer one. Ask for the new code.'],
+    ]) {
+      openOnDevice.mockRejectedValueOnce({ code, message: 'no' })
+      await form.go('open')
+      expect([form.codeError.value, form.error.value, form.code.value]).toEqual([words, '', ' k7qm-4pxr '])
+    }
+    openOnDevice.mockRejectedValueOnce({ code: 'weak_password', message: 'no' })
+    await form.go('open')
+    expect([form.codeError.value, form.error.value]).toEqual(['', 'Choose a password of at least 8 characters, with a capital letter, a small letter and a digit.'])
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  it('asks for a code that is missing before it asks the device', async () => {
+    const { form } = bens()
+    form.code.value = ' '
+    await form.go('open')
+    expect(form.error.value).toBe('Fill in the document, your name, the one-time code and a password.')
+    expect(openOnDevice).not.toHaveBeenCalled()
+  })
+
+  it('is offered on a claudia device only', () => {
+    expect(formOn().form.takesCodes.value).toBe(true)
+    expect(formOn([THESIS], { onDevice: false }).form.takesCodes.value).toBe(false)
+  })
+})

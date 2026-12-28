@@ -9,6 +9,7 @@ use claudia_core::replication::{Dot, LockEntry, LockKind, VersionVector};
 use claudia_core::storage::{OverLimit, SealedLock, Store};
 
 use super::buffer_shares::Waiting;
+use super::who_writes::Counts;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::host::connections::{
     Acknowledgement, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, StepRefusal,
@@ -150,7 +151,7 @@ where
     fn receive_lock_entries(&mut self, entries: Vec<LockEntry>) -> Vec<Dot> {
         let mut delivered = Vec::new();
         for entry in entries {
-            match self.replica.receive_lock(entry) {
+            match self.replica.receive_lock(entry, &Counts::of(self.signed_in.as_ref())) {
                 Ok(ids) => delivered.extend(ids),
                 Err(error) => {
                     delivered.extend(error.delivered);

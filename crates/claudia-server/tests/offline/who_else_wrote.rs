@@ -203,3 +203,25 @@ fn what_she_wrote_just_before_she_was_apart_is_told_only_at_the_meeting_itself()
         assert_eq!(told(&mut pair).len(), usize::from(!met_without_her));
     }
 }
+
+/// Each of two devices dials the other, and one of the two connections is closed again (D3161): what came over it before that must
+/// not make the other look as if nobody else had written.
+#[test]
+fn must_not_break_that_both_wrote_is_told_also_when_the_first_connection_broke_after_the_steps_came() {
+    for breaks in [false, true] {
+        let mut pair = Pair::new("first-link-breaks", &["The brown dog"]);
+        pair.ben_copies_anas_file();
+        pair.grace_over(Who::Ben);
+        pair.types_after(Who::Ana, "brown", " red");
+        pair.types_after(Who::Ben, "dog", "!");
+        if breaks {
+            pair.link_until_caught_up();
+            pair.unlink();
+        }
+        pair.link();
+        for who in [Who::Ana, Who::Ben] {
+            let others = pair.side(who).host().branches().others;
+            assert_eq!(others.len(), 1, "{breaks} {who:?}: {others:?}");
+        }
+    }
+}

@@ -1,5 +1,4 @@
-// E18.14, rule "Devices I have met are my places" (doc/specs/e18-14/sharing.feature), one test per scenario. Until a document can
-// be opened with a one-time code (Taiga #1214), Ana signs in on both laptops: Ben's is a second one of hers there.
+// E18.14, rule "Devices I have met are my places" (doc/specs/e18-14/sharing.feature), one test per scenario.
 import { expect, test } from '../harness/fixtures.js'
 import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, textReads } from '../harness/composes-window.js'
 import { PLACE_MS, documentsShown, frontPage, placeCalled, twoPlaces } from '../harness/places.js'

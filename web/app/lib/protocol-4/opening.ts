@@ -16,7 +16,10 @@ export interface DeviceOpening {
   /** The window socket's address for a document id. */
   url: (doc: string) => string
   user: string
+  /** With `code`, the one they choose. */
   password: string
+  /** The one-time code of somebody invited, who opens the document for the first time (D3195). */
+  code?: string
   create?: boolean
   /** The file a new document is made of, as the device named it when it read it (D3255). */
   import?: string
@@ -58,21 +61,29 @@ export async function openOnDevice(
     // `not_in_this_build` (D3128) is the nearest: this build of the web does not serve it.
     throw new Refused('not_in_this_build', t('This window shows only texts from a claudia device.'))
   }
-  // Connecting again goes to the document the welcome named, which a hello that created made, and makes nothing.
-  const session = new DeviceComposesSession(() => socketOf(opening, welcome.doc, false), options)
+  // Connecting again goes to the document the welcome named, which a hello that created made, and makes nothing; and it is
+  // with the password, as a code works once.
+  const session = new DeviceComposesSession(() => socketOf({ ...opening, code: undefined }, welcome.doc, false), options)
   await session.open({ socket: first, welcome })
   return session
 }
 
 /** The first socket the device welcomes. A hello refused as the document is being opened again is said again, but never one
  *  that creates: it may have made its document. */
-async function firstWelcome(opening: DeviceOpening, sleep = (ms: number) => new Promise<void>((end) => setTimeout(end, ms))) {
+async function firstWelcome(asked: DeviceOpening, sleep = (ms: number) => new Promise<void>((end) => setTimeout(end, ms))) {
+  let opening = asked
   for (let attempt = 0; ; attempt++) {
     const first = socketOf(opening, opening.doc, opening.create === true)
     try {
       return { first, welcome: await first.connect() }
     } catch (error) {
       first.abandon() // a hello refused by an answer leaves the socket open
+      // Asked again, a code is used up when the device had taken it before it had to start the document again: then the person
+      // is in, and has their password.
+      if (attempt > 0 && opening.code !== undefined && error instanceof Refused && error.code === 'code_used') {
+        opening = { ...opening, code: undefined }
+        continue
+      }
       const wait = SETTLING_WAITS[attempt]
       const settles = !opening.create && error instanceof Refused && error.code === 'restarted'
       if (!settles || wait === undefined) throw error
@@ -88,6 +99,7 @@ function socketOf(opening: DeviceOpening, doc: string, create: boolean): WindowS
     if (opening.name !== undefined) hello.name = opening.name
     if (opening.import !== undefined) hello.import = opening.import
   }
+  if (opening.code !== undefined) hello.one_time_code = opening.code
   if (opening.locale !== undefined) hello.locale = opening.locale
   return new WindowSocket({ url: opening.url(doc), hello, socket: opening.socket })
 }

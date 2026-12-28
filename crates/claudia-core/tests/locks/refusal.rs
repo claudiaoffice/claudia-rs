@@ -228,6 +228,10 @@ fn a_refused_step_on_the_merged_branch_holds_no_merge() {
                 .iter()
                 .any(|primitive| matches!(primitive, Primitive::Insert { text, .. } if text == "Z"))
         }
+
+        fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+            true
+        }
     }
     let (mut ana, mut ben, typed) = hello_world();
     let started = ben

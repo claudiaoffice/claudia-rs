@@ -150,6 +150,14 @@ impl KeySlotKey {
             .find_map(|(at, slot)| Some((at, self.open(slot.as_ref())?)))
     }
 
+    /// Every one of `slots` that opens: its place, and what it holds.
+    fn open_all_of(&self, slots: &[impl AsRef<[u8]>]) -> Vec<(usize, KeySlotContent)> {
+        let opened = (0..).zip(slots);
+        opened
+            .filter_map(|(at, slot)| Some((at, self.open(slot.as_ref())?)))
+            .collect()
+    }
+
     /// Where the slot of the name and the secret is: an invitation's people record keeps it, so that a code used or
     /// replaced is told from one mistyped, also once the slot is gone.
     #[must_use]
@@ -199,12 +207,11 @@ impl KeySlotKey {
 /// What trying a name and a secret on a document's slots gave.
 #[derive(Debug)]
 pub enum KeySlotTry {
-    /// They opened this one.
+    /// They opened these.
     Opened {
-        /// Its place among the slots given.
-        slot: usize,
-        /// What it holds.
-        content: Box<KeySlotContent>,
+        /// The place of each among the slots given, and what it holds: one at least. More than one is somebody's who chose the
+        /// same password again, as with a new one-time code (D3195), and which of them still counts is not known here.
+        slots: Vec<(usize, KeySlotContent)>,
         /// What the name and the secret make, which seals the next slot of the two without the wait.
         key: KeySlotKey,
     },
@@ -231,12 +238,9 @@ pub fn open_key_slot(
     let mut locators = Vec::new();
     for cost in costs_to_try(slots) {
         let key = KeySlotKey::derive(salt, name, secret, cost)?;
-        if let Some((slot, content)) = key.open_one_of(slots) {
-            return Ok(KeySlotTry::Opened {
-                slot,
-                content: Box::new(content),
-                key,
-            });
+        let opened = key.open_all_of(slots);
+        if !opened.is_empty() {
+            return Ok(KeySlotTry::Opened { slots: opened, key });
         }
         locators.push(key.locator);
     }
@@ -253,7 +257,8 @@ fn costs_to_try(slots: &[impl AsRef<[u8]>]) -> Vec<PasswordCost> {
 }
 
 /// The cost `slot` names; `None` when it is no slot of version 1, or this build does not take the cost.
-fn cost_of(slot: &[u8]) -> Option<PasswordCost> {
+#[must_use]
+pub fn cost_of(slot: &[u8]) -> Option<PasswordCost> {
     if slot.len() != KEY_SLOT || slot[0] != VERSION {
         return None;
     }
@@ -267,21 +272,29 @@ fn clear_before_locator(cost: PasswordCost) -> [u8; COST_END] {
     clear
 }
 
-/// The unused slots of a document with `used` slots in use, which bring their number up to a multiple of 8 (D3194). They
-/// look like the others, open by nothing, and are the same on every device, as they are derived from the hash of the
-/// document's first people record and a number.
+/// How many unused slots a document with `used` slots in use has, which bring their number up to a multiple of 8 (D3194).
+#[must_use]
+pub fn unused_beside(used: usize) -> usize {
+    used.next_multiple_of(SLOTS_TOGETHER) - used
+}
+
+/// The unused slots of a new document with `used` slots in use: see [`unused_key_slot`].
 #[must_use]
 pub fn unused_key_slots(first_people_record: &[u8; 32], cost: PasswordCost, used: usize) -> Vec<Vec<u8>> {
-    let unused = used.next_multiple_of(SLOTS_TOGETHER) - used;
-    (0..unused as u64)
-        .map(|number| {
-            let mut slot = clear_before_locator(cost).to_vec();
-            slot.resize(KEY_SLOT, 0);
-            let info: [&[u8]; 2] = [b"claudia 1 unused key slot\0", &number.to_be_bytes()];
-            derive_into(first_people_record, &info, &mut slot[COST_END..]);
-            slot
-        })
+    (0..unused_beside(used) as u64)
+        .map(|number| unused_key_slot(first_people_record, cost, number))
         .collect()
+}
+
+/// The unused slot number `number` of a document. It looks like the others, opens by nothing, and is the same on every
+/// device, as it is derived from the hash of the document's first people record and its number.
+#[must_use]
+pub fn unused_key_slot(first_people_record: &[u8; 32], cost: PasswordCost, number: u64) -> Vec<u8> {
+    let mut slot = clear_before_locator(cost).to_vec();
+    slot.resize(KEY_SLOT, 0);
+    let info: [&[u8]; 2] = [b"claudia 1 unused key slot\0", &number.to_be_bytes()];
+    derive_into(first_people_record, &info, &mut slot[COST_END..]);
+    slot
 }
 
 #[cfg(test)]

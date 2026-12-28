@@ -42,7 +42,7 @@ async fn a_document_whose_creating_step_or_people_are_not_stored_leaves_no_folde
     let no_step = |_: &DocumentFolder| Ok(FailingStore::after(0, Then::Fail));
     let no_people = |_: &DocumentFolder| {
         let mut store = FailingStore::default();
-        store.people_fail = true;
+        store.people_from = Some((0, Then::Fail));
         Ok(store)
     };
     leaves_no_folder("create-step-fails", no_step).await;

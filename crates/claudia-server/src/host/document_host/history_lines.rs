@@ -15,8 +15,7 @@ use crate::host::{RequestToken, WindowEvent, WindowId};
 pub struct HistoryLine {
     /// The step.
     pub step: Dot,
-    /// The name of its author, as the document's people records have it (D3197), else as their presence gives it; `None` when
-    /// not known here (D3130).
+    /// The name of its author, as the document's people records have it (D3197); `None` when not known here (D3130).
     pub author_name: Option<String>,
     /// When it was made, by its author's clock, in whole seconds since 1970.
     pub time: u64,
@@ -91,11 +90,22 @@ where
         })
     }
 
+    /// Takes the lines of steps that don't count any more off the list: they get one again when they do.
+    pub(super) fn list_no_refused_steps(&mut self) {
+        let history = self.replica.history();
+        let listed = std::mem::take(&mut self.listed.listed);
+        let (refused, stay) = listed
+            .into_iter()
+            .partition(|&number| history.is_refused(history.steps()[number].id));
+        self.listed.listed = stay;
+        self.listed.waiting.extend::<Vec<usize>>(refused);
+    }
+
     /// Gives each step the author's branch shows now its line, and tells every window the new ones; `cause` is the
     /// window's request that brought them, echoed to that window only (D3011).
     pub(super) fn tell_steps_listed(&mut self, output: &mut HostOutput, cause: Option<&(WindowId, RequestToken)>) {
         let before = self.list_steps();
-        if self.windows.is_empty() || before == self.listed.listed.len() {
+        if self.windows.is_empty() || self.only_looks() || before == self.listed.listed.len() {
             return;
         }
         let lines = self.lines_from(before);
@@ -142,11 +152,11 @@ where
             .collect()
     }
 
-    /// The name of `author` as it is known here: by the document's people records, which name those who are away too, else by
-    /// their presence, or as noted when they wrote apart.
+    /// The name of `author` as it is known here: by the document's people records, which name those who are away too, else as noted
+    /// when they wrote apart.
     fn author_name_of(&self, author: AuthorId) -> Option<String> {
         let named = self.name_of(author).map(str::to_owned);
-        named.or_else(|| self.peer_author_name(author)).or_else(|| {
+        named.or_else(|| {
             let noted = self.place()?.others.iter().find(|other| other.author == Some(author))?;
             noted.author_name.clone()
         })

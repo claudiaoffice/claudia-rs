@@ -270,7 +270,7 @@ fn pass(from: &Replica, to: &mut Replica) {
         let Ok(_) = to.receive(step.clone(), &AllowAll);
     }
     for entry in from.lock_entries() {
-        let Ok(_) = to.receive_lock(entry.clone());
+        let Ok(_) = to.receive_lock(entry.clone(), &AllowAll);
     }
 }
 
@@ -315,7 +315,7 @@ fn take_in(replicated: &mut Replicated, arrivals: &[Arrival]) {
     for arrival in arrivals {
         let delivered = match arrival {
             Arrival::Step(step) => replicated.receive(step.clone(), &AllowAll, &mut store),
-            Arrival::Lock(entry) => replicated.receive_lock(Some(entry.clone()), &mut store),
+            Arrival::Lock(entry) => replicated.receive_lock(Some(entry.clone()), &AllowAll, &mut store),
         };
         assert!(delivered.is_ok(), "the store takes everything");
     }
@@ -384,7 +384,7 @@ fn a_step_and_the_lock_entry_that_waited_for_it_are_stored_in_the_order_delivere
     let mut ben = replicated(BEN);
     let mut store = Recording::default();
     assert_eq!(
-        ben.receive_lock(Some(claim.clone()), &mut store),
+        ben.receive_lock(Some(claim.clone()), &AllowAll, &mut store),
         Ok(Vec::new()),
         "it waits for the step"
     );
@@ -402,7 +402,10 @@ fn a_lock_entry_that_cannot_be_stored_waits_and_the_error_names_the_steps_delive
         refuse_locks: true,
         ..Recording::default()
     };
-    assert_eq!(ben.receive_lock(Some(claim.clone()), &mut store), Ok(Vec::new()));
+    assert_eq!(
+        ben.receive_lock(Some(claim.clone()), &AllowAll, &mut store),
+        Ok(Vec::new())
+    );
     assert_eq!(
         ben.receive(typed.clone(), &AllowAll, &mut store),
         Err((vec![typed.id], "full"))
@@ -410,7 +413,7 @@ fn a_lock_entry_that_cannot_be_stored_waits_and_the_error_names_the_steps_delive
     assert_eq!(ben.locks().claims(&Branch::Main).count(), 0);
     store.refuse_locks = false;
     assert_eq!(
-        ben.receive_lock(None, &mut store),
+        ben.receive_lock(None, &AllowAll, &mut store),
         Ok(vec![claim.id]),
         "it is delivered once stored"
     );
@@ -466,7 +469,8 @@ fn an_authors_view_is_made_apart_only_while_they_have_a_hidden_step() {
     let mut cem = replicated(CEM);
     let mut store = Recording::default();
     cem.receive(typed, &AllowAll, &mut store).expect("stored");
-    cem.receive_lock(Some(hers.clone()), &mut store).expect("stored");
+    cem.receive_lock(Some(hers.clone()), &AllowAll, &mut store)
+        .expect("stored");
     cem.receive(his, &AllowAll, &mut store).expect("stored");
     assert!(shows_hidden_of(&cem, HIM), "his step is hidden behind her claim");
     assert!(
@@ -474,6 +478,6 @@ fn an_authors_view_is_made_apart_only_while_they_have_a_hidden_step() {
         "a step hidden on main is not hers to see when he made it"
     );
     let released = ana.release(HER, 0, hers.id).expect("she holds it").clone();
-    cem.receive_lock(Some(released), &mut store).expect("stored");
+    cem.receive_lock(Some(released), &AllowAll, &mut store).expect("stored");
     assert!(!shows_hidden_of(&cem, HIM), "once she lets go nothing of his waits");
 }

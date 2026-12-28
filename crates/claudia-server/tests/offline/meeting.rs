@@ -65,7 +65,7 @@ fn must_not_break_when_both_wrote_each_keeps_their_own_text_and_is_told() {
         wrote_apart(&pair.ana.take_told()),
         [&WindowEvent::OtherWroteApart(OtherWrote {
             branch: ben_branch,
-            author_name: None,
+            author_name: Some("Ben".to_owned()),
             on_main: false,
         })]
     );
@@ -73,7 +73,7 @@ fn must_not_break_when_both_wrote_each_keeps_their_own_text_and_is_told() {
         wrote_apart(&pair.ben.take_told()),
         [&WindowEvent::OtherWroteApart(OtherWrote {
             branch: ana_branch,
-            author_name: None,
+            author_name: Some("Ana".to_owned()),
             on_main: false,
         })]
     );
@@ -240,31 +240,6 @@ fn a_branch_noted_again_is_kept_once() {
     assert_eq!(place.others.len(), 1, "{place:?}");
 }
 
-/// The note names the other person once their presence comes, which is after the meeting: told again with the name,
-/// and kept with it, so that `branches` names them after a restart too (D3162, Taiga #1063).
-#[test]
-fn the_note_names_the_other_once_their_presence_comes() {
-    let mut pair = apart("named");
-    pair.types_after(Who::Ana, "brown", " red");
-    pair.types_after(Who::Ben, "dog", "!");
-    pair.link();
-    let unnamed = pair.ana.take_told();
-    let [WindowEvent::OtherWroteApart(first)] = wrote_apart(&unnamed)[..] else {
-        panic!("{unnamed:?}");
-    };
-    assert_eq!(first.author_name, None, "no presence yet");
-    pair.share_presence();
-    let named = pair.ana.take_told();
-    let [WindowEvent::OtherWroteApart(again)] = wrote_apart(&named)[..] else {
-        panic!("{named:?}");
-    };
-    assert_eq!(again.branch, first.branch);
-    assert_eq!(again.author_name.as_deref(), Some("Ben"));
-    pair.kill_and_start_again(Who::Ana);
-    let listed = pair.ana.host().branches();
-    assert_eq!(listed.others[0].author_name.as_deref(), Some("Ben"));
-}
-
 /// The merge waits while a claim on main touches what it brings in (D3065), and is made at the claim's release.
 #[test]
 fn the_merge_waits_for_a_claim_on_main_and_is_made_at_its_release() {
@@ -305,7 +280,7 @@ fn must_not_break_the_others_branch_is_listed_after_a_restart() {
             own: Some(ana_branch),
             others: vec![OtherWrote {
                 branch: ben_branch,
-                author_name: None,
+                author_name: Some("Ben".to_owned()),
                 on_main: false,
             }],
         }
@@ -397,7 +372,7 @@ fn the_note_names_the_branch_written_in_this_absence_not_one_both_had() {
         wrote_apart(&pair.ana.take_told()),
         [&WindowEvent::OtherWroteApart(OtherWrote {
             branch: ben_branch,
-            author_name: None,
+            author_name: Some("Ben".to_owned()),
             on_main: false,
         })]
     );
@@ -448,10 +423,10 @@ fn typed_lines(pair: &mut Pair, who: Who) -> Vec<(String, Option<String>)> {
 }
 
 /// The history says what the text shows (D3119): the other's words, on a branch the author is not on, have no line;
-/// merged, they have one, under the other's name once their presence came.
+/// merged, they have one, under the other's name, which the people records have.
 #[test]
 fn the_history_has_the_others_words_once_their_branch_is_merged_and_not_before() {
-    let ben = |name: Option<&str>| ("!".to_owned(), name.map(str::to_owned));
+    let ben = ("!".to_owned(), Some("Ben".to_owned()));
     let mut pair = apart("history-both");
     pair.types_after(Who::Ana, "brown", " red");
     pair.types_after(Who::Ben, "dog", "!");
@@ -462,10 +437,8 @@ fn the_history_has_the_others_words_once_their_branch_is_merged_and_not_before()
     let mut pair = apart("history-only-ben");
     pair.types_after(Who::Ben, "dog", "!");
     pair.link();
-    assert_eq!(typed_lines(&mut pair, Who::Ana), [ben(None)]);
-    pair.share_presence();
-    assert_eq!(typed_lines(&mut pair, Who::Ana), [ben(Some("Ben"))]);
-    assert_eq!(typed_lines(&mut pair, Who::Ben), [ben(Some("Ben"))]);
+    assert_eq!(typed_lines(&mut pair, Who::Ana), std::slice::from_ref(&ben));
+    assert_eq!(typed_lines(&mut pair, Who::Ben), [ben]);
 }
 
 /// The name noted as someone wrote apart stays in their lines after a restart, before their presence comes again.

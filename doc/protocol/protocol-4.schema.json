@@ -1867,12 +1867,21 @@
               "$ref": "#/definitions/Role"
             }
           ]
+        },
+        "state": {
+          "description": "How they stand.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/RosterState"
+            }
+          ]
         }
       },
       "additionalProperties": false,
       "required": [
         "user",
-        "role"
+        "role",
+        "state"
       ]
     },
     "Role": {
@@ -1893,6 +1902,95 @@
           "type": "string",
           "const": "viewer"
         }
+      ]
+    },
+    "RosterState": {
+      "description": "How somebody on the list of `roster` stands (D3195).",
+      "oneOf": [
+        {
+          "description": "A user of the document.",
+          "type": "string",
+          "const": "user"
+        },
+        {
+          "description": "A user of the document, whose one-time code somebody else used after them, who was not let in.",
+          "type": "string",
+          "const": "user_code_tried_again"
+        },
+        {
+          "description": "Invited, and has not opened the document yet.",
+          "type": "string",
+          "const": "invited"
+        },
+        {
+          "description": "Came in with their code, and waits for a device of the owner to confirm them.",
+          "type": "string",
+          "const": "unconfirmed"
+        },
+        {
+          "description": "Invited; the code was used on two devices, and nobody was let in.",
+          "type": "string",
+          "const": "code_used_twice"
+        }
+      ]
+    },
+    "AddUser": {
+      "description": "`add_user`: whom an owner invites (D3195).",
+      "type": "object",
+      "properties": {
+        "user": {
+          "description": "What they will be called, for good.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/User"
+            }
+          ]
+        },
+        "role": {
+          "description": "What they may do: `editor` or `viewer`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Role"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "user",
+        "role"
+      ]
+    },
+    "CodeMade": {
+      "description": "`add_user`'s and `new_code`'s answer.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "The one-time code, as it is shown. The core keeps it nowhere: it is told this once.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code"
+      ]
+    },
+    "NewCode": {
+      "description": "`new_code`: who gets a new one-time code. The older ones stop working.",
+      "type": "object",
+      "properties": {
+        "user": {
+          "description": "Who, as `roster` calls them: somebody invited who is no user yet.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/User"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "user"
       ]
     },
     "Paragraphs": {
@@ -3969,6 +4067,44 @@
         "caret"
       ]
     },
+    "OutEvent": {
+      "description": "The person is out of the document: what the window shows stays, to be copied, and it takes no edit any more (D3195).",
+      "type": "object",
+      "properties": {
+        "why": {
+          "description": "Why.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/WhyOut"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "why"
+      ]
+    },
+    "WhyOut": {
+      "description": "Why somebody who came in with a one-time code is no user of the document, or no more (D3195).",
+      "oneOf": [
+        {
+          "description": "The code was used on two devices, and nobody can tell whose it was.",
+          "type": "string",
+          "const": "code_used_twice"
+        },
+        {
+          "description": "Somebody else had come in with the code.",
+          "type": "string",
+          "const": "code_used_by_another"
+        },
+        {
+          "description": "The owner made a new code meanwhile.",
+          "type": "string",
+          "const": "code_replaced"
+        }
+      ]
+    },
     "Hello": {
       "description": "The client's first frame; credentials change with the cryptography (M9).",
       "type": "object",
@@ -3986,8 +4122,15 @@
           ]
         },
         "password": {
-          "description": "Their password.",
+          "description": "Their password; with `one_time_code`, the one they choose.",
           "type": "string"
+        },
+        "one_time_code": {
+          "description": "The one-time code of somebody invited, who opens the document for the first time (D3195).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "create": {
           "description": "Make the document if there is none.",
@@ -4069,6 +4212,17 @@
           "allOf": [
             {
               "$ref": "#/definitions/Role"
+            }
+          ]
+        },
+        "out": {
+          "description": "Why they are out of the document, whose text they can only copy now; none when they are its user (D3195).",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WhyOut"
+            },
+            {
+              "type": "null"
             }
           ]
         },
@@ -4334,6 +4488,26 @@
           "description": "The password chosen is too easy to guess: it needs at least 8 characters, with a capital letter, a small letter and a\ndigit.",
           "type": "string",
           "const": "weak_password"
+        },
+        {
+          "description": "The name and the one-time code are nobody's (D3195).",
+          "type": "string",
+          "const": "code_wrong"
+        },
+        {
+          "description": "Somebody came in with the one-time code already.",
+          "type": "string",
+          "const": "code_used"
+        },
+        {
+          "description": "A newer one-time code took the place of this one.",
+          "type": "string",
+          "const": "code_replaced"
+        },
+        {
+          "description": "Somebody is called so in the document, or invited under that name.",
+          "type": "string",
+          "const": "name_taken"
         },
         {
           "description": "An older version of the core made the document, which this one can't open.",
@@ -5198,6 +5372,46 @@
           ],
           "additionalProperties": false
         },
+        "add_user": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/AddUser"
+            },
+            "result": {
+              "$ref": "#/definitions/CodeMade"
+            },
+            "effect": {
+              "const": "people"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
+        "new_code": {
+          "type": "object",
+          "properties": {
+            "params": {
+              "$ref": "#/definitions/NewCode"
+            },
+            "result": {
+              "$ref": "#/definitions/CodeMade"
+            },
+            "effect": {
+              "const": "people"
+            }
+          },
+          "required": [
+            "params",
+            "result",
+            "effect"
+          ],
+          "additionalProperties": false
+        },
         "paragraphs": {
           "type": "object",
           "properties": {
@@ -5642,6 +5856,8 @@
         "lock",
         "unlock",
         "roster",
+        "add_user",
+        "new_code",
         "paragraphs",
         "proposals",
         "replace_text",
@@ -5736,6 +5952,12 @@
         },
         "previews": {
           "$ref": "#/definitions/PreviewsEvent"
+        },
+        "roster_changed": {
+          "$ref": "#/definitions/Empty"
+        },
+        "out": {
+          "$ref": "#/definitions/OutEvent"
         }
       },
       "required": [
@@ -5760,7 +5982,9 @@
         "other_waited",
         "held",
         "people",
-        "previews"
+        "previews",
+        "roster_changed",
+        "out"
       ],
       "additionalProperties": false
     }

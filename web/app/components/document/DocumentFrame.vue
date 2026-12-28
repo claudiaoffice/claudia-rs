@@ -315,7 +315,15 @@ const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('Th
       @ok="checkpoint"
       @close="dialog = null"
     />
-    <ShareDialog v-if="dialog === 'share'" :session="session" @close="dialog = null" />
+    <InviteDialog
+      v-if="dialog === 'share' && session.invitations"
+      :invitations="session.invitations"
+      :doc="labelOf({ id: state.doc, name: state.name })"
+      :me="state.me"
+      :changes="state.peopleChanges ?? 0"
+      @close="dialog = null"
+    />
+    <ShareDialog v-else-if="dialog === 'share'" :session="session" @close="dialog = null" />
     <SendDocumentDialog
       v-if="dialog === 'send'"
       :document="state.doc"
@@ -373,8 +381,16 @@ const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('Th
       </div>
     </div>
 
+    <OutScreen
+      v-if="state.out && session.invitations && session.lostFile"
+      :why="state.out"
+      :name="labelOf({ id: state.doc, name: state.name })"
+      :invitations="session.invitations"
+      :text="session.lostFile.text"
+      @leave="emit('leave')"
+    />
     <LostFileScreen
-      v-if="state.status === 'closed' && state.fileLost && session.lostFile"
+      v-else-if="state.status === 'closed' && state.fileLost && session.lostFile"
       :why="state.fileLost"
       :name="labelOf({ id: state.doc, name: state.name })"
       :doc="state.doc"

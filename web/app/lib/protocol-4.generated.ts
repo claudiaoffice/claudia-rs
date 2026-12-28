@@ -16,6 +16,13 @@ export type User = string
  */
 export type Role = 'owner' | 'editor' | 'viewer'
 /**
+ * Why somebody who came in with a one-time code is no user of the document, or no more (D3195).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "WhyOut".
+ */
+export type WhyOut = 'code_used_twice' | 'code_used_by_another' | 'code_replaced'
+/**
  * The apps of claudia.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -284,6 +291,13 @@ export type Recipient = AllPeople | User
  */
 export type AllPeople = 'all'
 /**
+ * How somebody on the list of `roster` stands (D3195).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "RosterState".
+ */
+export type RosterState = 'user' | 'user_code_tried_again' | 'invited' | 'unconfirmed' | 'code_used_twice'
+/**
  * A step was applied, by anyone: a viewer hears its step and version only.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
@@ -463,6 +477,10 @@ export type ErrorCode =
   | 'unauthorized'
   | 'signed_in_as_another'
   | 'weak_password'
+  | 'code_wrong'
+  | 'code_used'
+  | 'code_replaced'
+  | 'name_taken'
   | 'made_by_older_version'
   | 'import_gone'
   | 'not_found'
@@ -579,9 +597,13 @@ export interface Hello {
    */
   user: User
   /**
-   * Their password.
+   * Their password; with `one_time_code`, the one they choose.
    */
   password: string
+  /**
+   * The one-time code of somebody invited, who opens the document for the first time (D3195).
+   */
+  one_time_code?: string | null
   /**
    * Make the document if there is none.
    */
@@ -631,6 +653,10 @@ export interface Welcome {
    * What they may do.
    */
   role: Role
+  /**
+   * Why they are out of the document, whose text they can only copy now; none when they are its user (D3195).
+   */
+  out?: WhyOut | null
   /**
    * The document's id.
    */
@@ -953,6 +979,16 @@ export interface Methods {
     params: Empty
     result: RosterEntry[]
     effect: 'read'
+  }
+  add_user: {
+    params: AddUser
+    result: CodeMade
+    effect: 'people'
+  }
+  new_code: {
+    params: NewCode
+    result: CodeMade
+    effect: 'people'
   }
   paragraphs: {
     params: Empty
@@ -1705,6 +1741,50 @@ export interface RosterEntry {
    * What they may do.
    */
   role: Role
+  /**
+   * How they stand.
+   */
+  state: RosterState
+}
+/**
+ * `add_user`: whom an owner invites (D3195).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "AddUser".
+ */
+export interface AddUser {
+  /**
+   * What they will be called, for good.
+   */
+  user: User
+  /**
+   * What they may do: `editor` or `viewer`.
+   */
+  role: Role
+}
+/**
+ * `add_user`'s and `new_code`'s answer.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "CodeMade".
+ */
+export interface CodeMade {
+  /**
+   * The one-time code, as it is shown. The core keeps it nowhere: it is told this once.
+   */
+  code: string
+}
+/**
+ * `new_code`: who gets a new one-time code. The older ones stop working.
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "NewCode".
+ */
+export interface NewCode {
+  /**
+   * Who, as `roster` calls them: somebody invited who is no user yet.
+   */
+  user: User
 }
 /**
  * `paragraphs`' answer: the whole text, and what its paragraphs refer to.
@@ -2227,6 +2307,8 @@ export interface Events {
   held: HeldEvent
   people: PeopleEvent
   previews: PreviewsEvent
+  roster_changed: Empty
+  out: OutEvent
 }
 /**
  * What its author can undo and redo now ([`UndoState`] and the author); only to that author.
@@ -2700,6 +2782,18 @@ export interface Preview {
    * (D3123), not in UTF-16 code units: a client converts.
    */
   caret: number
+}
+/**
+ * The person is out of the document: what the window shows stays, to be copied, and it takes no edit any more (D3195).
+ *
+ * This interface was referenced by `Protocol`'s JSON-Schema
+ * via the `definition` "OutEvent".
+ */
+export interface OutEvent {
+  /**
+   * Why.
+   */
+  why: WhyOut
 }
 /**
  * The error of an answer that failed. It may carry more than its code and message: a client reads what it knows and

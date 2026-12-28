@@ -56,6 +56,20 @@ function refusedWords(code: string | undefined, signedIn: string | null, documen
   }
 }
 
+/** Why a one-time code of `user` lets nobody in, in the form's words; `null` for any other refusal. */
+function codeWords(code: string | undefined, user: string): string | null {
+  switch (code) {
+    case 'code_wrong':
+      return t('This isn’t the code for {user}. Check the code and the name.', { user })
+    case 'code_used':
+      return t('This code has already been used. If that wasn’t you, tell the person who invited you.')
+    case 'code_replaced':
+      return t('This code has been replaced by a newer one. Ask for the new code.')
+    default:
+      return null
+  }
+}
+
 export function useDocumentForm(options: DocumentFormOptions) {
   const { server, origin, windowApp, documents } = options
   const doc = ref(new URLSearchParams(location.search).get('doc') ?? '')
@@ -71,6 +85,12 @@ export function useDocumentForm(options: DocumentFormOptions) {
   /** "I forgot my password": the form that comes in with the recovery key. */
   const recovering = ref(false)
   const recoveryKey = ref('')
+  /** "I have a one-time code": the form for the first time somebody opens a document they were invited to (Taiga #1214). */
+  const withCode = ref(false)
+  const code = ref('')
+  /** What is wrong with the code, said under its field. */
+  const codeError = ref('')
+  const takesCodes = computed(() => options.onDevice())
   /** Whether there is a way back in for who forgot their password: not on a claudia device before E18.9. */
   const canRecover = computed(() => !options.onDevice())
   /** The app of the document chosen from a list (its address names the app, D431); '' for a name typed by hand. */
@@ -153,7 +173,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
   }
 
   /** Opens a document on the person's claudia device, or creates one there, and shows it. */
-  async function openHere(typed: Pick<DeviceOpening, 'doc' | 'name' | 'create' | 'import' | 'user' | 'password'>) {
+  async function openHere(typed: Pick<DeviceOpening, 'doc' | 'name' | 'create' | 'import' | 'user' | 'password' | 'code'>) {
     const session = await openOnDevice({
       ...typed,
       doc: typed.create ? 'new' : typed.doc,
@@ -188,11 +208,17 @@ export function useDocumentForm(options: DocumentFormOptions) {
    */
   async function go(how: 'open' | 'create' | 'recover', template?: string) {
     error.value = ''
+    codeError.value = ''
     if (wait.waiting.value) return // the server would refuse it anyway, and a wait that is running is not to be restarted
     startingNew.value = false
     await options.listed() // what was typed is looked up in it
     if (how === 'create' && !newApp.value) {
       error.value = t('Choose Table, Text or Slides first.')
+      return
+    }
+    const usesCode = how === 'open' && withCode.value
+    if (usesCode && (!doc.value.trim() || !user.value.trim() || !password.value || !code.value.trim())) {
+      error.value = t('Fill in the document, your name, the one-time code and a password.')
       return
     }
     const missing = !doc.value.trim() || !user.value.trim() || !password.value || (how === 'recover' && !recoveryKey.value.trim())
@@ -237,7 +263,10 @@ export function useDocumentForm(options: DocumentFormOptions) {
       if (how !== 'recover' && template === undefined && options.onDevice()) {
         if (how === 'open' && (await options.asksWhichFile(target.id, doc.value.trim()))) return
         const name = how === 'create' ? doc.value.trim() : undefined
-        await openHere({ doc: target.id, name, create: how === 'create', user: user.value.trim(), password: password.value })
+        const typedCode = usesCode ? code.value.trim() : undefined
+        await openHere({ doc: target.id, name, create: how === 'create', user: user.value.trim(), password: password.value, code: typedCode })
+        code.value = ''
+        withCode.value = false
         return
       }
       session = await openSession(factory, { host: server.value })
@@ -248,6 +277,11 @@ export function useDocumentForm(options: DocumentFormOptions) {
     } catch (e) {
       const failure = e as { code?: string; message?: string; retryAfter?: number; signedIn?: string | null } | null // a ProtocolError, or whatever a link threw
       const refused = how !== 'recover' && options.onDevice() ? refusedWords(failure?.code, failure?.signedIn ?? null, doc.value.trim()) : null
+      const wrongCode = usesCode ? codeWords(failure?.code, user.value.trim()) : null
+      if (wrongCode !== null) {
+        codeError.value = wrongCode
+        return
+      }
       if (failure?.code === 'too_many_tries' && failure.retryAfter) wait.begin(failure.retryAfter)
       else wait.clear()
       error.value =
@@ -269,7 +303,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
   }
 
   return {
-    doc, user, password, error, wait, busy, fresh, canRecover, recovering, recoveryKey, docApp, newApp, startingNew, meantId,
+    doc, user, password, error, wait, busy, fresh, canRecover, recovering, recoveryKey, takesCodes, withCode, code, codeError, docApp, newApp, startingNew, meantId,
     templateChoice, templateError, choose, create, createFromTemplate, proceed, go, importDocument,
   }
 }

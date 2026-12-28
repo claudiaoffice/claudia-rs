@@ -2,9 +2,6 @@
 // window's hello. Tests never fill in a name or a password themselves, so that what signing in takes changes here alone.
 import type { Locator, Page } from '@playwright/test'
 
-/** Who signs in on every device: the one user a document has, who creates it, until others can be invited (Taiga #1214).
- *  Ana's and Ben's devices are two of hers. */
-export const USER = 'Ana'
 /** The password of every user of the tests: one the form takes. */
 export const PASSWORD = 'Thesis-2027'
 

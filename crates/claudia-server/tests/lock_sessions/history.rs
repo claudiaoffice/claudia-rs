@@ -173,8 +173,8 @@ fn a_step_hidden_behind_a_claim_gets_its_line_once_it_is_let_through() {
         "{told:?}"
     );
     assert!(
-        lines.iter().any(|line| line.author_name.is_none()),
-        "Carl's name is not known here"
+        lines.iter().any(|line| line.author_name.as_deref() == Some("Writer 3")),
+        "Carl's, as the people records name him"
     );
     assert_eq!(listed(&ana.tick(104), window), [], "each is told once");
 }

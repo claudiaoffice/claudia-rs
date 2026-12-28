@@ -5,7 +5,7 @@
 use claudia_core::people::People;
 use claudia_core::storage::{KeptPeople, KeySlotHash, Store};
 
-use super::DocumentHost;
+use super::{DocumentHost, HostNow, HostOutput};
 use crate::host::connections::{ConnectionEvent, ConnectionKey, StepRefusal};
 use crate::host::people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
 use crate::people_records;
@@ -39,9 +39,10 @@ where
         Ok(lacking)
     }
 
-    /// Takes in `people`, from the other end of the connection `from`, or made here: what is new is stored and goes to every
-    /// other connection subscribed. When the store fails, what was stored before still goes out, and the document closes
-    /// (D3093).
+    /// Takes in `people` at `now`, from the other end of the connection `from`, or made here: what is new is stored and goes to
+    /// every other connection subscribed. When it changes who counts, this device answers it: an owner's says who came in, the
+    /// history is judged again, and the windows are told (D3195, D3197). When the store fails, what was stored before still
+    /// goes out, and the document closes (D3093).
     ///
     /// # Errors
     ///
@@ -50,7 +51,8 @@ where
         &mut self,
         from: Option<ConnectionKey>,
         people: PeopleBytes,
-    ) -> Result<Vec<(ConnectionKey, ConnectionEvent)>, StepRefusal> {
+        now: HostNow,
+    ) -> Result<HostOutput, StepRefusal> {
         people.check_limits()?;
         let most = if from.is_some() {
             Most {
@@ -58,32 +60,59 @@ where
                 key_slots: KEY_SLOTS_LIMIT,
             }
         } else {
-            Most {
-                records: usize::MAX,
-                key_slots: usize::MAX,
-            }
+            Most::ANY
         };
+        let before = self.signed_in.as_ref().map(|signed_in| signed_in.people.clone());
         let mut news = PeopleBytes::default();
-        if self.keep_people(people, most, &mut news).is_err() {
-            // Neither the error nor the document is logged: the error names the document's file (§6).
-            tracing::warn!("a people record or key slot could not be stored; the document closes");
-            self.write_failed = true;
+        let kept = self.keep_people(people, most, &mut news);
+        self.close_if_not_kept(&kept);
+        let mut output = HostOutput {
+            connections: self.to_subscribed_to_people(from, news),
+            ..HostOutput::default()
+        };
+        if self.people() != before.as_ref() {
+            let answered = self.answer_the_people();
+            output.connections.extend(answered);
+            return Ok(self.follow_the_people(before.as_ref(), output, now));
         }
+        Ok(output)
+    }
+
+    /// `news` for every connection subscribed to people records and key slots but `from`.
+    pub(super) fn to_subscribed_to_people(
+        &self,
+        from: Option<ConnectionKey>,
+        news: PeopleBytes,
+    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let parts = news.in_parts();
         let others = self.connections.subscribed_to_people().filter(|&key| Some(key) != from);
-        Ok(others
+        others
             .flat_map(|key| {
                 parts
                     .iter()
                     .map(move |part| (key, ConnectionEvent::People(part.clone())))
             })
-            .collect())
+            .collect()
+    }
+
+    /// Closes the document when a people record or key slot could not be `kept` (D3093).
+    pub(super) fn close_if_not_kept<T>(&mut self, kept: &Result<T, S::Error>) {
+        if kept.is_err() {
+            // Neither the error nor the document is logged: the error names the document's file (§6).
+            tracing::warn!("a people record or key slot could not be stored; the document closes");
+            self.write_failed = true;
+        }
     }
 
     /// Stores what of `people` is new, and adds it to `news`: the records first, as they name the slots; and no slot once the
     /// document has as many as `most` allows. What a user of the document signed, and the slots it names, are kept beyond
     /// that, so that nobody can keep them out with others (D3205).
-    fn keep_people(&mut self, people: PeopleBytes, most: Most, news: &mut PeopleBytes) -> Result<(), S::Error> {
+    pub(super) fn keep_people(
+        &mut self,
+        people: PeopleBytes,
+        most: Most,
+        news: &mut PeopleBytes,
+    ) -> Result<(), S::Error> {
         let kept = self.replica.store().people()?;
         let (mut records_here, mut slots_here) = (kept.records.len(), kept.key_slots.len());
         let (records, key_slots) = people.named();
@@ -115,16 +144,17 @@ where
         Ok(())
     }
 
-    /// Whether a user of the document signed the people record in `bytes`, as far as is known: nobody is while it is locked.
+    /// Whether a user of the document signed the people record in `bytes`, or one of the first who came with a code, as far as is
+    /// known: nobody is while it is locked.
     fn is_a_users(&self, bytes: &[u8]) -> bool {
-        self.people()
-            .is_some_and(|people| people_records::read(bytes).is_some_and(|record| people.sign_with(&record.signer)))
+        self.people().is_some_and(|people| {
+            people_records::read(bytes).is_some_and(|record| people.keeps_what_is_signed_with(&record.signer))
+        })
     }
 
-    /// Whether the slot whose hash is `slot` is a user's, by the people records.
+    /// Whether the slot whose hash is `slot` lets somebody in, by the people records.
     fn names_slot(&self, slot: KeySlotHash) -> bool {
-        self.people()
-            .is_some_and(|people| people.users().any(|(_, user)| user.key_slot == Some(slot)))
+        self.people().is_some_and(|people| people.names_slot(slot))
     }
 
     /// Works out the people of the document from all its records, for who is signed in. A store that cannot be read leaves
@@ -152,9 +182,17 @@ where
 
 /// How many people records and key slots a document may have before more are passed over.
 #[derive(Clone, Copy)]
-struct Most {
+pub(super) struct Most {
     records: usize,
     key_slots: usize,
+}
+
+impl Most {
+    /// As many as there are, for what is made here.
+    pub(super) const ANY: Self = Self {
+        records: usize::MAX,
+        key_slots: usize::MAX,
+    };
 }
 
 #[cfg(test)]

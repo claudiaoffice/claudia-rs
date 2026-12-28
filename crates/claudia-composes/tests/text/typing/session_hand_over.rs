@@ -65,7 +65,7 @@ fn a_session_hand_over_whose_new_claim_is_refused_ends_the_session() {
     replace(&mut hers, &mut ana, &command(HER, Some(kept(12)), None, "!"), 1).expect("nothing holds it");
     replace(&mut his, &mut ben, &command(HIM, Some(kept(12)), None, "?"), 1).expect("nothing holds it");
     for entry in ben.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
-        let _taken_or_failed = ana.receive_lock(entry);
+        let _taken_or_failed = ana.receive_lock(entry, &AllowAll);
     }
     assert!(hers.claim_lost(&ana), "Ben's claim won");
     let steps = ana.history().steps().len();

@@ -5,13 +5,14 @@
 
 use std::collections::BTreeMap;
 
-use claudia_core::replication::{AllowAll, Dot, ReceiveError};
+use claudia_core::replication::{Dot, ReceiveError};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
 use super::buffer_shares::Waiting;
-use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
+use super::who_writes::Counts;
+use super::{BeforeMeeting, DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
 };
@@ -148,6 +149,12 @@ where
     pub fn attach_connection(&mut self, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
         let output = self.end_live_while_apart(now);
         let have = self.have();
+        if !self.met.has_met && self.before_meeting.is_none() {
+            self.before_meeting = Some(BeforeMeeting {
+                ours: have.clone(),
+                others_lacked: false,
+            });
+        }
         (self.connections.attach(have.clone()), have, output)
     }
 
@@ -164,6 +171,9 @@ where
 
     /// Keeps `theirs` as the other end's first have of `connection`; a later one is passed over.
     pub fn keep_first_have(&mut self, connection: ConnectionKey, theirs: Have) {
+        if let Some(before) = &mut self.before_meeting {
+            before.others_lacked |= !theirs.steps.includes(&before.ours.steps);
+        }
         self.connections.keep_first_have(connection, theirs);
     }
 
@@ -341,7 +351,7 @@ where
         }
         let waited = self.replica.is_waiting(step.id);
         let locks_before = self.replica.acknowledged().locks;
-        let delivered = match self.replica.receive(step, &AllowAll) {
+        let delivered = match self.replica.receive(step, &Counts::of(self.signed_in.as_ref())) {
             Ok(delivered) => delivered,
             Err(ReceiveError { delivered, .. }) => {
                 // Neither the error nor the document is logged: the error names the document's file (§6).

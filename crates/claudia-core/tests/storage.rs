@@ -81,6 +81,10 @@ impl Rights<Primitives> for RefuseBen {
     fn allows(&self, step: &Step<Primitives>) -> bool {
         step.id.opening != BEN
     }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
+    }
 }
 
 #[test]

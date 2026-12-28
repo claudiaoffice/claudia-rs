@@ -352,17 +352,17 @@ impl ConnectionChannels {
                 people,
                 answer,
             } => {
-                let taken = host.take_people(connection, people);
-                let (answer_with, events) = match taken {
-                    Ok(events) => (Ok(()), events),
-                    Err(refusal) => (Err(refusal), Vec::new()),
+                let taken = host.take_people(connection, people, self.clock.now());
+                let (answer_with, output) = match taken {
+                    Ok(output) => (Ok(()), output),
+                    Err(refusal) => (Err(refusal), HostOutput::default()),
                 };
                 // When the store failed, the answer is dropped: nobody is told that what was not stored was. A
                 // connection that stopped waiting has closed: its `Closed` follows.
                 if !host.store_failed() {
                     let _ = answer.send(answer_with);
                 }
-                self.send_to_connections(host, events);
+                return self.send(host, output);
             }
             // From a connection the document host let go: dropped, which closes it.
             ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } => {}

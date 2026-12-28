@@ -17,6 +17,7 @@ import { emptyPeople, People, type PeopleState } from './people'
 import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './device-link'
 import { emptyHistoryLog, HistoryLog, type HistoryLogState } from './history-log'
 import { emptyTextView, TextView, type TextViewState } from './text-view'
+import { Invitations, noInvitations, type DevicePeople, type InvitationsState } from './invitations'
 import { emptyPendingSteps, PendingSteps, type PendingStepsState } from './pending-steps'
 import { Refused } from './framing'
 import { WindowClosed, type WindowSocket } from './window-socket'
@@ -37,7 +38,7 @@ export interface Me {
 
 /** Everything a device session keeps: the parts of each module, and who it is. The window draws from the state worked
  *  out of it (`composes-window-state.ts`). */
-export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState, PendingStepsState, HistoryLogState {
+export interface ComposesWindowState extends DeviceLinkState, PeopleState, OtherDevicesState, TextViewState, PendingStepsState, HistoryLogState, InvitationsState {
   app: 'composes'
   /** The document's id. */
   doc: string
@@ -67,6 +68,7 @@ function initialState(): ComposesWindowState {
     ...emptyTextView(),
     ...emptyPendingSteps(),
     ...emptyHistoryLog(),
+    ...noInvitations(),
   }
 }
 
@@ -80,6 +82,7 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
   readonly builtActions = BUILT_ACTIONS
   readonly fonts = null // the text is drawn with the page's own fonts
   readonly account: AccountActions
+  readonly invitations: DevicePeople
   readonly lostFile: LostFileActions = {
     text: () => this.text.allDrawn().map((p) => p.characters.map((c) => c.ch).join('')).join('\n'),
     openNew: () => {
@@ -101,7 +104,9 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
     this.people = new People(this.device)
     this.text = new TextView(this.device, { sleep: options.sleep, renames: this.places })
     const steps = new PendingSteps(this.device, { sleep: options.sleep })
-    this.features = [this.people, new OtherDevices(this.device), this.text, steps, new HistoryLog(this.device), ...(options.features ?? [])]
+    const invitations = new Invitations(this.device, () => this.needOpenSocket())
+    this.invitations = invitations
+    this.features = [this.people, invitations, new OtherDevices(this.device), this.text, steps, new HistoryLog(this.device), ...(options.features ?? [])]
     this.link = new DeviceLink(this.device, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
 
@@ -145,7 +150,7 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
   }
 
   get readOnly(): boolean {
-    return this.state.me.role === 'viewer'
+    return this.state.me.role === 'viewer' || this.device.out !== null
   }
 
   /** Refuses a change to someone who may only look, and tells her so: nothing is drawn or sent. */

@@ -48,6 +48,8 @@ if-addrs = "0.16.0"
 whoami = { version = "2.1.3", default-features = false, features = ["std"] }
 # Where the system keeps a person's documents, in their language (D3222).
 dirs = "7.0.0"
+# One-time codes are wiped from memory; the version claudia-encrypt already locks.
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 # How many files the program may have open, which macOS starts at 256 (D3213). The version the workspace already locks.
 [target.'cfg(unix)'.dependencies]

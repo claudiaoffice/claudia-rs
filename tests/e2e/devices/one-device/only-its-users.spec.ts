@@ -1,5 +1,5 @@
 // E18.14, the rules "A document opens only for its users" and "What someone may do is what I chose"
-// (doc/specs/e18-14/sharing.feature, Taiga #1215), as far as one user goes: inviting others comes with Taiga #1214.
+// (doc/specs/e18-14/sharing.feature, Taiga #1215), as far as one user goes: `two-devices/inviting.spec.ts` has the others.
 import { expect, test as base, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
 import { ComposesWindow, SHOW_MS, startScenarioDevice, textReads, waitForText } from '../harness/composes-window.js'
@@ -82,7 +82,6 @@ test('The Share window is honest', async ({ front }) => {
   const share = front.page.getByRole('dialog', { name: 'Share this document' })
   await expect(share.getByTestId('not-encrypted')).toContainText('The file itself isn’t encrypted yet.')
   await expect(share.getByRole('listitem')).toHaveText(['Ana · youowner'])
-  await expect(share.getByRole('button')).toHaveText(['Done'])
   await share.getByRole('button', { name: 'Done' }).click()
   await expect(share).toHaveCount(0)
 })

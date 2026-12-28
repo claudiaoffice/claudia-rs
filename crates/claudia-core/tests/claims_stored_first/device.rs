@@ -324,7 +324,7 @@ impl Peer {
         }
         for entry in ana.handed_out.values() {
             self.replica
-                .receive_lock(entry.clone())
+                .receive_lock(entry.clone(), &AllowAll)
                 .expect("a store in memory never fails");
         }
         assert_eq!(

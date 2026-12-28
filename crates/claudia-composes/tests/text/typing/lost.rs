@@ -1,7 +1,7 @@
 //! A live session whose claim lost to another device's (D3062): the device learns it on receiving that claim, and its
 //! document host ends the session at once (D3120, "A lost lock").
 
-use claudia_core::replication::Replica;
+use claudia_core::replication::{AllowAll, Replica};
 use claudia_core::storage::Store;
 
 use super::{command, kept, on_failing_store, replace, typing};
@@ -10,7 +10,7 @@ use crate::common::{HER, HIM};
 /// `to` receives every claim and release of `from`.
 fn send_locks(from: &Replica<impl Store>, to: &mut Replica<impl Store>) {
     for entry in from.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
-        let _taken_or_failed = to.receive_lock(entry);
+        let _taken_or_failed = to.receive_lock(entry, &AllowAll);
     }
 }
 

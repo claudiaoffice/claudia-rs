@@ -69,7 +69,7 @@ impl<S: Store> Replica<S> {
             steps.push(step);
         }
         let history = History::replay(opening, steps, rights).map_err(OpenError::Replay)?;
-        let locks = Self::open_locks(&store, &history)?;
+        let locks = Self::open_locks(&store, &history, rights)?;
         Ok(Self {
             replicated: Replicated::open(history, locks),
             store,
@@ -77,13 +77,17 @@ impl<S: Store> Replica<S> {
     }
 
     /// The lock stream kept in `store`, after `history`'s steps, counting its pruned entries as delivered.
-    fn open_locks(store: &S, history: &History<Primitives>) -> Result<Locks, OpenError<S::Error>> {
+    fn open_locks(
+        store: &S,
+        history: &History<Primitives>,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Locks, OpenError<S::Error>> {
         let mut locks = Locks::default();
         for sealed in store.locks().map_err(OpenError::Store)? {
             let entry = sealed
                 .unseal()
                 .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
-            if !locks.replay(entry, history) {
+            if !locks.replay(entry, history, rights) {
                 return Err(OpenError::Replay(ReplayError { step: sealed.id }));
             }
         }
@@ -319,6 +323,14 @@ impl<S: Store> Replica<S> {
         self.replicated
             .receive(step, rights, &mut self.store)
             .map_err(|(delivered, error)| ReceiveError { delivered, error })
+    }
+
+    /// Judges every step, claim and release here again by `rights`, as when somebody of the document was confirmed or is out
+    /// (D3197), and says whether one is refused now that was not, or the other way round. It happens in this opening: undo,
+    /// what waits for others and the views in use stay. Linear in the history, once for each branch in use, and only when
+    /// something changed.
+    pub fn judge_again(&mut self, rights: &impl Rights<Primitives>) -> bool {
+        self.replicated.judge_again(rights)
     }
 
     /// Whether the step whose id is `id` waits in the causal buffer for what it follows.

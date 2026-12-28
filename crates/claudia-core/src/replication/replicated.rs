@@ -21,9 +21,9 @@ use super::content::{NamedRange, named_ranges};
 use super::locks::{Attempt, Locks, Prune, branch_of};
 use super::undo::{Reversal, inverse};
 use super::{
-    Acknowledged, AuthorBranchView, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, Key, LockEntry,
-    LockKind, LockTimes, MakeError, OpeningId, PassedOver, Payload, Primitive, Primitives, Rights, Session, Stacks,
-    Step, UndoError,
+    Acknowledged, AllowAll, AuthorBranchView, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, Key,
+    LockEntry, LockKind, LockTimes, MakeError, OpeningId, PassedOver, Payload, Primitive, Primitives, Rights, Session,
+    Stacks, Step, UndoError,
 };
 use crate::storage::OverLimit;
 
@@ -378,7 +378,7 @@ impl Replicated {
         let result = self.history.receive_persisted(step, rights, |step| store.step(step));
         self.branches.take_in(&self.history, &self.locks, first);
         let steps = result?;
-        self.receive_lock(None, store)
+        self.receive_lock(None, rights, store)
             .map_err(|(_, error)| (steps.clone(), error))?;
         Ok(steps)
     }
@@ -403,24 +403,28 @@ impl Replicated {
         }
     }
 
-    /// Delivers `entry`, made here by [`Replicated::next_lock_entry`] and stored. Returns it, unless it is a release
+    /// Delivers `entry`, made here by [`Replicated::next_lock_entry`] and stored: whether who made it may is for the
+    /// caller, who makes none for somebody who may not. Returns it, unless it is a release
     /// whose claim was pruned meanwhile: then it is counted and not kept.
     pub(crate) fn deliver_made_lock(&mut self, entry: LockEntry) -> Option<&LockEntry> {
         let id = entry.id;
-        self.locks.deliver(entry, &self.history);
+        self.locks.deliver(entry, &self.history, &AllowAll);
         self.branches.take_locks(&self.history, &self.locks);
         self.locks.entry(id)
     }
 
-    /// Takes in `entry`, if any, from another replica, and delivers every lock entry ready, each stored first with
-    /// `store`; then raises the clock and makes again the views whose pending steps changed. Returns the entries
+    /// Takes in `entry`, if any, from another replica, and delivers every lock entry ready, checked by `rights`, each stored
+    /// first with `store`; then raises the clock and makes again the views whose pending steps changed. Returns the entries
     /// delivered; when storing one fails, it and those after it wait, and the error comes back with those delivered.
     pub(crate) fn receive_lock<S: StoreFirst>(
         &mut self,
         entry: Option<LockEntry>,
+        rights: &impl Rights<Primitives>,
         store: &mut S,
     ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
-        let result = self.locks.receive(entry, &self.history, |entry| store.lock(entry));
+        let result = self
+            .locks
+            .receive(entry, &self.history, rights, |entry| store.lock(entry));
         self.history.witness(self.locks.lamport());
         let delivered = match &result {
             Ok(delivered) | Err((delivered, _)) => delivered,
@@ -429,6 +433,17 @@ impl Replicated {
             self.branches.take_locks(&self.history, &self.locks);
         }
         result
+    }
+
+    /// Judges every step and lock entry again by `rights`, and makes the views again when one is judged otherwise than before
+    /// (D3197); says whether one was. What was delivered, what waits and the clock stay as they are.
+    pub(crate) fn judge_again(&mut self, rights: &impl Rights<Primitives>) -> bool {
+        let steps = self.history.judge_again(rights);
+        let locks = self.locks.judge_again(rights);
+        if steps || locks {
+            self.branches.judge_again(&self.history, &self.locks);
+        }
+        steps || locks
     }
 
     /// The claims that can be pruned now, given what `members` acknowledged (D3032), and the entries to forget.

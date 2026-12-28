@@ -16,6 +16,7 @@ mod signed_in;
 
 mod apart;
 mod first_replica;
+mod invited;
 mod locks;
 mod people;
 mod places;

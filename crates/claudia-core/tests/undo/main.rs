@@ -271,6 +271,10 @@ impl Rights<Primitives> for RefuseHer {
     fn allows(&self, step: &Step<Primitives>) -> bool {
         step.author != HER
     }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
+    }
 }
 
 #[test]

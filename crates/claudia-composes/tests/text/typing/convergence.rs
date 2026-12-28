@@ -314,7 +314,7 @@ fn sync(devices: &mut [Device], from: usize, to: usize, shuffle: u64) {
     }
     locks.sort_by_key(|entry| entry.id.counter ^ shuffle);
     for entry in locks {
-        let _waits = receiver.receive_lock(entry);
+        let _waits = receiver.receive_lock(entry, &AllowAll);
     }
 }
 

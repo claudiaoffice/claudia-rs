@@ -140,7 +140,7 @@ fn a_locked_document_tells_a_window_nothing_and_takes_nothing_from_it() {
     ];
     assert_eq!(nothing, [(); 4].map(|()| HostOutput::default()));
     assert_eq!(host.branches(), KnownBranches::default());
-    assert_eq!(host.users(), []);
+    assert_eq!(host.listed_people(), []);
     assert_eq!((host.version_vector(), host.is_apart()), (&steps, false));
 }
 
