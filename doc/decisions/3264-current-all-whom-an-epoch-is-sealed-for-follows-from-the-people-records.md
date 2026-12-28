@@ -1,7 +1,7 @@
 ---
 id: D3264
 title: "Whom an epoch is sealed for follows from the people records it builds on; one that only lacks somebody is shared"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-28
 round: "E18.9 Only the people I choose can read my document: epochs (Taiga #994)"
@@ -52,4 +52,4 @@ Ben, who came in between and is out, got a later one, and with it the keys of th
 an editor with a changed claudia could begin an epoch with entries that open for nobody; were it "the" epoch for everybody, all would wait.
 *Rejected:* a list of the key holders in the record, which could say anything and is no better checked; and the change and its epoch in
 one record, which an editor's device could not make. Adds to D3193 and D3260, which let an editor's device begin an epoch but say
-nothing of sharing. Second opinion: Fable.
+nothing of sharing. Second opinion: Fable. Agreed with the owner on 2026-12-28.
