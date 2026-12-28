@@ -2,7 +2,9 @@
 //! keeps, and that all agree in the end.
 
 use claudia_core::people::{InvitationState, WhyOut};
-use claudia_core::replication::{AllowAll, Dot, Key, LockKind, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
+use claudia_core::replication::{
+    AllowAll, Branch, Dot, Key, LockKind, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+};
 use claudia_core::storage::{MemoryStore, SealedLock, SealedStep};
 use claudia_encrypt::PasswordCost;
 
@@ -402,6 +404,58 @@ fn what_a_file_came_with_is_let_go_once_who_came_in_is_confirmed() {
     }
     assert_eq!(ben.host.replica.unreleased_claims(), []);
     assert_eq!(ben.host.met.to_let_go, []);
+}
+
+/// Ben came in, wrote apart, and removed the last place before an owner's device confirmed him, while a claim of Ana's still held
+/// words he touched. On main, what he wrote would be hidden behind it: his releases count only once he is confirmed. He waits for
+/// nobody all the same.
+#[test]
+fn who_is_not_confirmed_goes_on_on_their_branch_without_the_last_place() {
+    let mut ana = Device::anas("alone-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let mut ben = Device::locked("alone-ben");
+    ben.takes_all_of(&mut ana);
+    ana.types("Hello").unwrap();
+    let entry = ana.host.replica.lock_entries()[0].clone();
+    ben.takes(&Thing::Lock(SealedLock::seal(&entry)));
+    ben.ben_comes_in(&code).unwrap();
+    let (connection, theirs, _) = ben.host.attach_connection(NOW);
+    ben.host.keep_first_have(connection, theirs);
+    ben.host.caught_up_received(connection, NOW);
+    ben.host.detach_connection(connection);
+    ben.host.device_apart(NOW);
+    ben.types("Apart. ").unwrap();
+    let (done, output) = ben.host.no_place_left(NOW);
+    let nobody = WindowEvent::Connected {
+        connected: false,
+        apart: false,
+    };
+    assert!(
+        done && output
+            .windows
+            .iter()
+            .all(|(_, event)| !matches!(event, WindowEvent::Connected { apart: true, .. }))
+    );
+    assert!(
+        output.windows.iter().any(|(_, event)| *event == nobody),
+        "{:?}",
+        output.windows
+    );
+    let welcome = ben.host.attach(NOW).unwrap().0.welcome;
+    assert!(!welcome.apart && !ben.host.waits_to_go_apart());
+    assert!(ben.host.is_apart());
+    assert_eq!(ben.text(), "Apart. ");
+    // Confirmed: the claim goes, and what he wrote is on main.
+    ana.takes_all_of(&mut ben);
+    for thing in ana.has() {
+        if matches!(thing, Thing::Record(_)) {
+            ben.takes(&thing);
+        }
+    }
+    assert_eq!(ben.host.replica.unreleased_claims(), []);
+    assert!(!ben.host.is_apart());
+    assert_eq!(ben.text(), "Apart. ");
+    assert_eq!(*ben.host.branch(), Branch::Main);
 }
 
 /// Ben, a user already, comes in with Carol's code too, under the keys he has. Were he confirmed as Carol as well, nobody could

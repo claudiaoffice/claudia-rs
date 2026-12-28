@@ -27,6 +27,9 @@ pub struct Met {
     /// The branch somebody wrote on in a copy of the file, and who, when the first meeting that showed it came while the
     /// document was locked (D3226): whoever signs in next is told.
     pub also_wrote: Option<(Dot, AuthorId)>,
+    /// The last step this device had as the last place that has the document was removed (D3218), until the document meets
+    /// another device again: what came after it from others was written meanwhile (D3207).
+    pub alone_after: Option<Dot>,
 }
 
 /// The file, its dots as D3110 writes them.
@@ -40,6 +43,8 @@ struct MetFile {
     to_let_go: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     also_wrote: Option<AlsoWroteFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alone_after: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -68,6 +73,7 @@ impl Met {
                 .also_wrote
                 .map(|wrote| Ok::<_, Error>((dot(&wrote.branch)?, AuthorId(versioned::hex(&path, &wrote.author)?))))
                 .transpose()?,
+            alone_after: file.alone_after.as_deref().map(dot).transpose()?,
         })
     }
 
@@ -81,6 +87,7 @@ impl Met {
                 branch: DotText(branch).to_string(),
                 author: versioned::hex_of(author.0.to_be_bytes()),
             }),
+            alone_after: self.alone_after.map(|dot| DotText(dot).to_string()),
         };
         versioned::write(&folder.join(MET), &file)
     }
@@ -106,6 +113,7 @@ mod tests {
             came_as_a_file: true,
             to_let_go: vec![dot(1), dot(0x1f)],
             also_wrote: Some((dot(2), AuthorId(0xcd))),
+            alone_after: Some(dot(7)),
         };
         met.write(&folder).unwrap();
         let again = Met::read(&folder).unwrap();

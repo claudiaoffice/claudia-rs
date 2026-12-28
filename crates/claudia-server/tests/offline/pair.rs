@@ -272,6 +272,19 @@ impl Pair {
         self.route(who, output);
     }
 
+    /// `who` removed the last place that has the document, which goes on without the others.
+    pub(crate) fn no_place_left(&mut self, who: Who) {
+        assert!(self.asks_no_place_left(who));
+    }
+
+    /// `who`'s document host is told that no place is left: whether it is done.
+    pub(crate) fn asks_no_place_left(&mut self, who: Who) -> bool {
+        let now = self.time();
+        let (done, output) = self.side(who).host().no_place_left(now);
+        self.route(who, output);
+        done
+    }
+
     /// The text `who`'s window shows, with `¶` between paragraphs.
     pub(crate) fn text(&mut self, who: Who) -> String {
         let now = self.time();

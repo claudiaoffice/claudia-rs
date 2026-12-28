@@ -1,0 +1,289 @@
+//! The last place that has the document was removed (D3218): the device waits for nobody, what its author wrote apart is on main,
+//! and they write on there. If the document meets another device again, both are told when both wrote, as D3207 says.
+
+use claudia_server::host::{OtherWrote, WindowEvent};
+use claudia_server::program::PlaceBranch;
+
+use crate::pair::{MAIN, Pair, Who};
+
+const DOG: &str = "The quick brown fox jumps over the lazy dog";
+const RED: &str = "The quick brown red fox jumps over the lazy dog";
+const HERS: &str = "The quick brown red fox jumps over the lazy old dog";
+const HIS: &str = "The quick brown fox jumps over the lazy dog!";
+
+const WAITS_FOR_NOBODY: WindowEvent = WindowEvent::Connected {
+    connected: false,
+    apart: false,
+};
+
+/// Both met, and the link is gone for so long that both are apart. Ana wrote.
+fn ana_wrote_apart(test: &str) -> Pair {
+    let mut pair = Pair::met(&format!("alone-{test}"), &[DOG]);
+    for who in [Who::Ana, Who::Ben] {
+        pair.grace_over(who);
+    }
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.ana.take_told();
+    pair.ben.take_told();
+    pair
+}
+
+/// The branches `who` is told that others wrote on: whose, and whether that is main.
+fn told(pair: &mut Pair, who: Who) -> Vec<(Option<String>, bool)> {
+    let others = pair.side(who).host().branches().others;
+    let named = |other: OtherWrote| {
+        assert_eq!(other.on_main, other.branch == MAIN);
+        (other.author_name, other.on_main)
+    };
+    others.into_iter().map(named).collect()
+}
+
+fn by(name: &str, on_main: bool) -> Vec<(Option<String>, bool)> {
+    vec![(Some(name.to_owned()), on_main)]
+}
+
+/// Whether both devices have the same steps.
+fn same_steps(pair: &mut Pair) -> bool {
+    let anas = pair.ana.host().version_vector().clone();
+    anas == *pair.ben.host().version_vector()
+}
+
+#[test]
+fn what_she_wrote_apart_is_in_her_document_and_she_writes_on_in_it() {
+    let mut pair = ana_wrote_apart("goes-on");
+    pair.no_place_left(Who::Ana);
+    assert!(pair.ana.take_told().contains(&WAITS_FOR_NOBODY));
+    assert_eq!(pair.text(Who::Ana), RED);
+    assert!(!pair.ana.host().waits_to_go_apart());
+    pair.types_after(Who::Ana, "lazy", " old");
+    let place = pair.ana.place();
+    assert_eq!((place.branch, place.apart), (PlaceBranch::Main, None));
+    assert!(!pair.ana.met().has_met);
+    // A copy of the file, opened elsewhere, has all of it.
+    pair.ben_copies_anas_file();
+    assert_eq!(pair.text(Who::Ben), HERS);
+}
+
+/// What she types is not finished as the place goes, and she types on.
+#[test]
+fn she_is_typing_as_the_place_is_removed() {
+    for apart in [false, true] {
+        let mut pair = Pair::met(&format!("alone-typing-{apart}"), &[DOG]);
+        if apart {
+            pair.grace_over(Who::Ana);
+        }
+        pair.types_live(Who::Ana, "brown", " red");
+        pair.no_place_left(Who::Ana);
+        pair.grace_over(Who::Ana);
+        pair.types_after(Who::Ana, "lazy", " old");
+        assert_eq!(pair.text(Who::Ana), HERS, "{apart}");
+        assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
+    }
+}
+
+/// Must not break: E18.14. The main risk of removing the last place: both wrote since, the two meet again, and their texts are
+/// mixed unasked, or words are lost, or one doesn't know of the other's.
+#[test]
+fn must_not_break_when_they_meet_again_and_both_wrote_each_keeps_their_text_and_is_told() {
+    for restarts in [false, true] {
+        let mut pair = ana_wrote_apart(&format!("both-{restarts}"));
+        pair.no_place_left(Who::Ana);
+        pair.types_after(Who::Ana, "lazy", " old");
+        pair.types_after(Who::Ben, "dog", "!");
+        if restarts {
+            pair.kill_and_start_again(Who::Ana);
+        }
+        pair.link();
+        assert_eq!(
+            (pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()),
+            (HERS, HIS)
+        );
+        assert_eq!(told(&mut pair, Who::Ana), by("Ben", false));
+        assert_eq!(told(&mut pair, Who::Ben), by("Ana", true), "main has all she wrote");
+        assert!(same_steps(&mut pair));
+        assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
+        // Ana's device is one of two again.
+        pair.unlink();
+        assert!(pair.ana.host().waits_to_go_apart());
+        assert_eq!(pair.ana.met().alone_after, None);
+    }
+}
+
+#[test]
+fn when_only_one_wrote_since_it_is_in_both_documents_and_nobody_is_told() {
+    for (writes, words, typed, text) in [(Who::Ana, "brown", " red", RED), (Who::Ben, "dog", "!", HIS)] {
+        let mut pair = Pair::met(&format!("alone-one-{writes:?}"), &[DOG]);
+        pair.no_place_left(Who::Ana);
+        pair.grace_over(Who::Ben);
+        pair.types_after(writes, words, typed);
+        pair.link();
+        for who in [Who::Ana, Who::Ben] {
+            assert_eq!(pair.text(who), text, "{writes:?} {who:?}");
+            assert_eq!(told(&mut pair, who), [], "{writes:?} {who:?}");
+        }
+    }
+}
+
+/// Must not break: E18.14. The first connection breaks after the steps came, and claudia is killed: both have everything then, and
+/// by that alone nobody would seem to have written.
+#[test]
+fn must_not_break_she_is_told_also_when_the_first_connection_broke_and_claudia_was_killed() {
+    for wrote_after in [false, true] {
+        let mut pair = ana_wrote_apart(&format!("breaks-{wrote_after}"));
+        pair.no_place_left(Who::Ana);
+        if wrote_after {
+            pair.types_after(Who::Ana, "lazy", " old");
+        }
+        pair.types_after(Who::Ben, "dog", "!");
+        pair.link_until_caught_up();
+        pair.unlink();
+        pair.kill_and_start_again(Who::Ana);
+        pair.link();
+        assert_eq!(told(&mut pair, Who::Ana), by("Ben", false));
+        assert_eq!(told(&mut pair, Who::Ben), by("Ana", true));
+        assert_eq!(pair.text(Who::Ben), HIS);
+    }
+}
+
+/// Nobody is signed in as the last place is removed, or claudia is killed right after: she goes on on main as she signs in.
+#[test]
+fn a_locked_document_waits_for_nobody_once_she_signs_in() {
+    for killed in [false, true] {
+        let mut pair = ana_wrote_apart(&format!("locked-{killed}"));
+        pair.start_again_locked(Who::Ana);
+        pair.no_place_left(Who::Ana);
+        if killed {
+            pair.start_again_locked(Who::Ana);
+        }
+        assert!(!pair.ana.host().waits_to_go_apart());
+        pair.signs_in(Who::Ana);
+        assert_eq!(pair.text(Who::Ana), RED);
+        assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
+        assert!(!pair.ana.host().waits_to_go_apart());
+        // The two meet again while it is locked, and Ben wrote.
+        pair.types_after(Who::Ben, "dog", "!");
+        pair.start_again_locked(Who::Ana);
+        pair.link();
+        pair.signs_in(Who::Ana);
+        assert_eq!((pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()), (RED, HIS));
+        assert_eq!(told(&mut pair, Who::Ana), by("Ben", false));
+    }
+}
+
+/// She never signed in between the removal and the next meeting: her branch waits, and it is decided as for one apart.
+#[test]
+fn must_not_break_what_she_wrote_apart_is_kept_when_they_meet_before_she_signs_in() {
+    for ben_wrote in [false, true] {
+        let mut pair = ana_wrote_apart(&format!("never-in-{ben_wrote}"));
+        pair.start_again_locked(Who::Ana);
+        pair.no_place_left(Who::Ana);
+        if ben_wrote {
+            pair.types_after(Who::Ben, "dog", "!");
+        }
+        pair.link();
+        pair.signs_in(Who::Ana);
+        assert_eq!(pair.text(Who::Ana), RED, "{ben_wrote}");
+        assert_eq!(pair.text(Who::Ben), if ben_wrote { HIS } else { RED });
+        let expected = if ben_wrote { by("Ben", false) } else { Vec::new() };
+        assert_eq!(told(&mut pair, Who::Ana), expected);
+        assert!(same_steps(&mut pair));
+    }
+}
+
+/// Ben was typing as the connection went: his claim on main is let go, as nobody else will, or she could not write there, nor
+/// would what she wrote apart show.
+#[test]
+fn must_not_break_she_writes_where_ben_was_typing_as_he_was_removed() {
+    for apart in [false, true] {
+        let mut pair = Pair::met(&format!("alone-claim-{apart}"), &[DOG]);
+        pair.link();
+        pair.types_live(Who::Ben, "brown", " and");
+        pair.unlink();
+        pair.grace_over(Who::Ben);
+        if apart {
+            pair.grace_over(Who::Ana);
+            pair.types_after(Who::Ana, "quick", " very");
+        }
+        pair.no_place_left(Who::Ana);
+        assert_eq!(pair.ana.met().to_let_go, []);
+        if !apart {
+            pair.types_after(Who::Ana, "quick", " very");
+        }
+        let hers = "The quick very brown fox jumps over the lazy dog";
+        assert_eq!(pair.text(Who::Ana), hers, "{apart}");
+        pair.tick(100);
+        pair.kill_and_start_again(Who::Ana);
+        assert_eq!(pair.text(Who::Ana), hers, "{apart}");
+        // He loses no word either.
+        pair.link();
+        assert_eq!(pair.text(Who::Ben), "The quick brown and fox jumps over the lazy dog");
+        assert_eq!(pair.text(Who::Ana), hers);
+        assert!(same_steps(&mut pair));
+    }
+}
+
+/// Both wrote before, and she is on the branch that was kept then: she stays on it, as to merge it was never offered.
+#[test]
+fn on_a_kept_branch_she_stays_on_it_and_waits_for_nobody() {
+    for apart in [false, true] {
+        let mut pair = ana_wrote_apart(&format!("kept-{apart}"));
+        pair.types_after(Who::Ben, "dog", "!");
+        pair.link();
+        pair.unlink();
+        if apart {
+            pair.grace_over(Who::Ana);
+        }
+        pair.no_place_left(Who::Ana);
+        pair.types_after(Who::Ana, "lazy", " old");
+        let place = pair.ana.place();
+        assert!(matches!(place.branch, PlaceBranch::Kept { .. }), "{place:?}");
+        assert_eq!(place.apart, None);
+        assert_eq!(pair.text(Who::Ana), HERS);
+        assert!(!pair.ana.host().waits_to_go_apart());
+        pair.link();
+        assert_eq!(
+            (pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()),
+            (HERS, HIS)
+        );
+    }
+}
+
+/// While a connection is attached, it may still say caught up, after which the document has met another device: asked again later.
+#[test]
+fn it_is_not_done_while_a_connection_is_attached() {
+    let mut pair = Pair::met("alone-attached", &[DOG]);
+    pair.link();
+    assert!(!pair.asks_no_place_left(Who::Ana));
+    assert!(pair.ana.met().has_met);
+    pair.unlink();
+    assert!(pair.asks_no_place_left(Who::Ana));
+    assert!(pair.asks_no_place_left(Who::Ana), "once more changes nothing");
+    assert!(!pair.ana.met().has_met);
+}
+
+/// A device that could not keep it would wait again after a restart.
+#[test]
+fn what_cannot_be_kept_closes_the_document() {
+    let mut pair = ana_wrote_apart("blocked");
+    pair.ana.block_met();
+    pair.asks_no_place_left(Who::Ana);
+    assert!(pair.ana.host().store_failed() && pair.ana.host().is_apart());
+}
+
+/// Ben removed Ana's device too, so neither was apart: both wrote on main, and no word is lost.
+#[test]
+fn when_both_removed_the_other_both_texts_come_together() {
+    let mut pair = Pair::met("alone-both", &[DOG]);
+    for who in [Who::Ana, Who::Ben] {
+        pair.no_place_left(who);
+    }
+    pair.types_after(Who::Ana, "brown", " red");
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    let both = "The quick brown red fox jumps over the lazy dog!";
+    assert_eq!(
+        (pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()),
+        (both, both)
+    );
+    assert!(same_steps(&mut pair));
+}

@@ -99,6 +99,11 @@ impl AttachedConnections {
             .collect()
     }
 
+    /// Whether any is attached.
+    pub(super) fn any(&self) -> bool {
+        !self.attached.is_empty()
+    }
+
     /// Forgets `connection`; one not attached is passed over.
     pub(crate) fn detach(&mut self, connection: ConnectionKey) {
         self.attached.remove(&connection);
