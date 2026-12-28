@@ -381,3 +381,18 @@ fn a_branch_the_file_lost_again_is_forgotten() {
     pair.kill_and_start_again(Who::Ana);
     assert!(!kept(&pair));
 }
+
+/// What came is kept beside her branch only when who wrote it had not seen her words on main: words on her own branch say already
+/// that she wrote.
+#[test]
+fn only_her_words_on_main_are_what_another_had_not_seen() {
+    for (wrote, kept) in [(Wrote::AnaInTheGrace, true), (Wrote::BothApart, false)] {
+        let mut pair = apart(&format!("apart-unseen-{wrote:?}"), wrote);
+        pair.link_until_caught_up();
+        assert_eq!(pair.text(Who::Ben), BENS, "{wrote:?}");
+        assert!(
+            matches!(pair.ana.place().apart, Some(ApartBranch::FromMain { also_wrote, .. }) if also_wrote.is_some() == kept),
+            "{wrote:?}"
+        );
+    }
+}
