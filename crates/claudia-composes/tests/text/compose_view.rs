@@ -43,8 +43,9 @@ fn must_not_break_a_view_holds_no_deleted_word() {
     for deleted in ["Ben", "late", "again"] {
         assert!(!holds(deleted), "{deleted} is in the bytes");
     }
-    // Neither what a log would say of it.
-    assert!(!format!("{:?}", view(&ana)).contains("Hello"));
+    // Nor are any in what a log would say of it.
+    let logged = format!("{:?}", view(&ana));
+    assert!(logged.starts_with("ComposeView") && !logged.contains("Hello"));
 }
 
 #[test]

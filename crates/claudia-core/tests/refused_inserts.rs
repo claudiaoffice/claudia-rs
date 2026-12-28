@@ -361,3 +361,37 @@ fn an_undo_never_brings_back_a_refused_value_of_a_merged_branch() {
     assert!(ana.undo(HER, 0, &Branch::Main, &WithoutBen).is_ok());
     assert_eq!(value(&ana, thing, "colour"), Some(&Value::Integer(1)));
 }
+
+/// Ana deleted her "ab" on main and her "cd", which only Ben's merge had brought in, at once. Without Ben her undo brings back
+/// what is there.
+#[test]
+fn an_undo_brings_back_the_part_of_a_delete_that_is_there() {
+    let mut pair = Pair::new();
+    let typed = pair.ana_makes(vec![typing(&pair.ana, None, "ab")]);
+    let from = Branch::From(pair.ana.main().heads().clone());
+    let apart = typing(&pair.ana, Some(1), "cd");
+    let Ok(apart) = pair.ana.make_on(HER, 0, &from, Primitives(vec![apart]), &AllowAll) else {
+        unreachable!("nothing is held");
+    };
+    let (branch, last) = (Branch::Id(apart.id), apart.last().counter);
+    let Ok(_) = pair.ben.receive(apart.clone(), &AllowAll);
+    pair.ben_makes(vec![typing(&pair.ben, None, "x")]);
+    let merged = pair
+        .ben
+        .merge(HIM, 0, &Branch::Main, &[branch], Primitives::default(), &AllowAll);
+    let merged = merged.map_or_else(|_| unreachable!("nothing is held"), Step::clone);
+    let Ok(_) = pair.ana.receive(merged, &AllowAll);
+    assert_eq!(text(&pair.ana), "xabcd");
+    pair.ana_makes(vec![Primitive::Delete {
+        sequence: body(),
+        ranges: vec![DotRange {
+            opening: ANA,
+            first: typed.id.counter,
+            last,
+        }],
+    }]);
+    let mut ana = pair.without_ben();
+    assert_eq!(text(&ana), "");
+    assert!(ana.undo(HER, 0, &Branch::Main, &WithoutBen).is_ok());
+    assert_eq!(text(&ana), "ab");
+}

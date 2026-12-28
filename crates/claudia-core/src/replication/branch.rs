@@ -314,8 +314,7 @@ impl BranchView {
         if self.is_hidden(number) {
             joining = BTreeSet::from([number]);
         }
-        // What was made on a refused merge names what that merge left out: brought in only now, it stands before it.
-        let mut replay = self.lacks_merged && joining.first() < self.steps.last();
+        let mut replay = self.is_joined_late(&joining);
         for at in joining {
             let step = &history.steps()[at];
             self.mark_brought(number, at);
@@ -342,6 +341,12 @@ impl BranchView {
         if replay {
             self.replay(history);
         }
+    }
+
+    /// Whether steps here may name what only `joining` brings in: they were made on a merge that is refused, and so left it out.
+    /// Applied in the order delivered, it comes before them.
+    fn is_joined_late(&self, joining: &BTreeSet<usize>) -> bool {
+        self.lacks_merged && joining.first() < self.steps.last()
     }
 
     /// The steps not here yet that the delivered step `number` had seen, itself included, and every claim that the
