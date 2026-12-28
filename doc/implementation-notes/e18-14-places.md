@@ -66,6 +66,9 @@ with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png
 - *Not while a connection is attached:* the removed place's connection may still say that it caught up, and the document would count as
   met again. The document host says so and is asked again.
 - *Two notes.* `also_wrote` in `met.toml` is work that stays on a branch, `came_together` work that is on main. Both can be left to tell.
+- *A note that named main before* is brought up to date when both texts come together there, as after a file was put back from a backup.
+- *`any_in_first_meeting` is only a shortcut:* without it, each delivery would look through all steps to find the kept branches, and find
+  nothing. Its mutant is excluded.
 - *A have can be too old.* Typing that a crash left is in no step until its author signs in, so a device that meets another before that can't
   say that somebody wrote here. `typed_unseen` remembers it, for the note.
 - *On a branch kept from before*, nothing written on main ever follows the author's steps. So those count only if the other end lacks them:

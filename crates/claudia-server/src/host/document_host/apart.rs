@@ -223,8 +223,11 @@ where
             author_name: self.name_of(author).map(str::to_owned),
             together,
         };
-        if !place.others.iter().any(|noted| noted.branch == branch) {
-            place.others.push(other.clone());
+        match place.others.iter_mut().find(|noted| noted.branch == branch) {
+            // Noted while the author was elsewhere, as before the file was put back from a backup.
+            Some(noted) if together => *noted = other.clone(),
+            Some(_) => {}
+            None => place.others.push(other.clone()),
         }
         Some(WindowEvent::OtherWroteApart(self.other_wrote(&other)))
     }

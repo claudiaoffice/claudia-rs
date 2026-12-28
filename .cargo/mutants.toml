@@ -112,6 +112,10 @@ exclude_re = [
     # doc/implementation-notes/e18-14-sending.md.
     "replace (way_out|first_of_its_own) -> Option<IpAddr> with None",
     "replace computers_name -> String with",
+    # Whether any connection is in a first meeting only saves looking through the steps: when none is, no step has a first
+    # meeting (`as_first_met`), so looking anyway keeps nothing, only slower. Nothing counts in-memory work yet. See
+    # doc/implementation-notes/e18-14-places.md.
+    "replace AttachedConnections::any_in_first_meeting -> bool with true",
     # Rights that are not only the owner's are set to it either way: these only set again what is set already.
     "replace & with (\\^|\\|) in close_to_others",
 ]

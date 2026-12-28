@@ -590,3 +590,52 @@ fn that_both_texts_came_together_is_told_once_also_over_two_meetings() {
         pair.unlink();
     }
 }
+
+/// She was told that Ben wrote on main while she was apart, and then her file is put back from a backup, which knows nothing of her
+/// branch: she is on main again. That both texts came together there is told all the same, and stays after a restart.
+#[test]
+fn that_both_texts_came_together_is_told_though_a_note_named_main_before() {
+    let mut pair = Pair::met("alone-named-before", &[DOG]);
+    let backup = pair.ana.backup();
+    pair.grace_over(Who::Ana);
+    pair.types_after(Who::Ana, "brown", " red");
+    // His grace is not over, so he wrote on main.
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    pair.unlink();
+    assert_eq!(told(&mut pair, Who::Ana), by("Ben", true));
+    pair.ana.put_back(&backup);
+    pair.kill_and_start_again(Who::Ana);
+    pair.no_place_left(Who::Ana);
+    assert_eq!(pair.ana.place().branch, PlaceBranch::Main);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.types_after(Who::Ben, "quick", " and");
+    pair.ana.take_told();
+    pair.link();
+    let events = pair.ana.take_told();
+    let is_together = |event: &WindowEvent| matches!(event, WindowEvent::OtherWroteApart(other) if other.together);
+    assert!(events.iter().any(is_together), "{events:?}");
+    pair.kill_and_start_again(Who::Ana);
+    assert_eq!(told_together(&mut pair, Who::Ana), [Some("Ben".to_owned())]);
+}
+
+/// She works on a kept branch and was told that Ben wrote on main. Once Cleo wrote there too, the note still names Ben, the first
+/// who did (D3207).
+#[test]
+fn on_a_kept_branch_the_note_goes_on_naming_the_first_who_wrote_on_main() {
+    let mut pair = Pair::met("alone-first-named", &[DOG]);
+    pair.grace_over(Who::Ana);
+    pair.types_after(Who::Ana, "brown", " red");
+    // His grace is not over, so he wrote on main.
+    pair.types_after(Who::Ben, "dog", "!");
+    pair.link();
+    pair.unlink();
+    assert_eq!(told(&mut pair, Who::Ana), by("Ben", true));
+    pair.no_place_left(Who::Ana);
+    pair.types_after(Who::Ana, "lazy", " old");
+    pair.kill_and_start_again_as(Who::Ben, "Cleo");
+    pair.types_after(Who::Ben, "quick", " and");
+    pair.link();
+    assert_eq!(pair.text(Who::Ana), HERS);
+    assert_eq!(told(&mut pair, Who::Ana), by("Ben", true));
+}
