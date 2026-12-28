@@ -4,7 +4,7 @@
 use claudia_server::host::{ConnectionKey, WindowEvent};
 use claudia_server::program::AuthorPlace;
 
-use crate::pair::{Pair, Who};
+use crate::pair::{Pair, Side, Who};
 
 const TEXT: &str = "The quick brown fox jumps over the lazy dog";
 const ANAS: &str = "The quick brown fox jumps over the lazy old dog";
@@ -294,4 +294,44 @@ fn a_branch_the_file_lost_again_is_not_told() {
     pair.kill_and_start_again(Who::Ana);
     assert_eq!(pair.ana.met().also_wrote, None);
     assert_eq!(listed(&mut pair, Who::Ana), 0);
+}
+
+/// Ana, Ben and Cleo, who each wrote in their own copy and met nobody: Ana and Cleo have the ends of the link, and the device
+/// returned is Ben's.
+fn all_three_wrote(test: &str) -> (Pair, Side) {
+    let mut pair = both_wrote_in_their_copies(test);
+    let cleo = both_wrote_in_their_copies(&format!("{test}-cleo")).ben;
+    let ben = std::mem::replace(&mut pair.ben, cleo);
+    (pair, ben)
+}
+
+/// The steps of two who wrote come before anybody is caught up: Ana is told of the one whose step came first (D3207).
+#[test]
+fn of_two_who_wrote_in_copies_the_first_is_named() {
+    let (mut pair, ben) = all_three_wrote("two-first");
+    pair.link_until_caught_up();
+    let cleos = pair.ben.host().branches().own;
+    pair.ben = ben;
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ana);
+    let others = pair.ana.host().branches().others;
+    assert_eq!(
+        others.iter().map(|other| Some(other.branch)).collect::<Vec<_>>(),
+        [cleos]
+    );
+}
+
+/// Ben's connection attaches before the document met anybody, and his steps come once Ana was told of Cleo: she is told of him too.
+#[test]
+fn who_comes_later_in_the_first_meeting_is_told_of_too() {
+    let (mut pair, mut ben) = all_three_wrote("two-later");
+    let bens = ben.host().have();
+    pair.attach_another(Who::Ana, bens);
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ana);
+    assert_eq!((times_told(&mut pair, Who::Ana), listed(&mut pair, Who::Ana)), (1, 1));
+    pair.ben = ben;
+    pair.link_until_caught_up();
+    pair.caught_up_received(Who::Ana);
+    assert_eq!((times_told(&mut pair, Who::Ana), listed(&mut pair, Who::Ana)), (1, 2));
 }
