@@ -374,9 +374,7 @@ function findDocument() {
  * the focus, and the "start a new one" part of the form is marked until something else is done. */
 function startNew() {
   focusPage()
-  form.error = ''
-  form.doc = ''
-  form.startingNew = true
+  form.startNew()
   void nextTick(() => formView.value?.showStartNew())
 }
 </script>

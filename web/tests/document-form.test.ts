@@ -343,8 +343,22 @@ describe('coming in with a one-time code', () => {
     form.hasArrived('a-1')
     form.choose('a-1', 'composes')
     expect(form.withCode.value, 'the list comes later than the document').toBe(true)
+    form.code.value = 'AAAA-AAAA'
     form.choose('b-2', 'composes')
     expect(form.withCode.value).toBe(false)
+    // By hand, it is for whatever is chosen.
+    form.withCode.value = true
+    form.choose('a-1', 'composes')
+    expect(form.withCode.value).toBe(true)
+    form.hasArrived('b-2')
+    expect(form.code.value, 'typed for another document').toBe('')
+  })
+
+  it('is not asked for to start a new document', () => {
+    const { form } = formOn()
+    form.hasArrived('a-1')
+    form.startNew()
+    expect([form.withCode.value, form.startingNew.value, form.doc.value]).toEqual([false, true, ''])
   })
 
   it('stays asked for by who said that they have one, whatever document they choose', () => {

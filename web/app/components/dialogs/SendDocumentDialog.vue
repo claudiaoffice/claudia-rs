@@ -123,7 +123,7 @@ watch(
 
 /** Forgets the offer before, and what was said of it. */
 function startAnew() {
-  if (offer.value) void act(offer.value, 'dismiss')
+  if (shown.value) void act(offer.value, 'dismiss')
   offer.value = ''
   refusal.value = null
 }
@@ -160,15 +160,17 @@ function closeChanging() {
 /** Closes this window: whether the document is on its way then. */
 const close = () => emit('close', waits.value || state.value === 'accepted')
 
-const form = ref<HTMLFormElement | null>(null)
-/** Takes the offer back. Who has a code to pass on stays here with it, and can send to another device. */
-async function takeBack() {
+/** Takes the offer back. Who has a code to pass on stays here with it: the form asks again once the device says that the offer is
+ *  gone, unless it was answered meanwhile. */
+function takeBack() {
   void act(offer.value, 'take-back')
-  if (!props.invited) return emit('close', false)
-  offer.value = ''
-  await nextTick()
-  form.value?.querySelector<HTMLInputElement>('input[autofocus]')?.focus()
+  if (!props.invited) emit('close', false)
 }
+
+const form = ref<HTMLFormElement | null>(null)
+watch(asks, (again) => {
+  if (again) void nextTick(() => form.value?.querySelector<HTMLInputElement>('input[autofocus]')?.focus())
+})
 </script>
 
 <template>
