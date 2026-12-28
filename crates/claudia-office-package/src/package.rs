@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Cursor, Read};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use flate2::Crc;
 use flate2::bufread::DeflateDecoder;
@@ -32,6 +32,8 @@ const BUFFER_SIZE: usize = 32_768;
 pub struct Package<'a> {
     parts: BTreeMap<String, PackedPart<'a>>,
     limits: ReadLimits,
+    /// What is held of the parts that were read to their end, as [`ReadLimits::held`] counts it.
+    held_before: Arc<AtomicU64>,
 }
 
 /// A part as it lies in the file.
@@ -71,7 +73,11 @@ impl<'a> Package<'a> {
         if parts.values().any(|part| part.unpacks_beyond(limits.ratio)) {
             return Err(Error::TooLarge(Limit::Ratio));
         }
-        Ok(Self { parts, limits })
+        Ok(Self {
+            parts,
+            limits,
+            held_before: Arc::default(),
+        })
     }
 
     /// The names of all parts, in the order of the alphabet. Folders are not parts.
@@ -110,6 +116,7 @@ impl<'a> Package<'a> {
             taken: 0,
             limits: self.limits.clone(),
             was_read: Arc::clone(&part.was_read),
+            held_before: Arc::clone(&self.held_before),
             failed: None,
         })
     }
@@ -221,6 +228,7 @@ pub struct PackagePart<'a> {
     taken: usize,
     limits: ReadLimits,
     was_read: Arc<AtomicBool>,
+    held_before: Arc<AtomicU64>,
     /// What went wrong, after which nothing more is read.
     failed: Option<Error>,
 }
@@ -240,8 +248,13 @@ impl PackagePart<'_> {
         &self.name
     }
 
-    pub(crate) fn depth_limit(&self) -> usize {
-        self.limits.depth
+    pub(crate) fn limits(&self) -> &ReadLimits {
+        &self.limits
+    }
+
+    /// What is held of the parts of its package that were read before.
+    pub(crate) fn held_before(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.held_before)
     }
 
     /// Unpacks the next bytes into the empty buffer; it stays empty at the end of the part.

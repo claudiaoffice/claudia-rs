@@ -10,6 +10,7 @@ pub mod empty;
 pub mod errors;
 pub mod handshake;
 pub mod ids;
+pub mod imports;
 pub mod later;
 pub mod nullable;
 pub mod presence_events;
@@ -28,13 +29,14 @@ use schemars::generate::SchemaSettings;
 
 use crate::errors::ProtocolError;
 use crate::handshake::{Hello, Welcome};
+use crate::imports::{FileToImport, ImportEnded, ImportRefused};
 use schemars::{Schema, json_schema};
 
 /// Where the schema is kept, from the repository's root.
 pub const SCHEMA_PATH: &str = "doc/protocol/protocol-4.schema.json";
 
 /// The JSON Schema of protocol 4 (draft-07, D3015): the handshake, every method and every event typed so far, the
-/// error of an answer that failed, and the types they use as named definitions.
+/// error of an answer that failed, the lines of the answer to a file sent for import, and the types they use as named definitions.
 #[must_use]
 pub fn schema() -> Schema {
     let mut generator = SchemaSettings::draft07().into_generator();
@@ -43,6 +45,9 @@ pub fn schema() -> Schema {
     let hello = generator.subschema_for::<Hello>();
     let welcome = generator.subschema_for::<Welcome>();
     let error = generator.subschema_for::<ProtocolError>();
+    let file_to_import = generator.subschema_for::<FileToImport>();
+    let import_refused = generator.subschema_for::<ImportRefused>();
+    let import_ended = generator.subschema_for::<ImportEnded>();
     let mut definitions = generator.take_definitions(true);
     definitions.insert("Methods".to_owned(), methods.to_value());
     definitions.insert("Events".to_owned(), events.to_value());
@@ -57,8 +62,11 @@ pub fn schema() -> Schema {
             "methods": { "$ref": "#/definitions/Methods" },
             "events": { "$ref": "#/definitions/Events" },
             "error": error,
+            "file_to_import": file_to_import,
+            "import_refused": import_refused,
+            "import_ended": import_ended,
         },
-        "required": ["hello", "welcome", "methods", "events", "error"],
+        "required": ["hello", "welcome", "methods", "events", "error", "file_to_import", "import_refused", "import_ended"],
         "additionalProperties": false,
         "definitions": definitions,
     })

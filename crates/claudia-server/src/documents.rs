@@ -26,7 +26,7 @@ mod first_replica;
 mod following_files;
 mod several_files;
 
-pub use creating::DocumentToCreate;
+pub use creating::{DocumentToCreate, new_text};
 use creating::{HostOpening, HostStart};
 pub use first_replica::FetchEnded;
 use first_replica::NotHere;

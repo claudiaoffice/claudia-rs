@@ -47,6 +47,17 @@ describe('a composes window on a claudia device', () => {
     expect(locksOf(session.device)).toEqual([{ user: 'Ben', own: false, char_ranges: [QUICK.text] }])
   })
 
+  it('names the file a new document is made of in the hello that creates it, and never again', async () => {
+    const d = device()
+    d.opening.import = 'token'
+    await d.open()
+    expect(d.sockets[0]!.sent[0]).toMatchObject({ method: 'hello', params: { create: true, import: 'token' } })
+    d.sockets[0]!.drop(1006)
+    await d.time.pass(250)
+    d.sockets[1]!.open()
+    expect(JSON.stringify(d.sockets[1]!.sent[0])).not.toContain('token')
+  })
+
   it('throws a refusal of the protocol, or a close with 4426, as any other: nothing falls back to protocol 3', async () => {
     const closed = device()
     const opening = openOnDevice(closed.opening)

@@ -357,3 +357,28 @@ fn damage_to_a_part_is_found_when_its_xml_is_read() {
     assert_eq!(damage(value.err()), "a.xml: its checksum does not match");
     assert_eq!(left, ["a.xml"]);
 }
+
+/// What is kept of one part is there while the next is read.
+#[test]
+fn what_is_kept_of_all_parts_is_together_held_to_its_limit() {
+    let one: &[u8] = b"<a><b/><b/></a>";
+    let bytes = package(&[("1.xml", one), ("2.xml", one)]);
+    let read = |held| {
+        let limits = ReadLimits {
+            held,
+            ..ReadLimits::default()
+        };
+        let package = Package::open(&bytes, limits)?;
+        for name in ["1.xml", "2.xml"] {
+            let mut xml = XmlReader::new(package.part(name)?);
+            let root = xml.root()?;
+            xml.capture(root)?;
+            xml.finish()?;
+        }
+        Ok(())
+    };
+    // Three elements in each part, each with a start tag of one letter.
+    let of_both = 2 * 3 * (ReadLimits::HELD_NAME + 1);
+    assert_eq!(read(of_both - 1), Err(Error::TooLarge(Limit::Held)));
+    assert_eq!(read(of_both), Ok(()));
+}
