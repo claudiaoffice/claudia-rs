@@ -1,5 +1,10 @@
 //! What each of two devices exports (E18.10): what its own window shows, on its own branch and while the other types.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
 use claudia_server::host::{ConnectionEvent, HostNow};
 
 use crate::pair::{Pair, Who};
