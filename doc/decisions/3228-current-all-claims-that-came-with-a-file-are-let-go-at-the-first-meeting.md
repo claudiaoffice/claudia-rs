@@ -55,8 +55,8 @@ Amended 2026-12-28 (Taiga issue 1247), agreed with the owner: two devices that d
 is caught up first may have attached once the other had brought everything. So the first haves of that one connection alone no longer
 decide:
 
-- **Claims that came with the file** are those that were here before every connection now attached, not only before the one that is
-  caught up.
+- **Claims that came with the file** are those that were here before the first connection attached since the document opened, also
+  when that connection is gone, not only before the one that is caught up.
 - **That somebody else wrote too** is noted in `met.toml` (`also_wrote`) as their step comes, at a document's first meeting. It counts
   if who made the step had not seen the last step made here before the first connection attached whose other end had it. The author
   is told once a connection is caught up, or as they sign in.
