@@ -1,7 +1,7 @@
 ---
 id: D3268
 title: "A cut-off is an input to the kernel, decides alone, and ends open claims for good"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-28
 round: "E18.9 Only the people I choose can read my document: step 3, track B (Taiga #1231)"
@@ -27,3 +27,4 @@ claim comes from Ben's next opening. If it counted, both sets would stand as mad
 *What the maker of a cut-off must do:* name every opening of the author it has steps of, also when the author was removed before.
 *What the returned author's device must do:* begin a new opening, as the one going on stays cut off. *Rejected:* an opening counting again
 because it was begun later than the removal, since Ben's own device goes on after it. Second opinion: Fable, which found both examples.
+Agreed with the owner on 2026-12-28.

@@ -1,7 +1,7 @@
 ---
 id: D3269
 title: "A view names steps, lock entries and people records, and any two views have one order"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-28
 round: "E18.9 Only the people I choose can read my document: step 3, track B (Taiga #1230)"
@@ -29,4 +29,5 @@ are missing where something was deleted, so one can see that there was something
 name the counter of a deleted character, if that was the last thing its opening made. *Rejected:* "the one that knew all the people
 records of the other, and more, wins, else the sum", as three views could then each win over the next in a circle. *Left for #1230:* a view
 that names steps nobody made wins over honest ones until its maker is removed. The rule can't mend that. An honest device needs a
-way to say that this view is false. Supersedes D3198 in part, once agreed. Second opinion: Fable.
+way to say that this view is false. Supersedes D3198 in part. Second opinion: Fable. Agreed with the owner on
+2026-12-28.

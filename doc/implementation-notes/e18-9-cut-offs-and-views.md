@@ -1,7 +1,7 @@
 # E18.9 · Cut-offs and views
 
 Step 3, track B of `doc/notes/e18-9-architecture.md`, for #1230 and #1231. Nothing uses it yet, so nothing changes for a person. The
-decisions are D3268 and D3269, undecided until the owner agrees.
+decisions are D3268 and D3269, agreed with the owner on 2026-12-28.
 
 | Item | Where | What it is |
 | --- | --- | --- |
