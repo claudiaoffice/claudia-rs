@@ -6,6 +6,7 @@ use super::*;
 use crate::replication::OpeningId;
 
 mod came_in;
+mod epochs;
 
 const THESIS: Dot = Dot {
     opening: OpeningId::from_random(1),

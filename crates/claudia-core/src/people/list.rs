@@ -153,6 +153,12 @@ impl People {
         founder.into_iter().chain(others).map(|(&id, user)| (id, user))
     }
 
+    /// What everybody signs with who ever was a user, also when they are out.
+    pub(super) fn ever_signed_with(&self) -> BTreeSet<&PublicKey> {
+        let out = self.came_in.out.values().map(|(user, _)| user);
+        self.users.values().chain(out).map(|user| &user.keys.signing).collect()
+    }
+
     /// Who came in as `user` with a one-time code and is out, and why.
     #[must_use]
     pub fn out(&self, user: AuthorId) -> Option<(&User, WhyOut)> {
@@ -205,12 +211,12 @@ impl People {
 const ACCEPTANCES_KEPT: usize = 8;
 
 /// The records that build on the document's first one with nothing missing in between.
-struct Known<'a> {
-    records: BTreeMap<PeopleRecordId, &'a PeopleRecord>,
+pub(super) struct Known<'a> {
+    pub(super) records: BTreeMap<PeopleRecordId, &'a PeopleRecord>,
 }
 
 impl<'a> Known<'a> {
-    fn from(
+    pub(super) fn from(
         first: PeopleRecordId,
         founding: &'a PeopleRecord,
         records: &'a BTreeMap<PeopleRecordId, PeopleRecord>,

@@ -10,10 +10,12 @@ use crate::replication::{AuthorId, Dot, OpeningId};
 use crate::storage::{KeySlotHash, PeopleRecordId};
 
 mod came_in;
+mod epochs;
 mod list;
 mod writers;
 
 pub use came_in::{CodeState, InvitationState, InvitedPerson, ToDecide, WhyOut};
+pub use epochs::{Epoch, EpochAccess, EpochForWriting, Epochs, KeyHolders};
 pub use list::{People, User};
 pub use writers::Writers;
 
@@ -25,7 +27,7 @@ const VERSION: u8 = 1;
 pub struct PublicKey(pub Vec<u8>);
 
 /// The public keys of a user, or those made for an invitation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PublicKeys {
     /// What their signatures are checked with.
     pub signing: PublicKey,
@@ -127,6 +129,19 @@ pub enum PeopleChange {
         /// The invitations.
         invitations: BTreeSet<PeopleRecordId>,
     },
+    /// An epoch begins, named by this record's id (D3193). Its keys are sealed for exactly those who count by the records this
+    /// one builds on (D3264).
+    EpochBegun {
+        /// The epochs whose keys its own keys open: those its maker had the keys of, and no other of them follows.
+        follows: BTreeSet<PeopleRecordId>,
+        /// The hashes of its keys, for the parts people, view, steps and chat.
+        key_hashes: [[u8; 32]; 4],
+    },
+    /// The keys of an epoch are now also sealed for those who count by the records this one builds on, and lacked them (D3264).
+    EpochShared {
+        /// The epoch.
+        epoch: PeopleRecordId,
+    },
 }
 
 impl std::fmt::Debug for PeopleChange {
@@ -139,6 +154,8 @@ impl std::fmt::Debug for PeopleChange {
             Self::Accepted { .. } => "Accepted",
             Self::Confirmed { .. } => "Confirmed",
             Self::Voided { .. } => "Voided",
+            Self::EpochBegun { .. } => "EpochBegun",
+            Self::EpochShared { .. } => "EpochShared",
         })
     }
 }

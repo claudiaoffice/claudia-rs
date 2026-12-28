@@ -56,7 +56,11 @@ fn is_sound(change: &PeopleChange) -> bool {
             let key = keys.signing.0.as_slice().try_into();
             *user == user_of(&keys.signing) && are_keys(keys) && key.is_ok_and(holds_the_key)
         }
-        PeopleChange::KeySlotMade { .. } | PeopleChange::Confirmed { .. } | PeopleChange::Voided { .. } => true,
+        PeopleChange::KeySlotMade { .. }
+        | PeopleChange::Confirmed { .. }
+        | PeopleChange::Voided { .. }
+        | PeopleChange::EpochBegun { .. }
+        | PeopleChange::EpochShared { .. } => true,
     }
 }
 
