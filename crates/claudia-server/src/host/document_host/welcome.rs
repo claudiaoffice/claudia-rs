@@ -1,7 +1,7 @@
 //! The welcome (Taiga #1046): what a window is told as it attaches, at the document host's level; the window turns it
 //! into protocol 4 (Taiga #1042, #1053).
 
-use claudia_core::people::Role;
+use claudia_core::people::{Role, WhyOut};
 use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, OpeningId};
 use claudia_core::storage::Store;
 
@@ -18,6 +18,8 @@ pub struct Welcome {
     pub author_name: String,
     /// What they may do.
     pub role: Role,
+    /// Why they are out of the document, whose text they can only copy now; `None` when they are its user (D3195).
+    pub out: Option<WhyOut>,
     /// The text the window is shown from now on (the design skeleton's Q4): main's text as the device's author reads
     /// it, their own steps behind someone's claim shown where the release will put them (D3075), in paragraphs of text
     /// chunks (D3124). A window just attached types in no lock session, so it holds no provisional id.
@@ -76,7 +78,7 @@ where
     pub(super) fn welcome(&mut self, window: WindowId) -> Option<Welcome> {
         let signed_in = self.signed_in.as_ref()?;
         let author = signed_in.user;
-        let user = signed_in.people.user(author)?;
+        let user = self.own()?;
         let (author_name, role) = (user.name.clone(), user.role);
         let text = self.shown_to_new(window);
         let previews = self.previews.welcome(window);
@@ -100,6 +102,7 @@ where
             document_name: self.document_name().map(str::to_owned),
             author_name,
             role,
+            out: self.why_out(),
             text,
             present,
             locks,

@@ -240,10 +240,7 @@ impl Pair {
                 connections: side.host().receive_acknowledgement(key, acknowledgement),
                 ..HostOutput::default()
             },
-            ConnectionEvent::People(people) => HostOutput {
-                connections: side.host().take_people(Some(key), people).unwrap(),
-                ..HostOutput::default()
-            },
+            ConnectionEvent::People(people) => side.host().take_people(Some(key), people, now).unwrap(),
             ConnectionEvent::Place(place) => side.host().peer_place(key, &place, now),
             ConnectionEvent::AskAnew(_) => HostOutput::default(),
         };
@@ -347,7 +344,7 @@ impl Pair {
         let side = self.side(who);
         let (user, people) = (
             crate::signed_in::author_called(side.name),
-            crate::signed_in::only(side.name),
+            crate::signed_in::people_of(side.name),
         );
         let made = side.host().unlock(user, people, now).unwrap();
         self.route(who, made);

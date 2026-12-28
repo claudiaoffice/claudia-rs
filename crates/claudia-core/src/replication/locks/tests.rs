@@ -78,7 +78,7 @@ fn release_of(claim: &LockEntry, counter: u64, lamport: u64) -> LockEntry {
 fn delivered(history: &History<Primitives>, entries: &[&LockEntry]) -> Locks {
     let mut locks = Locks::default();
     for &entry in entries {
-        locks.deliver(entry.clone(), history);
+        locks.deliver(entry.clone(), history, &AllowAll);
     }
     locks
 }
@@ -237,7 +237,7 @@ fn a_step_on_a_held_part_made_without_the_claim_is_hidden_then_made_after_the_re
     );
     assert_eq!(locks.pending(&Branch::Main, 0, &history, &index), None, "her own step");
     let released = release_of(&hers, 2, 4);
-    locks.deliver(released.clone(), &history);
+    locks.deliver(released.clone(), &history, &AllowAll);
     assert_eq!(
         locks.pending(&Branch::Main, 1, &history, &index),
         Some(Pending::After {

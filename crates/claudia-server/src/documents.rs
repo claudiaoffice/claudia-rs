@@ -245,7 +245,14 @@ where
     ) -> Result<AttachedWindow, Error> {
         let asked = self.ask(id, may_start_again, |answer| {
             let (channels, ends) = host::window_channels();
-            (WindowRequest::Attach { user, channels, answer }, ends)
+            (
+                WindowRequest::Attach {
+                    user: user.clone(),
+                    channels,
+                    answer,
+                },
+                ends,
+            )
         });
         let (attached, ends, windows) = asked.await?;
         Ok(host::attached_window(attached, id, ends, windows))
@@ -260,6 +267,30 @@ where
     pub(crate) async fn kept_people(&self, id: DocumentId) -> Result<KeptPeople, Error> {
         let asked = self.ask(id, true, |answer| (WindowRequest::People { answer }, ()));
         Ok(asked.await?.0)
+    }
+
+    /// Has the document host of `id` keep the key slot and the people record of somebody who came in with a one-time code, and
+    /// pass them on.
+    ///
+    /// # Errors
+    ///
+    /// As [`open_as`](Self::open_as).
+    pub(crate) async fn keep_who_came_in(
+        &self,
+        id: DocumentId,
+        key_slot: Vec<u8>,
+        record: Vec<u8>,
+    ) -> Result<(), Error> {
+        let asked = self.ask(id, true, |answer| {
+            let (key_slot, record) = (key_slot.clone(), record.clone());
+            let request = WindowRequest::CameIn {
+                key_slot,
+                record,
+                answer,
+            };
+            (request, ())
+        });
+        asked.await.map(|((), ..)| ())
     }
 
     /// Asks the document host of `id` what `request` makes, and returns its answer, what `request` kept beside it, and the

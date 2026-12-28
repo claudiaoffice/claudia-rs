@@ -113,8 +113,9 @@ started again, or later with "Lock" (#1227). Several windows of Ana work as toda
 
 When a record changes who counts, the device judges the history again from the start (D3197). The kernel does it in place, in
 the same opening, so that undo, typing going on and steps still waiting for others are kept. Every window then gets the text
-and the history anew. What this costs in a long document is measured in #1214. That a refused step's words count as inserted
-and deleted (D3197) waits for #1231: nobody builds on the steps of someone never confirmed.
+and the history anew. It takes 0.1 to 0.2 s for 200,000 characters in 10,000
+steps, and about 1 s for a million (`doc/implementation-notes/e18-14-inviting.md`). A refused step's words count as inserted and deleted
+(D3197) from #1214 on: a confirmed user whose code was replaced meanwhile is out, and others may have written beside their words.
 
 ## Sending a document
 

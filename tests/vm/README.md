@@ -94,8 +94,9 @@ test document is put in (the owner, 2026-12-19, A14).
 2. In A's window, give any name for the document, `Ana` as the user and a password of at least 8 characters with a
    capital letter, a small letter and a digit, and create the document. Write a line or
    two. Choose File ▸ Manage ▸ Send Document…, give B's address, `192.168.56.12`, and press Send.
-3. B's window asks "claudia-a wants to send you …". Press Accept, then Open…, and open it as `Ana` with her password: she is its
-   only user until others can be invited (Taiga #1214).
+3. B's window asks "claudia-a wants to send you …". Press Accept. In A's window choose File ▸ Manage ▸ Share…, invite `Ben` and
+   note his one-time code. In B's, press Open…, then "I have a one-time code", and open the document as `Ben` with the code and a
+   password he chooses.
 4. The two claudias connect for that document: both logs say `connected to another device`. Type in one window and
    see it in the other.
 5. `tests/vm/vms.sh cut`: within about 3 seconds both logs say the connection ended for want of traffic
@@ -119,7 +120,7 @@ cd tests/vm && vagrant ssh a -c "ss -tn '( sport = :8766 or dport = :8766 )'"
 ## #1106's check
 
 `tests/vm/vms.sh check` runs `tests/e2e/devices/two-vms/two-vms.spec.ts` on the host, in Firefox and then Chromium:
-Ana creates a document in a window on A and sends it to B, both type at once and see each other's words, carets
+Ana creates a document in a window on A, invites Ben and sends it to B, both type at once and see each other's words, carets
 and held words; then the network is cut, and both windows must say "Not connected to other devices" within 5 seconds;
 Ben types while apart, the network is mended, and within 5 seconds both are connected again and draw what he wrote.
 Each run takes under a minute and leaves its document in both VMs.

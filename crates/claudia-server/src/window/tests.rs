@@ -22,7 +22,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::Windows;
-use crate::documents::Documents;
+use crate::documents::{Documents, OpenStore};
 use crate::host::{RequestToken, TextEdit, WindowCharId, WindowEvent};
 use crate::new_document::new_document;
 use crate::program::{DataFolder, DocumentId};
@@ -267,6 +267,38 @@ async fn a_window_whose_store_fails_is_refused_its_edit_and_closed_with_4513() {
         "{frames:?}"
     );
     assert_eq!(code, 4513);
+}
+
+/// A store that keeps the two people records of who creates the document, and does `then` at the next.
+fn keeps_no_invitation(then: Then) -> FailingStore {
+    let mut store = FailingStore::default();
+    store.people_from = Some((2, then));
+    store
+}
+
+/// The code is told only once the invitation is kept: neither a store that fails nor a document host that ends leaves one.
+#[tokio::test]
+async fn an_invitation_that_is_not_kept_is_refused() {
+    let fails: OpenStore<FailingStore> = |_| Ok(keeps_no_invitation(Then::Fail));
+    let panics: OpenStore<FailingStore> = |_| Ok(keeps_no_invitation(Then::Panic));
+    for (open_store, why, closed) in [(fails, "not_saved", 4513), (panics, "restarted", 4512)] {
+        let scratch = Scratch::new(&format!("window-invitation-{why}"));
+        let served = serve(Documents::with_stores(scratch.data(), open_store), false, |windows| {
+            windows
+        });
+        let mut window = hello(&served.address, "new", json!({"create": true})).await;
+        created(&mut window).await;
+        let ben = json!({"user": "Ben", "role": "editor"});
+        send(&mut window, json!({"id": 3, "method": "add_user", "params": ben})).await;
+        let (frames, code) = until_closed(&mut window).await;
+        let answer = frames.iter().find(|frame| frame["id"] == json!(3));
+        assert_eq!(
+            answer.map(|answer| answer["error"]["code"].clone()),
+            Some(json!(why)),
+            "{frames:?}"
+        );
+        assert_eq!(code, closed);
+    }
 }
 
 #[tokio::test]

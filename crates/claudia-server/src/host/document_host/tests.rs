@@ -38,7 +38,7 @@ fn a_claim_of_another_opening_does_not_keep_this_one_from_closing_cleanly() {
         .clone();
     let mut replica = Replica::new(OpeningId::from_random(5));
     replica.receive(step, &AllowAll).unwrap();
-    replica.receive_lock(claim).unwrap();
+    replica.receive_lock(claim, &AllowAll).unwrap();
     assert!(closes_cleanly(&replica, false));
 }
 

@@ -68,7 +68,7 @@ fn a_result_made_apart_names_only_what_the_branch_from_mains_heads_holds() {
         .begin_session(AuthorId(1), 0, &Branch::Main, body(), 6..12, 6)
         .expect("nothing holds it");
     session.type_text("y", 1);
-    let Ok(_) = ana.receive_lock(his);
+    let Ok(_) = ana.receive_lock(his, &AllowAll);
     // The device counts itself apart: its session goes onto the branch from main's heads (D3120), the hidden step not
     // added to them.
     session.branch = Branch::From(ana.main().heads().clone());

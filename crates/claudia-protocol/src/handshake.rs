@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::ids::{BranchId, ConnectionId, Role, User, Version};
 use crate::session::{Checkpoint, Person, Presence};
+use crate::session_events::WhyOut;
 
 /// The version of the protocol these types describe (D3006).
 pub const PROTOCOL: u32 = 4;
@@ -50,15 +51,18 @@ impl JsonSchema for ProtocolVersion {
 }
 
 /// The client's first frame; credentials change with the cryptography (M9).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Hello {
     /// The version the client speaks.
     pub protocol: ProtocolVersion,
     /// Who.
     pub user: User,
-    /// Their password.
+    /// Their password; with `one_time_code`, the one they choose.
     pub password: String,
+    /// The one-time code of somebody invited, who opens the document for the first time (D3195).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_time_code: Option<String>,
     /// Make the document if there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub create: Option<bool>,
@@ -78,6 +82,13 @@ pub struct Hello {
     /// An access link's secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<String>,
+}
+
+impl std::fmt::Debug for Hello {
+    /// Leaves everything out, so that no name, password or code reaches a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hello").finish_non_exhaustive()
+    }
 }
 
 /// The apps of claudia.
@@ -112,6 +123,9 @@ pub struct Welcome {
     pub user: User,
     /// What they may do.
     pub role: Role,
+    /// Why they are out of the document, whose text they can only copy now; none when they are its user (D3195).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<WhyOut>,
     /// The document's id.
     pub doc: String,
     /// What the document is called; empty when it has no name (D3097).
@@ -157,6 +171,13 @@ mod tests {
         let hello: Hello = serde_json::from_value(json!({"protocol": 4, "user": "ann", "password": "pw"})).unwrap();
         assert_eq!(hello.user, User("ann".to_owned()));
         assert_eq!(serde_json::to_value(&hello).unwrap()["protocol"], json!(4));
+    }
+
+    #[test]
+    fn a_hello_prints_neither_who_nor_with_what() {
+        let hello = json!({"protocol": 4, "user": "ann", "password": "pw-1", "one_time_code": "K7QM-4PXR"});
+        let hello: Hello = serde_json::from_value(hello).unwrap();
+        assert_eq!(format!("{hello:?}"), "Hello { .. }");
     }
 
     #[test]

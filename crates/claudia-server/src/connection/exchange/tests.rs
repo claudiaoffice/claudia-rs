@@ -152,7 +152,11 @@ impl Scripted {
             let ping_at = self.last_write + crate::connection::PING_AFTER;
             tokio::select! {
                 received = self.incoming.next() => return received.unwrap(),
-                () = tokio::time::sleep_until(ping_at) => self.write(&Message::Ping).await,
+                () = tokio::time::sleep_until(ping_at) => {
+                    // Fails when the other end has just closed: what it said before is still to be read.
+                    let _ = self.writer.write_all(&encode(&Message::Ping)).await;
+                    self.last_write = tokio::time::Instant::now();
+                }
             }
         }
     }

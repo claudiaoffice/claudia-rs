@@ -1,6 +1,7 @@
 // What a document window shows, as its components read it: the state every app's window has, and a text's (composes').
 // The sessions keep it, each from its own protocol; nothing here knows of one.
 import type { FileLost } from './lost-file'
+import type { WhyOut } from './protocol-4.generated'
 import type { AuditRow } from './audit'
 import type { ConsentView, Via } from './ai-provider'
 import type { AiMode } from './ai-mode'
@@ -232,6 +233,10 @@ export interface BaseState extends ObjectLayerState {
   error: string
   /** What became of the document's file, when that closed the window (D3230). */
   fileLost?: FileLost | null
+  /** Why the person is out of the document, whose text they can only copy now (D3195); on a claudia device. */
+  out?: WhyOut | null
+  /** Counts the changes of who may work on the document: a list shown is asked for anew; on a claudia device. */
+  peopleChanges?: number
   me: { user: string; role: string; color: string }
   doc: string
   /** The branch of the history the document is on now. */

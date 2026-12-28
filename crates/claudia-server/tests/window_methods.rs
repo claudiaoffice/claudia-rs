@@ -353,6 +353,6 @@ async fn roster_names_the_users_of_the_document_with_what_they_may_do() {
     window.request(2, "roster", json!({})).await;
     assert_eq!(
         window.frame().await["result"],
-        json!([{"user": "Ana", "role": "owner"}])
+        json!([{"user": "Ana", "role": "owner", "state": "user"}])
     );
 }

@@ -307,7 +307,7 @@ fn sync(devices: &mut [Device], from: usize, to: usize, seed: u64) {
         to.receive(step, &AllowAll).expect("the store keeps it");
     }
     for entry in entries {
-        to.receive_lock(entry).expect("the store keeps it");
+        to.receive_lock(entry, &AllowAll).expect("the store keeps it");
     }
 }
 
@@ -337,7 +337,7 @@ fn everyone_meets(devices: &mut [Device]) {
             for entry in &entries {
                 devices[to]
                     .replica
-                    .receive_lock(entry.clone())
+                    .receive_lock(entry.clone(), &AllowAll)
                     .expect("the store keeps it");
             }
         }

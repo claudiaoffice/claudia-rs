@@ -1,6 +1,7 @@
 // What the components of a document window ask of its session (E18.2): the state they draw, and what they can have done.
 // An interface of its own, in groups by what they are about, so that a component knows no protocol: a session on
 // protocol 4 (`protocol-4/device-composes-session.ts`) is as good to it as one on protocol 3, which goes later.
+import type { DevicePeople } from './protocol-4/invitations'
 import type { PageSetupData } from '@claudia/layout'
 import type { AccountApi } from './account-api'
 import type { FontFileCheck } from './add-font'
@@ -513,6 +514,8 @@ export interface DocumentWindowSession
   notBuilt?(): void
   /** Absent where a document's file is not the person's own to delete, as on a server. */
   readonly lostFile?: LostFileActions
+  /** Inviting with a one-time code, on a claudia device (Taiga #1214); elsewhere people are let in with a password. */
+  readonly invitations?: DevicePeople
 }
 
 /** The session of a composes window: a document window's, and what its text, its panels and its dialogs use. */

@@ -5,9 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
-use claudia_core::replication::AuthorId;
+use claudia_core::replication::{AuthorId, Dot};
 use claudia_core::storage::{PeopleRecordId, SealedPeopleRecord};
-use claudia_encrypt::{ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, VerifyingKey, sha256};
+use claudia_encrypt::{PUBLIC_KEY, ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, VerifyingKey, sha256};
 
 /// The bytes of `record`, signed with `signer`: the signature, then what it signs. The record's `signer` is the public half
 /// of that pair, or nobody will take it.
@@ -28,11 +28,51 @@ pub fn read(bytes: &[u8]) -> Option<PeopleRecord> {
     let (signature, body) = bytes.split_at_checked(SIGNATURE)?;
     let record = PeopleRecord::of_bytes(body)?;
     let signer = VerifyingKey(record.signer.0.as_slice().try_into().ok()?);
-    let ids_are_the_keys = match &record.change {
-        PeopleChange::Founded { user, keys, .. } => *user == user_of(&keys.signing),
-        PeopleChange::KeySlotMade { .. } => true,
-    };
-    (ids_are_the_keys && signer.verifies(SignedKind::PeopleRecord, body, signature)).then_some(record)
+    (is_sound(&record.change) && signer.verifies(SignedKind::PeopleRecord, body, signature)).then_some(record)
+}
+
+/// Whether what `change` says can be: names and keys of a length they have, a user whose id is that of their key, and one who
+/// came in with a code holding that key.
+fn is_sound(change: &PeopleChange) -> bool {
+    match change {
+        PeopleChange::Founded { user, name, keys, .. } => {
+            *user == user_of(&keys.signing) && are_keys(keys) && is_a_name(name)
+        }
+        PeopleChange::Invited {
+            name,
+            compared_name,
+            keys,
+            ..
+        } => are_keys(keys) && is_a_name(name) && *compared_name == claudia_encrypt::compared_name(name),
+        PeopleChange::Accepted {
+            invitation,
+            user,
+            keys,
+            proof,
+            ..
+        } => {
+            let holds_the_key =
+                |key: [u8; PUBLIC_KEY]| VerifyingKey(key).verifies(SignedKind::Acceptance, &invitation.0, proof);
+            let key = keys.signing.0.as_slice().try_into();
+            *user == user_of(&keys.signing) && are_keys(keys) && key.is_ok_and(holds_the_key)
+        }
+        PeopleChange::KeySlotMade { .. } | PeopleChange::Confirmed { .. } | PeopleChange::Voided { .. } => true,
+    }
+}
+
+/// The most characters the name of a user has.
+pub const LONGEST_NAME: usize = 200;
+
+/// Whether somebody can be called `name` in a document.
+#[must_use]
+pub fn is_a_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= LONGEST_NAME
+}
+
+fn are_keys(keys: &PublicKeys) -> bool {
+    [&keys.signing, &keys.receiving]
+        .iter()
+        .all(|key| key.0.len() == PUBLIC_KEY)
 }
 
 /// The author id of the user whose first signing key is `signing`: the first 8 bytes of its hash. An id anybody could choose
@@ -95,6 +135,37 @@ pub fn people_of(first: PeopleRecordId, kept: &[SealedPeopleRecord]) -> Option<P
     checked.people(first)
 }
 
+/// The people the records `kept` make of the document `document`, by the first record of each owner who invited somebody with a
+/// code of one of `locators`. Only who knows a code knows its locator, so a stranger's records are not worked through; and of
+/// owners there is one, so no more than a few are.
+#[must_use]
+pub fn who_invited_with(document: Dot, kept: &[SealedPeopleRecord], locators: &[[u8; 32]]) -> Vec<People> {
+    let mut checked = CheckedRecords::default();
+    checked.take_in(kept);
+    let inviting = checked
+        .records
+        .values()
+        .filter(|record| matches!(&record.change, PeopleChange::Invited { locator, .. } if locators.contains(locator)));
+    let owners: BTreeSet<&PublicKey> = inviting.map(|record| &record.signer).collect();
+    let first = checked.records.iter().filter(|(_, record)| {
+        matches!(&record.change, PeopleChange::Founded { document: of, .. } if *of == document)
+            && owners.contains(&record.signer)
+    });
+    first
+        .take(FOUNDERS_TRIED)
+        .filter_map(|(&first, _)| checked.people(first))
+        .collect()
+}
+
+/// How many first records of a document are tried to say why a code opens nothing.
+const FOUNDERS_TRIED: usize = 4;
+
+/// The public half of `signing`, as records name it.
+#[must_use]
+pub fn public_key(signing: &SigningKeyPair) -> PublicKey {
+    PublicKey(signing.public().0.to_vec())
+}
+
 /// The public halves of a user's two pairs, as records name them.
 ///
 /// # Errors
@@ -105,14 +176,14 @@ pub fn public_keys(
     receiving: &ReceivingKeyPair,
 ) -> Result<PublicKeys, claudia_encrypt::Error> {
     Ok(PublicKeys {
-        signing: PublicKey(signing.public().0.to_vec()),
+        signing: public_key(signing),
         receiving: PublicKey(receiving.public()?.0.to_vec()),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use claudia_core::replication::{Dot, OpeningId};
+    use claudia_core::replication::OpeningId;
 
     use super::*;
 
@@ -186,5 +257,85 @@ mod tests {
         let ana = SigningKeyPair::draw().unwrap();
         let record = founding_as(AuthorId(7), &ana, &ana);
         assert_eq!(read(&record.bytes), None);
+    }
+
+    /// `change` as a record that builds on nothing, signed with `signer`.
+    fn record_of(change: PeopleChange, signer: &SigningKeyPair) -> SealedPeopleRecord {
+        let record = PeopleRecord {
+            signer: public_key(signer),
+            knew: [].into(),
+            change,
+        };
+        let bytes = signed(&record, signer).unwrap();
+        SealedPeopleRecord {
+            id: id_of(&bytes),
+            bytes,
+        }
+    }
+
+    fn invited_with(name: &str, compared_name: &str, keys: PublicKeys, locator: u8) -> PeopleChange {
+        PeopleChange::Invited {
+            name: name.to_owned(),
+            compared_name: compared_name.to_owned(),
+            role: claudia_core::people::Role::Editor,
+            user: None,
+            keys,
+            key_slot: claudia_core::storage::KeySlotHash([1; 32]),
+            locator: [locator; 32],
+            replaces: [].into(),
+        }
+    }
+
+    /// Whoever connects can send records that are signed as they should be, and say what can't be.
+    #[test]
+    fn a_record_that_says_what_can_not_be_is_passed_over() {
+        let (ana, ben) = (SigningKeyPair::draw().unwrap(), SigningKeyPair::draw().unwrap());
+        let keys = public_keys(&ben, &ReceivingKeyPair::draw().unwrap()).unwrap();
+        let short = PublicKeys {
+            receiving: PublicKey(vec![4; PUBLIC_KEY - 1]),
+            ..keys.clone()
+        };
+        let long = "n".repeat(LONGEST_NAME + 1);
+        let taken = |change| read(&record_of(change, &ana).bytes).is_some();
+        assert!(taken(invited_with("Ben", "ben", keys.clone(), 1)));
+        assert!(!taken(invited_with("Ben", "bob", keys.clone(), 1)));
+        assert!(!taken(invited_with(&long, &long, keys.clone(), 1)));
+        assert!(!taken(invited_with(" ", "", keys.clone(), 1)));
+        assert!(!taken(invited_with("Ben", "ben", short.clone(), 1)));
+
+        let invitation = PeopleRecordId([3; 32]);
+        let accepted = |keys: &PublicKeys, user, signer: &SigningKeyPair| PeopleChange::Accepted {
+            invitation,
+            user,
+            keys: keys.clone(),
+            key_slot: claudia_core::storage::KeySlotHash([1; 32]),
+            proof: signer.sign(SignedKind::Acceptance, &invitation.0).unwrap().to_vec(),
+        };
+        let user = user_of(&keys.signing);
+        assert!(taken(accepted(&keys, user, &ben)));
+        assert!(!taken(accepted(&keys, user, &ana)), "without the key it names");
+        assert!(!taken(accepted(&keys, AuthorId(7), &ben)));
+        assert!(!taken(accepted(&short, user, &ben)));
+    }
+
+    #[test]
+    fn only_who_invited_with_a_code_is_asked_what_became_of_it() {
+        let (ana, stranger) = (SigningKeyPair::draw().unwrap(), SigningKeyPair::draw().unwrap());
+        let document = Dot {
+            opening: OpeningId::from_random(1),
+            counter: 1,
+        };
+        let keys = public_keys(&ana, &ReceivingKeyPair::draw().unwrap()).unwrap();
+        let invitation = record_of(invited_with("Ben", "ben", keys, 5), &ana);
+        let hers = founding(&ana, &ana);
+        let kept = [hers.clone(), founding(&stranger, &stranger), invitation];
+        let asked = |document, locator| -> Vec<PeopleRecordId> {
+            let people = who_invited_with(document, &kept, &[[locator; 32]]);
+            people.iter().map(People::first_record).collect()
+        };
+        assert_eq!(asked(document, 5), [hers.id]);
+        assert_eq!(asked(document, 6), []);
+        let other = Dot { counter: 2, ..document };
+        assert_eq!(asked(other, 5), []);
     }
 }

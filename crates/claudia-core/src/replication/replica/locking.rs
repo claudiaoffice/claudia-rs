@@ -1,7 +1,9 @@
 //! A replica's locks (P2P design, decisions 22–25; D3032): claims and releases made, received and checked.
 
 use super::{MakeError, ReceiveError, Replica};
-use crate::replication::{Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes};
+use crate::replication::{
+    Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes, Primitives, Rights,
+};
 use crate::storage::{OverLimit, SealedLock, Store, seal};
 
 /// Where the lock entries of an opening begin at one moment ([`Replica::lock_mark`]): the id the next one takes.
@@ -76,16 +78,20 @@ impl<S: Store> Replica<S> {
         self.replicated.deliver_made_lock(entry).ok_or(MakeError::NotHeld)
     }
 
-    /// Takes in a claim or release from another replica: stores every entry it makes ready before delivering it, as
+    /// Takes in a claim or release from another replica, checked by `rights`: stores every entry it makes ready before delivering it, as
     /// [`Replica::receive`] does for steps. An entry waits until the steps it follows and, for a release, its claim are
     /// here; one here already, or pruned, is ignored. Returns the ids of the entries delivered.
     ///
     /// # Errors
     ///
     /// When the store fails: the entry it failed on and those after it wait; those delivered before are named.
-    pub fn receive_lock(&mut self, entry: LockEntry) -> Result<Vec<Dot>, ReceiveError<S::Error>> {
+    pub fn receive_lock(
+        &mut self,
+        entry: LockEntry,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Vec<Dot>, ReceiveError<S::Error>> {
         self.replicated
-            .receive_lock(Some(entry), &mut self.store)
+            .receive_lock(Some(entry), rights, &mut self.store)
             .map_err(|(delivered, error)| ReceiveError { delivered, error })
     }
 
@@ -94,6 +100,12 @@ impl<S: Store> Replica<S> {
     pub fn claims(&self, branch: &Branch) -> Vec<&LockEntry> {
         let branch = self.replicated.resolve(branch);
         self.replicated.locks().claims(&branch).collect()
+    }
+
+    /// The claims here, lost or not, that nobody released who may: those refused hold nothing and are none of them.
+    #[must_use]
+    pub fn unreleased_claims(&self) -> Vec<Dot> {
+        self.replicated.locks().unreleased_claims().collect()
     }
 
     /// The claims and releases this replica has and has not pruned, by id: what a peer that lacks them is sent.

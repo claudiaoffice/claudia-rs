@@ -216,6 +216,10 @@ impl Rights<Primitives> for RefuseAll {
     fn allows(&self, _step: &Step<Primitives>) -> bool {
         false
     }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
+    }
 }
 
 /// A creating step the rights check refuses is kept but applied nowhere: main has no heads, and no step can be made on

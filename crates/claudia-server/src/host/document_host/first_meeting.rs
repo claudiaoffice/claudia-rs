@@ -16,7 +16,8 @@ where
 {
     /// Keeps which branch somebody wrote on in a copy of the file while it was written in here, on main and never apart, as the
     /// last `delivered` steps came (D3226): at once, as a later connection, also one after a restart, may show nothing of it
-    /// any more (Taiga #1247). The first branch that is not main counts, or main when there is none.
+    /// any more (Taiga #1247). The first branch that is not main counts, or main when there is none. A refused step does not:
+    /// whoever made it is told of once they count (D3209).
     pub(super) fn keep_who_also_wrote(&mut self, delivered: usize) {
         let history = self.replica.history();
         let main = history.creating_step();
@@ -27,7 +28,7 @@ where
                 None => true,
                 Some((branch, _)) => Some(branch) == main && Some(step.branch) != main,
             };
-            if is_news && self.was_written_beside_ours(number) {
+            if is_news && !history.is_refused(step.id) && self.was_written_beside_ours(number) {
                 also_wrote = Some((step.branch, step.author));
             }
         }
@@ -57,7 +58,8 @@ where
     /// since (D3228): those of other openings with no release that were here before any connection attached, so not
     /// what one of them brought, and whose opening is not present.
     pub(super) fn claims_that_came_with_the_file(&self) -> Vec<Dot> {
-        self.unreleased_claims()
+        self.replica
+            .unreleased_claims()
             .into_iter()
             .filter(|claim| claim.opening != self.folder.opening() && !self.is_present(claim.opening))
             .filter(|&claim| self.connections.all_attached_after(claim))
@@ -68,7 +70,7 @@ where
     /// the branch somebody wrote on in a copy of it. A crash before it is kept as done releases nothing twice.
     pub(super) fn settle_what_was_met(&mut self, output: &mut HostOutput, now: HostNow) {
         let met = self.met.clone();
-        if met.to_let_go.is_empty() && met.also_wrote.is_none() {
+        if (met.to_let_go.is_empty() && met.also_wrote.is_none()) || !self.counts_everywhere() {
             return;
         }
         self.release_claims(met.to_let_go.clone(), output, now);

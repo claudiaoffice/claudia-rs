@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { ROOT, type HarnessDevice } from './devices.js'
 import type { HarnessWindow } from './fixtures.js'
-import { PASSWORD, USER } from './signing-in.js'
+import { PASSWORD } from './signing-in.js'
 
 /** A file as the browser's file dialog hands it over. */
 export interface FileOnDisk {
@@ -63,7 +63,7 @@ export class ImportDialog {
   }
 
   /** Types who creates the document, and with which password. */
-  async fillIn(user = USER, password = PASSWORD): Promise<void> {
+  async fillIn(user = this.window.device.author, password = PASSWORD): Promise<void> {
     await this.dialog.getByLabel('Your name').fill(user)
     await this.dialog.getByRole('textbox', { name: 'Password' }).fill(password)
   }

@@ -3,10 +3,14 @@
 //! a name protocol 4 does not have as an unknown method. And the document host's events, turned into protocol 4's.
 
 use axum::extract::ws::{Message, WebSocket};
+use claudia_core::storage::Store;
+use claudia_protocol::empty::Empty;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
+use claudia_protocol::session_events::OutEvent;
 use claudia_protocol::table::METHODS;
 
-use super::{frames, history_to_protocol, host_to_protocol, methods};
+use super::{frames, history_to_protocol, host_to_protocol, methods, people_methods};
+use crate::documents::Documents;
 use crate::host::{AttachedWindow, WindowEvent};
 
 /// The window's `WebSocket` failed or was closed: the window task ends.
@@ -27,13 +31,17 @@ pub(super) fn error(code: ErrorCode, message: impl Into<String>) -> ProtocolErro
 
 /// Serves what came from the window: a request in a text frame, or anything else; [`Gone`] once the window closed or
 /// its `WebSocket` failed, when nobody is left to tell.
-pub(super) async fn message(
+pub(super) async fn message<S: Store + Send + 'static>(
     socket: &mut WebSocket,
     window: &mut AttachedWindow,
+    documents: &Documents<S>,
     message: Option<Result<Message, axum::Error>>,
-) -> Result<(), Gone> {
+) -> Result<(), Gone>
+where
+    S::Error: Send + Sync + 'static,
+{
     match message {
-        Some(Ok(Message::Text(frame))) => request(socket, window, frame.as_str()).await,
+        Some(Ok(Message::Text(frame))) => request(socket, window, documents, frame.as_str()).await,
         Some(Ok(Message::Binary(_))) => {
             let refused = error(ErrorCode::BadRequest, "protocol 4 sends text frames only");
             send(socket, frames::refusal(None, &refused)).await
@@ -44,7 +52,15 @@ pub(super) async fn message(
 }
 
 /// Serves the request in the text frame `frame` of `window`, and sends its answer, after the events it caused.
-async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &str) -> Result<(), Gone> {
+async fn request<S: Store + Send + 'static>(
+    socket: &mut WebSocket,
+    window: &mut AttachedWindow,
+    documents: &Documents<S>,
+    frame: &str,
+) -> Result<(), Gone>
+where
+    S::Error: Send + Sync + 'static,
+{
     let request = match frames::read(frame) {
         Ok(request) => request,
         Err(malformed) => {
@@ -62,7 +78,9 @@ async fn request(socket: &mut WebSocket, window: &mut AttachedWindow, frame: &st
         "snapshot" => methods::snapshot(socket, window).await?,
         "log" => methods::log(socket, window, params).await?,
         "branches" => methods::branches(socket, window).await?,
-        "roster" => methods::roster(socket, window).await?,
+        "roster" => people_methods::roster(socket, window).await?,
+        "add_user" => people_methods::add_user(socket, window, documents, params).await?,
+        "new_code" => people_methods::new_code(socket, window, documents, params).await?,
         other => Err(refusal(other)),
     };
     let frame = match answer {
@@ -143,6 +161,13 @@ fn event_frames(event: WindowEvent, author: &str) -> Vec<String> {
         WindowEvent::Previews(previews) => {
             frames::event("previews", &host_to_protocol::previews_event(&previews, author))
         }
+        WindowEvent::PeopleListed => frames::event("roster_changed", &Empty {}),
+        WindowEvent::Out(why) => frames::event(
+            "out",
+            &OutEvent {
+                why: people_methods::why_out(why),
+            },
+        ),
         WindowEvent::OtherWroteApart(other) => {
             frames::event("offline_branch", &host_to_protocol::offline_branch_event(&other))
         }
@@ -236,6 +261,25 @@ mod tests {
         }));
         assert_eq!(apart["event"], json!("offline_branch"));
         assert_eq!(apart["data"]["branch"]["label"], json!("Ben"));
+    }
+
+    #[test]
+    fn who_is_out_is_told_why() {
+        use claudia_core::people::WhyOut;
+        for (why, named) in [
+            (WhyOut::UsedTwice, "code_used_twice"),
+            (WhyOut::TakenByAnother, "code_used_by_another"),
+            (WhyOut::Replaced, "code_replaced"),
+        ] {
+            assert_eq!(
+                frame(WindowEvent::Out(why)),
+                json!({"event": "out", "data": {"why": named}})
+            );
+        }
+        assert_eq!(
+            frame(WindowEvent::PeopleListed),
+            json!({"event": "roster_changed", "data": {}})
+        );
     }
 
     #[test]

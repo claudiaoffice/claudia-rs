@@ -258,7 +258,7 @@ impl Device {
                     self.ben.receive(step.clone(), &AllowAll).unwrap();
                 }
                 MadeHere::Lock(entry) => {
-                    self.ben.receive_lock(entry.clone()).unwrap();
+                    self.ben.receive_lock(entry.clone(), &AllowAll).unwrap();
                 }
             }
             events.push(Event::Made(made));

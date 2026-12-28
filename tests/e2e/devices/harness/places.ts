@@ -4,11 +4,12 @@ import { expect } from './fixtures.js'
 import type { HarnessDevice, HarnessDevices } from './devices.js'
 import { ComposesWindow, IDLE_PASSED_MS, keptParagraphs, makeScenarioDevice } from './composes-window.js'
 import type { HarnessWindow } from './fixtures.js'
+import { allAreUsers, comeIn, inviteTo } from './inviting.js'
 
 /** How long a place may take to be shown as it is: longer than a dialler waits after it was refused. */
 export const PLACE_MS = 45_000
 
-/** Ana's laptop and Ben's, places of each other, with "Thesis" on both and nothing left to read about it. */
+/** Ana's laptop and Ben's, places of each other, with "Thesis" on both, of which both are users, and nothing left to read about it. */
 export interface TwoPlaces {
   ana: HarnessDevice
   ben: HarnessDevice
@@ -24,7 +25,10 @@ export async function twoPlaces(devices: HarnessDevices, openWindow: (device: Ha
   const anas = await ComposesWindow.create(await openWindow(ana), 'Thesis', "Ana's window")
   await anas.write('Hello world')
   await expect.poll(() => keptParagraphs(ana, anas.doc), { timeout: IDLE_PASSED_MS }).toEqual(['Hello world'])
+  const code = await inviteTo(ana, anas.doc, ben.author)
   await ana.connectTo(ben, anas.doc)
+  await comeIn(ben, anas.doc, code)
+  await allAreUsers([ana, ben], anas.doc)
   await expect.poll(() => keptParagraphs(ben, anas.doc).catch(() => []), { timeout: IDLE_PASSED_MS }).toEqual(['Hello world'])
   return { ana, ben, anas }
 }

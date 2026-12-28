@@ -185,7 +185,7 @@ fn a_held_unit_beneath_one_passed_over_waits_and_nothing_beneath_it_is_undone() 
         .expect("nothing else holds it")
         .clone();
     pass_on(&ben, &mut ana);
-    let Ok(_) = ana.receive_lock(his.clone());
+    let Ok(_) = ana.receive_lock(his.clone(), &AllowAll);
     let before = ana.history().steps().len();
 
     assert_eq!(undo(&mut ana, HER), Err(UndoError::Held { claim: his.id }));

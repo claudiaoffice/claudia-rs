@@ -187,7 +187,7 @@ describe('the screen', () => {
     expect(replaced).toContain('The file of “Thesis” was replaced')
     expect(replaced).toContain('claudia has not changed that file')
     for (const screen of [gone, replaced]) {
-      expect(screen).toMatch(/role="alertdialog"[^>]*aria-labelledby="lost-title"[^>]*aria-describedby="lost-says"/)
+      expect(screen).toMatch(/role="alertdialog"[^>]*aria-labelledby="over-title"[^>]*aria-describedby="over-says"/)
       expect(screen).toContain('Copy the text')
       expect(screen).toContain('Back to the documents')
       expect(screen).not.toContain('Open the new file') // not before the device said that it opens

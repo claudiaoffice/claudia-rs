@@ -42,6 +42,8 @@ pub enum EditRefusal {
         /// Who holds it.
         holder: Holder,
     },
+    /// Who is signed in may only look, or is out of the document: protocol 4's `forbidden`.
+    NotAllowed,
     /// The store failed, and the document closes until the program restarts (D3093).
     DocumentClosing,
 }

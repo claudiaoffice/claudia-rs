@@ -8,6 +8,7 @@ mod author_branch_view;
 mod built_on_hidden;
 mod hidden_characters;
 mod host_sessions;
+mod judged_again;
 mod locked_text;
 mod pending;
 mod pruning;
@@ -108,7 +109,7 @@ fn receive(replica: &mut Replica, step: &Step<Primitives>) {
 }
 
 fn receive_lock(replica: &mut Replica, entry: &LockEntry) -> Vec<Dot> {
-    let Ok(delivered) = replica.receive_lock(entry.clone());
+    let Ok(delivered) = replica.receive_lock(entry.clone(), &AllowAll);
     delivered
 }
 
@@ -336,6 +337,10 @@ struct RefuseBranches;
 impl claudia_core::replication::Rights<Primitives> for RefuseBranches {
     fn allows(&self, step: &Step<Primitives>) -> bool {
         step.branch == document::creating_step().id
+    }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
     }
 }
 

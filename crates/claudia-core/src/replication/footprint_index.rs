@@ -24,11 +24,8 @@ pub(crate) struct FootprintIndex {
 impl FootprintIndex {
     /// Takes in the steps of `history` delivered from number `first` on.
     pub(crate) fn take_in(&mut self, history: &History<Primitives>, first: usize) {
+        self.take_in_merges(history, first);
         for (number, step) in history.steps().iter().enumerate().skip(first) {
-            let brought = history.brought_in(number);
-            if !brought.is_empty() {
-                self.brought.insert(number, brought);
-            }
             let footprint = Footprint::of(&step.payload);
             for thing in footprint.uses() {
                 self.users.entry(thing).or_default().push(number);
@@ -41,6 +38,21 @@ impl FootprintIndex {
             }
             self.footprints.push(footprint);
         }
+    }
+
+    /// Works out anew what each merge of `history` brings in: a refused one brings in nothing, and which are refused changed.
+    pub(crate) fn judge_again(&mut self, history: &History<Primitives>) {
+        self.brought.clear();
+        self.take_in_merges(history, 0);
+    }
+
+    fn take_in_merges(&mut self, history: &History<Primitives>, first: usize) {
+        let numbers = first..history.steps().len();
+        let merges = numbers.filter_map(|number| {
+            let brought = history.brought_in(number);
+            (!brought.is_empty()).then_some((number, brought))
+        });
+        self.brought.extend(merges);
     }
 
     /// The footprint of the delivered step `number`.

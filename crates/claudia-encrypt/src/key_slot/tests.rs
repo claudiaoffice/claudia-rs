@@ -23,7 +23,7 @@ fn key(name: &str, secret: &str) -> KeySlotKey {
 /// The user of the slot `name` and `secret` open among `slots`, and its place.
 fn opened(slots: &[Vec<u8>], name: &str, secret: &str) -> Option<(u64, usize)> {
     match open_key_slot(slots, salt(), name, secret).unwrap() {
-        KeySlotTry::Opened { slot, content, .. } => Some((content.user, slot)),
+        KeySlotTry::Opened { slots, .. } => slots.first().map(|(slot, content)| (content.user, *slot)),
         KeySlotTry::NoneOpened { .. } => None,
     }
 }
@@ -55,9 +55,15 @@ fn must_not_break_a_slot_opens_by_its_name_and_secret_only() {
 fn a_slot_gives_back_what_it_holds_and_the_key_that_seals_the_next() {
     let held = content(0x0102_0304_0506_0708);
     let slot = key("Ana", "Secret123").seal(&held).unwrap();
-    let KeySlotTry::Opened { content, key, .. } = open_key_slot(&[&slot], salt(), "Ana", "Secret123").unwrap() else {
+    let KeySlotTry::Opened { slots, key } = open_key_slot(&[&slot, &slot], salt(), "Ana", "Secret123").unwrap() else {
         panic!("the slot opens")
     };
+    assert_eq!(
+        slots.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
+        [0, 1],
+        "every one of them"
+    );
+    let content = &slots[0].1;
     assert_eq!(content.user, held.user);
     assert_eq!(content.signing.public(), held.signing.public());
     assert_eq!(content.receiving.public().unwrap(), held.receiving.public().unwrap());

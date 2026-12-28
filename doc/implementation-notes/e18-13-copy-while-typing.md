@@ -23,9 +23,9 @@ Both devices dial, so there are two connections, and either may be caught up fir
 everything: by its first haves neither end lacks anything.
 
 - **That the other wrote too** is kept in `met.toml` (`also_wrote`) as the step comes, and told when any connection is caught up, or
-  at the next sign-in. It counts when
-  who made it had not seen the last step made here before the connection attached that was the first whose other end had it. What
-  the other end lacks says less: a first connection that closed for the second may have taken Ana's steps there.
+  at the next sign-in, but only once who is signed in is confirmed. It counts when who made it had not seen the last step made here
+  before the connection attached that was the first whose other end had it. What the other end lacks says less: a first connection
+  that closed for the second may have taken Ana's steps there. A refused step does not count (D3209).
 - **Claims that came with the file** are those that were here before every connection attached.
 
 Limits, none of which loses a word:

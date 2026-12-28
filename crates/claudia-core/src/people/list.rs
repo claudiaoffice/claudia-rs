@@ -1,9 +1,10 @@
 //! The list of a document's users, worked out from its people records.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::{PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role};
-use crate::replication::{AuthorId, Dot};
+use super::came_in::{CameIn, Outcome};
+use super::{CodeState, InvitedPerson, PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role, ToDecide, WhyOut};
+use crate::replication::{AuthorId, Dot, OpeningId};
 use crate::storage::{KeySlotHash, PeopleRecordId};
 
 /// The people of a document as its records make them: the same on every device that has the same records.
@@ -14,6 +15,8 @@ pub struct People {
     /// The first owner, who made the document; others may own it too one day (E2.13).
     founder: AuthorId,
     users: BTreeMap<AuthorId, User>,
+    came_in: Outcome,
+    owners_heads: BTreeSet<PeopleRecordId>,
 }
 
 /// One user of the document.
@@ -27,12 +30,19 @@ pub struct User {
     pub keys: PublicKeys,
     /// Their key slot, once a record names it.
     pub key_slot: Option<KeySlotHash>,
+    /// Whether an owner's device confirmed them (D3195): until then only their own device lets them write.
+    pub confirmed: bool,
+    /// How far their claims and releases don't count, for each opening of theirs: those from before they were confirmed.
+    pub locks_until: BTreeMap<OpeningId, u64>,
 }
 
 impl std::fmt::Debug for User {
     /// Leaves the name out, so that it reaches no log (coding standards §6).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("User").field("role", &self.role).finish_non_exhaustive()
+        f.debug_struct("User")
+            .field("role", &self.role)
+            .field("confirmed", &self.confirmed)
+            .finish_non_exhaustive()
     }
 }
 
@@ -57,17 +67,27 @@ impl People {
         if founding.signer != keys.signing || !founding.knew.is_empty() {
             return None;
         }
+        let known = Known::from(first, founding, records);
         let founder = User {
             name: name.clone(),
             role: Role::Owner,
             keys: keys.clone(),
-            key_slot: Known::from(first, founding, records).founders_slot(&keys.signing),
+            key_slot: known.founders_slot(&keys.signing),
+            confirmed: true,
+            locks_until: BTreeMap::new(),
         };
+        let mut came_in = CameIn::of(&known.records, &keys.signing).outcome();
+        let mut users = std::mem::take(&mut came_in.users);
+        // Last, so that nobody comes in under the owner's id.
+        users.insert(*user, founder);
+        came_in.out.remove(user);
         Some(Self {
             first,
             document: *document,
             founder: *user,
-            users: BTreeMap::from([(*user, founder)]),
+            users,
+            came_in,
+            owners_heads: known.heads_by(&keys.signing),
         })
     }
 
@@ -95,19 +115,94 @@ impl People {
         self.users.get(&user)
     }
 
-    /// Whether `key` is what a user signs with.
+    /// Whether a record signed with `key` is to be kept however many there are: a user's, or one of the first
+    /// 8 of somebody who has a code.
     #[must_use]
-    pub fn sign_with(&self, key: &PublicKey) -> bool {
+    pub fn keeps_what_is_signed_with(&self, key: &PublicKey) -> bool {
+        let came_in = self.came_in.codes_sign_with.get(key);
         self.users.values().any(|user| user.keys.signing == *key)
+            || came_in.is_some_and(|&accepted| accepted < ACCEPTANCES_KEPT)
     }
 
-    /// Every user, the founder first, then in the order of their ids.
+    /// Whether `slot` lets somebody in: a user's, or that of an invitation that stands.
+    #[must_use]
+    pub fn names_slot(&self, slot: KeySlotHash) -> bool {
+        self.came_in.open_slots.contains(&slot) || self.users.values().any(|user| user.key_slot == Some(slot))
+    }
+
+    /// How many key slots the records ever named, and how many of them are still of use.
+    #[must_use]
+    pub fn slots_named(&self) -> (usize, usize) {
+        let own = self.users.values().filter(|user| user.key_slot.is_some()).count();
+        let of_use = own + self.came_in.out.len() + self.came_in.open_slots.len();
+        (of_use + self.came_in.spent_slots.len(), of_use)
+    }
+
+    /// The slots of invitations that let nobody in any more, to be dropped for good (D3203). Only ever an invitation's, which an
+    /// owner's own record names: so nobody can have the slot of somebody else dropped.
+    #[must_use]
+    pub fn spent_slots(&self) -> &BTreeSet<KeySlotHash> {
+        &self.came_in.spent_slots
+    }
+
+    /// Every user, the first owner before the others, who stand in the order of their names.
     pub fn users(&self) -> impl Iterator<Item = (AuthorId, &User)> {
         let founder = self.users.get_key_value(&self.founder);
-        let others = self.users.iter().filter(|(id, _)| **id != self.founder);
+        let mut others: Vec<_> = self.users.iter().filter(|(id, _)| **id != self.founder).collect();
+        others.sort_by(|(one, user), (other, another)| (&user.name, one).cmp(&(&another.name, other)));
         founder.into_iter().chain(others).map(|(&id, user)| (id, user))
     }
+
+    /// Who came in as `user` with a one-time code and is out, and why.
+    #[must_use]
+    pub fn out(&self, user: AuthorId) -> Option<(&User, WhyOut)> {
+        self.came_in.out.get(&user).map(|(user, why)| (user, *why))
+    }
+
+    /// Whether somebody else used the code of the user `name` after them, and was not let in.
+    #[must_use]
+    pub fn code_tried_again(&self, name: &str) -> bool {
+        let mut out = self.came_in.out.values();
+        out.any(|(user, why)| *why == WhyOut::TakenByAnother && user.name == name)
+    }
+
+    /// Everybody invited who is no confirmed user, in the order of their names as names are compared.
+    #[must_use]
+    pub fn invited(&self) -> &[InvitedPerson] {
+        &self.came_in.invited
+    }
+
+    /// Whom a new code for the person called `compared_name`, as names are compared, is for, and the invitations it takes the
+    /// place of; `None` when nobody is invited under that name, or they are a confirmed user.
+    #[must_use]
+    pub fn replaceable(&self, compared_name: &str) -> Option<(&InvitedPerson, &BTreeSet<PeopleRecordId>)> {
+        let (person, invitations) = self.came_in.replaceable.get(compared_name)?;
+        Some((person, invitations))
+    }
+
+    /// What became of the code whose slot has `locator`; `None` when no invitation has such a one.
+    #[must_use]
+    pub fn code(&self, locator: &[u8; 32]) -> Option<CodeState> {
+        let of = self.came_in.codes.iter().find(|(known, _)| known == locator);
+        of.map(|(_, state)| *state)
+    }
+
+    /// What an owner's device has to say about who came in with a code.
+    #[must_use]
+    pub fn to_decide(&self) -> &[ToDecide] {
+        &self.came_in.to_decide
+    }
+
+    /// The owner's records that no other of the owner's names: what the owner's next one builds on. No record of anybody else
+    /// is among them, so that nobody's junk makes the owner's wait on a device that passed it over.
+    #[must_use]
+    pub fn owners_heads(&self) -> &BTreeSet<PeopleRecordId> {
+        &self.owners_heads
+    }
 }
+
+/// How many records of people who used one code are kept beyond the limit of records: more than two of them say nothing new.
+const ACCEPTANCES_KEPT: usize = 8;
 
 /// The records that build on the document's first one with nothing missing in between.
 struct Known<'a> {
@@ -151,7 +246,14 @@ impl<'a> Known<'a> {
         let signed = self.records.values().filter(|record| record.signer == *founder);
         signed.into_iter().find_map(|record| match record.change {
             PeopleChange::KeySlotMade { key_slot } => Some(key_slot),
-            PeopleChange::Founded { .. } => None,
+            _ => None,
         })
+    }
+
+    /// The records signed with `signer` that no other of theirs names.
+    fn heads_by(&self, signer: &PublicKey) -> BTreeSet<PeopleRecordId> {
+        let theirs = || self.records.iter().filter(|(_, record)| record.signer == *signer);
+        let named: BTreeSet<_> = theirs().flat_map(|(_, record)| &record.knew).collect();
+        theirs().map(|(id, _)| *id).filter(|id| !named.contains(id)).collect()
     }
 }

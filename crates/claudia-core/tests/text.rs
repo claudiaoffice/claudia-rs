@@ -112,6 +112,10 @@ impl Rights<Primitives> for RefuseDeletes {
             .iter()
             .any(|primitive| matches!(primitive, Primitive::Delete { .. }))
     }
+
+    fn allows_lock(&self, _entry: &claudia_core::replication::LockEntry) -> bool {
+        true
+    }
 }
 
 #[test]

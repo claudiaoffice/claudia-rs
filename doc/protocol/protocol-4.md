@@ -357,7 +357,7 @@ Two methods that protocol 3 flags as positional by their description are not: `a
 | Method | Apps | Effect | Becomes | Rules | Note |
 | ------ | ---- | ------ | ------- | ----- | ---- |
 | `accept_owner` | all | people | kept | — |  |
-| `add_user` | all | people | kept | — |  |
+| `add_user` | all | people | changed | D3195 | invites with a one-time code (Taiga #1214); typed with M2, as is `new_code`, which is new |
 | `audit_log` | all | read | kept | — |  |
 | `change_password` | all | people | kept | — |  |
 | `change_role` | all | people | kept | — |  |
@@ -453,7 +453,8 @@ type ChatMessage = {
 ```ts
 // hello: the first frame, as in protocol 3; credentials change with the cryptography (M9)
 type Hello = {
-  protocol: 4; user: User; password: string; create?: boolean; locale?: string
+  protocol: 4; user: User; password: string; one_time_code?: string   // with a code, the password is the one they choose (D3195)
+  create?: boolean; locale?: string
   recovery_key?: string; access?: string
   import?: string                                        // with create: the file it is made of (D3255), as below
 }
@@ -502,7 +503,9 @@ type ErrorCode =
   | 'unavailable' | 'sealed' | 'locked' | 'conflict' | 'too_many_tries' | 'too_many' | 'internal' | 'busy'
   | 'unsupported_protocol' | 'not_saved' | 'restarted' | 'held'
   | 'signed_in_as_another'           // somebody else opened the document on this device since the core started (D3206)
-  | 'weak_password'                  // to a hello that creates
+  | 'weak_password'                  // to a hello that creates, or that brings a one-time code
+  | 'code_wrong' | 'code_used' | 'code_replaced'             // to a hello with a one-time code (D3195)
+  | 'name_taken'                     // to `add_user`: somebody is called so, or invited
   | 'made_by_older_version'
   | 'import_gone'                    // to a hello with import (D3255)
 type ProtocolError = {
@@ -540,7 +543,9 @@ of protocol 3 stay.
 | `presence` | `{ regions: Region[] }` | `{}` | |
 | `lock` | `{ regions: Region[] }` | `{}` | the regions are those of P2P design, decision 23 |
 | `unlock` | — | `{}` | |
-| `roster` | — | `{ user: User; role: Role }[]` | |
+| `roster` | — | `{ user: User; role: Role; state: RosterState }[]` | the users, the first owner first, then who is invited (D3195, D3197) |
+| `add_user` | `{ user: User; role: 'editor' \| 'viewer' }` | `{ code: string }` | owners only, `forbidden` otherwise; `name_taken`. The code is told this once: the device keeps it nowhere (Taiga #1214) |
+| `new_code` | `{ user: User }` | `{ code: string }` | for somebody invited who is no user yet, `not_found` otherwise; the older codes stop working (D3195) |
 
 ### 3d · The events of M2
 
@@ -564,6 +569,11 @@ type OfflineBranchEvent = { branch: Branch }                 // work done offlin
 type ConnectedEvent = { connected: boolean; apart: boolean } // the indicator (D3164) and the bar (D3129), never both true
 type OtherWaitedEvent = { step: StepId; user: User | null }  // the winner of a lock race: the other's step waited
                                                              // behind their words; null: "another device"
+type RosterChangedEvent = {}                                 // ask for `roster` anew, and for `log`, as what somebody wrote who
+                                                             // is out has no line any more (D3197)
+type OutEvent = { why: 'code_used_twice' | 'code_used_by_another' | 'code_replaced' }   // the person is out: what is shown stays,
+                                                             // to be copied, and no edit is taken (D3195); also the welcome's `out`
+type RosterState = 'user' | 'user_code_tried_again' | 'invited' | 'unconfirmed' | 'code_used_twice'
 type HeldEvent = { items: HeldWords[] }                      // every stretch someone else holds now, [] for none,
                                                              // sent when it changed (D3107); never one's own lock (D3120)
 type HeldWords = {                   // the held characters: `after`, then everything to the end of `char_range`

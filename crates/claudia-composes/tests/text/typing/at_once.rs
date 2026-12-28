@@ -13,10 +13,10 @@ use crate::common::{ANA, HER, HIM, body, dot, exchange, insert, make};
 /// Each replica receives every claim and release of the other.
 fn exchange_locks(ana: &mut Replica, ben: &mut Replica) {
     for entry in ben.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
-        let Ok(_) = ana.receive_lock(entry);
+        let Ok(_) = ana.receive_lock(entry, &AllowAll);
     }
     for entry in ana.lock_entries().into_iter().cloned().collect::<Vec<_>>() {
-        let Ok(_) = ben.receive_lock(entry);
+        let Ok(_) = ben.receive_lock(entry, &AllowAll);
     }
 }
 
@@ -34,7 +34,7 @@ fn claim_of(replica: &Replica, author: AuthorId) -> Dot {
 /// `replica` receives the lock entries a typing command or an ending handed out.
 fn hand_over(replica: &mut Replica, entries: Vec<LockEntry>) {
     for entry in entries {
-        let Ok(_) = replica.receive_lock(entry);
+        let Ok(_) = replica.receive_lock(entry, &AllowAll);
     }
 }
 

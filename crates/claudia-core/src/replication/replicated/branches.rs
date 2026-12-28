@@ -71,6 +71,19 @@ impl Branches {
         }
     }
 
+    /// Makes every branch in use again, as other steps or lock entries are refused now (D3197).
+    pub(super) fn judge_again(&mut self, history: &History<Primitives>, locks: &Locks) {
+        self.index.judge_again(history);
+        let steps = Steps {
+            history,
+            index: &self.index,
+            locks,
+        };
+        for (branch, view) in &mut self.views {
+            *view = BranchView::build(branch, &steps);
+        }
+    }
+
     /// The view of `branch`, built from the history when it is first asked for.
     pub(super) fn view(&mut self, branch: &Branch, history: &History<Primitives>, locks: &Locks) -> &BranchView {
         if !self.views.contains_key(branch) {

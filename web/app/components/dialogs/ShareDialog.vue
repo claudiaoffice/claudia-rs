@@ -16,9 +16,6 @@ const added = ref<string[]>([])
 const busy = ref(false)
 const newKey = ref<string | null>(null)
 const isOwner = props.session.state.me.role === 'owner'
-/** On a claudia device the window shows who is in the document; inviting comes with Taiga #1214, and changing what somebody
- *  may do, removing them and the recovery key with E18.9. */
-const onDevice = props.session.builtActions !== undefined
 
 async function makeKey() {
   busy.value = true
@@ -110,7 +107,7 @@ async function confirm() {
       <ul class="roster">
         <li v-for="p in people" :key="p.user">
           <span class="who">{{ p.user }}<small v-if="p.user === session.state.me.user"> · {{ t('you') }}</small></span>
-          <span v-if="p.role === 'owner' || onDevice" class="role">{{ roleName(p.role) }}</span>
+          <span v-if="p.role === 'owner'" class="role">{{ roleName(p.role) }}</span>
           <template v-else>
             <select :value="p.role" :aria-label="t('What {user} may do', { user: p.user })" @change="pick(p, $event)">
               <option value="editor">{{ t('edit') }}</option>
@@ -121,14 +118,6 @@ async function confirm() {
         </li>
       </ul>
     </section>
-    <template v-if="onDevice">
-      <p class="not-encrypted" role="note" data-testid="not-encrypted">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /><circle cx="8" cy="4.9" r=".9" fill="currentColor" /></svg>
-        <span>{{ t('The file itself isn’t encrypted yet. Anyone who gets hold of the file can read it, without a password.') }}</span>
-      </p>
-      <div class="buttons"><button class="btn primary" type="button" @click="emit('close')">{{ t('Done') }}</button></div>
-    </template>
-    <template v-else>
     <TransText tag="p" class="lead" :text="t('Give a colleague a name and a password for {doc}. They open the document with them, like you did. Tell them the password yourself: the server never shows it again.')">
       <template #doc><b>{{ session.state.doc }}</b></template>
     </TransText>
@@ -153,7 +142,6 @@ async function confirm() {
       </p>
       <div class="buttons"><button class="btn" type="button" :disabled="busy" @click="makeKey">{{ t('Make a new recovery key') }}</button></div>
     </section>
-    </template>
   </Modal>
 </template>
 
@@ -161,18 +149,6 @@ async function confirm() {
 .lead {
   margin: 0;
   color: var(--muted);
-}
-.not-encrypted {
-  display: flex;
-  gap: 10px;
-  margin: 0;
-  padding: 11px 13px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--apricot) 20%, var(--surface));
-}
-.not-encrypted svg {
-  flex: none;
-  margin-top: 2px;
 }
 .form {
   display: grid;

@@ -2,7 +2,6 @@
 // wrote arrives for both" (doc/specs/p2p-cut/two-devices.feature, Taiga #1065): two real devices, the network between
 // them broken and brought back by the harness's relay, as a cable pulled out and put in again.
 import { POLL } from '../harness/composes-window.js'
-import { USER } from '../harness/signing-in.js'
 import {
   FAR_AWAY,
   FOX,
@@ -52,11 +51,11 @@ test('When only Ben wrote while apart, his words arrive once the connection is b
 async function isBackWithin5Seconds({ anaWindow, benWindow }: TwoDevices): Promise<void> {
   const back = Date.now()
   const left = () => Math.max(WITHIN_5_SECONDS - (Date.now() - back), WITHIN_A_SECOND / 10)
-  for (const window of [anaWindow, benWindow]) {
+  for (const [window, other] of [[anaWindow, 'Ben'], [benWindow, 'Ana']] as const) {
     await expect.poll(() => window.bar(), { message: `${window.name}'s bar`, timeout: left(), intervals: POLL }).toBe('')
     await expect.poll(() => window.indicator(), { message: `${window.name}'s indicator`, timeout: left(), intervals: POLL }).not.toBe(NOT_CONNECTED)
     await expect
       .poll(async () => (await window.peerCarets()).map((caret) => caret.name), { message: `${window.name} draws the other's caret`, timeout: left(), intervals: POLL })
-      .toEqual([USER])
+      .toEqual([other])
   }
 }

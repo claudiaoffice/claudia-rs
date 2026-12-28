@@ -274,8 +274,8 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         };
         let (answer, answered) = oneshot::channel();
-        windows.send(WindowRequest::Users { answer }).unwrap();
-        let users: Vec<_> = answered.await.unwrap().into_iter().map(|(name, _)| name).collect();
+        windows.send(WindowRequest::ListedPeople { answer }).unwrap();
+        let users: Vec<_> = answered.await.unwrap().into_iter().map(|user| user.name).collect();
         assert_eq!(users, ["Ana"]);
         documents.stop().await;
         std::fs::remove_dir_all(&folder).unwrap();

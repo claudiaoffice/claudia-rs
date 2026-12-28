@@ -30,7 +30,8 @@ pub use key_pairs::{
     SigningKeyPair, VerifyingKey,
 };
 pub use key_slot::{
-    DocumentSalt, KEY_SLOT, KeySlotContent, KeySlotKey, KeySlotTry, Secret, open_key_slot, unused_key_slots,
+    DocumentSalt, KEY_SLOT, KeySlotContent, KeySlotKey, KeySlotTry, Secret, cost_of, open_key_slot, unused_beside,
+    unused_key_slot, unused_key_slots,
 };
 pub use name_and_secret::{Recognised, Recogniser, compared_name};
 pub use opening::{OPENING_ID, OpeningKey, opening_id};

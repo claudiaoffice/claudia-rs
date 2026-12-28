@@ -47,6 +47,8 @@ export function composesWindowState(device: ComposesWindowState, places: Paragra
     status: computed(() => device.status),
     error: computed(() => device.error),
     fileLost: computed(() => device.fileLost),
+    out: computed(() => device.out),
+    peopleChanges: computed(() => device.peopleChanges),
     branch: computed(() => device.branch),
     me: computed(() => ({ user: device.me?.user ?? '', role: device.me?.role ?? 'viewer', color: device.me?.color ?? '' })),
     people,

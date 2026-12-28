@@ -49,6 +49,16 @@ impl Content {
     /// (P2P design, decision 25). The inserts take the step's dots one after the other; what a peer's step inserts
     /// past its last dot (D3041) is passed over, so that no dot is ever used twice.
     pub(crate) fn apply(&mut self, step: &Step<Primitives>, removals: bool, lamport: u64) {
+        self.apply_as(step, removals, lamport, false);
+    }
+
+    /// Applies the refused step `step`: what it inserts is inserted and deleted at once, so that what others wrote beside it
+    /// before it was refused has its place; nothing else of it counts (D3197).
+    pub(crate) fn apply_refused(&mut self, step: &Step<Primitives>) {
+        self.apply_as(step, false, step.lamport, true);
+    }
+
+    fn apply_as(&mut self, step: &Step<Primitives>, removals: bool, lamport: u64, refused: bool) {
         let stamp = Stamp {
             lamport,
             opening: step.id.opening,
@@ -59,16 +69,28 @@ impl Content {
                 opening: step.id.opening,
                 counter: next,
             };
+            let inserted = DotRange {
+                opening: first.opening,
+                first: first.counter,
+                last: next.saturating_add(count(taken)).saturating_sub(1),
+            };
             match primitive {
                 Primitive::Insert { sequence, after, text } => {
                     let characters: Vec<char> = text.chars().take(taken).collect();
                     let target = self.texts.entry(sequence.clone()).or_default();
                     target.insert(*after, first, step.lamport, &characters);
+                    if refused {
+                        target.delete(inserted, step.id);
+                    }
                 }
                 Primitive::InsertIds { sequence, after, .. } => {
                     let target = self.id_lists.entry(sequence.clone()).or_default();
                     target.insert(*after, first, step.lamport, &vec![(); taken]);
+                    if refused {
+                        target.delete(inserted, step.id);
+                    }
                 }
+                _ if refused => {}
                 Primitive::Delete { sequence, ranges } => {
                     change(self.texts.get_mut(sequence), ranges, |text, range| {
                         text.delete(range, step.id);

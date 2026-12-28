@@ -5,12 +5,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{AllowAll, Dot, ReceiveError, VersionVector};
+use claudia_core::replication::{Dot, ReceiveError, VersionVector};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
 use super::buffer_shares::Waiting;
+use super::who_writes::Counts;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
@@ -376,7 +377,7 @@ where
         }
         let waited = self.replica.is_waiting(step.id);
         let locks_before = self.replica.acknowledged().locks;
-        let delivered = match self.replica.receive(step, &AllowAll) {
+        let delivered = match self.replica.receive(step, &Counts::of(self.signed_in.as_ref())) {
             Ok(delivered) => delivered,
             Err(ReceiveError { delivered, .. }) => {
                 // Neither the error nor the document is logged: the error names the document's file (§6).

@@ -169,7 +169,7 @@ fn typing_where_someone_else_holds_the_words_is_refused() {
     let mut his = typing();
     replace(&mut his, &mut ben, &command(HIM, Some(kept(20)), None, "X"), 1).expect("nothing holds it");
     for entry in ben.lock_entries() {
-        ana.receive_lock(entry.clone()).expect("the store keeps it");
+        ana.receive_lock(entry.clone(), &AllowAll).expect("the store keeps it");
     }
     let mut hers = typing();
     let refused = replace(&mut hers, &mut ana, &command(HER, Some(kept(21)), None, "Y"), 2).map_err(|error| *error);

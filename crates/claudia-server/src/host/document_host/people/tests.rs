@@ -13,8 +13,9 @@ fn host(test: &str) -> DocumentHost<MemoryStore> {
     let _ = std::fs::remove_dir_all(&folder);
     let opened = DocumentFolder::open(&folder, folder.join("Letter.claudia")).unwrap();
     let now = HostNow { wall_seconds: 0 };
-    let (host, _) =
-        crate::signed_in::open_host("Ana", opened, &Settings::default(), now, |_| Ok(MemoryStore::default())).unwrap();
+    let mut host = DocumentHost::open(opened, &Settings::default(), |_| Ok(MemoryStore::default())).unwrap();
+    let (ana, people) = (crate::signed_in::author_called("Ana"), crate::signed_in::only("Ana"));
+    host.unlock(ana, people, now).unwrap();
     std::fs::remove_dir_all(&folder).unwrap();
     host
 }
@@ -33,6 +34,16 @@ fn slots(bytes: &[&[u8]]) -> PeopleBytes {
     }
 }
 
+/// Takes `people` in at `host`, and returns what goes to its connections.
+fn take(
+    host: &mut DocumentHost<MemoryStore>,
+    from: Option<ConnectionKey>,
+    people: PeopleBytes,
+) -> Result<Vec<(ConnectionKey, ConnectionEvent)>, StepRefusal> {
+    let taken = host.take_people(from, people, HostNow { wall_seconds: 0 });
+    taken.map(|output| output.connections)
+}
+
 /// A connection attached to `host` that was sent the people records and key slots it lacks.
 fn subscribed(host: &mut DocumentHost<MemoryStore>) -> ConnectionKey {
     let (connection, ..) = host.attach_connection(HostNow { wall_seconds: 0 });
@@ -46,9 +57,9 @@ fn what_is_new_goes_once_to_every_other_connection_that_was_sent_the_rest() {
     let (bringer, other) = (subscribed(&mut host), subscribed(&mut host));
     let (not_yet, ..) = host.attach_connection(HostNow { wall_seconds: 0 });
     let ana = records(&[b"Ana"]);
-    let passed_on = host.take_people(Some(bringer), ana.clone()).unwrap();
+    let passed_on = take(&mut host, Some(bringer), ana.clone()).unwrap();
     assert_eq!(passed_on, [(other, ConnectionEvent::People(ana.clone()))]);
-    assert_eq!(host.take_people(Some(other), ana.clone()).unwrap(), [], "no news");
+    assert_eq!(take(&mut host, Some(other), ana.clone()).unwrap(), [], "no news");
     let mut more = ana.clone();
     more.records.push(b"Ben".to_vec());
     more.key_slots.push(b"slot".to_vec());
@@ -56,7 +67,7 @@ fn what_is_new_goes_once_to_every_other_connection_that_was_sent_the_rest() {
         records: vec![b"Ben".to_vec()],
         key_slots: vec![b"slot".to_vec()],
     };
-    let made_here = host.take_people(None, more.clone()).unwrap();
+    let made_here = take(&mut host, None, more.clone()).unwrap();
     let event = ConnectionEvent::People(news);
     assert_eq!(made_here, [(bringer, event.clone()), (other, event)]);
     assert_eq!(host.lacking_people(not_yet, &PeopleHave::default()).unwrap(), [more]);
@@ -69,7 +80,7 @@ fn a_dropped_slot_is_not_taken_in_again_nor_asked_for() {
     let connection = subscribed(&mut host);
     let hash = KeySlotHash(claudia_encrypt::sha256(b"used code"));
     host.replica.drop_key_slots(&[hash]).unwrap();
-    assert_eq!(host.take_people(Some(connection), slots(&[b"used code"])).unwrap(), []);
+    assert_eq!(take(&mut host, Some(connection), slots(&[b"used code"])).unwrap(), []);
     assert_eq!(host.people_have().unwrap().key_slots, [hash]);
 }
 
@@ -78,12 +89,12 @@ fn a_record_or_slot_over_the_limit_is_refused_with_all_that_came_with_it() {
     let mut host = host("limits");
     let slot_of = |bytes: usize| slots(&[&vec![1; bytes]]);
     let record_of = |bytes: usize| records(&[&vec![1; bytes]]);
-    assert!(host.take_people(None, slot_of(4096)).is_ok());
-    assert!(host.take_people(None, record_of(4 * 1024 * 1024)).is_ok());
+    assert!(take(&mut host, None, slot_of(4096)).is_ok());
+    assert!(take(&mut host, None, record_of(4 * 1024 * 1024)).is_ok());
     let before = host.people_have().unwrap();
     for mut over in [slot_of(4097), record_of(4 * 1024 * 1024 + 1)] {
         over.records.insert(0, b"Ana".to_vec());
-        assert_eq!(host.take_people(None, over), Err(StepRefusal::Limit));
+        assert_eq!(take(&mut host, None, over), Err(StepRefusal::Limit));
     }
     assert_eq!(host.people_have().unwrap(), before);
 }
@@ -95,12 +106,12 @@ fn a_slot_more_than_a_device_keeps_is_passed_over_and_records_go_on() {
     let connection = subscribed(&mut host);
     let bytes: Vec<[u8; 4]> = (0..1025_u32).map(u32::to_be_bytes).collect();
     let bytes: Vec<&[u8]> = bytes.iter().map(<[u8; 4]>::as_slice).collect();
-    host.take_people(Some(connection), slots(&bytes[..1000])).unwrap();
-    host.take_people(Some(connection), slots(&bytes)).unwrap();
+    take(&mut host, Some(connection), slots(&bytes[..1000])).unwrap();
+    take(&mut host, Some(connection), slots(&bytes)).unwrap();
     assert_eq!(host.people_have().unwrap().key_slots.len(), KEY_SLOTS_LIMIT);
-    host.take_people(Some(connection), records(&[b"Ana"])).unwrap();
+    take(&mut host, Some(connection), records(&[b"Ana"])).unwrap();
     assert_eq!(host.people_have().unwrap().records.len(), 1);
-    host.take_people(None, slots(&[b"an invitation made here"])).unwrap();
+    take(&mut host, None, slots(&[b"an invitation made here"])).unwrap();
     assert_eq!(host.people_have().unwrap().key_slots.len(), KEY_SLOTS_LIMIT + 1);
     assert_eq!(host.have().steps, VersionVector::default());
 }
@@ -108,7 +119,7 @@ fn a_slot_more_than_a_device_keeps_is_passed_over_and_records_go_on() {
 #[test]
 fn a_slot_is_named_by_the_hash_of_its_bytes() {
     let mut host = host("hash");
-    host.take_people(None, slots(&[b"abc"])).unwrap();
+    take(&mut host, None, slots(&[b"abc"])).unwrap();
     let kept = SealedKeySlot {
         hash: KeySlotHash(claudia_encrypt::sha256(b"abc")),
         bytes: b"abc".to_vec(),
@@ -122,7 +133,7 @@ fn large_news_goes_out_in_parts() {
     let mut host = host("large-news");
     let connection = subscribed(&mut host);
     let large = [vec![1; 3 * 1024 * 1024], vec![2; 3 * 1024 * 1024]];
-    let events = host.take_people(None, records(&[&large[0], &large[1]])).unwrap();
+    let events = take(&mut host, None, records(&[&large[0], &large[1]])).unwrap();
     let expected = large.map(|record| (connection, ConnectionEvent::People(records(&[&record]))));
     assert_eq!(events, expected);
 }
@@ -147,18 +158,19 @@ fn what_a_user_signed_is_kept_whatever_else_somebody_sent() {
     assert!(signed_in.is_ok(), "{signed_in:?}");
     let junk: Vec<[u8; 4]> = (0..5000_u32).map(u32::to_be_bytes).collect();
     let junk: Vec<&[u8]> = junk.iter().map(<[u8; 4]>::as_slice).collect();
-    host.take_people(Some(connection), records(&junk)).unwrap();
-    host.take_people(Some(connection), slots(&junk[..2000])).unwrap();
+    take(&mut host, Some(connection), records(&junk)).unwrap();
+    take(&mut host, Some(connection), slots(&junk[..2000])).unwrap();
     let have = host.people_have().unwrap();
     assert_eq!(
         (have.records.len(), have.key_slots.len()),
         (PEOPLE_RECORDS_LIMIT, KEY_SLOTS_LIMIT)
     );
-    host.take_people(Some(connection), people).unwrap();
+    take(&mut host, Some(connection), people).unwrap();
     let have = host.people_have().unwrap();
+    // Hers, and the unused ones beside it, which her own device makes.
     assert_eq!(
         (have.records.len(), have.key_slots.len()),
-        (PEOPLE_RECORDS_LIMIT + 1, KEY_SLOTS_LIMIT + 1)
+        (PEOPLE_RECORDS_LIMIT + 1, KEY_SLOTS_LIMIT + 8)
     );
     assert!(have.key_slots.contains(&founder.key_slot));
 }
@@ -170,9 +182,10 @@ fn nobody_signs_in_beside_somebody_else() {
     let ana = crate::host::SlotHolder {
         user: crate::signed_in::author_called("Ana"),
         first_people_record: claudia_core::storage::PeopleRecordId([1; 32]),
+        signing: std::sync::Arc::new(claudia_encrypt::SigningKeyPair::draw().unwrap()),
     };
     let now = HostNow { wall_seconds: 0 };
-    assert!(host.sign_in(ana, now).is_ok(), "in another window");
+    assert!(host.sign_in(ana.clone(), now).is_ok(), "in another window");
     let ben = crate::host::SlotHolder {
         user: crate::signed_in::author_called("Ben"),
         ..ana

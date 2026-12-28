@@ -34,8 +34,6 @@ with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png
 
 ## Assumptions
 
-- Until #1214, Ben can't come in with a code of his own. The scenario "What Ben writes reaches Ana by itself" is tested with Ana signed in on
-  both laptops.
 - "Mine" stays on the page while another place is shown, as the mock leaves it out only for brevity.
 - The list shows the common documents that are on this device; one that was deleted here is not listed, though the place may still have it.
 - A place without an address connects by itself: it has no Connect button until the pencil gives it one.

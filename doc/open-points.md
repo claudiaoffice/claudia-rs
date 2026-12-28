@@ -20,6 +20,10 @@ brings the owner only the points that the story touches. Rules:
 - **The sealed download and the exit record.** "Download" in the menu does nothing yet, and nothing notes what left a document in
   readable form (an export, a print): who, when and what. The owner decided on 2026-12-27 that both get a story of their own, not
   E18.9 or E18.10. *Matters when* a document can be exported or printed, E18.10. (#994, #995)
+- **"Open…" for a document that has just arrived.** It leads to the form that asks for a password. Somebody who was invited and opens it for
+  the first time has a one-time code instead, and should get that form. *Matters when* inviting and sending go together, #1218. (#1214)
+- **The bar for who may only look.** Not connected, it says that what you write is kept, though they write nothing. Needs a mock.
+  *Matters when* people are invited who may only look. (#1214)
 - **A full or failing disk.** The document closes until claudia is started again. It could stay on the screen, readable, and
   say why typing is refused. Needs a mock. *Matters when* people other than us keep real documents in claudia. (#1119)
 - **Enter at the start of a paragraph, beside someone typing.** While Ben types at the end of the paragraph above, Ana's
@@ -91,7 +95,8 @@ brings the owner only the points that the story touches. Rules:
   on each, and lists only those that open; the others stay in the working folder (the owner, 2026-12-24). If one opens,
   there is no question; if none does, the usual message about name or password. All the tries count as one login. Drawn on
   the page "Several files" of `design/connection-indicator.penpot`. Passwords are checked
-  since #1215. *Matters when* a document's files can have different users, #1214. (#1212)
+  since #1215, and since #1214 two files of a document can have different users, as when one is from before an invitation. *Matters
+  when* people keep several files of a shared document. (#1212)
 - **Restoring a checkpoint moves main.** The owner decided on 2026-12-20: people who are connected and restore a checkpoint
   stay together on main, which then matches the checkpoint; the work that came after it becomes a branch, and the window lets
   them name it. People who are apart each do the same on their own main, and can merge when they meet. The kernel does the
@@ -163,10 +168,10 @@ brings the owner only the points that the story touches. Rules:
 - **Sets and counters.** D3021 and D3022 name them; the kernel has neither, as nothing needs them. Each needs a decision
   (whether an add or a remove wins; sums per opening), a footprint, an undo and convergence tests. *Matters when* a feature
   first needs one. (#1084)
-- **Who may make a document's first step.** Every step is checked for its author's rights as it arrives (D3038), the creating
-  step too, though the check allows everything yet. If that one were refused, the document would be dead on that replica. Its author
-  is the owner by the people records (D3205), so the check must let the owner make it before anything else is known of them; the test
-  `a_refused_creating_step_leaves_main_with_nothing_to_go_on_from` then changes. *Matters when* rights are checked, #1214. (#1072)
+- **Who may let go of somebody else's claim.** D3196 lets only an owner do it from E18.9 on. D3228 has whoever opens a copied file let go
+  of the claims that came with it, and #1214 lets every confirmed user who may edit. *Matters when* releases are signed, E18.9. (#1214)
+- **The slots of people who are out.** They stay in the document, so that the person can sign in, be told and copy their text. Nobody
+  drops them later. *Matters when* people can be removed, #1231. (#1214)
 - **Keys and the privacy model.** The post-quantum paper gives a person one lasting key for all documents (its decision 9). The
   owner decided on 2026-12-24: by default, each user gets new keys in each document, opened by their name and password there.
   Signing and encrypting with one's own personal key, such as a PGP key, is a feature of its own; the owner will describe it
@@ -226,8 +231,9 @@ brings the owner only the points that the story touches. Rules:
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
 - **Junk people records and key slots stay in the file.** A place that knows the document's id can send up to 4,096 records and 1,024 slots that
-  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again, and
-  while it is locked it passes honest ones over. *Matters when* E18.9 seals the people part (#1226), before claudia is released.
+  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again.
+  While it is locked it passes honest ones over, an invitation too: then somebody invited can't come in on that device, as their code stays
+  "wrong". *Matters when* E18.9 seals the people part (#1226), before claudia is released.
 - **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
   long to open.
