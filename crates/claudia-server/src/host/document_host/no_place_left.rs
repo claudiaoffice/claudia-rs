@@ -86,7 +86,7 @@ where
     }
 
     /// Whether the last place that has the document was removed, and the document met no other device since.
-    fn is_alone(&self) -> bool {
+    pub(super) fn is_alone(&self) -> bool {
         !self.met.has_met && self.met.alone_after.is_some()
     }
 }

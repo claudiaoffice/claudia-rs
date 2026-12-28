@@ -183,11 +183,12 @@ where
         }
     }
 
-    /// Ends the live session while the device is apart, before a connection takes this end's first have: the words
-    /// of a session not yet ended are in no step, so a have taken before would miss them (Taiga #1063).
-    pub(super) fn end_live_while_apart(&mut self, now: HostNow) -> HostOutput {
+    /// Ends the live session before a connection takes this end's first have, by which a meeting is decided: while the device is
+    /// apart, or was the last that had the document (D3218). The words of a session not
+    /// yet ended are in no step, so a have taken before would miss them (Taiga #1063).
+    pub(super) fn end_live_before_meeting(&mut self, now: HostNow) -> HostOutput {
         let mut output = HostOutput::default();
-        if self.is_apart()
+        if (self.is_apart() || self.is_alone())
             && let Some((sessions, mut parts)) = self.parts()
             && sessions.end_live(&mut parts, &mut output, now)
         {

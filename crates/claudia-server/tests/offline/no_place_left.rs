@@ -109,6 +109,21 @@ fn must_not_break_when_they_meet_again_and_both_wrote_each_keeps_their_text_and_
     }
 }
 
+/// Must not break: E18.14. They meet in the middle of her typing: her words are in no step yet, and by what her device says it has
+/// she would have written nothing, so that Ben's would mix his text into hers.
+#[test]
+fn must_not_break_what_she_is_typing_as_they_meet_again_counts_as_written() {
+    let mut pair = Pair::met("alone-live", &[DOG]);
+    pair.no_place_left(Who::Ana);
+    pair.grace_over(Who::Ben);
+    pair.types_live(Who::Ana, "brown", " red");
+    pair.types_live(Who::Ben, "dog", "!");
+    pair.link();
+    assert_eq!((pair.text(Who::Ana).as_str(), pair.text(Who::Ben).as_str()), (RED, HIS));
+    assert_eq!(told(&mut pair, Who::Ana), by("Ben", false));
+    assert_eq!(told(&mut pair, Who::Ben), by("Ana", true));
+}
+
 #[test]
 fn when_only_one_wrote_since_it_is_in_both_documents_and_nobody_is_told() {
     for (writes, words, typed, text) in [(Who::Ana, "brown", " red", RED), (Who::Ben, "dog", "!", HIS)] {
