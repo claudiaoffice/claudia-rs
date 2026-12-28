@@ -355,6 +355,21 @@ fn who_is_out_holds_nobody_up_though_their_record_is_missing_but_an_epoch_they_m
     assert_eq!(records.writing(ANA, &[3, 7, 9]), uses(9));
 }
 
+/// The same for an epoch that was there before, and was shared with Ben by a device that had his record.
+#[test]
+fn an_epoch_shared_with_somebody_whose_record_is_missing_is_not_used_once_they_are_out() {
+    let mut records = Records::with_ben(Role::Editor);
+    records.0.remove(&id(5));
+    records.add(7, "Ana", &[6], shared(3));
+    records.add(8, "Ana", &[7], voided(&[4]));
+    assert_eq!(
+        records.holders_of(3),
+        holders(&[("Ana", ALL)]),
+        "as far as is known here"
+    );
+    assert_eq!(records.writing(ANA, &[3]), begins(&[3]));
+}
+
 #[test]
 fn an_epoch_may_follow_one_that_is_not_known_here() {
     let mut records = Records::with_ben(Role::Editor);
