@@ -71,6 +71,13 @@ brings the owner only the points that the story touches. Rules:
 - **Numbers and marks of the look that carry meaning.** An imported "see 3.2" stays while the 3.2 in front of the line is gone, since it is
   no words in the file; struck words read like others, and 10² like 102. The report says only that the look is lost (D3252).
   *Matters when* lists and styles come in (E18.4), or a person is misled before that. (#1236)
+- **Words of an OpenDocument text that lie in another part.** The words of a chart, and of a text or a table inside the file, do not come
+  in; the thing is only named, as for Word (D3281). *Matters when* people import such files, or with charts in texts. (#1234)
+- **Headers of pages that no paragraph uses.** An OpenDocument file can have kinds of pages that its text never comes to, and their headers
+  are given like others, so a report may count a header that nobody ever saw. *Matters when* a person is puzzled by it. (#1234)
+- **A new OpenDocument text was never opened in Word** (D3282). *Matters when* the export to OpenDocument is offered to a person. (#1235)
+- **Rows and cells that stand for many.** `claudia-odf` says how many (`Row::times`), and an empty sheet has a row that stands for a million.
+  Whoever reads ods files has to stop at the last one with something in it. *Matters when* E18.6 or a later story reads ods files.
 - **Settings of a Word file are not read,** so nobody learns that it was protected against changes or was a mail merge (D3252).
   *Matters when* somebody misses it. (#1233)
 - **Typing lags in a very long text.** In the largest that can be imported, 4 MB, a key is answered after about 0.26 s, and after 3 s on a busy

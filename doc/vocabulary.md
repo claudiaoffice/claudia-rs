@@ -867,4 +867,24 @@ Any other is unread.
 The same thing in a file in several forms, for newer and older programs, of which one counts (`AlternateContent`, D3250).
 
 **Shown words**
-The words of a Word text that a person sees, as opposed to all characters that stand in it (`ShownWords`, D3251).
+The words of a Word or an OpenDocument text that a person sees, as opposed to all characters that stand in it (`ShownWords`,
+D3251, D3281).
+
+**OpenDocument kind**
+What an OpenDocument file is: a text, a table, a presentation, … (`OdfKind`, D3280).
+_not_: office file format, which tells odt from docx.
+
+**Flat file**
+An OpenDocument file saved as a single XML file, and not as a package (`OpenError::Flat`, D3280).
+
+**Beside the content**
+Macros, signatures and earlier versions of an OpenDocument file: counted, never read (`BesideTheContent`, D3280).
+
+**Deleted range**
+Words that stand in an OpenDocument text between two marks of a tracked deletion (D3281).
+
+**Frame form**
+One of several things in a frame that show the same, such as a chart and the picture of it (`FrameItem`, D3281).
+
+**Plain look**
+How a paragraph of an OpenDocument text looks for which nobody chose anything (`StyleRules`, D3281).
