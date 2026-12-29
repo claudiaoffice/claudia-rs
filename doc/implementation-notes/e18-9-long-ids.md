@@ -13,3 +13,5 @@ parts 3 and 4: then documents made before stop opening once, not three times.
 
 **How the expected bytes were made.** Those the tests pin were worked out from the ones before by a script, not copied from what claudia wrote: the golden step, the CRCs of the file's lines, the
 fuzzer's starting files. `vectors/make.py` makes the sealed objects.
+
+**Mutation tests:** 57 deliberate faults in the changed code. One went unnoticed that mattered, half of an id's bits always being zero; it has a test now.
