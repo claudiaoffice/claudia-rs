@@ -1,14 +1,12 @@
-// The peer protocol's frames as a relay between two devices reads them (D3160, D3165): the preamble, then each frame a `u32`
+// The peer protocol's frames as a relay between two devices reads them, once `readable_link` took TLS off (D3160, D3165): the preamble, then each frame a `u32`
 // length, big-endian, that counts the byte naming its kind and the message after it.
 
-/** The bytes each end sends first (D3160, D3202): `claudia`, a zero byte, the major and the minor version, 32 random. */
-const PREAMBLE_BYTES = 44
+/** The bytes each end sends first (D3160): `claudia`, a zero byte, the major and the minor version. */
+const PREAMBLE_BYTES = 12
 /** The bytes of a frame's length. */
 const LENGTH_BYTES = 4
 /** The byte that names a device hello (D3202). */
 const DEVICE_HELLO = 11
-/** The bytes of a device's id, which a device hello begins with. */
-const DEVICE_ID_BYTES = 32
 
 /** A whole piece of one way of a connection: the preamble, whose kind is `null`, or a frame with the byte of its kind. */
 export interface Piece {
@@ -45,7 +43,7 @@ function frameLength(bytes: Buffer): number | null {
  *  other device never dials it past the relay. */
 export function behindARouter(piece: Piece): Piece {
   if (piece.kind !== DEVICE_HELLO) return piece
-  const nameAt = LENGTH_BYTES + 1 + DEVICE_ID_BYTES
+  const nameAt = LENGTH_BYTES + 1
   const [nameLength, nameLengthBytes] = varint(piece.bytes, nameAt)
   const body = Buffer.concat([piece.bytes.subarray(LENGTH_BYTES, nameAt + nameLengthBytes + nameLength), Buffer.from([0])])
   const length = Buffer.alloc(LENGTH_BYTES)

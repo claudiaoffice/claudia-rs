@@ -43,7 +43,7 @@ The harness runs on Linux, Windows and macOS, in CI on Linux and Windows (the jo
 It needs Rust, Node 22 and [uv](https://docs.astral.sh/uv/). On Linux and macOS, from the top of the repository:
 
 ```bash
-cargo build --bin claudia
+cargo build --bin claudia --example readable_link
 ```
 
 ```bash
@@ -57,7 +57,7 @@ cd tests/e2e/devices && uv run --no-project --python 3.14 --with-requirements re
 On Windows, in PowerShell, from the top of the repository:
 
 ```powershell
-cargo build --bin claudia
+cargo build --bin claudia --example readable_link
 cd web; npm ci; npm run build; cd ..
 cd tests\e2e\devices; uv run --no-project --python 3.14 --with-requirements requirements.txt python -m pytest
 ```
@@ -143,7 +143,7 @@ What each task of the cut adds here:
 - **#1065 (the two-device scenario), in TypeScript:** `HarnessDevice.connectTo` (`--device`), `copyDocumentFrom` and
   `says`, which waits for a line of the log as it comes. The fixture `two` makes the background: Ana creates the
   document and writes the two paragraphs alone, her device is stopped and its file copied to Ben's, as a device dials
-  other devices only for the documents it has when it starts; then Ben's dials hers through a `Network`, and each opens
+  other devices only for the documents it has when it starts; then Ben's, which can't be reached itself (`isNotReached`), dials hers through a `Network`, and each opens
   a window. `Network.break` stops passing bytes on the open connection and refuses new ones, so that each device learns
   of the break only by hearing nothing, as on a real network; `back` listens again on the same port. A test that kills
   a device adds the errors its windows' browser logs while dialling it in vain to `HarnessWindow.expectedErrors`. How
@@ -154,7 +154,8 @@ What each task of the cut adds here:
   its file, and each later device dials each earlier one it is to dial through a `FaultyLink` of its own (`TRIANGLE`:
   every pair; `CHAIN`: Ana and Cleo only through Ben). A `ScriptedWindow` types as the web client does, a key at a
   time, each sent once the one before it is answered (D3120), and stops at a refusal, as a person told the words are
-  held. `FaultyLink` reads only the frames' lengths and kinds (D3165), never a message: `drop`, `hold` and `release`,
+  held. The devices speak TLS (#1229), so each link starts `readable_link` (`crates/claudia-server/examples/`), which has the keys of
+  both from their data folders and hands it the frames in the clear. `FaultyLink` reads only the frames' lengths and kinds (D3165): `drop`, `hold` and `release`,
   `delay` on either way, `cut` and `back` as `Network` does. `converge` reads every device's fingerprint until they
   show the same main and paragraphs the test expects: a step made after a claim's release stays listed as pending for
   good (P2P design, decision 25), so equal fingerprints, not an empty `pending`, are what converging means.

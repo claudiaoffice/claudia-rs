@@ -98,7 +98,7 @@ export async function startMesh(devices: HarnessDevices, count: number, dials: D
     for (const [, before] of dials.filter(([dialling]) => dialling === index)) {
       const target = all[before]
       if (!target?.peerAddress || before >= index) throw new Error(`device ${String(index)} dials one not started before it`)
-      const link = new FaultyLink(target.peerAddress)
+      const link = new FaultyLink(device, target)
       await link.up()
       links.set(linkKey(device, target), link)
       dialled.push([target, link])

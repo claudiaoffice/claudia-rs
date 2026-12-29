@@ -54,6 +54,8 @@ export class HarnessDevice {
   clockOffset = 0
   /** Whether a test stopped or killed it: its pages then dial it in vain until it is back. */
   wasStopped = false
+  /** Whether other devices can reach it. */
+  private isReached = true
   private process: ChildProcess | null = null
   private starts = 0
   /** What its program has said in this start so far, without colours. */
@@ -76,6 +78,14 @@ export class HarnessDevice {
   writeSettings(settings: string): void {
     mkdirSync(this.data, { recursive: true })
     writeFileSync(join(this.data, 'settings.toml'), settings)
+  }
+
+  /** Its settings turn off being reached by other devices (D3212), so that none dials it: said before it starts, after its settings
+   *  were written. */
+  isNotReached(): void {
+    this.isReached = false
+    const file = join(this.data, 'settings.toml')
+    writeFileSync(file, readFileSync(file, 'utf8').replace('format = 1\n', 'format = 1\nlisten = false\n'))
   }
 
   /** Its computer is called `name`, instead of as this one is: said before a test starts it. */
@@ -123,7 +133,7 @@ export class HarnessDevice {
   async start(): Promise<void> {
     if (this.process) throw new Error(`${this.name} runs already`)
     const line = ['--data', this.data, '--port', String(this.port ?? 0), '--debug', '--until-input-closes']
-    line.push('--listen', this.peerAddress ?? '127.0.0.1:0')
+    if (this.isReached) line.push('--listen', this.peerAddress ?? '127.0.0.1:0')
     if (this.clockOffset !== 0) line.push('--debug-clock-offset', String(this.clockOffset))
     if (this.web !== null) line.push('--web', this.web)
     this.starts += 1
@@ -138,10 +148,10 @@ export class HarnessDevice {
     child.once('exit', () => {
       if (this.process === child) this.process = null
     })
-    const [port, peerPort] = await listeningPorts(child, log)
+    const [port, peerPort] = await listeningPorts(child, log, this.isReached)
     if (this.port !== null && this.port !== port) throw new Error(`${this.name} came back on port ${String(port)}`)
     this.port = port
-    this.peerAddress = `127.0.0.1:${String(peerPort)}`
+    this.peerAddress = peerPort === null ? null : `127.0.0.1:${String(peerPort)}`
   }
 
   /** Stops its program as Ctrl-C does, so that every document closes cleanly: its exit code. */
@@ -235,12 +245,13 @@ export class HarnessDevices {
   }
 }
 
-/** The two ports the program says, read from its log as it comes, which is copied to `log`. */
-async function listeningPorts(child: ChildProcess, log: NodeJS.WritableStream): Promise<[number, number]> {
+/** The two ports the program says, read from its log as it comes, which is copied to `log`; no second one, unless it `isReached`
+ *  by other devices. */
+async function listeningPorts(child: ChildProcess, log: NodeJS.WritableStream, isReached: boolean): Promise<[number, number | null]> {
   const stderr = child.stderr
   if (!stderr) throw new Error('no standard error to read')
   return withTimeout(
-    new Promise<[number, number]>((found, failed) => {
+    new Promise<[number, number | null]>((found, failed) => {
       let port: number | null = null
       let rest = ''
       stderr.setEncoding('utf8')
@@ -254,6 +265,7 @@ async function listeningPorts(child: ChildProcess, log: NodeJS.WritableStream): 
           const forWindows = LISTENING.exec(line)
           if (forDevices && port !== null) found([port, Number(forDevices[1])])
           else if (forWindows) port = Number(forWindows[1])
+          if (port !== null && !isReached) found([port, null])
         }
       })
       child.once('exit', (code) => {
