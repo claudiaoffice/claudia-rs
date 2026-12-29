@@ -8,33 +8,32 @@
 
 mod claudia_file;
 mod common;
+mod sealed_document;
+mod signed_in;
 
 use std::path::Path;
+use std::sync::LazyLock;
 
 use clap::Parser;
-use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
-use claudia_server::program::{CommandLine, DocumentId, Program};
+use claudia_core::replication::{Key, Primitive, Primitives};
+use claudia_server::program::{CommandLine, Program};
 use common::Scratch;
+use sealed_document::NewDocument;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
-/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
-    opening: OpeningId::from_random(0x4d),
-    counter: 1,
-});
+/// The document "letter", another in every run (D3110).
+static LETTER: LazyLock<NewDocument> = LazyLock::new(NewDocument::draw);
 
-/// Puts the document `id` into the data folder `data`, made by another device, its creating step typing `text`.
-fn seed(data: &Path, id: DocumentId, text: &str) {
-    let store = claudia_file::open(data, &id.to_string()).unwrap();
-    let mut peer = Replica::open(id.creating_step().opening, store, &AllowAll).unwrap();
+/// Puts "letter" into the data folder `data`, its creating step typing `text`.
+fn seed(data: &Path, text: &str) {
     let typing = Primitives(vec![Primitive::Insert {
         sequence: Key::of_document("body"),
         after: None,
         text: text.to_owned(),
     }]);
-    peer.create(AuthorId(7), 0, typing, &AllowAll).unwrap();
+    drop(LETTER.make(data, typing));
 }
 
 /// A program on a free port with the data folder `data` and the options `options`, serving until the sender is
@@ -73,18 +72,18 @@ async fn request(address: &str, method: &str, path: &str) -> (String, String, St
 #[tokio::test]
 async fn with_debug_an_open_documents_fingerprint_is_answered_in_json() {
     let scratch = Scratch::new("debug-fingerprint");
-    seed(scratch.path(), LETTER, "hello");
+    seed(scratch.path(), "hello");
     let (address, _stop) = serve(scratch.path(), &["--debug"]).await;
-    let (status, headers, body) = get(&address, &format!("/debug/documents/{LETTER}/fingerprint")).await;
+    let (status, headers, body) = get(&address, &format!("/debug/documents/{}/fingerprint", LETTER.id)).await;
     assert_eq!(status, "HTTP/1.1 200 OK");
     assert!(headers.contains("content-type: application/json"), "{headers}");
     let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(answer["document"], LETTER.to_string());
+    assert_eq!(answer["document"], LETTER.id.to_string());
     assert_eq!(answer["main"]["version"], 2);
     assert_eq!(answer["main"]["texts"][0]["text"], "hello");
     assert_eq!(answer["main"]["heads"].as_array().unwrap().len(), 1);
     assert_eq!(answer["author_place"], serde_json::Value::Null);
-    let capitals = LETTER.to_string().to_uppercase();
+    let capitals = LETTER.id.to_string().to_uppercase();
     let path = format!("/debug/documents/{capitals}/fingerprint");
     assert_eq!(get(&address, &path).await.0, "HTTP/1.1 404 Not Found", "D3114");
 }
@@ -94,13 +93,13 @@ async fn with_debug_a_document_that_is_not_open_has_no_fingerprint() {
     let scratch = Scratch::new("debug-missing");
     let (address, _stop) = serve(scratch.path(), &["--debug"]).await;
     for path in [
-        &format!("/debug/documents/{LETTER}/fingerprint"),
+        &format!("/debug/documents/{}/fingerprint", LETTER.id),
         "/debug/documents/..%2Fetc/fingerprint",
         "/debug/elsewhere",
     ] {
         assert_eq!(get(&address, path).await.0, "HTTP/1.1 404 Not Found", "{path}");
     }
-    assert!(!scratch.path().join("documents").join(LETTER.to_string()).exists());
+    assert!(!scratch.path().join("documents").join(LETTER.id.to_string()).exists());
 }
 
 /// Must not break: E18.2. The key risk of the debug route: it answers with a document's content, so a program a
@@ -108,13 +107,17 @@ async fn with_debug_a_document_that_is_not_open_has_no_fingerprint() {
 #[tokio::test]
 async fn must_not_break_without_debug_nothing_is_served_under_debug() {
     let scratch = Scratch::new("debug-off");
-    seed(&scratch.path().join("data"), LETTER, "hello");
+    seed(&scratch.path().join("data"), "hello");
     let web = scratch.path().join("web");
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), "<p>claudia</p>").unwrap();
     let web = web.to_str().unwrap().to_owned();
     let (address, _stop) = serve(&scratch.path().join("data"), &["--web", &web]).await;
-    for path in [&format!("/debug/documents/{LETTER}/fingerprint"), "/debug", "/debug/"] {
+    for path in [
+        &format!("/debug/documents/{}/fingerprint", LETTER.id),
+        "/debug",
+        "/debug/",
+    ] {
         for method in ["GET", "POST", "DELETE"] {
             let status = request(&address, method, path).await.0;
             assert_eq!(status, "HTTP/1.1 404 Not Found", "{method} {path}");

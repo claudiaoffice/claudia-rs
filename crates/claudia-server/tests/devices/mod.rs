@@ -1,5 +1,5 @@
 //! Devices in one process, headless (the architecture note, "Tests"): each a data folder of its own with the document
-//! [`DOCUMENT`], its document hosts and its connections to the others over real sockets on 127.0.0.1, with no browser and
+//! [`document()`], its document hosts and its connections to the others over real sockets on 127.0.0.1, with no browser and
 //! no text model. Steps are written by authors of the tests, each a replica of its own that has the document's
 //! creating step: into a device's store before it starts, as written while it was offline, or into its running
 //! document host from no connection, standing in for typing until Taiga #1044.
@@ -15,9 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
-};
+use claudia_core::replication::Dot;
 use claudia_core::storage::{KeptPeople, SealedStep, Store};
 use claudia_server::Error;
 use claudia_server::connection::wire::OfferedApp;
@@ -33,17 +31,15 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::common::Scratch;
+use crate::sealed_document::records_before;
 
+mod authors;
 #[path = "../new_document/mod.rs"]
 mod new_document;
 pub(crate) mod scripted;
 pub(crate) mod scripted_place;
 
-/// The document every device has, named by the dot of its creating step (D3161), which [`creating_step`] makes.
-pub(crate) const DOCUMENT: DocumentId = DocumentId::of_creating_step(Dot {
-    opening: OpeningId::from_random(0x1),
-    counter: 1,
-});
+pub(crate) use authors::{Author, creating_step, creating_step_of, document};
 
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs. Longer than a
 /// catch-up or a first replica takes on a slow disk: each step is flushed on its own, and a device that stores them says
@@ -56,88 +52,11 @@ pub(crate) fn long_text() -> String {
     "a".repeat(PART_BYTES / 2)
 }
 
-/// The creating step of the document, made by Ana, whom every device signs in: the first paragraph break of its text (D3111),
-/// so that the steps typed at its head show in a window, in the first paragraph (D3073).
-pub(crate) fn creating_step() -> SealedStep {
-    let mut replica = Replica::new(OpeningId::from_random(1));
-    let first_break = Primitives(vec![Primitive::Insert {
-        sequence: Key::of_document("body"),
-        after: None,
-        text: PARAGRAPH_BREAK.to_string(),
-    }]);
-    SealedStep::seal(
-        replica
-            .create(crate::signed_in::founding_author(DOCUMENT), 0, first_break, &AllowAll)
-            .unwrap(),
-    )
-}
-
 /// The name of the test that runs, for a folder of its own: tests of one process (`cargo test`) run side by side, each
 /// on a thread named after it, as `#[tokio::test]` runs on that thread.
 fn this_test() -> String {
     let thread = std::thread::current();
     thread.name().unwrap_or("test").replace("::", "-")
-}
-
-/// Someone who writes on a device: a replica of the document of their own.
-pub(crate) struct Author {
-    replica: Replica,
-    author: AuthorId,
-}
-
-impl Author {
-    /// An author of [`DOCUMENT`] whose steps are named by `opening`.
-    pub(crate) fn new(opening: u64) -> Self {
-        Self::of(&creating_step(), opening)
-    }
-
-    /// An author of the document `creating` creates, whose steps are named by `opening`: who created it, as on one more device of
-    /// theirs, since only a user's steps count.
-    pub(crate) fn of(creating: &SealedStep, opening: u64) -> Self {
-        let mut replica = Replica::new(OpeningId::from_random(opening.into()));
-        let creating = creating.unseal().unwrap();
-        let author = creating.author;
-        replica.receive(creating, &AllowAll).unwrap();
-        Self { replica, author }
-    }
-
-    /// This author, whose steps say `author` made them, as only a changed claudia would.
-    pub(crate) fn by(mut self, author: AuthorId) -> Self {
-        self.author = author;
-        self
-    }
-
-    /// `count` steps that each type `text`, sealed.
-    pub(crate) fn types(&mut self, text: &str, count: usize) -> Vec<SealedStep> {
-        (0..count)
-            .map(|_| {
-                let typing = Primitives(vec![Primitive::Insert {
-                    sequence: Key::of_document("body"),
-                    after: None,
-                    text: text.to_owned(),
-                }]);
-                SealedStep::seal(self.replica.make(self.author, 0, typing, &AllowAll).unwrap())
-            })
-            .collect()
-    }
-
-    /// Takes in `steps`, as when the author has read them.
-    pub(crate) fn receives(&mut self, steps: &[SealedStep]) {
-        for step in steps {
-            self.replica.receive(step.unseal().unwrap(), &AllowAll).unwrap();
-        }
-    }
-
-    /// A step that types `text` after the character `after`, sealed: made without any lock entry, as by an author
-    /// who had seen none.
-    pub(crate) fn types_after(&mut self, after: Dot, text: &str) -> SealedStep {
-        let typing = Primitives(vec![Primitive::Insert {
-            sequence: Key::of_document("body"),
-            after: Some(after),
-            text: text.to_owned(),
-        }]);
-        SealedStep::seal(self.replica.make(self.author, 0, typing, &AllowAll).unwrap())
-    }
 }
 
 /// One device: its data folder, its documents and, while it is connected, its connections.
@@ -173,9 +92,13 @@ impl Device {
         dials: &[SocketAddr],
     ) -> Self {
         let scratch = Scratch::new(&format!("{}-{name}", this_test()));
-        let mut store = crate::claudia_file::open(scratch.path(), &DOCUMENT.to_string()).unwrap();
-        crate::signed_in::add_people(&mut store, DOCUMENT);
-        for step in std::iter::once(creating_step()).chain(written.iter().cloned()) {
+        let mut store = crate::claudia_file::open(scratch.path(), &document().to_string()).unwrap();
+        crate::signed_in::add_people(&mut store, document());
+        let written = [&[creating_step()], written].concat();
+        for record in records_before(&written) {
+            store.add_opening(record).unwrap();
+        }
+        for step in written {
             store.append(step).unwrap();
         }
         drop(store);
@@ -196,9 +119,9 @@ impl Device {
     /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener`, if others
     /// can reach it, and dialling `dials`.
     pub(crate) fn open(scratch: Scratch, listener: Option<TcpListener>, dials: &[SocketAddr]) -> Self {
-        let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
-        let documents = Arc::new(documents.with_password_cost(PasswordCost::cheap()));
         let places = Arc::new(Places::open(scratch.path()).unwrap());
+        let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap()).sealed_on(places.device_id());
+        let documents = Arc::new(documents.with_password_cost(PasswordCost::cheap()));
         documents.open_all().unwrap();
         let mut device = Self {
             _accepting: scripted::accepting_everything(&places),
@@ -252,7 +175,7 @@ impl Device {
     /// Sends its document to the device at `address`, which takes connections already: an offer nobody answers within
     /// seconds is given up, until the person sends it again (D3212).
     pub(crate) fn dials(&self, address: SocketAddr) {
-        self.sends_to(DOCUMENT, address);
+        self.sends_to(document(), address);
     }
 
     /// Sends the document `id` to the device at `address`.
@@ -321,7 +244,7 @@ impl Device {
 
     /// A window attached to the device's document.
     pub(crate) async fn window(&self) -> AttachedWindow {
-        crate::signed_in::window(&self.documents, DOCUMENT).await.unwrap()
+        crate::signed_in::window(&self.documents, document()).await.unwrap()
     }
 
     /// The address the other devices dial.
@@ -390,20 +313,37 @@ impl Device {
 
     /// Takes `steps` in, as if typed on this device (standing in for Taiga #1044).
     pub(crate) async fn types(&self, steps: &[SealedStep]) {
-        self.types_into(DOCUMENT, steps).await;
+        self.types_into(document(), steps).await;
     }
 
     /// Takes `steps` in, as if typed on this device into the document `id`.
     pub(crate) async fn types_into(&self, id: DocumentId, steps: &[SealedStep]) {
         let host = self.documents.connect(id).unwrap();
+        for record in records_before(steps) {
+            assert!(host.receive_opening(record).await);
+        }
         for step in steps {
             assert!(host.receive(step.clone()).await);
         }
     }
 
+    /// Completes once the file of the device's document has every one of `steps`, read or not.
+    pub(crate) async fn keeps(&self, steps: &[SealedStep]) {
+        let kept = async {
+            loop {
+                let store = claudia_document_file::read(&self.file()).unwrap();
+                if steps.iter().all(|step| store.step(step.id).unwrap().is_some()) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(AGREE_WITHIN, kept).await.unwrap();
+    }
+
     /// Completes once the device has delivered, and so stored, every one of `steps`.
     pub(crate) async fn has(&self, steps: &[SealedStep]) {
-        self.has_in(DOCUMENT, steps).await;
+        self.has_in(document(), steps).await;
     }
 
     /// Completes once the device has delivered, and so stored, every one of `steps` of the document `id`. It fails once
@@ -436,7 +376,7 @@ impl Device {
 
     /// Adds `people` to the device's document, as made on this device (D3203).
     pub(crate) async fn adds_people(&self, people: PeopleBytes) {
-        self.adds_people_to(DOCUMENT, people).await;
+        self.adds_people_to(document(), people).await;
     }
 
     /// Adds `people` to the document `id`, as made on this device (D3203).
@@ -448,7 +388,7 @@ impl Device {
     /// The file of the device's document, as [`start_holding`](Self::start_holding) made it. The document's folder is not
     /// opened for it: that writes in the folder, as its document host may be doing.
     pub(crate) fn file(&self) -> PathBuf {
-        self.data().join("Claudia").join(format!("{DOCUMENT}.claudia"))
+        self.data().join("Claudia").join(format!("{}.claudia", document()))
     }
 
     /// The people records and key slots in the file of the device's document.
@@ -484,7 +424,7 @@ impl Device {
 
     /// Main's fingerprint of the document (D3100).
     pub(crate) async fn main(&self) -> MainFingerprint {
-        self.main_of(DOCUMENT).await
+        self.main_of(document()).await
     }
 
     /// Main's fingerprint of the document `id` (D3100).

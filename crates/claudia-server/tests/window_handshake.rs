@@ -10,6 +10,7 @@
 
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the handshake tests send no ping after a hello")]
 mod window_client;
@@ -28,10 +29,10 @@ async fn a_hello_is_welcomed_with_the_document_the_author_and_the_window() {
     let scratch = Scratch::new("window-welcome");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (_window, welcome) = Client::welcomed(&address, LETTER).await;
+    let (_window, welcome) = Client::welcomed(&address, &LETTER).await;
     assert_eq!(welcome["protocol"], json!(4));
     assert_eq!(welcome["supported"], json!([4]));
-    assert_eq!(welcome["doc"], json!(LETTER));
+    assert_eq!(welcome["doc"], json!(&*LETTER));
     assert_eq!(
         welcome["user"],
         json!("Ana"),
@@ -66,7 +67,7 @@ async fn a_hello_of_another_protocol_is_refused_with_4426_whatever_else_it_says(
         r#"{"protocol": 3, "user": "Ana", "password": "wrong"}"#,
         r#"{"user": "Ana", "password": ""}"#,
     ] {
-        let (answer, code) = refused(LETTER, &hello(params)).await;
+        let (answer, code) = refused(&LETTER, &hello(params)).await;
         assert_eq!(code, 4426, "{params}");
         assert_eq!(answer["id"], json!(1));
         assert_eq!(answer["error"]["code"], json!("unsupported_protocol"), "{params}");
@@ -80,12 +81,12 @@ async fn a_first_frame_that_is_no_hello_is_refused_with_4400() {
         r#"{"id": 3, "method": "ping"}"#,
         &hello(r#"{"protocol": 4}"#),
     ] {
-        let (answer, code) = refused(LETTER, frame).await;
+        let (answer, code) = refused(&LETTER, frame).await;
         assert_eq!(code, 4400, "{frame}");
         assert_eq!(answer["ok"], json!(false));
         assert_eq!(answer["error"]["code"], json!("bad_request"), "{frame}");
     }
-    let (answer, _) = refused(LETTER, r#"{"id": 3, "method": "ping"}"#).await;
+    let (answer, _) = refused(&LETTER, r#"{"id": 3, "method": "ping"}"#).await;
     assert_eq!(answer["id"], json!(3));
     assert!(answer["error"]["message"].as_str().unwrap().contains("hello"));
 }
@@ -118,7 +119,7 @@ async fn a_hello_that_creates_is_welcomed_to_a_new_document_whatever_the_url_nam
     let welcome = window.frame().await["result"].clone();
     assert_eq!(welcome["created"], json!(true));
     let doc = welcome["doc"].as_str().unwrap().to_owned();
-    assert_ne!(doc, LETTER);
+    assert_ne!(doc, &*LETTER);
     let (_again, opened) = Client::welcomed(&address, &doc).await;
     assert_eq!(opened["created"], json!(false));
 }
@@ -147,7 +148,7 @@ async fn must_not_break_a_document_keeps_the_names_typed_as_it_was_created_after
     window.hello(json!({"user": "cleo "})).await;
     let again = window.frame().await["result"].clone();
     assert_eq!((&again["name"], &again["user"]), (&json!("Thesis"), &json!("Cleo")));
-    let (_window, other) = Client::welcomed(&address, LETTER).await;
+    let (_window, other) = Client::welcomed(&address, &LETTER).await;
     assert_eq!((&other["name"], &other["user"]), (&json!(""), &json!("Ana")));
 }
 
@@ -198,9 +199,9 @@ async fn a_window_is_told_of_the_other_windows_of_its_author() {
     let scratch = Scratch::new("window-people");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (_first, first) = Client::welcomed(&address, LETTER).await;
+    let (_first, first) = Client::welcomed(&address, &LETTER).await;
     assert_eq!(first["people"], json!([]));
-    let (_second, second) = Client::welcomed(&address, LETTER).await;
+    let (_second, second) = Client::welcomed(&address, &LETTER).await;
     assert_ne!(first["id"], second["id"]);
     assert_eq!(
         second["people"],
@@ -213,8 +214,8 @@ async fn windows_are_closed_with_1001_when_the_program_stops_and_one_opening_the
     let scratch = Scratch::new("window-stop");
     seed(scratch.path());
     let (address, stop) = serve(scratch.path()).await;
-    let (mut welcomed, _) = Client::welcomed(&address, LETTER).await;
-    let mut waiting = Client::open(&address, LETTER).await;
+    let (mut welcomed, _) = Client::welcomed(&address, &LETTER).await;
+    let mut waiting = Client::open(&address, &LETTER).await;
     drop(stop);
     assert_eq!(welcomed.closed().await.0, 1001);
     assert_eq!(waiting.closed().await.0, 1001);
@@ -225,13 +226,13 @@ async fn a_window_that_closes_is_answered_with_the_close_and_detached() {
     let scratch = Scratch::new("window-closes");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut first, _) = Client::welcomed(&address, LETTER).await;
+    let (mut first, _) = Client::welcomed(&address, &LETTER).await;
     first.close().await;
     assert!(matches!(
         first.next().await,
         window_client::Came::Closed(1000 | 1005, _)
     ));
-    let (_second, second) = Client::welcomed(&address, LETTER).await;
+    let (_second, second) = Client::welcomed(&address, &LETTER).await;
     assert_eq!(second["people"], json!([]), "the first window is detached");
 }
 
@@ -240,7 +241,7 @@ async fn a_binary_first_frame_is_refused_with_4400() {
     let scratch = Scratch::new("window-binary-hello");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let mut window = Client::open(&address, LETTER).await;
+    let mut window = Client::open(&address, &LETTER).await;
     window.send_binary().await;
     let (code, frames) = window.closed().await;
     assert_eq!(code, 4400);

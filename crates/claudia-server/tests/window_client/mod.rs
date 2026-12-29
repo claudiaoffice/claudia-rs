@@ -2,11 +2,12 @@
 //! data folder holding one document, and a client that speaks protocol 4's frames to it.
 
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use clap::Parser;
-use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
-use claudia_server::program::{CommandLine, DocumentId, Program};
+use claudia_core::replication::{AllowAll, Dot, Key, PARAGRAPH_BREAK, Primitive, Primitives};
+use claudia_server::program::{CommandLine, Program};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
@@ -15,13 +16,44 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+use crate::sealed_document::NewDocument;
 pub(crate) use signing_in::hello_of;
 
 #[path = "../signing_in/mod.rs"]
 mod signing_in;
 
-/// The document "letter": named by its creating step, the first of opening 9 (D3110).
-pub(crate) const LETTER: &str = "00000000000000000000000000000009-1";
+/// The document "letter", which [`seed`] makes: its id, another in every run (D3110).
+pub(crate) static LETTER: Letter = Letter(LazyLock::new(|| {
+    let letter = NewDocument::draw();
+    (letter.id.to_string(), letter)
+}));
+
+/// See [`LETTER`].
+pub(crate) struct Letter(LazyLock<(String, NewDocument)>);
+
+impl std::ops::Deref for Letter {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0.0
+    }
+}
+
+impl std::fmt::Display for Letter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self)
+    }
+}
+
+impl Letter {
+    /// The opening that made it, as protocol 4 writes one.
+    pub(crate) fn opening(&self) -> &str {
+        self.split_once('-').unwrap().0
+    }
+}
+
+/// Each test file that shares this uses a part of it.
+const _: fn(&Letter) -> &str = Letter::opening;
 
 /// How long a test waits for a frame before it fails. A window that creates or opens a document pays for its password as a
 /// person's does, which takes a busy computer many seconds.
@@ -40,11 +72,6 @@ pub(crate) fn seed(data: &Path) -> Dot {
 /// Puts "letter", which reads `text`, into the data folder `data`, with sessions idle for an hour
 /// and a lock of `radius` words; returns the dot of its first character, the next ones counting on from it.
 pub(crate) fn seed_text(data: &Path, text: &str, radius: u32) -> Dot {
-    let letter: DocumentId = LETTER.parse().unwrap();
-    let author = crate::signed_in::founding_author(letter);
-    let mut store = crate::claudia_file::open(data, LETTER).unwrap();
-    crate::signed_in::add_people(&mut store, letter);
-    let mut replica = Replica::open(OpeningId::from_random(9), store, &AllowAll).unwrap();
     let insert = |after, text: &str| {
         Primitives(vec![Primitive::Insert {
             sequence: Key::of_document("body"),
@@ -52,11 +79,9 @@ pub(crate) fn seed_text(data: &Path, text: &str, radius: u32) -> Dot {
             text: text.to_owned(),
         }])
     };
-    let created = replica
-        .create(author, 0, insert(None, &PARAGRAPH_BREAK.to_string()), &AllowAll)
-        .unwrap()
-        .id;
-    assert_eq!(DocumentId::of_creating_step(created).to_string(), LETTER);
+    let letter = &LETTER.0.1;
+    let mut replica = letter.make(data, insert(None, &PARAGRAPH_BREAK.to_string()));
+    let (author, created) = (letter.author(), letter.id.creating_step());
     let typed = replica
         .make(author, 0, insert(Some(created), text), &AllowAll)
         .unwrap()

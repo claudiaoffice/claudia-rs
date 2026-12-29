@@ -203,8 +203,8 @@ pub(crate) enum ConnectionRequest {
     },
     /// Take in records of openings from the other end.
     Openings {
-        /// The connection.
-        connection: ConnectionKey,
+        /// The connection; `None` for one that came from none, as [`ConnectionRequest::Receive`] says.
+        connection: Option<ConnectionKey>,
         /// The records, as they came.
         records: Vec<SealedOpening>,
     },
@@ -374,7 +374,9 @@ impl ConnectionChannels {
                 // As above.
                 let _ = host.opening_records(&openings).map(|records| answer.send(records));
             }
-            ConnectionRequest::Openings { connection, records } if self.events.contains_key(&connection) => {
+            ConnectionRequest::Openings { connection, records }
+                if connection.is_none_or(|connection| self.events.contains_key(&connection)) =>
+            {
                 let output = host.take_openings(connection, records, self.clock.now());
                 return self.send(host, output);
             }

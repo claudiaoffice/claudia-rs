@@ -144,6 +144,12 @@ impl Places {
         self.state().this.clone()
     }
 
+    /// This device's id, made from its key.
+    #[must_use]
+    pub fn device_id(&self) -> DeviceId {
+        self.key.id()
+    }
+
     /// This device's key.
     pub(crate) fn key(&self) -> &DeviceKey {
         &self.key

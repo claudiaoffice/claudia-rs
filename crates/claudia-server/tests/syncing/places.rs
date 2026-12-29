@@ -16,7 +16,7 @@ fn on_both(device: &Device) -> Vec<String> {
 /// document goes with the place.
 #[tokio::test]
 async fn must_not_break_a_removed_place_gets_and_sends_no_more_steps_and_both_keep_the_document() {
-    let mut ben = Author::new(20);
+    let mut ben = Author::new();
     let a = Device::start("a", &[], &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;
     let before = ben.types("b", 1);

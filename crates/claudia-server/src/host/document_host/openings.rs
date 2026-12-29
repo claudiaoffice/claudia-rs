@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use claudia_core::people::{People, Writers};
-use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
-use claudia_core::storage::{Checks, SealedOpening, Seals, Store};
+use claudia_core::replication::{Dot, OpeningId, Primitives, ReceiveError, Received, Step};
+use claudia_core::storage::{Checks, Opened, SealedOpening, SealedStep, Seals, Store};
 use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair};
 
 use super::document::Document;
@@ -44,13 +44,12 @@ impl Sealing {
         }
     }
 
-    /// Of the new document that the opening with `key` creates.
+    /// This, for the document that the opening with `key` creates, which its id was made from.
     #[must_use]
-    pub fn of_new(key: OpeningKey, device: DeviceId) -> Self {
-        let opening = OpeningId::from_bytes(key.id());
+    pub fn creating_with(self, key: OpeningKey) -> Self {
         Self {
             creating: Some(Arc::new(key)),
-            ..Self::new(Dot { opening, counter: 1 }, device)
+            ..self
         }
     }
 
@@ -58,6 +57,21 @@ impl Sealing {
     #[must_use]
     pub fn checks(&self) -> Arc<dyn Checks> {
         Arc::new(DocumentChecks::new(self.document))
+    }
+
+    /// The step `step`, read, if it is the document's creating step and one of `records` is its opening's, which signed it: what a
+    /// first copy begins with.
+    #[must_use]
+    pub fn read_creating(&self, step: &SealedStep, records: &[SealedOpening]) -> Option<Step<Primitives>> {
+        let record = records.iter().find(|record| record.id == self.document.opening)?;
+        let mark = self.checks().opening(record)?;
+        if step.id != self.document || !self.checks().is_step_signed(step, &mark) {
+            return None;
+        }
+        match self.to_read(std::slice::from_ref(record)).open_step(step) {
+            Opened::Read(step) => Some(step).filter(Step::is_creating),
+            Opened::Waits | Opened::Never => None,
+        }
     }
 
     /// The keys everything is sealed with until the document has epochs (Taiga #1226, part 4): no secret at all.
@@ -171,14 +185,19 @@ where
 {
     /// Takes in the records of openings `records` that `from` brought, at `now`: those whose opening signed them are kept. When somebody is
     /// signed in, what waited to be known by whom it is, is read.
-    pub fn take_openings(&mut self, from: ConnectionKey, records: Vec<SealedOpening>, now: HostNow) -> HostOutput {
+    pub fn take_openings(
+        &mut self,
+        from: Option<ConnectionKey>,
+        records: Vec<SealedOpening>,
+        now: HostNow,
+    ) -> HostOutput {
         let is_limited = self.is_limited();
         let mut any = false;
         for record in records {
             if self.keeper().knows_opening(record.id) {
                 continue;
             }
-            let device = self.connections.device(from);
+            let device = from.and_then(|from| self.connections.device(from));
             if is_limited && device.is_some_and(|device| !self.new_openings.takes(record.id, device)) {
                 continue;
             }

@@ -9,6 +9,7 @@
 
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the tests of the list type nothing")]
 mod window_client;
@@ -64,7 +65,7 @@ async fn the_list_names_each_document_the_newest_change_first() {
     // "letter" was made at 0, has no name and no window.
     assert_eq!(
         documents[1],
-        json!({"id": LETTER, "app": "composes", "name": "", "modified": 0, "online": 0})
+        json!({"id": &*LETTER, "app": "composes", "name": "", "modified": 0, "online": 0})
     );
 }
 
@@ -91,7 +92,7 @@ async fn a_document_that_cannot_be_opened_is_left_out_and_the_others_are_listed(
             .iter()
             .map(|one| &one["id"])
             .collect();
-        assert_eq!(ids, [&json!(LETTER)]);
+        assert_eq!(ids, [&json!(&*LETTER)]);
     }
 }
 

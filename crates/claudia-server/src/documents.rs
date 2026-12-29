@@ -10,6 +10,7 @@ use std::time::Duration;
 use claudia_core::replication::OpeningId;
 use claudia_core::storage::{KeptPeople, SealedOpening, SealedStep, Store};
 use claudia_document_file::{FileAt, FileState, JsonLinesStore};
+use claudia_encrypt::DeviceId;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Error;
@@ -17,7 +18,7 @@ use crate::host::{
     self, Acknowledgement, AttachedWindow, CONNECTION_EVENTS, CONNECTION_REQUESTS, CatchUpPart, ConnectionEvent,
     ConnectionKey, ConnectionRequest, DocumentOverview, FIRST_REPLICA_WITHIN, Have, HostEnd, HostOutput, HostRequests,
     LockEntries, MainFingerprint, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox,
-    PresenceRequest, SlotHolder, StepRefusal, ToPeer, WallClock, WindowRequest,
+    PresenceRequest, Sealing, SlotHolder, StepRefusal, ToPeer, WallClock, WindowRequest,
 };
 use crate::program::{DataFolder, DocumentFolder, DocumentId, LastHost, NotToOpen, random};
 use crate::sign_in::SignIns;
@@ -55,6 +56,8 @@ pub type OpenStore<S> = fn(&DocumentFolder) -> Result<S, Error>;
 pub struct Documents<S = JsonLinesStore> {
     data: Arc<DataFolder>,
     open_store: OpenStore<S>,
+    /// The device whose documents are sealed; `None` where they are kept in the clear.
+    sealed_on: Option<DeviceId>,
     /// How a store says how its document's file stands (D3225): always as it was for stores that keep none.
     file_state: fn(&S) -> FileState,
     /// What a store sees at a path where its document's file may be (D3230); `None` when it cannot be told.
@@ -150,11 +153,19 @@ async fn wait_for_the_end(mut state: watch::Receiver<HostState>) -> HostState {
 }
 
 impl Documents {
-    /// The documents of `data`, each kept in one file of JSON Lines (D3087).
+    /// The documents of `data`, each kept in one file of JSON Lines (D3087), in the clear until [`sealed_on`](Self::sealed_on) says
+    /// otherwise: for tests of what a document host does.
     #[must_use]
     pub fn new(data: DataFolder) -> Self {
         let mut documents = Self::with_stores(data, |folder| {
-            JsonLinesStore::open(folder.file(), folder.session()).map_err(|error| Error::Document(Box::new(error)))
+            let store = JsonLinesStore::open(folder.file(), folder.session());
+            let store = store.map_err(|error| Error::Document(Box::new(error)))?;
+            let is_its_own = folder.id().is_none_or(|id| id.creating_step() == store.document());
+            if is_its_own {
+                Ok(store)
+            } else {
+                Err(Error::OtherDocument)
+            }
         });
         documents.file_state = JsonLinesStore::file_state;
         documents.file_at = |store, path| store.file_at(path).ok();
@@ -172,6 +183,7 @@ where
         Self {
             data: Arc::new(data),
             open_store,
+            sealed_on: None,
             file_state: |_| FileState::AsItWas,
             file_at: |_, _| None,
             known: Mutex::new(HashMap::new()),
@@ -184,6 +196,18 @@ where
             sign_ins: SignIns::default(),
             clock: WallClock::SYSTEM,
         }
+    }
+
+    /// These documents, sealed on the device `device`, as the program keeps them (D3274).
+    #[must_use]
+    pub fn sealed_on(mut self, device: DeviceId) -> Self {
+        self.sealed_on = Some(device);
+        self
+    }
+
+    /// How the document `id` is sealed, if it is.
+    fn sealing(&self, id: DocumentId) -> Option<Sealing> {
+        self.sealed_on.map(|device| Sealing::new(id.creating_step(), device))
     }
 
     /// These documents, their hosts on `clock`: the system's clock set off, for the end-to-end tests of skewed clocks
@@ -562,6 +586,7 @@ where
         let open_store = self.open_store;
         let (file_state, file_at) = (self.file_state, self.file_at);
         let clock = self.clock;
+        let sealing = self.sealing(id);
         let requests = HostRequests {
             windows: windows_requests,
             connections: connections_requests,
@@ -570,13 +595,14 @@ where
         };
         let task = match start {
             HostStart::FirstReplica => {
+                let of_host = sealing.clone();
                 let take_in = move |name: &str| {
-                    creating::take_in(&data, id, name, open_store)
+                    creating::take_in(&data, id, name, of_host, open_store)
                         .map(|host| (host.following_its_file(file_state, file_at), HostOutput::default()))
                 };
                 let document = id.creating_step();
                 tokio::spawn(host::serve_first_replica(
-                    document,
+                    (document, sealing),
                     FIRST_REPLICA_WITHIN,
                     take_in,
                     requests,
@@ -586,7 +612,7 @@ where
             HostStart::Opening(opening) => {
                 let open = move || {
                     opening
-                        .open(&data, id, open_store, clock.now())
+                        .open(&data, id, sealing, open_store, clock.now())
                         .map(|(host, made)| (host.following_its_file(file_state, file_at), made))
                 };
                 tokio::spawn(host::serve(open, requests, clock))
@@ -636,6 +662,16 @@ impl ConnectionSender {
     /// document host that stops or panics first drops it, and the connection catches up again (D3162).
     pub async fn receive(&self, step: SealedStep) -> bool {
         self.requests.send(ConnectionRequest::Receive(step)).await.is_ok()
+    }
+
+    /// As [`receive`](Self::receive), for the record of an opening, before the first step it made.
+    pub async fn receive_opening(&self, record: SealedOpening) -> bool {
+        let records = vec![record];
+        let connection = None;
+        self.requests
+            .send(ConnectionRequest::Openings { connection, records })
+            .await
+            .is_ok()
     }
 
     /// Completes once the document host has ended, its store closed.
@@ -744,6 +780,7 @@ impl ConnectionSender {
 
     /// Hands the document host records of openings that came on `connection`; `None` when it has ended.
     pub(crate) async fn take_openings(&self, connection: ConnectionKey, records: Vec<SealedOpening>) -> Option<()> {
+        let connection = Some(connection);
         self.send(ConnectionRequest::Openings { connection, records }).await
     }
 

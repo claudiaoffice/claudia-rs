@@ -15,7 +15,7 @@ use claudia_server::host::{
 };
 use claudia_server::{Error, UserName};
 
-use crate::devices::{DOCUMENT, Device};
+use crate::devices::{Author, Device, document};
 use crate::signed_in::PASSWORD;
 
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
@@ -46,7 +46,7 @@ async fn comes_in(device: &Device, code: &str) -> Result<AttachedWindow, Error> 
 async fn comes_in_as(name: &str, device: &Device, code: &str) -> Result<AttachedWindow, Error> {
     let coming = async {
         loop {
-            match device.documents().open_with_code(DOCUMENT, name, code, BENS).await {
+            match device.documents().open_with_code(document(), name, code, BENS).await {
                 Err(Error::CodeWrong) => tokio::time::sleep(Duration::from_millis(20)).await,
                 came => return came,
             }
@@ -57,7 +57,7 @@ async fn comes_in_as(name: &str, device: &Device, code: &str) -> Result<Attached
 
 /// Ben's window on `device`, which he opens with his password.
 async fn opens(device: &Device) -> Result<AttachedWindow, Error> {
-    device.documents().open_as(DOCUMENT, "Ben", BENS).await
+    device.documents().open_as(document(), "Ben", BENS).await
 }
 
 /// The text `window` shows.
@@ -73,7 +73,7 @@ async fn types(window: &AttachedWindow, typed: &str) -> Result<(), EditRefusal> 
     let typing = async {
         loop {
             let edit = TextEdit {
-                after: Some(WindowCharId::Real(DOCUMENT.creating_step())),
+                after: Some(WindowCharId::Real(document().creating_step())),
                 remove: None,
                 text: typed.to_owned(),
             };
@@ -163,7 +163,7 @@ async fn must_not_break_ben_comes_in_with_his_code_and_chooses_his_own_password(
     reads(&bens, "Hello Ben. Hello Ana. Hello world").await;
     drop(bens);
     let b = Device::start_again(b.stopped().await, &[]).await;
-    let refused = b.documents().open_as(DOCUMENT, "Ben", PASSWORD).await;
+    let refused = b.documents().open_as(document(), "Ben", PASSWORD).await;
     assert!(
         matches!(refused, Err(Error::WrongNameOrPassword)),
         "Ana's password isn't his"
@@ -370,9 +370,7 @@ async fn ben_may_only_look() {
     }
     // A changed claudia could make a step for him all the same.
     lists(&anas, &[person("Ben", Role::Viewer, None)]).await;
-    let forged = crate::devices::Author::new(90)
-        .by(bens.welcome().present[0].author)
-        .types("No", 1);
+    let forged = Author::signed_in(&b.file(), "Ben", BENS).types("No", 1);
     a.types(&forged).await;
     let has_it = async {
         while !anas.version_vector_now().await.unwrap().contains(forged[0].id) {
@@ -380,6 +378,13 @@ async fn ben_may_only_look() {
         }
     };
     tokio::time::timeout(WITHIN, has_it).await.unwrap();
+    assert_eq!(text(&anas).await, "Oh. Hello world");
+    // One that says it is Ana's isn't even read, as she didn't sign it.
+    let ana = anas.welcome().present[0].author;
+    let forged = Author::signed_in(&b.file(), "Ben", BENS).by(ana).types("No", 1);
+    a.types(&forged).await;
+    a.keeps(&forged).await;
+    assert!(!anas.version_vector_now().await.unwrap().contains(forged[0].id));
     assert_eq!(text(&anas).await, "Oh. Hello world");
 }
 
@@ -394,12 +399,12 @@ async fn two_people_on_one_computer() {
         matches!(&refused, Err(Error::SignedInAsAnother(UserName(name))) if name == "Ana"),
         "{refused:?}"
     );
-    let weak = a.documents().open_with_code(DOCUMENT, "Ben", &code, "garden").await;
+    let weak = a.documents().open_with_code(document(), "Ben", &code, "garden").await;
     assert!(matches!(weak, Err(Error::WeakPassword)), "{weak:?}");
     drop(anas);
     let a = Device::start_again(a.stopped().await, &[]).await;
     drop(comes_in(&a, &code).await.unwrap());
-    let refused = a.documents().open_as(DOCUMENT, "Ana", PASSWORD).await;
+    let refused = a.documents().open_as(document(), "Ana", PASSWORD).await;
     assert!(matches!(refused, Err(Error::SignedInAsAnother(_))), "{refused:?}");
     let a = Device::start_again(a.stopped().await, &[]).await;
     drop(a.window().await);

@@ -19,7 +19,7 @@ use claudia_server::host::{
 };
 
 use crate::devices::scripted::Scripted;
-use crate::devices::{Author, DOCUMENT, Device};
+use crate::devices::{Author, Device, document};
 
 /// How long a test waits for devices to agree before it fails, so that a broken build fails rather than hangs.
 const WITHIN: Duration = Duration::from_secs(20);
@@ -29,7 +29,7 @@ const WORDS: &str = "one two three four five six seven eight nine ten eleven twe
 
 /// The text written by Ana on no device, and the dot of its last character.
 fn written() -> (Vec<SealedStep>, Dot) {
-    let words = Author::new(10).types(WORDS, 1);
+    let words = Author::new().types(WORDS, 1);
     let first = words[0].id;
     let length = u64::try_from(WORDS.chars().count()).unwrap();
     let last = Dot {
@@ -131,7 +131,7 @@ fn text(main: &MainFingerprint) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_part_held_on_one_device_is_refused_on_the_other_until_the_release() {
     let (words, end) = written();
-    let mut marker = Author::new(40);
+    let mut marker = Author::new();
     let a = Device::start("a", &words, &[]).await;
     let b = Device::start("b", &words, &[a.address()]).await;
     passed_on(&a, &b, &mut marker).await;
@@ -165,14 +165,14 @@ async fn must_not_break_a_part_held_on_one_device_is_refused_on_the_other_until_
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_step_made_without_the_claim_waits_on_both_devices_and_shows_on_both_at_the_release() {
     let (words, end) = written();
-    let mut marker = Author::new(40);
+    let mut marker = Author::new();
     let a = Device::start("a", &words, &[]).await;
     let b = Device::start("b", &words, &[a.address()]).await;
     passed_on(&a, &b, &mut marker).await;
     let (anas, mut anas_other) = (a.window().await, a.window().await);
     type_after(&anas, end, " red").await.unwrap();
     passed_on(&a, &b, &mut marker).await;
-    let mut carl = Author::new(30);
+    let mut carl = Author::new();
     carl.receives(&words);
     let late = carl.types_after(end, " old");
     b.types(std::slice::from_ref(&late)).await;
@@ -237,7 +237,7 @@ async fn a_claim_that_lost_to_another_devices_waits_for_its_release_on_both() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
     let (words, end) = written();
-    let mut marker = Author::new(40);
+    let mut marker = Author::new();
     let mut a = Device::start("a", &words, &[]).await;
     let b = Device::start("b", &words, &[a.address()]).await;
     passed_on(&a, &b, &mut marker).await;
@@ -269,7 +269,7 @@ async fn the_release_of_a_device_that_recovers_from_a_kill_reaches_the_other() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_signing_in_on_one_device_lets_go_of_nothing_held_on_the_other() {
     let (words, end) = written();
-    let mut marker = Author::new(40);
+    let mut marker = Author::new();
     let mut laptop = Device::start("laptop", &words, &[]).await;
     let desktop = Device::start("desktop", &words, &[laptop.address()]).await;
     passed_on(&laptop, &desktop, &mut marker).await;
@@ -293,7 +293,7 @@ async fn must_not_break_signing_in_on_one_device_lets_go_of_nothing_held_on_the_
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn acknowledgements_are_passed_on_and_kept_and_nothing_is_pruned() {
     let (words, end) = written();
-    let mut marker = Author::new(40);
+    let mut marker = Author::new();
     let a = Device::start("a", &words, &[]).await;
     let b = Device::start("b", &words, &[a.address()]).await;
     let markers = passed_on(&a, &b, &mut marker).await;
@@ -326,8 +326,8 @@ async fn acknowledgements_are_passed_on_and_kept_and_nothing_is_pruned() {
 /// What a device that has only the creating step gets from `device` as it catches up: the ids of the steps, how many
 /// lock entries, and the replica of each acknowledgement.
 async fn catch_up(device: &Device) -> (Vec<Dot>, usize, Vec<[u8; 8]>) {
-    let mut joining = Scripted::dial(device.address(), DOCUMENT).await;
-    assert!(joining.hears_hello_for(DOCUMENT).await);
+    let mut joining = Scripted::dial(device.address(), document()).await;
+    assert!(joining.hears_hello_for(document()).await);
     joining.people_have().await;
     assert!(matches!(joining.message().await, Message::Have(_)));
     let have = Have {

@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 
 use crate::devices::scripted::Scripted;
 use crate::devices::scripted_place::ScriptedPlace;
-use crate::devices::{Author, DOCUMENT, Device, creating_step};
+use crate::devices::{Author, Device, creating_step, document};
 use crate::first_replica::accept_for;
 
 /// A document no device of these tests holds.
@@ -44,7 +44,7 @@ impl Scripted {
 
 /// The people every device of these tests has from the start, and `all`, as one, each list in the order given.
 fn together(all: &[PeopleBytes]) -> PeopleBytes {
-    let all = [&[crate::signed_in::founder(DOCUMENT).people.clone()], all].concat();
+    let all = [&[crate::signed_in::founder(document()).people.clone()], all].concat();
     PeopleBytes {
         records: all.iter().flat_map(|people| people.records.clone()).collect(),
         key_slots: all.iter().flat_map(|people| people.key_slots.clone()).collect(),
@@ -101,7 +101,7 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
     let kinds: Vec<&str> = file.lines().skip(1).filter_map(|line| line.split('"').nth(3)).collect();
     assert_eq!(kinds[..2], ["people"; 2]);
     assert_eq!(kinds[2..10], ["key-slot"; 8]);
-    assert_eq!(kinds[10], "step");
+    assert_eq!(kinds[10..12], ["opening", "step"]);
 }
 
 /// What came before the document is kept only while its connection lasts, and only so much of it.
@@ -154,7 +154,7 @@ async fn a_first_replica_refuses_a_people_record_over_4_mebibytes() {
 async fn people_and_steps_made_at_once_all_arrive() {
     let a = Device::start("a", &[], &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;
-    let steps = Author::new(10).types("a", 5);
+    let steps = Author::new().types("a", 5);
     tokio::join!(
         a.types(&steps),
         a.adds_people(people("Ana")),

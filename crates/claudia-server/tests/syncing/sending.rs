@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use claudia_server::places::DeviceShown;
 
+use crate::devices::creating_step_of;
 use crate::devices::{Author, Device, long_text};
-use crate::steps::creating_step_of;
 
 /// Completes once the pages of `device` show what `wanted` accepts.
 async fn shows(device: &Device, wanted: impl Fn(&DeviceShown) -> bool) {
@@ -32,7 +32,7 @@ fn is_online(shown: &DeviceShown) -> bool {
 async fn must_not_break_a_document_sent_and_accepted_is_there_with_its_history_when_ben_is_told() {
     let a = Device::start("a", &[], &[]).await;
     let (thesis, file) = a.create_called("Thesis").await;
-    let written = Author::of(&creating_step_of(thesis, &file), 10).types(&long_text(), 4);
+    let written = Author::of(&creating_step_of(thesis, &file)).types(&long_text(), 4);
     a.types_into(thesis, &written).await;
     let b = Device::start("b", &[], &[a.address()]).await;
     a.sends(thesis, &b).await;
@@ -103,7 +103,7 @@ async fn must_not_break_two_places_find_each_other_after_both_were_started_again
     let listener = tokio::net::TcpListener::bind(address).await.unwrap();
     let a = Device::start_again_on(a, listener);
     let b = Device::start_again(b, &[]).await;
-    let typed = Author::new(10).types("a", 3);
+    let typed = Author::new().types("a", 3);
     a.types(&typed).await;
     b.has(&typed).await;
     shows(&b, is_online).await;

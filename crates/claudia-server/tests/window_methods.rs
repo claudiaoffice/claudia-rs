@@ -10,6 +10,7 @@
 
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the methods tests close no window and wait for no close")]
 mod window_client;
@@ -23,7 +24,7 @@ async fn a_method_of_protocol_4_not_in_the_cut_is_not_in_this_build_and_another_
     let scratch = Scratch::new("window-not-in-build");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut window, _) = Client::welcomed(&address, LETTER).await;
+    let (mut window, _) = Client::welcomed(&address, &LETTER).await;
     for (id, method, code) in [
         (2, "undo", "not_in_this_build"),
         (3, "set_locale", "not_in_this_build"),
@@ -44,7 +45,7 @@ async fn a_frame_that_is_no_request_is_refused_and_the_window_stays_open() {
     let scratch = Scratch::new("window-malformed");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut window, _) = Client::welcomed(&address, LETTER).await;
+    let (mut window, _) = Client::welcomed(&address, &LETTER).await;
     window.send_text("not json").await;
     let answer = window.frame().await;
     assert_eq!(answer["id"], json!(null));
@@ -60,8 +61,8 @@ async fn letter(test: &str) -> (Scratch, tokio::sync::oneshot::Sender<()>, Clien
     let scratch = Scratch::new(test);
     let i = seed(scratch.path());
     let (address, stop) = serve(scratch.path()).await;
-    let (window, _) = Client::welcomed(&address, LETTER).await;
-    (scratch, stop, window, json!([format!("{:032x}", 9), i.counter]))
+    let (window, _) = Client::welcomed(&address, &LETTER).await;
+    (scratch, stop, window, json!([LETTER.opening(), i.counter]))
 }
 
 #[tokio::test]
@@ -75,7 +76,7 @@ async fn ping_answers_the_version_and_the_branch() {
         answer["result"]["version"]
             .as_str()
             .unwrap()
-            .starts_with("00000000000000000000000000000009:")
+            .starts_with(&format!("{}:", LETTER.opening()))
     );
 }
 
@@ -156,8 +157,8 @@ async fn a_look_out_of_the_held_words_ends_the_session_and_its_names_come_before
     let scratch = Scratch::new("window-look-out");
     let first = seed_text(scratch.path(), "Hi you all", 1);
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut window, _) = Client::welcomed(&address, LETTER).await;
-    let series = format!("{:032x}", 9);
+    let (mut window, _) = Client::welcomed(&address, &LETTER).await;
+    let series = LETTER.opening();
     let last = json!([series, first.counter + 9]);
     window
         .request(2, "replace_text", json!({"after": last, "text": "!"}))
@@ -313,7 +314,7 @@ async fn must_not_break_log_gives_the_lines_of_the_history_and_a_command_event_t
     let entries = answer["result"].as_array().unwrap();
     assert_eq!(entries.len(), 2, "{answer}");
     let hi = json!({
-        "step": "00000000000000000000000000000009-2",
+        "step": format!("{}-2", LETTER.opening()),
         "origin": "do",
         "author": "Ana",
         "time": "1970-01-01T00:00:00Z",

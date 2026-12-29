@@ -1,8 +1,8 @@
 //! Creating a document (Taiga #1046): its creating step, which names it and main (D3055) and holds what the
 //! document starts with, whatever its app; and the check, as a document opens, that its file holds the document its folder names.
 
-use claudia_core::replication::{AllowAll, Dot, Key, Primitive, Primitives, Replica, Value};
-use claudia_core::storage::{Keeper, SealedStep, Store};
+use claudia_core::replication::{AllowAll, Dot, Key, Primitive, Primitives, Replica, Step, Value};
+use claudia_core::storage::{Keeper, Store};
 
 use super::DocumentHost;
 use crate::Error;
@@ -12,22 +12,17 @@ use crate::program::{DocumentFolder, DocumentId};
 const NAME: &str = "name";
 
 /// The name the creating step `step` gives its document (D3097), as it came from another device; `None` when it gives
-/// none, or cannot be read. Never log it (coding standards §6).
-pub(in crate::host) fn name_given_in(step: &SealedStep) -> Option<String> {
+/// none. Never log it (coding standards §6).
+pub(in crate::host) fn name_given_in(step: Step<Primitives>) -> Option<String> {
     let register = Key::of_document(NAME);
-    step.unseal()
-        .ok()?
-        .payload
-        .0
-        .into_iter()
-        .find_map(|primitive| match primitive {
-            Primitive::Set {
-                register: set,
-                value: Some(Value::Text(name)),
-                ..
-            } if set == register => Some(name),
-            _ => None,
-        })
+    step.payload.0.into_iter().find_map(|primitive| match primitive {
+        Primitive::Set {
+            register: set,
+            value: Some(Value::Text(name)),
+            ..
+        } if set == register => Some(name),
+        _ => None,
+    })
 }
 
 impl<S: Store> DocumentHost<S>
@@ -125,7 +120,7 @@ mod tests {
         let given = |primitives| {
             let mut peer = Replica::new(OpeningId::from_random(7));
             let step = peer.create(AuthorId(7), 0, Primitives(primitives), &AllowAll);
-            name_given_in(&SealedStep::seal(step.unwrap()))
+            name_given_in(step.unwrap().clone())
         };
         assert_eq!(
             given(vec![set("author", "Ana"), set(NAME, "Thesis")]).as_deref(),

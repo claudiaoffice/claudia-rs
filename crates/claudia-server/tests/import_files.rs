@@ -9,9 +9,9 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-#[expect(dead_code, reason = "used by the seed of `window_client`, which is not used here")]
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the import tests seed no document and send no strange frames")]
 mod window_client;
@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use claudia_composes::{ExchangeText, body_key};
-use claudia_core::replication::{AllowAll, OpeningId, Replica};
 use claudia_office::{FileFormat, LossKind, RecordedImport};
 use common::Scratch;
 use serde_json::{Value, json};
@@ -207,7 +206,7 @@ async fn what_an_import_leaves_is_read_from_the_documents_file() {
     let file = scratch.path().join("Claudia").join("Report.claudia");
     let session = scratch.path().join("documents").join(id).join("session");
     let kept = claudia_document_file::JsonLinesStore::open(file, session).unwrap();
-    let replica = Replica::open(OpeningId::from_random(5), kept, &AllowAll).unwrap();
+    let replica = sealed_document::read(id.parse().unwrap(), kept);
     let creating = &replica.history().steps()[0];
     let imported = RecordedImport::of(&creating.payload).unwrap();
     assert_eq!(

@@ -74,7 +74,7 @@ impl Running {
             stopping: stopped,
         };
         let task = tokio::spawn(serve_first_replica(
-            creating.id,
+            (creating.id, None),
             within,
             open,
             requests,

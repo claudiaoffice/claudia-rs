@@ -9,7 +9,7 @@
 )]
 
 use crate::devices::scripted::Scripted;
-use crate::devices::{Author, DOCUMENT, Device, creating_step, long_text};
+use crate::devices::{Author, Device, creating_step, creating_step_of, document, long_text};
 use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::SealedStep;
 use claudia_server::connection::wire::{ClosingReason, Message};
@@ -29,7 +29,7 @@ pub(crate) async fn agree(devices: &[&Device], steps: &[SealedStep]) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn two_devices_that_each_wrote_offline_get_what_they_lack_when_they_connect() {
-    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let (mut ana, mut ben) = (Author::new(), Author::new());
     let (anas, bens) = (ana.types("a", 3), ben.types(&long_text(), 4));
     let a = Device::start("a", &anas, &[]).await;
     let b = Device::start("b", &bens, &[a.address()]).await;
@@ -41,7 +41,7 @@ async fn two_devices_that_each_wrote_offline_get_what_they_lack_when_they_connec
 /// decision 7).
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_step_typed_on_one_device_reaches_every_device_of_a_chain_of_three() {
-    let (mut ana, mut cleo) = (Author::new(10), Author::new(30));
+    let (mut ana, mut cleo) = (Author::new(), Author::new());
     let a = Device::start("a", &[], &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;
     let c = Device::start("c", &[], &[b.address()]).await;
@@ -56,7 +56,7 @@ async fn must_not_break_a_step_typed_on_one_device_reaches_every_device_of_a_cha
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn three_devices_that_each_dial_the_others_converge() {
-    let (mut ana, mut ben, mut cleo) = (Author::new(10), Author::new(20), Author::new(30));
+    let (mut ana, mut ben, mut cleo) = (Author::new(), Author::new(), Author::new());
     let offline = [ana.types("a", 2), ben.types("b", 2), cleo.types("c", 2)];
     let a = Device::start("a", &offline[0], &[]).await;
     let b = Device::start("b", &offline[1], &[a.address()]).await;
@@ -73,7 +73,7 @@ async fn three_devices_that_each_dial_the_others_converge() {
 async fn two_devices_that_dial_each_other_keep_one_connection_and_converge() {
     let (to_a, to_b) = (listener().await, listener().await);
     let (a_address, b_address) = (to_a.local_addr().unwrap(), to_b.local_addr().unwrap());
-    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let (mut ana, mut ben) = (Author::new(), Author::new());
     let offline = [ana.types("a", 2), ben.types("b", 2)];
     let a = Device::start_on("a", &offline[0], to_a, &[b_address]);
     let b = Device::start_on("b", &offline[1], to_b, &[a_address]);
@@ -98,7 +98,7 @@ pub(crate) async fn listener() -> tokio::net::TcpListener {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_device_that_was_disconnected_catches_up_and_the_others_get_what_it_wrote_apart() {
-    let (mut ana, mut ben, mut cleo) = (Author::new(10), Author::new(20), Author::new(30));
+    let (mut ana, mut ben, mut cleo) = (Author::new(), Author::new(), Author::new());
     let a = Device::start("a", &[], &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;
     let mut c = Device::start("c", &[], &[b.address()]).await;
@@ -118,7 +118,7 @@ async fn a_device_that_was_disconnected_catches_up_and_the_others_get_what_it_wr
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_device_that_stopped_and_started_again_catches_up() {
-    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let (mut ana, mut ben) = (Author::new(), Author::new());
     let offline = ana.types("a", 2);
     let a = Device::start("a", &offline, &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;
@@ -138,26 +138,22 @@ fn ids(steps: &[SealedStep]) -> Vec<Dot> {
 
 /// What a replica that has `steps` and the creating step has.
 pub(crate) fn have_of(steps: &[SealedStep]) -> VersionVector {
-    let mut replica = claudia_core::replication::Replica::new(claudia_core::replication::OpeningId::from_random(2));
-    for step in std::iter::once(creating_step()).chain(steps.iter().cloned()) {
-        replica
-            .receive(step.unseal().unwrap(), &claudia_core::replication::AllowAll)
-            .unwrap();
-    }
-    replica.history().version_vector().clone()
+    let mut reader = Author::new();
+    reader.receives(steps);
+    reader.version_vector().clone()
 }
 
 /// Must not break: E18.9. The key risk of rejoining: a device that comes back gets exactly the steps it lacks, over a
 /// real socket, in the order stored, after the presence known, and then caught up (D3162).
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
-    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let (mut ana, mut ben) = (Author::new(), Author::new());
     let anas = ana.types("a", 4);
     let bens = ben.types("b", 3);
     let a = Device::start("a", &[anas.clone(), bens.clone()].concat(), &[]).await;
     let _window = a.window().await;
-    let mut rejoining = Scripted::dial(a.address(), DOCUMENT).await;
-    assert!(rejoining.hears_hello_for(DOCUMENT).await);
+    let mut rejoining = Scripted::dial(a.address(), document()).await;
+    assert!(rejoining.hears_hello_for(document()).await);
     rejoining.people_have().await;
     assert!(matches!(rejoining.message().await, Message::Have(_)));
     let had = [&anas[..2], &bens[..]].concat();
@@ -180,14 +176,14 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
 /// closes the connection. Ben's follows Ana's, and comes first: it is kept, passed on, and shown once hers is there (D3265).
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_a_step_that_comes_before_one_it_follows_is_kept_and_reaches_every_device() {
-    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let (mut ana, mut ben) = (Author::new(), Author::new());
     let anas = ana.types("a", 1);
     ben.receives(&anas);
     let bens = ben.types("b", 1);
     let a = Device::start("a", &[], &[]).await;
     let b = Device::start("b", &[], &[a.address()]).await;
-    let mut other = Scripted::dial(a.address(), DOCUMENT).await;
-    assert!(other.hears_hello_for(DOCUMENT).await);
+    let mut other = Scripted::dial(a.address(), document()).await;
+    assert!(other.hears_hello_for(document()).await);
     other.send(&Message::Steps(bens.clone())).await;
     // What it has is said after what came is taken in: the step is among it, though its text is nowhere yet.
     let kept = async {
@@ -215,7 +211,7 @@ async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
         counter: 1,
     });
     // A place, once its own document was accepted.
-    drop(Scripted::dial(a.address(), DOCUMENT).await);
+    drop(Scripted::dial(a.address(), document()).await);
     let mut place = Scripted::dial_as_known(a.address(), elsewhere).await;
     assert_eq!(place.message().await, Message::Closing(ClosingReason::NotHere));
 }
@@ -230,20 +226,7 @@ async fn must_not_break_a_document_created_while_the_program_runs_reaches_the_de
     let creating = creating_step_of(created, &file);
     let b = Device::start_holding("b", &[], &[(created, file)], listener().await, &[]);
     a.dials(b.address());
-    let typed = Author::of(&creating, 10).types("a", 3);
+    let typed = Author::of(&creating).types("a", 3);
     a.types_into(created, &typed).await;
     b.has_in(created, &typed).await;
-}
-
-/// The creating step of the document `id`, read from a copy of its `file`.
-pub(crate) fn creating_step_of(id: claudia_server::program::DocumentId, file: &std::path::Path) -> SealedStep {
-    // Tests of one process call this at the same time, each for its own document.
-    let scratch = crate::common::Scratch::new(&format!("creating-step-of-{id}"));
-    std::fs::create_dir_all(scratch.path()).unwrap();
-    let copy = scratch.path().join("document.jsonl");
-    std::fs::copy(file, &copy).unwrap();
-    let store = claudia_document_file::JsonLinesStore::open(&copy, scratch.path().join("session")).unwrap();
-    claudia_core::storage::Store::step(&store, id.creating_step())
-        .unwrap()
-        .unwrap()
 }

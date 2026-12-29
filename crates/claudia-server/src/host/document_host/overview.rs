@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use claudia_core::replication::{AllowAll, OpeningId, Replica};
+use claudia_core::replication::{AllowAll, Replica};
 use claudia_core::storage::{Keeper, Seals, Store};
 
 use super::creating::name_in;
@@ -112,11 +112,19 @@ fn overview_of<S: Store>(replica: &Replica<S>) -> DocumentOverview {
 /// # Errors
 ///
 /// When the file cannot be read, is damaged, or holds another document.
-pub(crate) fn read_overview(id: DocumentId, file: &Path) -> Result<DocumentOverview, Error> {
-    let store = claudia_document_file::read(file).map_err(|error| Error::Document(Box::new(error)))?;
-    // It makes no step, so which opening it is does not matter.
-    let replica =
-        Replica::open(OpeningId::from_random(0), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))?;
+pub(crate) fn read_overview(id: DocumentId, sealing: Option<&Sealing>, file: &Path) -> Result<DocumentOverview, Error> {
+    let failed = |error| Error::Document(Box::new(error));
+    if claudia_document_file::document_in(file).map_err(failed)? != Some(id.creating_step()) {
+        return Err(Error::OtherDocument);
+    }
+    let store = claudia_document_file::read(file).map_err(failed)?;
+    let keeper = match sealing {
+        None => Keeper::open(store),
+        // What was changed in it is passed over.
+        Some(sealing) => Keeper::open_checked(store, sealing.checks()).map(|(keeper, _)| keeper),
+    };
+    let keeper = keeper.map_err(|error| Error::Document(Box::new(error)))?;
+    let replica = read(&keeper, sealing)?;
     if replica.history().creating_step() != Some(id.creating_step()) {
         return Err(Error::OtherDocument);
     }

@@ -9,9 +9,9 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-#[expect(dead_code, reason = "used by the seed of `window_client`, which is not used here")]
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the export tests seed no document and send no strange frames")]
 mod window_client;
