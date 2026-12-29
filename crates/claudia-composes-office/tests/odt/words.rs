@@ -56,6 +56,88 @@ fn an_empty_paragraph_stays_and_an_empty_cell_leaves_no_line() {
     assert_eq!(lines_of(""), [""], "a text without a paragraph has an empty one");
 }
 
+/// Must not break: E18.10. The key risk of what claudia does not know: it stands where nobody looks for it, and its words are lost
+/// without a word.
+#[test]
+fn must_not_break_words_in_something_unknown_come_in_wherever_it_stands() {
+    let unknown = "<x:y>Q</x:y>";
+    let mark = "vnd.oasis.opendocument.field";
+    let in_line = [
+        format!("<text:s>{unknown}</text:s>"),
+        format!("<text:line-break>{unknown}</text:line-break>"),
+        format!("<text:soft-page-break>{unknown}</text:soft-page-break>"),
+        format!("<text:span>{unknown}</text:span>"),
+        format!("<text:meta>{unknown}</text:meta>"),
+        format!("<text:meta-field>{unknown}</text:meta-field>"),
+        format!("<text:a>{unknown}</text:a>"),
+        format!("<text:change>{unknown}</text:change>"),
+        format!("<text:change-start>{unknown}</text:change-start>"),
+        format!("<text:change-end>{unknown}</text:change-end>"),
+        format!("<text:bookmark>{unknown}</text:bookmark>"),
+        format!("<text:date>{unknown}</text:date>"),
+        format!("<text:text-input>{unknown}</text:text-input>"),
+        format!("<text:drop-down>{unknown}</text:drop-down>"),
+        format!("<text:hidden-text>{unknown}</text:hidden-text>"),
+        format!("<text:hidden-paragraph>{unknown}</text:hidden-paragraph>"),
+        format!("<text:script>{unknown}</text:script>"),
+        format!("<text:ruby>{unknown}</text:ruby>"),
+        format!("<text:ruby><text:ruby-text>{unknown}</text:ruby-text></text:ruby>"),
+        format!("<text:note>{unknown}</text:note>"),
+        format!("<text:note><text:note-citation>{unknown}</text:note-citation></text:note>"),
+        format!("<text:note><text:note-body>{unknown}</text:note-body></text:note>"),
+        format!("<loext:content-control>{unknown}</loext:content-control>"),
+        format!("<field:fieldmark field:type='{mark}.FORMTEXT'>{unknown}</field:fieldmark>"),
+        format!(
+            "<field:fieldmark-start field:type='{mark}.FORMTEXT'>{unknown}</field:fieldmark-start><field:fieldmark-end/>"
+        ),
+        format!(
+            "<field:fieldmark-start field:type='{mark}.FORMTEXT'/><field:fieldmark-separator>{unknown}</field:fieldmark-separator>"
+        ),
+        format!("<field:fieldmark-end>{unknown}</field:fieldmark-end>"),
+        format!("<draw:g>{unknown}</draw:g>"),
+        format!("<draw:a>{unknown}</draw:a>"),
+        format!("<draw:rect>{unknown}</draw:rect>"),
+        format!("<draw:control>{unknown}</draw:control>"),
+        frame(unknown),
+        frame(&format!("<draw:text-box>{unknown}</draw:text-box>")),
+    ];
+    let cell =
+        |inside: &str| format!("<table:table-row><table:table-cell>{inside}</table:table-cell></table:table-row>");
+    let between = [
+        unknown.to_owned(),
+        format!("<text:p>{unknown}</text:p>"),
+        format!("<text:list>{unknown}</text:list>"),
+        format!("<text:list><text:list-item>{unknown}</text:list-item></text:list>"),
+        format!("<text:numbered-paragraph>{unknown}</text:numbered-paragraph>"),
+        format!("<text:section>{unknown}</text:section>"),
+        format!("<text:section><text:section-source>{unknown}</text:section-source></text:section>"),
+        format!("<text:table-of-content>{unknown}</text:table-of-content>"),
+        format!("<text:table-of-content><text:index-body>{unknown}</text:index-body></text:table-of-content>"),
+        format!("<text:change>{unknown}</text:change>"),
+        format!("<text:change-start>{unknown}</text:change-start>"),
+        format!("<text:change-end>{unknown}</text:change-end>"),
+        format!("<text:soft-page-break>{unknown}</text:soft-page-break>"),
+        format!("<text:tracked-changes>{unknown}</text:tracked-changes>"),
+        table(unknown),
+        table(&format!("<table:table-column>{unknown}</table:table-column>")),
+        table(&format!("<table:table-row>{unknown}</table:table-row>")),
+        table(&format!("<table:table-rows>{unknown}</table:table-rows>")),
+        table(&format!("<text:soft-page-break>{unknown}</text:soft-page-break>")),
+        table(&cell(unknown)),
+        table(&cell(unknown).replace("table-cell", "covered-table-cell")),
+    ];
+    let in_line = in_line.iter().map(|thing| p(&format!("a{thing}b")));
+    for text in in_line.chain(between) {
+        let words = lines_of(&text).concat();
+        assert_eq!(words.matches('Q').count(), 1, "{words}: {text}");
+        let told = told_of(&text);
+        assert!(
+            told.contains(&(Changed, LossKind::SomethingUnknown, 1)),
+            "{told:?}: {text}"
+        );
+    }
+}
+
 /// The number of a note does not come in, nor the blank after it that Word's files have. A sign of the writer's own does.
 #[test]
 fn a_note_begins_with_its_own_sign_or_its_words() {

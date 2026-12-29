@@ -42,6 +42,7 @@ fn the_two_formats_of_the_local_corpus() {
         }
     });
     let mut only: BTreeMap<(&str, LossEffect, LossKind), Vec<String>> = BTreeMap::new();
+    let mut files_with: BTreeMap<LossKind, usize> = BTreeMap::new();
     let (mut both, mut same_words, mut same_kinds, mut empty) = (0, 0, 0, 0);
     for (name, (odt, word)) in twins.into_inner().unwrap() {
         let (odt, word) = match (odt, word) {
@@ -75,6 +76,10 @@ fn the_two_formats_of_the_local_corpus() {
             println!(" from {from}\n odt: {:?}\n docx: {:?}", some(&odt), some(&word));
         }
         empty += usize::from(odt.report.is_empty());
+        let of_odt: BTreeSet<_> = odt.report.losses().map(Loss::kind).collect();
+        of_odt
+            .into_iter()
+            .for_each(|kind| *files_with.entry(kind).or_default() += 1);
         if words(&odt) == words(&word) {
             same_words += 1;
         } else {
@@ -91,6 +96,7 @@ fn the_two_formats_of_the_local_corpus() {
     println!(
         "{both} read twice: {same_words} with the same words, {same_kinds} with the same kinds; {empty} odt without a loss"
     );
+    println!("told of, in how many odt files: {files_with:?}");
     for ((which, effect, kind), files) in only {
         println!("only {which}: {effect:?} {kind:?}: {} {files:?}", files.len());
     }

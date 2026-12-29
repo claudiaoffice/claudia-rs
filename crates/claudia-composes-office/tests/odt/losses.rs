@@ -441,6 +441,8 @@ fn what_somebody_put_into_a_form_comes_in() {
     }
     for nothing in [
         "<form:text />",
+        "<form:textarea />",
+        "<form:frame />",
         "<form:text form:current-value=''/>",
         "<form:button form:label='Send'/>",
         "<form:password form:current-value='Secret'/>",
@@ -543,6 +545,7 @@ fn what_no_table_has_is_something_unknown() {
     assert_eq!(told_of(&p("<x:y/>")), unknown(Gone));
     assert_eq!(told_of(&p("<x:y>a</x:y>")), unknown(Changed));
     assert_eq!(told_of(&p("<x:y> </x:y>")), unknown(Gone));
+    assert_eq!(told_of(&p("<text:tab><x:y>a</x:y></text:tab>")), unknown(Changed));
     assert_eq!(told_of("<text:p x:y='1'/>"), unknown(Gone));
     assert_eq!(
         told_of("<text:p><text:span x:y='1'>a</text:span></text:p>"),
