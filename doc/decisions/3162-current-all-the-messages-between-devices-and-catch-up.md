@@ -149,3 +149,6 @@ up (pings keep it from going quiet) is sent again without a new connection. It a
 up; before, a have follows each part of catch-up anyway. No byte changes: once an end has said caught up, it answers a
 have by sending everything the have lacks at once. A lost step that no later step follows is still made up for only at
 the next step or the next connection.
+
+Changed in part by D3265 (2026-12-29): *have*, catch-up and passing on count what is kept, delivered or not, and catch-up no longer
+promises that each step follows its parents. While kept steps wait, others are asked anew five times, no longer every 2 s.

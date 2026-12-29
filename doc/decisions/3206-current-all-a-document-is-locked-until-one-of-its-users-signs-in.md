@@ -54,3 +54,5 @@ become his. *Example, two devices:* Ana types on her desktop and signs in on her
 words she holds on the desktop. Changes D3086, D3088, D3095, D3098 and D3183 in these points, and D3105, whose hello didn't read the
 password. Second opinion: Fable.
 Agreed with the owner on 2026-12-27.
+
+Extended by D3266 (2026-12-29): `met.toml` may have the list `unjudged`.

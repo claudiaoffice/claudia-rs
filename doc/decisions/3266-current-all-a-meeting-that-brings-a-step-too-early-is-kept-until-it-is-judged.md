@@ -1,7 +1,7 @@
 ---
 id: D3266
 title: "A meeting that brings a step too early is kept beside the document until that step is judged"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: the keeper (Taiga #994)"
@@ -31,4 +31,5 @@ meetings at most, the oldest going first, as a dishonest device could bring such
 
 **Notes.** *Example.* Ben wrote in a copy of Ana's file. Carol's device has only the end of what he wrote, and passes it on. Later his own
 brings the beginning. Without the list, Ana would never be told of his text. Adds to D3206, D3226 and D3228. A locked document will need the
-same list for all its meetings; that comes with the second half of step 2A. Second opinion: Fable.
+same list for all its meetings; that comes with the second half of step 2A. Second opinion: Fable. Agreed with the
+owner on 2026-12-29.
