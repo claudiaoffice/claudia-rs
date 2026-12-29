@@ -8,6 +8,9 @@ pub use errors::{EndError, MakeError, OpenError, ReceiveError, UndoError};
 pub use locking::LockMark;
 pub use sessions::{EndedSession, RecoverError, Recovered};
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use super::locks::{LockFloor, Locks};
 use super::replicated::Replicated;
 use super::undelivered::Source;
@@ -16,7 +19,10 @@ use super::{
     AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
     Rights, Stacks, Step, Undone, VersionVector,
 };
-use crate::storage::{BlobAddress, Envelope, KeepError, Keeper, MemoryStore, OverLimit, SealedStep, Store, unseal};
+use crate::storage::{
+    BlobAddress, EntryHash, Envelope, KeepError, Keeper, MemoryStore, NotSealed, Opened, OverLimit, SealedLock,
+    SealedStep, Seals, Store, UnsealError, unseal,
+};
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
 /// the content their applied steps make, and the keeper of the store it keeps its steps in. Every step is kept before it is
@@ -32,6 +38,8 @@ use crate::storage::{BlobAddress, Envelope, KeepError, Keeper, MemoryStore, Over
 pub struct Replica<S = MemoryStore> {
     replicated: Replicated,
     keeper: Keeper<S>,
+    /// What opens and seals; `None` where nothing is sealed.
+    seals: Option<Arc<dyn Seals>>,
 }
 
 impl Replica {
@@ -42,6 +50,7 @@ impl Replica {
         Self {
             replicated: Replicated::new(opening),
             keeper: Keeper::default(),
+            seals: None,
         }
     }
 }
@@ -70,8 +79,27 @@ impl<S: Store> Replica<S> {
         keeper: Keeper<S>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Self, Box<NotUnlocked<S>>> {
-        match Self::replicated_from(opening, &keeper, rights) {
-            Ok(replicated) => Ok(Self { replicated, keeper }),
+        Self::unlock_sealed(opening, keeper, None, rights)
+    }
+
+    /// As [`Replica::unlock`], of what `seals` opens; `None` where nothing is sealed. A step or lock entry that it doesn't open is kept and not
+    /// delivered.
+    ///
+    /// # Errors
+    ///
+    /// As [`Replica::unlock`].
+    pub fn unlock_sealed(
+        opening: OpeningId,
+        keeper: Keeper<S>,
+        seals: Option<Arc<dyn Seals>>,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Self, Box<NotUnlocked<S>>> {
+        match Self::replicated_from(opening, &keeper, seals.as_deref(), rights) {
+            Ok(replicated) => Ok(Self {
+                replicated,
+                keeper,
+                seals,
+            }),
             Err(error) => Err(Box::new(NotUnlocked { keeper, error })),
         }
     }
@@ -82,48 +110,54 @@ impl<S: Store> Replica<S> {
         self.keeper
     }
 
-    /// What `keeper` keeps, to be read and dropped again: a replica that keeps nothing there of what is done with it.
+    /// What `keeper` keeps, to be read with `seals` and dropped again: a replica that keeps nothing there of what is done with it.
     ///
     /// # Errors
     ///
     /// As [`Replica::open`].
-    pub fn to_read(keeper: &Keeper<S>, rights: &impl Rights<Primitives>) -> Result<Replica, OpenError<S::Error>> {
+    pub fn to_read(
+        keeper: &Keeper<S>,
+        seals: Option<&dyn Seals>,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Replica, OpenError<S::Error>> {
         // It makes nothing that anybody sees, so which opening it is does not matter.
-        let replicated = Self::replicated_from(OpeningId::from_random(0), keeper, rights)?;
+        let replicated = Self::replicated_from(OpeningId::from_random(0), keeper, seals, rights)?;
         Ok(Replica {
             replicated,
             keeper: Keeper::default(),
+            seals: None,
         })
     }
 
-    /// What the steps and lock entries that `keeper` keeps make, opened as `opening`.
+    /// What the steps and lock entries that `keeper` keeps make, opened as `opening`: as they arrive in the store's order.
     fn replicated_from(
         opening: OpeningId,
         keeper: &Keeper<S>,
+        seals: Option<&dyn Seals>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Replicated, OpenError<S::Error>> {
-        let store = keeper.store();
-        let mut sealed = store
-            .missing_from(&VersionVector::default())
-            .map_err(OpenError::Store)?;
-        // What was taken back may still be there.
-        sealed.retain(|sealed| keeper.steps().contains(sealed.id));
-        let mut steps = Vec::with_capacity(sealed.len());
-        for sealed in sealed {
-            let step = sealed
-                .unseal()
-                .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
-            steps.push(step);
+        let sealed = keeper.store().missing_from(&VersionVector::default());
+        let (mut ids, mut steps) = (Vec::new(), BTreeMap::new());
+        for sealed in sealed.map_err(OpenError::Store)? {
+            // What was taken back may still be there.
+            if !keeper.steps().contains(sealed.id) {
+                continue;
+            }
+            let step = open_step(seals, &sealed).map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
+            ids.push(sealed.id);
+            steps.insert(sealed.id, step);
         }
-        let mut history = History::replay(opening, steps, rights).map_err(OpenError::Replay)?;
-        history.hold_none();
-        let locks = Self::open_locks(keeper, &history, rights)?;
+        let mut history = History::new(opening);
+        // It is read from memory, which doesn't fail.
+        let _ = history.receive_kept(&ids, rights, &mut steps);
+        let locks = Self::open_locks(keeper, seals, &history, rights)?;
         Ok(Replicated::open(history, locks))
     }
 
     /// The lock stream that `keeper` keeps, after `history`'s steps, counting its pruned entries as delivered.
     fn open_locks(
         keeper: &Keeper<S>,
+        seals: Option<&dyn Seals>,
         history: &History<Primitives>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Locks, OpenError<S::Error>> {
@@ -133,16 +167,30 @@ impl<S: Store> Replica<S> {
             if !keeper.locks().contains(sealed.id) {
                 continue;
             }
-            let entry = sealed
-                .unseal()
-                .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
-            entries.push(entry);
+            let entry = open_lock(seals, &sealed).map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
+            entries.push((sealed.id, entry));
         }
         let floor = match store.lock_floor().map_err(OpenError::Store)? {
             Some(bytes) => Some(unseal::<LockFloor>(&bytes).map_err(OpenError::Floor)?),
             None => None,
         };
         Locks::replay(entries, floor.as_ref(), history, rights).map_err(OpenError::Replay)
+    }
+
+    /// From now on `seals` opens and seals, which has judged more openings' records than the one before: what waited for that is
+    /// delivered, if it can be, checked by `rights`.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails: see [`ReceiveError`].
+    pub fn read_with(
+        &mut self,
+        seals: Arc<dyn Seals>,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Received, ReceiveError<S::Error>> {
+        self.seals = Some(seals);
+        self.replicated.openings_judged();
+        self.deliver_kept(Ok(Vec::new()), Came::Unread, rights)
     }
 
     /// Creates the document (D3055): makes its creating step of `primitives`, after nothing, named by its own id,
@@ -310,6 +358,7 @@ impl<S: Store> Replica<S> {
                 MakeError::Held { claim } => UndoError::Held { claim },
                 MakeError::NotFound { id } => UndoError::NotFound { id },
                 MakeError::Limit(over) => UndoError::Limit(over),
+                MakeError::NotSealed(error) => UndoError::NotSealed(error),
                 // A branch with no heads, or a replica with no document, has no step applied to reverse.
                 MakeError::NoDocument
                 | MakeError::HasDocument
@@ -352,12 +401,31 @@ impl<S: Store> Replica<S> {
         step: Step<Primitives>,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
-        let sealed = SealedStep::seal(&step);
+        let (envelope, sealed) = match self.seals.clone() {
+            None => (Envelope::of_step(&step), SealedStep::seal(&step)),
+            Some(seals) => {
+                let (previous, _) = self.hashes_before(&*seals)?;
+                let sealed = seals.step(&step, previous).map_err(MakeError::NotSealed)?;
+                let envelope = self.keeper.read_step(&sealed);
+                (envelope.map_err(|_| MakeError::NotSealed(NotSealed))?, sealed)
+            }
+        };
         OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
-        self.keeper
-            .keep_made(Envelope::of_step(&step), sealed)
-            .map_err(MakeError::Store)?;
+        self.keeper.keep_made(envelope, sealed).map_err(MakeError::Store)?;
         Ok(self.replicated.deliver_made(step, rights))
+    }
+
+    /// The hashes the next step and the next lock entry made here have to name. The record of this opening is kept first, if it is not
+    /// yet, as nobody takes what an opening without one made.
+    fn hashes_before(&mut self, seals: &dyn Seals) -> Result<(EntryHash, EntryHash), MakeError<S::Error>> {
+        let opening = self.replicated.history().opening();
+        if !self.keeper.knows_opening(opening) {
+            let record = seals.opening_record().map_err(MakeError::NotSealed)?;
+            self.keeper.keep_opening(record).map_err(MakeError::Store)?;
+        }
+        self.keeper
+            .hashes_before(opening)
+            .ok_or(MakeError::NotSealed(NotSealed))
     }
 
     /// Takes in a step from another replica, as [`Replica::receive_as_it_came`] does. Returns the ids of the steps delivered.
@@ -396,8 +464,49 @@ impl<S: Store> Replica<S> {
         {
             return Ok(Received::default());
         }
-        let kept = self.keeper.keep_step(Envelope::of_step(&step), sealed);
+        let Ok(envelope) = self.keeper.read_step(&sealed) else {
+            return Ok(Received::default());
+        };
+        let kept = self.keeper.keep_step(envelope, sealed);
         self.deliver_kept(kept, Came::Step(step), rights)
+    }
+
+    /// Takes in the step `sealed` from another replica as [`Replica::receive_as_it_came`] does, opened here. One that can't be opened, or
+    /// not yet, is kept and not delivered; one of this opening is passed over.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails: see [`ReceiveError`].
+    pub fn receive_sealed(
+        &mut self,
+        sealed: SealedStep,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Received, ReceiveError<S::Error>> {
+        if let Ok(Opened::Read(step)) = open_step(self.seals.as_deref(), &sealed) {
+            return self.receive_as_it_came(step, sealed, rights);
+        }
+        let id = sealed.id;
+        let Some(envelope) = self
+            .keeper
+            .read_step(&sealed)
+            .ok()
+            .filter(|_| !self.is_of_this_opening(id))
+        else {
+            return Ok(Received::default());
+        };
+        let kept = self.keeper.keep_step(envelope, sealed);
+        self.deliver_kept(kept, Came::Unread, rights)
+    }
+
+    /// Whether `id` is of this opening: nobody else makes anything in it.
+    fn is_of_this_opening(&self, id: Dot) -> bool {
+        id.opening == self.replicated.history().opening()
+    }
+
+    /// Whether the step `sealed` would be delivered at once if it came now.
+    #[must_use]
+    pub fn can_deliver_sealed(&self, sealed: &SealedStep) -> bool {
+        matches!(open_step(self.seals.as_deref(), sealed), Ok(Opened::Read(step)) if self.can_deliver(&step))
     }
 
     /// Delivers what can be, once `came` came and `kept` is what that kept.
@@ -412,11 +521,12 @@ impl<S: Store> Replica<S> {
             Err(KeepError { kept, error }) => (kept, Some(error)),
         };
         let (steps, locks): (&[Dot], &[Dot]) = match came {
-            Came::Step(_) => (&kept, &[]),
-            Came::Lock(_) => (&[], &kept),
+            Came::Step(_) | Came::Unread => (&kept, &[]),
+            Came::Lock(_) | Came::UnreadLock => (&[], &kept),
         };
         let mut source = Kept {
             store: self.keeper.store(),
+            seals: self.seals.as_deref(),
             came: Some(came),
         };
         let (delivered, read) = self.replicated.receive_kept(steps, locks, rights, &mut source);
@@ -520,6 +630,22 @@ impl<S: Store> Replica<S> {
     }
 }
 
+/// The step in `sealed`: by `seals`, or as it is where nothing is sealed.
+fn open_step(seals: Option<&dyn Seals>, sealed: &SealedStep) -> Result<Opened<Step<Primitives>>, UnsealError> {
+    seals.map_or_else(
+        || sealed.unseal().map(Opened::Read),
+        |seals| Ok(seals.open_step(sealed)),
+    )
+}
+
+/// The lock entry in `sealed`, as [`open_step`] opens a step.
+fn open_lock(seals: Option<&dyn Seals>, sealed: &SealedLock) -> Result<Opened<LockEntry>, UnsealError> {
+    seals.map_or_else(
+        || sealed.unseal().map(Opened::Read),
+        |seals| Ok(seals.open_lock(sealed)),
+    )
+}
+
 /// Why a document could not be read, and the keeper that goes on keeping it.
 #[derive(Debug)]
 pub struct NotUnlocked<S: Store> {
@@ -544,34 +670,43 @@ pub struct Received {
 enum Came {
     Step(Step<Primitives>),
     Lock(LockEntry),
+    /// A step that can't be read, or nothing.
+    Unread,
+    /// A lock entry that can't be read.
+    UnreadLock,
 }
 
 /// What a store has, unsealed when it is delivered; what just came is not read again.
 struct Kept<'a, S> {
     store: &'a S,
+    seals: Option<&'a dyn Seals>,
     came: Option<Came>,
 }
 
 impl<S: Store> Source<Step<Primitives>> for Kept<'_, S> {
     type Error = S::Error;
 
-    fn take(&mut self, id: Dot) -> Result<Option<Step<Primitives>>, S::Error> {
+    fn take(&mut self, id: Dot) -> Result<Opened<Step<Primitives>>, S::Error> {
         let just_came = |came: &mut Came| matches!(came, Came::Step(step) if step.id == id);
         if let Some(Came::Step(step)) = self.came.take_if(just_came) {
-            return Ok(Some(step));
+            return Ok(Opened::Read(step));
         }
-        Ok(self.store.step(id)?.and_then(|sealed| sealed.unseal().ok()))
+        let sealed = self.store.step(id)?;
+        let opened = sealed.map(|sealed| open_step(self.seals, &sealed).unwrap_or(Opened::Never));
+        Ok(opened.unwrap_or(Opened::Never))
     }
 }
 
 impl<S: Store> Source<LockEntry> for Kept<'_, S> {
     type Error = S::Error;
 
-    fn take(&mut self, id: Dot) -> Result<Option<LockEntry>, S::Error> {
+    fn take(&mut self, id: Dot) -> Result<Opened<LockEntry>, S::Error> {
         let just_came = |came: &mut Came| matches!(came, Came::Lock(entry) if entry.id == id);
         if let Some(Came::Lock(entry)) = self.came.take_if(just_came) {
-            return Ok(Some(entry));
+            return Ok(Opened::Read(entry));
         }
-        Ok(self.store.lock(id)?.and_then(|sealed| sealed.unseal().ok()))
+        let sealed = self.store.lock(id)?;
+        let opened = sealed.map(|sealed| open_lock(self.seals, &sealed).unwrap_or(Opened::Never));
+        Ok(opened.unwrap_or(Opened::Never))
     }
 }

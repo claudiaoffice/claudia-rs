@@ -4,7 +4,7 @@
 use super::{EndError, MakeError, Replica};
 use crate::replication::session::Start;
 use crate::replication::{AuthorId, Branch, Dot, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
-use crate::storage::{OverLimit, SESSION_FORMAT, Store, UnsealError, seal_in, unseal_in};
+use crate::storage::{NotSealed, OverLimit, SESSION_FORMAT, Store, UnsealError, seal_in, unseal_in};
 
 impl<S: Store> Replica<S> {
     /// Begins a lock session of `author` on the visible characters `stretch` of the text `text` on `branch`, its cursor
@@ -166,8 +166,10 @@ impl<S: Store> Replica<S> {
         };
         if let Some(claim) = session.claim() {
             // A claim an owner released already needs no release.
-            if let Err(MakeError::Store(error)) = self.release(session.author(), time, claim) {
-                return Err(EndError::Store(error));
+            match self.release(session.author(), time, claim) {
+                Err(MakeError::Store(error)) => return Err(EndError::Store(error)),
+                Err(MakeError::NotSealed(error)) => return Err(EndError::NotSealed(error)),
+                _ => {}
             }
         }
         self.keeper.store_mut().clear_session().map_err(EndError::Store)?;
@@ -253,6 +255,7 @@ impl<S: Store> Replica<S> {
                     // The session keeps only what its branch holds: were this reached, the invariant broke.
                     MakeError::NotFound { id } => Err(Unmade::Failed(EndError::NotFound { id })),
                     MakeError::Limit(over) => Err(Unmade::Failed(EndError::Limit(over))),
+                    MakeError::NotSealed(error) => Err(Unmade::Failed(EndError::NotSealed(error))),
                     // The branch had heads when the session began, and a branch keeps them: this is not reached.
                     // Were it, the session stays saved, and its result with it, for a later ending.
                     MakeError::NoDocument
@@ -313,6 +316,7 @@ impl<S: Store> Replica<S> {
                         EndError::Store(error) => RecoverError::Store(error),
                         EndError::NotFound { id } => RecoverError::NotFound { id },
                         EndError::Limit(over) => RecoverError::Limit(over),
+                        EndError::NotSealed(error) => RecoverError::NotSealed(error),
                     })?
                     .and_then(|ended| ended.step)
             }
@@ -323,8 +327,10 @@ impl<S: Store> Replica<S> {
             .flat_map(|&opening| self.replicated.locks().unreleased_of(opening))
             .collect();
         for (author, claim) in left {
-            if let Err(MakeError::Store(error)) = self.release(author, time, claim) {
-                return Err(RecoverError::Store(error));
+            match self.release(author, time, claim) {
+                Err(MakeError::Store(error)) => return Err(RecoverError::Store(error)),
+                Err(MakeError::NotSealed(error)) => return Err(RecoverError::NotSealed(error)),
+                _ => {}
             }
         }
         let releases = self.lock_entries_since(mark);
@@ -376,6 +382,8 @@ pub enum RecoverError<E> {
     /// Its result would be over a limit of D3163 ([`EndError::Limit`]): the session stays saved, for a version that
     /// takes it.
     Limit(OverLimit),
+    /// Its result or a release could not be sealed.
+    NotSealed(NotSealed),
 }
 
 impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
@@ -391,6 +399,7 @@ impl<E: std::fmt::Display> std::fmt::Display for RecoverError<E> {
                 "the saved session is in format {found}, older than format {SESSION_FORMAT} that this version reads"
             ),
             Self::Unseal(error) => write!(formatter, "the saved session could not be unsealed: {error}"),
+            Self::NotSealed(error) => write!(formatter, "the saved session was not ended: {error}"),
             Self::NotFound { id } => write!(
                 formatter,
                 "the saved session's result names {id:?}, which is not in its branch"

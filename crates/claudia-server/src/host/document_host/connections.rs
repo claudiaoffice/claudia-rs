@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use claudia_core::people::Writers;
 use claudia_core::replication::{Dot, ReceiveError, Received, Replica};
-use claudia_core::storage::{KeepError, SealedLock, SealedStep, Store};
+use claudia_core::storage::{KeepError, SealedStep, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
@@ -445,15 +445,21 @@ where
                 (MadeHere::Step(step), _) => {
                     runs.push(ConnectionEvent::Steps(self.stored(step.id).into_iter().collect()));
                 }
-                (MadeHere::Lock(entry), Some(ConnectionEvent::Locks(run))) => run.entries.push(SealedLock::seal(entry)),
+                (MadeHere::Lock(entry), Some(ConnectionEvent::Locks(run))) => {
+                    run.entries.extend(self.sealed_locks(&[entry.id]));
+                }
                 (MadeHere::Lock(entry), _) => runs.push(ConnectionEvent::Locks(LockEntries {
-                    entries: vec![SealedLock::seal(entry)],
+                    entries: self.sealed_locks(&[entry.id]),
                     floor: None,
                 })),
             }
         }
         runs.iter()
-            .filter(|event| !matches!(event, ConnectionEvent::Steps(steps) if steps.is_empty()))
+            .filter(|event| match event {
+                ConnectionEvent::Steps(steps) => !steps.is_empty(),
+                ConnectionEvent::Locks(locks) => !locks.entries.is_empty(),
+                _ => true,
+            })
             .flat_map(|event| self.to_subscribed(None, event))
             .collect()
     }

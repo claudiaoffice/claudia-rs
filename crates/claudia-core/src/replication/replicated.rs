@@ -392,6 +392,12 @@ impl Replicated {
         (Delivered { steps, locks }, failed.map_or(Ok(()), Err))
     }
 
+    /// It may be known now who opened what was not known: what waits for that is looked at again as the next come.
+    pub(crate) fn openings_judged(&mut self) {
+        self.history.openings_judged();
+        self.locks.openings_judged();
+    }
+
     /// Whether one of `steps` is of this opening and not made yet. Nobody who follows the rules names one: this opening made
     /// what it names after what follows it, and a store would give another order than the one lived through.
     pub(crate) fn names_what_is_not_made(&self, steps: &[Dot]) -> bool {

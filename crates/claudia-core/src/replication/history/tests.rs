@@ -80,17 +80,3 @@ fn a_refused_step_that_starts_a_branch_has_seen_the_one_it_started_from() {
     );
     assert_eq!(seen_by_the_last(AuthorId(2), 6, &[3, 5]), [3, 5]);
 }
-
-/// Seen here only: what a replica's store has too costs memory without end when a device sends steps that never can be delivered.
-#[test]
-fn what_waits_is_held_until_it_is_let_go_of_and_waits_still() {
-    let ana = AuthorId(1);
-    let mut late = step(1, ana, 1, &[]);
-    late.id.opening = OpeningId::from_random(2);
-    late.parents = vec![dot(9)];
-    let mut history = History::replay(OPENING, [step(1, ana, 1, &[]), late.clone()], &RefuseOne).unwrap();
-    assert_eq!(history.held.keys().copied().collect::<Vec<_>>(), [late.id]);
-    history.hold_none();
-    assert!(history.held.is_empty());
-    assert!(history.is_undelivered(late.id));
-}

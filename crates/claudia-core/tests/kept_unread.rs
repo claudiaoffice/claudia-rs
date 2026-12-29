@@ -127,7 +127,7 @@ proptest! {
             prop_assert_eq!((one.steps(), one.locks()), (other.steps(), other.locks()));
             prop_assert_eq!((one.waiting(), one.locks_waiting()), (other.waiting(), other.locks_waiting()));
         }
-        let to_read = Replica::to_read(at_times.keeper(), &AllowAll).unwrap();
+        let to_read = Replica::to_read(at_times.keeper(), None, &AllowAll).unwrap();
         let (Document::Read(at_times), Document::Read(read)) = (at_times.locked(false), read) else {
             return Err(TestCaseError::fail("both are read"));
         };

@@ -170,6 +170,11 @@ impl<S: Store> Keeper<S> {
         Ok(true)
     }
 
+    /// The hashes that the next step and the next lock entry of `opening` have to name; `None` while its record is not here.
+    pub(crate) fn hashes_before(&mut self, opening: OpeningId) -> Option<(EntryHash, EntryHash)> {
+        self.known(opening).map(|known| (known.step, known.lock))
+    }
+
     /// Whether what `opening` made can be checked.
     #[must_use]
     pub fn knows_opening(&self, opening: OpeningId) -> bool {

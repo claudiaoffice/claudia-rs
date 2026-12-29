@@ -9,11 +9,17 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use claudia_core::replication::{Dot, OpeningId};
-use claudia_core::storage::{
-    Checks, EntryHash, Envelope, Keeper, MemoryStore, OpeningMark, SealedLock, SealedOpening, SealedStep, Store,
-    UnsealError,
+use std::collections::BTreeMap;
+
+use claudia_core::replication::{
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, MakeError, OpeningId, Primitive, Primitives, Replica,
+    Step, VersionVector,
 };
+use claudia_core::storage::{
+    Checks, EntryHash, Envelope, Keeper, MemoryStore, NotSealed, Opened, OpeningMark, SealedLock, SealedOpening,
+    SealedStep, Seals, Store, UnsealError,
+};
+use proptest::prelude::*;
 
 fn hash(parts: &[&[u8]]) -> EntryHash {
     let mut hasher = DefaultHasher::new();
@@ -310,4 +316,224 @@ fn what_an_opening_without_a_record_made_is_taken_back() {
     let (keeper, taken_back) = Keeper::open_checked(store, Arc::new(Toy)).unwrap();
     assert_eq!((keeper.number_kept(), keeper.first_step()), (0, None));
     assert_eq!((taken_back[0].opening, taken_back[0].step), (BEN, Some(1)));
+}
+
+/// What one opening makes, sealed as the toys are; and what it opens: of the openings whose user it knows, whatever it says of the author.
+#[derive(Debug, Clone)]
+struct ToySeals {
+    opening: OpeningId,
+    users: BTreeMap<OpeningId, AuthorId>,
+    /// The system gives no random numbers.
+    fails: bool,
+}
+
+impl ToySeals {
+    fn new(opening: OpeningId, known: &[OpeningId]) -> Arc<Self> {
+        Arc::new(Self {
+            opening,
+            users: known.iter().map(|&id| (id, user_of(id))).collect(),
+            fails: false,
+        })
+    }
+
+    fn sign(&self, kind: u8, id: Dot, dots: u64, previous: EntryHash, content: &[u8]) -> Result<Vec<u8>, NotSealed> {
+        if self.fails {
+            return Err(NotSealed);
+        }
+        let mut bytes = [&[u8::try_from(dots).unwrap()], &previous[..], content].concat();
+        let signature = hash(&[&[kind], &self.opening.to_bytes(), &id.counter.to_be_bytes(), &bytes]);
+        bytes.extend(signature);
+        Ok(bytes)
+    }
+
+    fn open<T>(&self, id: Dot, bytes: &[u8], read: impl FnOnce(Vec<u8>, AuthorId) -> Option<T>) -> Opened<T> {
+        let Some(&user) = self.users.get(&id.opening) else {
+            return Opened::Waits;
+        };
+        let content = parts(bytes).map(|(.., content, _)| content.to_vec());
+        content
+            .and_then(|content| read(content, user))
+            .map_or(Opened::Never, Opened::Read)
+    }
+}
+
+fn user_of(opening: OpeningId) -> AuthorId {
+    AuthorId(u64::from(opening.to_bytes()[15]))
+}
+
+impl Seals for ToySeals {
+    fn opening_record(&self) -> Result<SealedOpening, NotSealed> {
+        if self.fails {
+            Err(NotSealed)
+        } else {
+            Ok(record(self.opening))
+        }
+    }
+
+    fn step(&self, step: &Step<Primitives>, previous: EntryHash) -> Result<SealedStep, NotSealed> {
+        let dots = step.last().counter - step.id.counter + 1;
+        let bytes = self.sign(1, step.id, dots, previous, &SealedStep::seal(step).bytes)?;
+        Ok(SealedStep { id: step.id, bytes })
+    }
+
+    fn lock(&self, entry: &LockEntry, previous: EntryHash) -> Result<SealedLock, NotSealed> {
+        let bytes = self.sign(2, entry.id, 1, previous, &SealedLock::seal(entry).bytes)?;
+        Ok(SealedLock { id: entry.id, bytes })
+    }
+
+    fn open_step(&self, sealed: &SealedStep) -> Opened<Step<Primitives>> {
+        self.open(sealed.id, &sealed.bytes, |bytes, author| {
+            let step = SealedStep { id: sealed.id, bytes }.unseal().ok()?;
+            Some(Step { author, ..step })
+        })
+    }
+
+    fn open_lock(&self, sealed: &SealedLock) -> Opened<LockEntry> {
+        self.open(sealed.id, &sealed.bytes, |bytes, author| {
+            let entry = SealedLock { id: sealed.id, bytes }.unseal().ok()?;
+            Some(LockEntry { author, ..entry })
+        })
+    }
+}
+
+/// An empty document, unlocked in `opening`, which knows who opened `known`.
+fn unlocked(opening: OpeningId, known: &[OpeningId]) -> Replica {
+    Replica::unlock_sealed(opening, keeper(), Some(ToySeals::new(opening, known)), &AllowAll).unwrap()
+}
+
+fn typing(text: &str) -> Primitives {
+    Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("body"),
+        after: None,
+        text: text.to_owned(),
+    }])
+}
+
+/// What comes from another device.
+#[derive(Debug, Clone)]
+enum Came {
+    Opening(SealedOpening),
+    Step(SealedStep),
+    Lock(SealedLock),
+}
+
+fn take_in(replica: &mut Replica, came: Came) {
+    match came {
+        Came::Opening(record) => drop(replica.keeper_mut().keep_opening(record).unwrap()),
+        Came::Step(sealed) => drop(replica.receive_sealed(sealed, &AllowAll).unwrap()),
+        Came::Lock(sealed) => drop(replica.receive_sealed_lock(sealed, &AllowAll).unwrap()),
+    }
+}
+
+/// All that `store` has.
+fn all_of(store: &MemoryStore) -> Vec<Came> {
+    let openings = store.openings().unwrap().into_iter().map(Came::Opening);
+    let steps = store
+        .missing_from(&VersionVector::default())
+        .unwrap()
+        .into_iter()
+        .map(Came::Step);
+    let locks = store.locks().unwrap().into_iter().map(Came::Lock);
+    openings.chain(steps).chain(locks).collect()
+}
+
+/// Ben and Carla type in turns, claim what they typed and let it go. Ben's document in the end.
+fn bens_document(rounds: usize) -> Replica {
+    let mut devices = [BEN, CARLA].map(|opening| unlocked(opening, &[BEN, CARLA]));
+    devices[0].create(user_of(BEN), 0, typing("first"), &AllowAll).unwrap();
+    for round in 0..rounds {
+        let [ben, carla] = &mut devices;
+        let (writer, other) = if round % 2 == 0 { (carla, ben) } else { (ben, carla) };
+        for came in all_of(other.store()) {
+            take_in(writer, came);
+        }
+        let user = user_of(writer.history().opening());
+        let step = writer.make(user, 0, typing("ab"), &AllowAll).unwrap().id;
+        let claim = writer
+            .claim(user, 0, &Branch::Main, vec![DotRange::of(step)])
+            .unwrap()
+            .id;
+        writer.release(user, 0, claim).unwrap();
+    }
+    let [mut ben, carla] = devices;
+    for came in all_of(carla.store()) {
+        take_in(&mut ben, came);
+    }
+    ben
+}
+
+#[test]
+fn signing_in_to_read_leaves_nothing_and_the_record_goes_before_the_first_thing_made() {
+    let mut ben = unlocked(BEN, &[BEN]);
+    assert_eq!(ben.store().openings().unwrap(), []);
+    ben.create(user_of(BEN), 0, typing("a"), &AllowAll).unwrap();
+    assert_eq!(ben.store().openings().unwrap(), [record(BEN)]);
+    let (keeper, taken_back) = Keeper::open_checked(ben.store().clone(), Arc::new(Toy)).unwrap();
+    assert_eq!((keeper.number_kept(), taken_back), (1, vec![]));
+}
+
+/// Without the check of the user, Ben's changed claudia could say in a step that Ana wrote it.
+#[test]
+fn the_author_is_the_user_of_the_opening_whatever_the_step_says() {
+    let mut ben = unlocked(BEN, &[BEN]);
+    ben.create(AuthorId(0xa1), 0, typing("a"), &AllowAll).unwrap();
+    let again = Replica::unlock_sealed(CARLA, ben.into_keeper(), Some(ToySeals::new(CARLA, &[BEN])), &AllowAll);
+    assert_eq!(again.unwrap().history().steps()[0].author, user_of(BEN));
+}
+
+#[test]
+fn what_cannot_be_sealed_is_not_made() {
+    let failing = ToySeals {
+        fails: true,
+        ..(*ToySeals::new(BEN, &[BEN])).clone()
+    };
+    let mut ben = Replica::unlock_sealed(BEN, keeper(), Some(Arc::new(failing)), &AllowAll).unwrap();
+    let made = ben.create(user_of(BEN), 0, typing("a"), &AllowAll).map(|_| ());
+    assert_eq!(made, Err(MakeError::NotSealed(NotSealed)));
+    assert_eq!((ben.history().steps().len(), ben.keeper().number_kept()), (0, 0));
+}
+
+proptest! {
+    /// Must not break: E18.9. The key risk of sealing: two devices with the same steps show other texts, as one got them, or the people
+    /// records, in another order, or was locked meanwhile.
+    #[test]
+    fn must_not_break_a_document_reads_the_same_in_whatever_order_things_and_people_come(
+        rounds in 0_usize..6,
+        turned in any::<prop::sample::Index>(),
+        order in prop::collection::vec(any::<prop::sample::Index>(), 40),
+        learns_at in prop::collection::vec(0_usize..40, 2),
+        locked_at in 0_usize..40,
+    ) {
+        let ben = bens_document(rounds);
+        let mut coming = all_of(ben.store());
+        let length = coming.len();
+        coming.rotate_left(turned.index(length));
+        // The records come first, as the protocol has it; the rest in any order.
+        coming.sort_by_key(|came| !matches!(came, Came::Opening(_)));
+        let records = if rounds == 0 { 1 } else { 2 };
+        for (at, other) in order.iter().enumerate().take(length - records) {
+            coming.swap(records + at, records + other.index(length - records));
+        }
+        let reader = OpeningId::from_random(0x9e);
+        let known = |now: usize| -> Vec<OpeningId> {
+            [BEN, CARLA].into_iter().zip(&learns_at).filter(|&(_, &at)| at <= now).map(|(id, _)| id).collect()
+        };
+        let mut replica = unlocked(reader, &[]);
+        for (now, came) in coming.into_iter().enumerate() {
+            take_in(&mut replica, came);
+            let seals = ToySeals::new(reader, &known(now));
+            replica.read_with(seals.clone(), &AllowAll).unwrap();
+            if now == locked_at {
+                replica = Replica::unlock_sealed(reader, replica.into_keeper(), Some(seals), &AllowAll).unwrap();
+            }
+        }
+        replica.read_with(ToySeals::new(reader, &[BEN, CARLA]), &AllowAll).unwrap();
+        prop_assert_eq!(replica.keeper().number_kept(), ben.keeper().number_kept());
+        prop_assert_eq!(replica.content(), ben.content());
+        prop_assert_eq!(replica.lock_entries(), ben.lock_entries());
+        prop_assert_eq!(replica.history().buffered() + replica.locks_buffered(), 0);
+        let again = Replica::unlock_sealed(reader, replica.into_keeper(), Some(ToySeals::new(reader, &[BEN, CARLA])), &AllowAll);
+        let again = again.unwrap();
+        prop_assert_eq!(again.content(), ben.content());
+    }
 }

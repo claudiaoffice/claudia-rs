@@ -78,7 +78,7 @@ where
 
     /// The locked document, read as it is, everybody's steps counting, to be dropped again.
     fn to_read(&self) -> Result<Replica, Error> {
-        Replica::to_read(self.keeper(), &AllowAll).map_err(|error| Error::Document(Box::new(error)))
+        Replica::to_read(self.keeper(), None, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
     }
 }
 

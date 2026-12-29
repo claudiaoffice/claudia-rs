@@ -13,6 +13,7 @@ mod limits;
 mod memory;
 mod people;
 mod sealed;
+mod seals;
 
 pub use checks::{Checks, EntryHash, Envelope, OpeningMark, Plain, SealedOpening};
 pub use keeper::{Checked, KeepError, Keeper, TakenBack};
@@ -21,6 +22,7 @@ pub use memory::MemoryStore;
 pub use people::{EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
+pub use seals::{NotSealed, Opened, Seals};
 
 use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
