@@ -85,6 +85,7 @@ export class TextView {
   private selectionShown = false
   /** What was drawn as an edit was lost with its socket, until the text is loaded again. */
   private drawnAtLoss: DrawnParagraph[] | null = null
+  private askedIfSent: ((sent: boolean) => void)[] = []
 
   private sleep: Sleep
   private renames: RenameListener | undefined
@@ -131,6 +132,28 @@ export class TextView {
   /** Delete; with `word`, Ctrl+Delete. */
   deleteForward(word = false): void {
     this.make((drawn, selection, seq) => deleteForward(drawn, selection, seq, word ? 'word' : 'grapheme'))
+  }
+
+  /** Whether the device has everything typed so far: said once nothing waits to be sent any more, or at once, with no, when it
+   *  can't be sent, as the device is lost or its text can't be loaded. */
+  allSent(): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.askedIfSent.push(resolve)
+      this.tellIfSent()
+    })
+  }
+
+  private tellIfSent() {
+    const sent = this.isAllSent()
+    if (sent !== null) for (const tell of this.askedIfSent.splice(0)) tell(sent)
+  }
+
+  /** `null` while that is still open. */
+  private isAllSent(): boolean | null {
+    if (this.state.status !== 'open') return false
+    if (this.sent || this.loading) return null
+    if (!this.state.textReady) return false
+    return this.queue.length === 0 ? true : null
   }
 
   /** The selection from `markAt` to the caret at `caretAt`, in drawn characters from the start; never before the first
@@ -212,9 +235,13 @@ export class TextView {
       try {
         answer = await socket.request('paragraphs', {})
       } catch (error) {
-        if (socket !== this.socket || (error instanceof Refused && error.code === 'closed')) return // the next welcome loads it
+        if (socket !== this.socket || (error instanceof Refused && error.code === 'closed')) {
+          this.tellIfSent()
+          return // the next welcome loads it
+        }
         this.loading = false // refused on an open socket: nothing will load it by itself
         this.state.note = { kind: 'stuck' }
+        this.tellIfSent()
         return
       }
       if (socket !== this.socket) return
@@ -336,6 +363,11 @@ export class TextView {
   /** The next edit goes once the one before is answered; with none left, the window says where its caret is, if it
    *  moved, so that the others see it where it is (Q8). */
   private pump() {
+    this.sendNext()
+    this.tellIfSent()
+  }
+
+  private sendNext() {
     if (this.sent || !this.socket || this.loading) return
     if (!this.outOfStep && !this.state.textReady) return
     if (this.outOfStep) return this.reload()
@@ -352,6 +384,7 @@ export class TextView {
     if (!params) {
       this.takeBack(edit) // it names a character with no id: an earlier answer was not matched
       this.redraw()
+      this.pump()
       return
     }
     this.sent = edit
@@ -390,6 +423,7 @@ export class TextView {
       if (this.keepUnsent(edit)) this.state.note = { kind: 'dropped' }
       this.state.textReady = false
       this.redraw()
+      this.tellIfSent()
       return
     }
     if (code === 'locked' && error instanceof Refused) {
