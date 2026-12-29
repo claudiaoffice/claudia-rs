@@ -23,6 +23,7 @@ mod office_files;
 pub mod people_records;
 pub mod places;
 pub mod program;
+pub mod sealed;
 pub mod sign_in;
 #[cfg(test)]
 #[path = "../tests/signed_in/mod.rs"]

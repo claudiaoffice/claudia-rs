@@ -16,7 +16,7 @@ mod sealed;
 pub use keeper::{KeepError, Keeper, StepEnvelope};
 pub use limits::{OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
-pub use people::{KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
+pub use people::{EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 

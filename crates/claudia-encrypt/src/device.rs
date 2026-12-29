@@ -3,7 +3,11 @@
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{Error, PRIVATE_KEY, PrivateKeyBytes, SigningKeyPair, sha256};
+use crate::sealing::TAG;
+use crate::{
+    EpochKeyHashes, EpochKeys, Error, ObjectKey, PRIVATE_KEY, PUBLIC_KEY, PrivateKeyBytes, ReceivingKeyPair,
+    ReceivingPublicKey, SEALED_KEY, SigningKeyPair, hpke, sha256,
+};
 
 /// The id of a device, by which other devices know it: the SHA-256 of its public key's 97 bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -85,6 +89,12 @@ impl ConnectionSecret {
     }
 }
 
+/// What HPKE seals an access key for a device for.
+const FOR_A_DEVICE: &[u8] = b"claudia 1 access key for a device";
+
+/// How many bytes an access key sealed for a device has: a point, the key and the tag.
+pub const SEALED_ACCESS_KEY: usize = PUBLIC_KEY + 32 + TAG;
+
 /// What finds a document that two devices both have, and opens nothing (D3187).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccessKey(crate::Secret);
@@ -108,6 +118,66 @@ impl AccessKey {
     #[must_use]
     pub fn bytes(&self) -> &[u8; 32] {
         self.0.bytes()
+    }
+
+    /// A new one, for a new epoch.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn draw() -> Result<Self, Error> {
+        crate::Secret::draw().map(Self)
+    }
+
+    /// Its hash, which the people record that begins the epoch says: whoever can read that tells a false one by it.
+    #[must_use]
+    pub fn hash(&self) -> [u8; 32] {
+        crate::hash::sha256_of(&[b"claudia 1 hash of an access key\0", self.bytes()])
+    }
+
+    /// Seals it for the device that receives keys with `device`, for the epoch whose keys have `hashes`: so a locked device gets it
+    /// too (D3187). `None` when `device` is no key, so that one bad key keeps nobody else from getting it.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn seal_for(
+        &self,
+        device: &ReceivingPublicKey,
+        hashes: &EpochKeyHashes,
+    ) -> Result<Option<[u8; SEALED_ACCESS_KEY]>, Error> {
+        let sealed = match hpke::seal(device, FOR_A_DEVICE, &hashes.fingerprint(), self.bytes()) {
+            Err(Error::NoKey) => return Ok(None),
+            sealed => sealed?,
+        };
+        let mut bytes = [0; SEALED_ACCESS_KEY];
+        bytes.copy_from_slice(&sealed);
+        Ok(Some(bytes))
+    }
+
+    /// The access key that `sealed` holds for the device of `device`; `None` when it is for another, or for other keys.
+    #[must_use]
+    pub fn open(device: &ReceivingKeyPair, hashes: &EpochKeyHashes, sealed: &[u8]) -> Option<Self> {
+        let opened = hpke::open(device, FOR_A_DEVICE, &hashes.fingerprint(), sealed)?;
+        Some(Self(crate::Secret::copy_of(opened.as_slice().try_into().ok()?)))
+    }
+
+    /// Seals it with `keys`, those of its epoch: whoever unlocks the document has it.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn seal_with(&self, keys: &EpochKeys, hashes: &EpochKeyHashes) -> Result<[u8; SEALED_KEY], Error> {
+        keys.access_key_key(hashes)
+            .seal_key(&[], &ObjectKey::of_access_key(&self.0))
+    }
+
+    /// The access key that [`seal_with`](Self::seal_with) sealed; `None` when `sealed` is not that.
+    #[must_use]
+    pub fn open_with(keys: &EpochKeys, hashes: &EpochKeyHashes, sealed: &[u8]) -> Option<Self> {
+        keys.access_key_key(hashes)
+            .open_key(&[], sealed)
+            .map(|key| Self(key.into_secret()))
     }
 
     /// The tag by which `end` names the document on the connection of `connection`. The two ends say different ones, so
@@ -160,6 +230,32 @@ mod tests {
     }
 
     const DEVICE_ID: &str = "c8b9a8e7f164515be2e59bce8ef78d1fe1f5d605411be6cda64ef6bc050c192b";
+    /// Must not break: E18.9. The key risk of an access key: a locked device doesn't get it, or gets somebody else's.
+    #[test]
+    fn must_not_break_an_access_key_reaches_the_devices_it_is_sealed_for_and_whoever_unlocks() {
+        let (key, keys) = (AccessKey::draw().unwrap(), EpochKeys::draw().unwrap());
+        let hashes = keys.hashes().unwrap();
+        let other = EpochKeys::draw().unwrap();
+        let (laptop, desktop) = (ReceivingKeyPair::draw().unwrap(), ReceivingKeyPair::draw().unwrap());
+        let sealed = key.seal_for(&laptop.public().unwrap(), &hashes).unwrap().unwrap();
+        assert_eq!(AccessKey::open(&laptop, &hashes, &sealed), Some(key.clone()));
+        assert_eq!(AccessKey::open(&desktop, &hashes, &sealed), None);
+        assert_eq!(AccessKey::open(&laptop, &other.hashes().unwrap(), &sealed), None);
+        assert_eq!(
+            key.seal_for(&ReceivingPublicKey([9; PUBLIC_KEY]), &hashes).unwrap(),
+            None
+        );
+        let sealed = key.seal_with(&keys, &hashes).unwrap();
+        assert_eq!(
+            AccessKey::open_with(&keys.for_viewer(), &hashes, &sealed),
+            Some(key.clone())
+        );
+        assert_eq!(AccessKey::open_with(&other, &hashes, &sealed), None);
+        assert_eq!(AccessKey::open_with(&keys, &other.hashes().unwrap(), &sealed), None);
+        assert_ne!(AccessKey::draw().unwrap(), key);
+        assert_ne!(AccessKey::draw().unwrap().hash(), key.hash());
+    }
+
     const EXPORTED: &str = "f9619879865a72f3590b3998dd3c79b82d83d810d932e0ddc7616550476852d4";
     const DIALLERS_TAG: &str = "20a0c45169f2ec73c5f43770bc2d62e6c4ac4f4760c4a5e60e09543f724148a8";
 

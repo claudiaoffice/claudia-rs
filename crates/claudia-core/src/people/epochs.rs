@@ -63,22 +63,18 @@ pub struct Epoch {
     unknown_reader: bool,
 }
 
-/// What a device does that wants to write.
+/// What a device does that wants to write, or gives keys to those who lack them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EpochForWriting {
     /// It writes with this epoch.
     Use(PeopleRecordId),
-    /// It seals the keys of this epoch for those who lack them, says so in a record, and writes with it.
+    /// It seals the keys of this epoch for those who lack them, and says so in a record.
     Share {
         /// The epoch.
         epoch: PeopleRecordId,
         /// Who lacks its keys, and which they get.
         with: KeyHolders,
     },
-    /// This epoch would do, but the device lacks its keys: it asks the others for them. If none gives them in time, the device of
-    /// a confirmed user begins one that follows [`Epochs::to_follow`], as somebody may have begun this one to hold everybody up.
-    /// That of somebody who isn't confirmed yet waits on, as nobody would know an epoch they begin.
-    Ask(PeopleRecordId),
     /// It begins an epoch for everybody in [`Epochs::key_holders`], which follows these.
     Begin(BTreeSet<PeopleRecordId>),
 }
@@ -203,6 +199,17 @@ impl Epochs {
     /// Those of the document of `people`, by the `records` they were worked out from; `None` when these are others.
     #[must_use]
     pub fn of(people: &People, records: &BTreeMap<PeopleRecordId, PeopleRecord>) -> Option<Self> {
+        Self::without_links(people, records, &BTreeMap::new())
+    }
+
+    /// As [`of`](Self::of), where `unopened` are the epochs whose keys, as this device tried, don't open those of the epochs beside them that
+    /// they say to follow: a changed claudia began them. They follow these no more, so whoever counts gets the keys of both.
+    #[must_use]
+    pub fn without_links(
+        people: &People,
+        records: &BTreeMap<PeopleRecordId, PeopleRecord>,
+        unopened: &BTreeMap<PeopleRecordId, BTreeSet<PeopleRecordId>>,
+    ) -> Option<Self> {
         let first = people.first_record();
         let records = &Known::from(first, records.get(&first)?, records).records;
         let owner = &people.user(people.founder())?.keys;
@@ -223,7 +230,10 @@ impl Epochs {
         let mut epochs = BTreeMap::new();
         let mut links = Links::new();
         for (&id, record) in records {
-            let PeopleChange::EpochBegun { follows, key_hashes } = &record.change else {
+            let PeopleChange::EpochBegun {
+                follows, key_hashes, ..
+            } = &record.change
+            else {
                 continue;
             };
             let Some(past) = pasts.of(record) else { continue };
@@ -234,7 +244,8 @@ impl Epochs {
                 let followed = records.get(*followed);
                 followed.is_some_and(|followed| followed.knew.is_subset(&past.owners))
             };
-            links.insert(id, follows.iter().filter(known_then).copied().collect());
+            let opens = |followed: &&PeopleRecordId| !unopened.get(&id).is_some_and(|not| not.contains(*followed));
+            links.insert(id, follows.iter().filter(known_then).filter(opens).copied().collect());
             let epoch = Epoch {
                 follows: follows.clone(),
                 key_hashes: *key_hashes,
@@ -245,7 +256,7 @@ impl Epochs {
             epochs.insert(id, epoch);
         }
         for record in records.values() {
-            if let PeopleChange::EpochShared { epoch } = &record.change
+            if let PeopleChange::EpochShared { epoch, .. } = &record.change
                 && let (Some(shared), Some(begun)) = (epochs.get_mut(epoch), records.get(epoch))
                 && let Some(past) = pasts.of(record)
                 && begun.knew.is_subset(&past.owners)
@@ -288,42 +299,73 @@ impl Epochs {
         among.difference(&followed).copied().collect()
     }
 
-    /// What the device of `writer`, which has the keys of the epochs `held`, does to write. `None` when what they write has to
-    /// stay on the device for now: they may not write, nobody confirmed them yet and no epoch will do, or a record is
+    /// What the device of `writer`, which has the keys of the epochs `held`, does to write. `None` when they can't write for now: they
+    /// may not, or nobody confirmed them yet and somebody who is out can have the keys of every epoch here, or a record is
     /// still missing here that says somebody's keys.
     ///
-    /// Only an epoch whose keys fit [`Epoch::key_hashes`], and open those of the epochs it follows, is to be among `held`:
-    /// somebody with a changed claudia can begin one that holds something else.
+    /// Only an epoch whose keys fit [`Epoch::key_hashes`] is to be among `held`, and only once the device tried whether they open those
+    /// of the epochs it follows ([`without_links`](Self::without_links)): a changed claudia can begin one that holds something else.
     #[must_use]
     pub fn for_writing(&self, writer: AuthorId, held: &BTreeSet<PeopleRecordId>) -> Option<EpochForWriting> {
         let may_begin = *self.writers.get(&writer)?;
-        if self.now.lacks_somebody {
+        // Without the keys of any epoch there is, one begun now would follow none, and who gets its keys could not read what was before.
+        if self.now.lacks_somebody || (held.is_empty() && !self.begun.is_empty()) {
             return None;
         }
-        // Nobody can have its keys who is not to have them now.
-        let is_safe = |epoch: &Epoch| !epoch.unknown_reader && lacking(&epoch.readers, &self.now.holders).is_empty();
-        let usable: BTreeSet<_> = self
-            .begun
-            .iter()
-            .filter(|(_, epoch)| is_safe(epoch) && epoch.holders == self.now.holders)
-            .map(|(&id, _)| id)
-            .collect();
-        let usable_here = usable.intersection(held).copied().collect();
-        if let Some(&epoch) = self.newest(&usable_here).first() {
+        let usable = held.iter().copied().filter(|&id| {
+            let epoch = self.get(id);
+            epoch.is_some_and(|epoch| self.is_safe(epoch) && epoch.holders == self.now.holders)
+        });
+        if let Some(&epoch) = self.newest(&usable.collect()).first() {
             return Some(EpochForWriting::Use(epoch));
         }
-        // Of several that no other follows, those who are new would get one, and could not read what the others sealed.
         let newest = self.to_follow(held);
-        if let (true, Some(&epoch), 1) = (may_begin, newest.first(), newest.len())
-            && self.get(epoch).is_some_and(is_safe)
-        {
+        let mut safe = newest
+            .iter()
+            .copied()
+            .filter(|&id| self.get(id).is_some_and(|epoch| self.is_safe(epoch)));
+        if !may_begin {
+            // It only lacks somebody, who gets its keys from whoever may give them (D3264).
+            return safe.next().map(EpochForWriting::Use);
+        }
+        // Of several that no other follows, those who are new would get one, and could not read what the others sealed.
+        if let (Some(epoch), 1) = (safe.next(), newest.len()) {
             let with = self.lacking(epoch);
             return Some(EpochForWriting::Share { epoch, with });
         }
-        if let Some(&epoch) = self.newest(&usable).first() {
-            return Some(EpochForWriting::Ask(epoch));
+        Some(EpochForWriting::Begin(newest))
+    }
+
+    /// What the device of `writer`, which has the keys of the epochs `held`, does so that everybody who counts today can read what was
+    /// written with each of them, also when it has an epoch to write with; `None` when they all can, or the user is nobody who gives
+    /// keys. After it, it is to be asked again.
+    ///
+    /// Otherwise nobody would do it: whoever lacks the keys can't say so, and an epoch begun apart comes to light only once another is in
+    /// use.
+    #[must_use]
+    pub fn to_give(&self, writer: AuthorId, held: &BTreeSet<PeopleRecordId>) -> Option<EpochForWriting> {
+        if !*self.writers.get(&writer)? || self.now.lacks_somebody {
+            return None;
         }
-        may_begin.then_some(EpochForWriting::Begin(newest))
+        let unread = held.iter().copied().filter(|&id| {
+            let epoch = self.get(id);
+            epoch.is_some_and(|epoch| !lacking(&self.now.holders, &epoch.readers).is_empty())
+        });
+        let newest = self.newest(&unread.collect());
+        let &epoch = newest.first()?;
+        Some(match self.get(epoch).filter(|epoch| self.is_safe(epoch)) {
+            Some(of) => EpochForWriting::Share {
+                epoch,
+                with: lacking(&self.now.holders, &of.readers),
+            },
+            // Its keys would open to who is new what somebody who is out can read too; a new one that follows it does not.
+            None => EpochForWriting::Begin(self.to_follow(held)),
+        })
+    }
+
+    /// Whether nobody can have the keys of `epoch` who is not to have them now.
+    fn is_safe(&self, epoch: &Epoch) -> bool {
+        !epoch.unknown_reader && lacking(&epoch.readers, &self.now.holders).is_empty()
     }
 
     /// Those of the epochs `held` that a new one follows: all that no other of them follows.
@@ -333,7 +375,7 @@ impl Epochs {
         self.newest(&known.copied().collect())
     }
 
-    /// Who counts now and lacks keys of the epoch `id`, and which they are to get: when one of them asks for them. Giving them
+    /// Who counts now and lacks keys of the epoch `id`, and which they are to get. Giving them
     /// is always said by [`PeopleChange::EpochShared`], as otherwise nobody would know that they have them.
     #[must_use]
     pub fn lacking(&self, id: PeopleRecordId) -> KeyHolders {
