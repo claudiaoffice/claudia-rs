@@ -43,6 +43,7 @@ export const test = base.extend<{ two: TwoDevices }>({
     await expect.poll(() => keptParagraphs(ana, first.doc), { message: 'her device keeps', timeout: IDLE_PASSED_MS, intervals: POLL }).toEqual([FOX, FAR_AWAY])
     await first.close()
     const ben = makeScenarioDevice(devices)
+    ben.isNotReached()
     const code = await inviteTo(ana, first.doc, ben.author)
     expect(await ana.stop()).toBe(0)
 

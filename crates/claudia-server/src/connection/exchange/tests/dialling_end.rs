@@ -5,21 +5,13 @@ use super::*;
 /// A connection whose dialling end runs against `documents`, for [`LETTER`], its other end scripted as the listener.
 fn dialling(documents: Documents) -> (Scripted, tokio::task::JoinHandle<Ended>) {
     let (ours, theirs) = duplex(1 << 20);
-    let (reader, writer) = split(ours);
     let this = this_end(std::sync::Arc::new(documents), KeptConnections::new());
     let side = Side::Dialler {
         document: LETTER,
-        device: PLACE,
+        device: device_key(PLACE).id(),
     };
-    let ended = tokio::spawn(async move { run(reader, writer, somewhere(), &this, side).await });
-    let (reader, writer) = split(theirs);
-    let scripted = Scripted {
-        incoming: Incoming::new(reader),
-        writer,
-        naming: None,
-        last_write: tokio::time::Instant::now(),
-    };
-    (scripted, ended)
+    let ended = tokio::spawn(async move { run(ours, somewhere(), &this, side).await });
+    (Scripted::on(theirs), ended)
 }
 
 impl Scripted {
@@ -78,22 +70,21 @@ async fn must_not_break_a_listener_that_sends_the_diallers_own_tag_back_is_malfo
     let scratch = Scratch::new("tag-back");
     let (mut other, ended) = dialling(scratch.documents(&[]));
     let heard = other.listen().await;
-    other.write(&Message::Hello(Hello { device: PLACE, ..heard })).await;
+    other.write(&Message::Hello(heard)).await;
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
 }
 
-/// Must not break: E18.14. The key risk of dialling an address: another device is there now, and gets the document.
+/// Must not break: E18.9. The key risk of dialling an address: another device is there now, and is told that this one has the
+/// document, or gets it.
 #[tokio::test]
-async fn must_not_break_another_device_than_the_place_dialled_gets_nothing() {
+async fn must_not_break_another_device_than_the_place_dialled_is_not_told_the_document() {
     let scratch = Scratch::new("other-device");
     let (mut other, ended) = dialling(scratch.documents(&[]));
-    let heard = other.listen().await;
-    let hello = Hello {
-        device: DeviceId([6; 32]),
-        document: other.naming.unwrap().ours(LETTER),
-        ..heard
-    };
-    other.write(&Message::Hello(hello)).await;
-    assert_eq!(other.message().await, Message::Closing(ClosingReason::NoPlace));
+    other.preambles_as(ConnectionEnd::Listener, 6).await;
+    assert_eq!(
+        other.message().await,
+        Message::Closing(ClosingReason::NoPlace),
+        "before any hello"
+    );
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NoPlace));
 }

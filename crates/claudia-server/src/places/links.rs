@@ -68,9 +68,11 @@ pub(crate) enum Reached {
     ToCheck(u64),
 }
 
-/// The other end of a connection, as its hello says.
+/// The other end of a connection.
 #[derive(Debug)]
 pub(crate) struct Met {
+    /// The device it proved to be.
+    pub(crate) device: DeviceId,
     pub(crate) hello: DeviceHello,
     pub(crate) address: SocketAddr,
     pub(crate) reached: Reached,
@@ -94,7 +96,7 @@ impl Places {
     /// The reason to close it with: it reached this device itself, or another device than the one looked for, or another
     /// connection to the device counts.
     pub(crate) fn met(self: &Arc<Self>, met: Met) -> Result<PlaceLink, ClosingReason> {
-        let device = met.hello.device;
+        let device = met.device;
         if device == self.id {
             match met.reached {
                 Reached::ForOffer(offer) => self.reached_itself(offer),
@@ -115,6 +117,23 @@ impl Places {
             number,
             to_say,
         })
+    }
+
+    /// Whoever answered at `address`, where this device had `reached` out, showed the key of a device without having it: it is
+    /// a different device than the one meant, whatever it says. It is called by its address, as nothing it says counts.
+    pub(crate) fn key_not_proved(&self, reached: &Reached, address: IpAddr) {
+        let name = name_or_address("", address);
+        self.change(|state| match reached {
+            Reached::AsPlace(place, address) => state.other_answered(*place, address, &name),
+            Reached::ToCheck(number) => state.other_answered_check(*number, &name),
+            Reached::ForOffer(offer) => {
+                // An offer to an address, whoever is there, has no place that is meant: nobody was reached.
+                if state.offers.sent(*offer).is_some_and(|sent| sent.device.is_some()) {
+                    state.other_for_offer(*offer, &name);
+                }
+            }
+            Reached::ItDialled => {}
+        });
     }
 }
 
@@ -148,7 +167,10 @@ impl PlaceLink {
                 return Err(ClosingReason::Twice);
             }
             match message {
-                Message::DeviceHello(hello) => state.hello_again(device, &hello),
+                Message::DeviceHello(hello) => {
+                    state.hello_again(device, &hello);
+                    Ok(())
+                }
                 Message::Offer(offer) => state.offer_came(device, &offer),
                 Message::OfferAnswer(answer) => {
                     state.answer_came(device, answer);
@@ -232,13 +254,13 @@ impl State {
     fn met(
         &mut self,
         Met {
+            device,
             hello,
             address,
             reached,
         }: Met,
         ours: DeviceId,
     ) -> Result<(u64, mpsc::UnboundedReceiver<ToSay>), ClosingReason> {
-        let device = hello.device;
         let name = name_or_address(&hello.name, address.ip());
         let dialled_here = !matches!(reached, Reached::ItDialled);
         match reached {
@@ -339,18 +361,14 @@ impl State {
         self.name_in_offers(device);
     }
 
-    pub(super) fn hello_again(&mut self, device: DeviceId, hello: &DeviceHello) -> Result<(), ClosingReason> {
-        if hello.device != device {
-            return Err(ClosingReason::Malformed);
-        }
+    pub(super) fn hello_again(&mut self, device: DeviceId, hello: &DeviceHello) {
         let Some(link) = self.links.get_mut(&device) else {
-            return Ok(());
+            return;
         };
         let name = name_or_address(&hello.name, link.ip);
         link.port = hello.port;
         link.name.clone_from(&name);
         self.name_place(device, &name);
-        Ok(())
     }
 
     /// `device` offers a document, for the first time or again.

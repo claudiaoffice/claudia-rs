@@ -3,9 +3,8 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use claudia_server::connection::wire::{Message, encode};
+use claudia_server::connection::wire::Message;
 use claudia_server::program::DocumentId;
-use tokio::io::AsyncWriteExt;
 use tokio::task::JoinSet;
 
 use super::scripted::Scripted;
@@ -24,7 +23,7 @@ impl ScriptedPlace {
         let mut stays = JoinSet::new();
         stays.spawn(async move {
             // Until the device closes: a write then fails. What it sends is left unread, as it is little.
-            while place.stream.write_all(&encode(&Message::Ping)).await.is_ok() {
+            while place.pings().await {
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
         });

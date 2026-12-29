@@ -7,12 +7,13 @@ async fn a_connection_whose_document_host_ended_before_it_attached_closes_stoppi
     let (requests, served) = mpsc::channel(4);
     drop(served);
     let (ours, _theirs) = duplex(64);
-    let (reader, _writer) = split(ours);
+    let bytes = NetworkBytes::new(ours);
+    let seen = bytes.seen();
     let (queue, _queued) = mpsc::channel(4);
     let attached = Exchange::attach(
         ConnectionSender::of(requests, mpsc::channel(4).0),
         crate::host::ToPeer::SOME,
-        Incoming::new(reader),
+        Incoming::new(bytes, seen),
         queue,
     )
     .await;
@@ -36,13 +37,14 @@ async fn a_listener_whose_program_stops_closes_stopping() {
 async fn a_connection_that_ends_tells_its_document_host() {
     let (requests, mut served) = mpsc::channel(4);
     let (ours, _theirs) = duplex(64);
-    let (reader, _writer) = split(ours);
+    let bytes = NetworkBytes::new(ours);
+    let seen = bytes.seen();
     let (queue, _queued) = mpsc::channel(4);
     let attaching = tokio::spawn(async move {
         let attached = Exchange::attach(
             ConnectionSender::of(requests, mpsc::channel(4).0),
             crate::host::ToPeer::SOME,
-            Incoming::new(reader),
+            Incoming::new(bytes, seen),
             queue,
         )
         .await;

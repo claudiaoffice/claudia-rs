@@ -1,7 +1,7 @@
 //! The messages of a place connection (D3202): who is there, and what one device's person offers the other's.
 
 use claudia_core::replication::Dot;
-use claudia_encrypt::{AccessKey, DeviceId};
+use claudia_encrypt::AccessKey;
 use serde::{Deserialize, Serialize};
 
 use super::{WireError, from_body, to_body};
@@ -9,11 +9,9 @@ use super::{WireError, from_body, to_body};
 /// The most characters of a device's or a document's name on a connection, as many as a document's name may have.
 pub const NAME_LIMIT: usize = 200;
 
-/// Who the end of a place connection is.
+/// What the end of a place connection says of itself. Which device it is, TLS proved (D3187).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceHello {
-    /// The device's id. Until E18.9 it only says so: nothing proves it (D3187).
-    pub device: DeviceId,
     /// What the device calls itself.
     pub name: String,
     /// The port other devices reach it at; 0 when it can't be reached.
@@ -24,7 +22,7 @@ impl std::fmt::Debug for DeviceHello {
     /// Leaves the name out, so that it reaches no log (coding standards §6).
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut shown = formatter.debug_struct("DeviceHello");
-        shown.field("device", &self.device).field("port", &self.port);
+        shown.field("port", &self.port);
         shown.finish_non_exhaustive()
     }
 }

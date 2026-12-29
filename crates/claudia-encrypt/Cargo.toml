@@ -11,6 +11,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A device that says it is another, for the tests of the crates that connect devices.
+testing = []
+
 [dependencies]
 # D3192 names the first two. `alloc` gives Argon2id its memory; the rest of its features turn passwords into text, which
 # claudia never does.

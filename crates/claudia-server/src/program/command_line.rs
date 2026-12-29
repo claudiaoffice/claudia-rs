@@ -24,8 +24,7 @@ pub struct CommandLine {
     pub port: u16,
     /// The address other devices connect to, as ip:port, whatever the settings file says; port 0 takes any free one, and
     /// 127.0.0.1 is reached from this computer only. Without it, every IPv4 address of this computer at port 8766, unless
-    /// the settings file has `listen = false` (D3212). Nothing sent between devices is encrypted yet, and none proves who
-    /// it is.
+    /// the settings file has `listen = false` (D3212).
     #[arg(long, value_name = "ADDRESS")]
     pub listen: Option<SocketAddr>,
     /// The folder of the web build to serve at `/`. Without it, the web build of the checkout this program was built

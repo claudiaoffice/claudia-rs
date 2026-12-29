@@ -19,7 +19,7 @@ mod recovery_key;
 mod sealing;
 mod tls;
 
-pub use device::{AccessKey, CONNECTION_RANDOM, ConnectionEnd, ConnectionSecret, DeviceId, DeviceKey, DocumentTag};
+pub use device::{AccessKey, ConnectionEnd, ConnectionSecret, DeviceId, DeviceKey, DocumentTag};
 pub use epoch::{
     EPOCH_ENTRY, EpochId, EpochKeyHashes, EpochKeys, KeyHolder, ObjectKey, SealedKind, epoch_entries, open_epoch_entry,
 };
@@ -37,4 +37,6 @@ pub use name_and_secret::{Recognised, Recogniser, compared_name};
 pub use opening::{OPENING_ID, OpeningKey, opening_id};
 pub use password_hash::PasswordCost;
 pub use recovery_key::RecoveryKey;
-pub use tls::{SecureConnection, dial_securely, listen_securely};
+#[cfg(feature = "testing")]
+pub use tls::pretending::listen_pretending;
+pub use tls::{NotSecured, SecureConnection, dial_securely, listen_securely};

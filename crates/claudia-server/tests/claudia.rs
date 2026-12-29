@@ -2,9 +2,9 @@
 
 mod common;
 
-#[cfg(unix)]
-use std::io::Read;
 use std::io::{BufRead, BufReader};
+#[cfg(unix)]
+use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 
 use claudia_server::connection::wire::DeviceId;
@@ -232,6 +232,10 @@ fn claudia_stops_cleanly_once_its_input_closes() {
     assert!(ended.success(), "{ended}");
 }
 
+/// What an older claudia says first, in the clear: claudia tells it its version.
+#[cfg(unix)]
+const OLDER: &[u8] = b"claudia\0\0\0\0\x02";
+
 /// `claudia` on `data`, started with the limits on open files the shell sets with `limits`.
 #[cfg(unix)]
 fn claudia_with_files(data: &std::path::Path, limits: &str) -> Command {
@@ -259,7 +263,8 @@ fn claudia_started_with_few_open_files_asks_for_more() {
     let lines = log_lines(&mut running);
     let devices = said(&lines, "listening for devices").unwrap();
     let mut device = std::net::TcpStream::connect(devices.rsplit("address=").next().unwrap().trim()).unwrap();
-    // Once it answers, it has said how many connections it takes.
+    // Once it answers, it has said how many connections it takes. It answers an older claudia at once.
+    device.write_all(OLDER).unwrap();
     device.read_exact(&mut [0; 4]).unwrap();
     #[cfg(target_os = "linux")]
     {
@@ -290,7 +295,7 @@ fn must_not_break_claudia_takes_connections_again_after_it_had_no_open_file_left
     let answers = || {
         let mut device = TcpStream::connect(&devices).unwrap();
         device.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
-        device.read_exact(&mut [0; 4]).is_ok()
+        device.write_all(OLDER).is_ok() && device.read_exact(&mut [0; 4]).is_ok()
     };
     assert!(answers());
     let open: Vec<_> = (0..80).map(|_| TcpStream::connect(&pages).unwrap()).collect();

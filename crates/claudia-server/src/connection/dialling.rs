@@ -17,10 +17,11 @@ use tokio::time::{sleep, timeout};
 use tracing::Instrument;
 
 use super::caps::ListenerCaps;
-use super::exchange::{Side, ThisEnd, run};
+use super::exchange::{Side, run};
 use super::kept::{KeptConnections, KeptCounts};
 use super::link::Ended;
 use super::listening::listen;
+use super::this_end::ThisEnd;
 use super::wire::{ClosingReason, DeviceId, OfferId};
 use crate::Error;
 use crate::documents::{Documents, FetchEnded};
@@ -83,6 +84,8 @@ impl Connections {
             places: Arc::clone(&places),
             port: address.map_or(0, |address| address.port()),
             kept: Arc::clone(&kept),
+            older: std::sync::Mutex::default(),
+            look_every: super::place_connection::LOOK_EVERY,
         });
         let mut tasks = JoinSet::new();
         places.reached_at(OwnAddress::of(address));
@@ -324,14 +327,27 @@ where
             wait = again(draw());
             continue;
         };
-        let ended = connect(stream, this, Side::Dialler { document, device }).await;
+        let mut went = false;
+        let mut connecting = std::pin::pin!(connect(stream, this, Side::Dialler { document, device }));
+        let ended = loop {
+            tokio::select! {
+                biased;
+                () = this.places.no_longer_with(device, document), if !went => went = true,
+                ended = &mut connecting => break ended,
+            }
+        };
         if let Ended::Closed(ClosingReason::Twice) | Ended::ClosedByOther(ClosingReason::Twice) = ended {
             // Not while the other connection lives (D3164): once a kept one ended, at once.
             this.kept.one_ended().await;
             wait = Duration::ZERO;
             continue;
         }
-        wait = wait_after(ended, draw());
+        // When it went meanwhile, how this ended says nothing of the time when it is back.
+        wait = if went {
+            at_once(draw())
+        } else {
+            wait_after(ended, draw())
+        };
     }
 }
 
@@ -374,8 +390,7 @@ where
     };
     // What the connection logs names the other end's address.
     let span = tracing::info_span!("device", %address);
-    let (reader, writer) = stream.into_split();
-    run(reader, writer, address, this, side).instrument(span).await
+    run(stream, address, this, side).instrument(span).await
 }
 
 /// 64 random bits for a wait; none when the system gives none, which only makes the waits the same every time.
