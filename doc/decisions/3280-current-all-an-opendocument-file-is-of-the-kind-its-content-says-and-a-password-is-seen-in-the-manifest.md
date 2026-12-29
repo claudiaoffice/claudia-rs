@@ -1,7 +1,7 @@
 ---
 id: D3280
 title: "An OpenDocument file is of the kind its content says, and a password is seen in the manifest"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.10 Import, export, printing: the OpenDocument library (Taiga #1234)"
@@ -32,3 +32,5 @@ text without its cells. Since 2024 LibreOffice writes a file with a password as 
 each part was encrypted by itself. Rejected: going by the parts a file has, as an encrypted file has none that is known. A missing
 manifest is no error here, though LibreOffice refuses such a file. Second opinion (Fable): agreed, asked for the kind of a flat file to be
 read from its root.
+
+Agreed by the owner on 2026-12-29.

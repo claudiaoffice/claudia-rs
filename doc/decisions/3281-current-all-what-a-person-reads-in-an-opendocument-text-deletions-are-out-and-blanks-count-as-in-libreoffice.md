@@ -1,7 +1,7 @@
 ---
 id: D3281
 title: "What a person reads in an OpenDocument text: deletions are out wherever they stand, and blanks count as LibreOffice counts them"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.10 Import, export, printing: the OpenDocument library (Taiga #1234)"
@@ -35,3 +35,5 @@ As for Word (D3251), the values of `claudia-odf` say what the file says, and hel
 **Notes.** Rejected: keeping deleted paragraphs as something unknown, since the words in unknown things come in (D3242). Rejected: the standard's
 rule for the blank at the end, which drops a space that somebody typed. Second opinion (Fable): asked for `text:display`, for blanks to count anew
 after more than tabs, for zero in any unit to be nothing, and for the tracked changes of tables to be left out already now.
+
+Agreed by the owner on 2026-12-29.

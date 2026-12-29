@@ -1,7 +1,7 @@
 ---
 id: D3282
 title: "A new OpenDocument text has four parts, version 1.2 and nothing about itself"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.10 Import, export, printing: the OpenDocument library (Taiga #1234)"
@@ -24,3 +24,5 @@ superseded-by: []
 
 **Notes.** LibreOffice 26.2 opens the file, saves it again, and it comes back the same (`libreoffice_saves_the_same_text`). Nobody has opened it
 in Word yet. The font and the page are those of whoever opens the file, as for Word files. Second opinion (Fable): agreed.
+
+Agreed by the owner on 2026-12-29.
