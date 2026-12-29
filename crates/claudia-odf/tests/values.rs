@@ -10,7 +10,9 @@ mod reading;
 
 use std::io::Cursor;
 
-use claudia_odf::{Block, CheckBoxMark, ControlContent, FieldMark, FormControl, ParagraphItem, SpaceCount, TextFile};
+use claudia_odf::{
+    Block, CheckBoxMark, ControlContent, FieldMark, FormControl, ParagraphItem, Shown, SpaceCount, TextFile,
+};
 use claudia_office_package::{PackageWriter, ReadLimits, UnreadKind};
 use reading::Read;
 
@@ -533,4 +535,35 @@ fn a_field_has_its_code_wherever_the_marks_stand() {
         &format!("<text:meta>{field}</text:meta>"),
     ];
     assert_eq!(lines(&written.map(String::as_str)), ["new", "new", "new"]);
+}
+
+/// Whoever reads a text adds words that are no item: a tick in a box, words that a field hides.
+#[test]
+fn must_not_break_words_that_are_no_item_are_taken_out_too_and_blanks_after_them_count() {
+    let text = [
+        deleted("d"),
+        "<text:p><text:change-start text:change-id='d'/>a<text:change-end text:change-id='d'/> b</text:p>".to_owned(),
+    ]
+    .concat();
+    let bytes = file(&text);
+    let file = TextFile::open(&bytes, ReadLimits::default()).unwrap();
+    let mut body = file.read_body().unwrap();
+    let mut words = body.shown_words();
+    let mut shown = Vec::new();
+    while let Some(block) = body.next_block().unwrap() {
+        let Block::Paragraph(paragraph) = block else { continue };
+        words.begin_paragraph(&paragraph);
+        for item in &paragraph.items {
+            shown.push(match words.of(item) {
+                Shown::Words(words) => format!("+{words}"),
+                Shown::TakenOut(words) => format!("-{words}"),
+                _ => String::new(),
+            });
+            shown.push(format!("{:?}", words.of_other_words("x")));
+        }
+    }
+    let taken_out = "TakenOut(\"x\")";
+    let seen = "Words(\"x\")";
+    assert_eq!(shown, ["", taken_out, "-a", taken_out, "", seen, "+ b", seen]);
+    assert_eq!(words.of_other_words(""), Shown::NoWords);
 }

@@ -24,6 +24,15 @@ xml_type! {
     }
 }
 xml_type! {
+    /// What a style says of tables. How they look is `unread`.
+    pub struct TableProperties {
+        /// What ends before the table: `page`, `column`, or nothing (`auto`).
+        attribute break_before: String = FO "break-before",
+        /// What ends after it.
+        attribute break_after: String = FO "break-after",
+    }
+}
+xml_type! {
     /// What a style says of sections.
     pub struct SectionProperties {
         /// The columns of its text.

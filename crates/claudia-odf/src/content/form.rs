@@ -112,6 +112,8 @@ xml_type! {
         attribute label: String = FORM "label",
         /// Whether it is chosen now.
         attribute is_chosen: bool = FORM "current-selected",
+        /// Whether it was chosen at first. Programs write only this as long as nobody chose another.
+        attribute is_chosen_at_first: bool = FORM "selected",
     }
 }
 

@@ -1,12 +1,14 @@
 //! What the styles of a file say, worked out once.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use claudia_office_package::{Unread, UnreadKind, XmlName};
 
+use super::font::{FontFaces, without_quotes};
 use super::properties::{Columns, ParagraphProperties, TextProperties};
 use super::style::{Style, StyleFamily, Styles};
-use crate::content::{Paragraph, Section, SectionDisplay, Span};
+use crate::content::{Paragraph, Section, SectionDisplay, Span, Table};
 use crate::namespaces::{FO, STYLE};
 
 /// The names of the style that a paragraph has when nobody chose one: `LibreOffice`'s, and Word's.
@@ -21,14 +23,19 @@ pub struct StyleRules {
     words: BTreeMap<String, Rule>,
     /// The sections whose text has several columns.
     with_columns: BTreeSet<String>,
+    /// The tables that begin a page, or after which one ends.
+    tables_with_breaks: BTreeSet<String>,
     /// What holds for a paragraph without a style.
     plain: Rule,
 }
 
 /// What one style says.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Rule {
     has_look: bool,
+    /// Whether the look is its own, and not only that of a style with a name.
+    has_own_look: bool,
+    font: Option<Arc<str>>,
     hides: Option<bool>,
     begins_page: bool,
 }
@@ -37,19 +44,23 @@ struct Rule {
 type PlainLook<'s> = BTreeMap<&'s XmlName, &'s str>;
 
 impl StyleRules {
-    /// The rules of the styles with names and of the automatic ones of a part.
-    pub(crate) fn of(named: Option<&Styles>, automatic: Option<&Styles>) -> Self {
+    /// The rules of the styles with names and of the automatic ones of a part, whose fonts are in `fonts`.
+    pub(crate) fn of(named: Option<&Styles>, automatic: Option<&Styles>, fonts: &[Option<&FontFaces>]) -> Self {
         let family = |family| StylesOfFamily::of(named, automatic, family);
+        let fonts = Fonts::of(fonts);
         let paragraphs = family(StyleFamily::Paragraph);
         let plain_look = plain_look(named, &paragraphs);
         let sections = family(StyleFamily::Section).said();
         let with_columns = sections.into_iter().filter(|(_, said)| said.columns == Some(true));
-        let paragraphs_rules = paragraphs.rules(&plain_look);
+        let paragraphs_rules = paragraphs.rules(&plain_look, &fonts);
+        let tables = family(StyleFamily::Table).said();
+        let with_breaks = tables.into_iter().filter(|(_, said)| said.begins_page());
         let plain = paragraphs.plain().and_then(|name| paragraphs_rules.get(name));
         Self {
-            plain: plain.copied().unwrap_or_default(),
+            plain: plain.cloned().unwrap_or_default(),
             with_columns: with_columns.map(|(name, _)| name.to_owned()).collect(),
-            words: family(StyleFamily::Text).rules(&plain_look),
+            tables_with_breaks: with_breaks.map(|(name, _)| name.to_owned()).collect(),
+            words: family(StyleFamily::Text).rules(&plain_look, &fonts),
             paragraphs: paragraphs_rules,
         }
     }
@@ -62,10 +73,29 @@ impl StyleRules {
         self.of_paragraph(paragraph).has_look
     }
 
+    /// Whether the paragraph looks special in a way of its own, whatever style with a name it has. It is for notes: programs
+    /// give each of them such a style, which nobody chose.
+    #[must_use]
+    pub fn has_look_of_its_own(&self, paragraph: &Paragraph) -> bool {
+        self.of_paragraph(paragraph).has_own_look
+    }
+
+    /// The font of the paragraph's words, by the name people know, if a style of it names one.
+    #[must_use]
+    pub fn font_of(&self, paragraph: &Paragraph) -> Option<&str> {
+        self.of_paragraph(paragraph).font.as_deref()
+    }
+
+    /// The font that the span names; `None` when it names none, and that of what is around it counts.
+    #[must_use]
+    pub fn font_of_span(&self, span: &Span) -> Option<&str> {
+        self.of_words(span.style.as_ref())?.font.as_deref()
+    }
+
     /// As [`StyleRules::has_look`], for words.
     #[must_use]
     pub fn span_has_look(&self, span: &Span) -> bool {
-        self.of_words(span.style.as_ref()).has_look
+        self.of_words(span.style.as_ref()).is_some_and(|rule| rule.has_look)
     }
 
     /// Whether the words of the paragraph are hidden, unless a span in it says otherwise.
@@ -77,7 +107,7 @@ impl StyleRules {
     /// Whether the words of the span are hidden; `None` when it says nothing, and what is around it counts.
     #[must_use]
     pub fn span_hides(&self, span: &Span) -> Option<bool> {
-        self.of_words(span.style.as_ref()).hides
+        self.of_words(span.style.as_ref())?.hides
     }
 
     /// Whether a page or a column ends before or after the paragraph, or another kind of page begins with it. The first
@@ -85,6 +115,13 @@ impl StyleRules {
     #[must_use]
     pub fn begins_page(&self, paragraph: &Paragraph) -> bool {
         self.of_paragraph(paragraph).begins_page
+    }
+
+    /// Whether a page or a column ends before or after the table, or another kind of page begins with it.
+    #[must_use]
+    pub fn table_begins_page(&self, table: &Table) -> bool {
+        let style = table.style.as_ref();
+        style.is_some_and(|name| self.tables_with_breaks.contains(name))
     }
 
     /// Whether the text of the section has several columns.
@@ -96,13 +133,53 @@ impl StyleRules {
             .is_some_and(|name| self.with_columns.contains(name))
     }
 
-    fn of_paragraph(&self, paragraph: &Paragraph) -> Rule {
+    fn of_paragraph(&self, paragraph: &Paragraph) -> &Rule {
         let named = paragraph.style.as_ref().and_then(|name| self.paragraphs.get(name));
-        named.copied().unwrap_or(self.plain)
+        named.unwrap_or(&self.plain)
     }
 
-    fn of_words(&self, name: Option<&String>) -> Rule {
-        name.and_then(|name| self.words.get(name)).copied().unwrap_or_default()
+    fn of_words(&self, name: Option<&String>) -> Option<&Rule> {
+        self.words.get(name?)
+    }
+}
+
+/// The fonts of a file by the names that its styles have for them.
+struct Fonts<'s>(BTreeMap<&'s str, Arc<str>>);
+
+impl<'s> Fonts<'s> {
+    fn of(lists: &[Option<&'s FontFaces>]) -> Self {
+        let faces = lists.iter().copied().flatten().flat_map(|list| &list.faces);
+        let by_name =
+            faces.filter_map(|face| Some((face.name.as_deref()?, without_quotes(face.family.as_deref()?).into())));
+        Self(by_name.collect())
+    }
+
+    fn family(&self, font: &NamedFont<'_>) -> Arc<str> {
+        match font {
+            NamedFont::ByName(name) => self.0.get(name).cloned().unwrap_or_else(|| (*name).into()),
+            NamedFont::Family(family) => without_quotes(family).into(),
+        }
+    }
+}
+
+/// The font that a style says.
+#[derive(Debug, Clone, Copy)]
+enum NamedFont<'s> {
+    /// By the name that the file has for it.
+    ByName(&'s str),
+    /// By the name that people know.
+    Family(&'s str),
+}
+
+impl<'s> NamedFont<'s> {
+    fn of(text: &'s TextProperties) -> Option<Self> {
+        let value = |namespace, local| {
+            let mut properties = text.unread.iter();
+            let property = properties.find(|property| property.name.is(namespace, local));
+            property.map(|property| property.raw.as_str())
+        };
+        let by_name = value(&STYLE, "font-name").map(Self::ByName);
+        by_name.or_else(|| value(&FO, "font-family").map(Self::Family))
     }
 }
 
@@ -150,13 +227,15 @@ impl<'s> StylesOfFamily<'s> {
         }
     }
 
-    fn rules(&self, plain_look: &PlainLook<'_>) -> BTreeMap<String, Rule> {
+    fn rules(&self, plain_look: &PlainLook<'_>, fonts: &Fonts<'_>) -> BTreeMap<String, Rule> {
         let rules = self.said().into_iter().map(|(name, said)| {
-            let begins_page = [said.master_page, said.break_before, said.break_after].contains(&Some(true));
+            let has_own_look = self.has_own_look(name, plain_look);
             let rule = Rule {
-                has_look: self.has_look(name, plain_look),
+                has_look: has_own_look || self.has_named_look(name),
+                has_own_look,
+                font: said.font.map(|font| fonts.family(&font)),
                 hides: said.hides,
-                begins_page,
+                begins_page: said.begins_page(),
             };
             (name.to_owned(), rule)
         });
@@ -164,8 +243,8 @@ impl<'s> StylesOfFamily<'s> {
     }
 
     /// What each style says, with what it takes from others. Each is worked out once: a file can have very long chains.
-    fn said(&self) -> BTreeMap<&'s str, Said> {
-        let mut said: BTreeMap<&str, Said> = BTreeMap::new();
+    fn said(&self) -> BTreeMap<&'s str, Said<'s>> {
+        let mut said: BTreeMap<&str, Said<'s>> = BTreeMap::new();
         for name in self.named.keys() {
             let mut chain = Vec::new();
             let mut next = self.named.get(name);
@@ -192,16 +271,24 @@ impl<'s> StylesOfFamily<'s> {
         said
     }
 
-    fn has_look(&self, name: &str, plain_look: &PlainLook<'_>) -> bool {
+    /// Whether the style is one with a name that somebody chose, or takes from one.
+    fn has_named_look(&self, name: &str) -> bool {
         let Some(style) = self.automatic.get(name) else {
             return !self.is_plain(name);
         };
         let parent = style.parent.as_deref().filter(|parent| self.named.contains_key(parent));
+        parent.is_some_and(|parent| !self.is_plain(parent))
+    }
+
+    /// Whether the style is an automatic one that says something special itself.
+    fn has_own_look(&self, name: &str, plain_look: &PlainLook<'_>) -> bool {
+        let Some(style) = self.automatic.get(name) else {
+            return false;
+        };
         let is_numbered = style.list_style.as_deref().is_some_and(|list| !list.is_empty());
         let of_paragraph = style.paragraph.iter().flat_map(|properties| &properties.unread);
         let of_words = style.text.iter().flat_map(|properties| &properties.unread);
-        parent.is_some_and(|parent| !self.is_plain(parent))
-            || is_numbered
+        is_numbered
             || of_paragraph
                 .chain(of_words)
                 .any(|property| says_something(property, plain_look))
@@ -209,15 +296,16 @@ impl<'s> StylesOfFamily<'s> {
 }
 
 /// What `style` says, with what it takes from its parent, which is in `said`.
-fn with_parent(style: &Style, said: &BTreeMap<&str, Said>) -> Said {
+fn with_parent<'s>(style: &'s Style, said: &BTreeMap<&str, Said<'s>>) -> Said<'s> {
     let parent = style.parent.as_deref().and_then(|parent| said.get(parent));
     Said::by(style).or(parent.copied().unwrap_or_default())
 }
 
 /// What a style says of things that are inherited one by one; `None` where it says nothing.
 #[derive(Debug, Clone, Copy, Default)]
-struct Said {
+struct Said<'s> {
     hides: Option<bool>,
+    font: Option<NamedFont<'s>>,
     /// Whether another kind of page begins.
     master_page: Option<bool>,
     break_before: Option<bool>,
@@ -226,24 +314,33 @@ struct Said {
     columns: Option<bool>,
 }
 
-impl Said {
+impl<'s> Said<'s> {
     /// What the style says itself.
-    fn by(style: &Style) -> Self {
+    fn by(style: &'s Style) -> Self {
         let paragraph = style.paragraph.as_ref();
+        let table = style.table.as_ref();
         let of_break = |written: Option<&String>| written.map(|what| what != "auto");
+        let break_before = paragraph.and_then(|paragraph| paragraph.break_before.as_ref());
+        let break_after = paragraph.and_then(|paragraph| paragraph.break_after.as_ref());
         let display = style.text.as_ref().and_then(|text| text.display);
         let columns = style.section.as_ref().and_then(|section| section.columns.as_ref());
         Self {
+            font: style.text.as_ref().and_then(NamedFont::of),
             hides: display.map(|display| display != SectionDisplay::Shown),
             master_page: style.master_page.as_ref().map(|page| !page.is_empty()),
-            break_before: of_break(paragraph.and_then(|paragraph| paragraph.break_before.as_ref())),
-            break_after: of_break(paragraph.and_then(|paragraph| paragraph.break_after.as_ref())),
+            break_before: of_break(break_before.or_else(|| table?.break_before.as_ref())),
+            break_after: of_break(break_after.or_else(|| table?.break_after.as_ref())),
             columns: columns.map(Columns::are_several),
         }
     }
 
+    fn begins_page(&self) -> bool {
+        [self.master_page, self.break_before, self.break_after].contains(&Some(true))
+    }
+
     fn or(self, parent: Self) -> Self {
         Self {
+            font: self.font.or(parent.font),
             hides: self.hides.or(parent.hides),
             master_page: self.master_page.or(parent.master_page),
             break_before: self.break_before.or(parent.break_before),

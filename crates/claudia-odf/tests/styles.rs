@@ -2,7 +2,7 @@
 
 #![expect(clippy::panic, reason = "helpers of tests: a failing one is the intended outcome")]
 
-use claudia_odf::{DocumentStyles, MasterPage, Paragraph, Section, SectionDisplay, Span, StyleRules};
+use claudia_odf::{DocumentStyles, MasterPage, Paragraph, Section, SectionDisplay, Span, StyleRules, Table};
 use claudia_office_package::{Namespace, ReadLimits, XmlReader};
 
 const OFFICE: Namespace = Namespace::new("office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0");
@@ -233,4 +233,70 @@ fn a_kind_of_page_names_how_its_pages_are() {
     assert_eq!(orientation(Some("landscape")), Some("landscape"));
     assert_eq!(orientation(Some("gone")), None);
     assert_eq!(orientation(None), None);
+}
+
+/// Programs give each note such a style, which nobody chose.
+#[test]
+fn a_look_of_its_own_is_one_whatever_named_style_a_paragraph_has() {
+    let automatic = "<p 'P1' parent='Heading'/><p 'P2' parent='Heading'><T fo:font-weight='bold'/></>\
+        <p 'P3' parent='Heading' style:list-style-name='L1'/><p 'P4' parent='Heading'><T officeooo:rsid='1'/></>";
+    let rules = styles(PLAIN, automatic).rules();
+    let own = ["Heading", "P1", "P2", "P3", "P4", "Standard"].map(|name| rules.has_look_of_its_own(&paragraph(name)));
+    assert_eq!(own, [false, false, true, true, false, false]);
+}
+
+#[test]
+fn a_font_is_called_as_people_know_it() {
+    let xml = "<office:document-styles xmlns:office='urn:oasis:names:tc:opendocument:xmlns:office:1.0' \
+        xmlns:style='urn:oasis:names:tc:opendocument:xmlns:style:1.0' \
+        xmlns:svg='urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0' \
+        xmlns:fo='urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0'>\
+        <office:font-face-decls><style:font-face style:name='Signs1' svg:font-family=\"'Wingdings 2'\"/></office:font-face-decls>\
+        <office:styles><style:style style:name='P' style:family='paragraph'><style:text-properties style:font-name='Signs1'/></style:style>\
+        <style:style style:name='Q' style:family='paragraph' style:parent-style-name='P'/>\
+        <style:style style:name='T' style:family='text'><style:text-properties fo:font-family='Symbol' fo:color='#000000'/></style:style>\
+        <style:style style:name='U' style:family='text'><style:text-properties style:font-name='Webdings' fo:font-family='x'/></style:style>\
+        <style:style style:name='V' style:family='text'/></office:styles></office:document-styles>";
+    let xml = XmlReader::from_bytes(xml.as_bytes(), "styles.xml", &ReadLimits::default());
+    let styles: DocumentStyles = xml
+        .read_root(&OFFICE, "document-styles")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let rules = styles.rules();
+    let of_paragraphs = ["P", "Q", "gone"].map(|name| rules.font_of(&paragraph(name)));
+    assert_eq!(of_paragraphs, [Some("Wingdings 2"), Some("Wingdings 2"), None]);
+    let of_words = ["T", "U", "V", "gone"].map(|name| rules.font_of_span(&span(name)));
+    assert_eq!(of_words, [Some("Symbol"), Some("Webdings"), None, None]);
+}
+
+#[test]
+fn a_page_can_begin_with_a_table() {
+    let table = |name: &str, inside: &str| {
+        format!("<style:style style:name='{name}' style:family='table' {inside}</style:style>")
+    };
+    let automatic = [
+        table("before", "><style:table-properties fo:break-before='page'/>"),
+        table("after", "><style:table-properties fo:break-after='page'/>"),
+        table("kind", "style:master-page-name='First'>"),
+        table("none", "><style:table-properties fo:break-before='auto'/>"),
+    ];
+    let rules = styles("", &automatic.concat()).rules();
+    let begins = ["before", "after", "kind", "none", "gone"].map(|name| {
+        rules.table_begins_page(&Table {
+            style: Some(name.to_owned()),
+            ..Table::default()
+        })
+    });
+    assert_eq!(begins, [true, true, true, false, false]);
+    assert!(!rules.table_begins_page(&Table::default()));
+}
+
+#[test]
+fn a_file_says_whether_its_lines_have_numbers() {
+    let numbers = |attributes: &str| {
+        let named = format!("<text:linenumbering-configuration {attributes}/>");
+        styles(&named, "").named?.line_numbers?.are_shown
+    };
+    assert_eq!(numbers("text:number-lines='true'"), Some(true));
+    assert_eq!(numbers("text:number-lines='false'"), Some(false));
+    assert_eq!(numbers(""), None);
 }
