@@ -45,12 +45,12 @@ export const test = base.extend<{ two: TwoDevices }>({
     const ben = makeScenarioDevice(devices)
     ben.isNotReached()
     const code = await inviteTo(ana, first.doc, ben.author)
-    expect(await ana.stop()).toBe(0)
-
-    ben.copyDocumentFrom(ana, first.doc)
     const network = new Network(ana.peerAddress ?? '')
     try {
+      // While her device still runs: once it has stopped, the free port the relay is given could be one her device asks for again.
       await network.up()
+      expect(await ana.stop()).toBe(0)
+      ben.copyDocumentFrom(ana, first.doc)
       await ana.start()
       await ben.start()
       await ben.connectTo(ana, first.doc, network.address)
