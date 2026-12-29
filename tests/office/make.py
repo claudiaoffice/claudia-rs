@@ -1,4 +1,4 @@
-"""Writes the files in `tests/office/docx`, the same bytes every time. See README.md.
+"""Writes the files in `tests/office/docx` and `tests/office/odt`, the same bytes every time. See README.md.
 
 python tests/office/make.py            writes them
 python tests/office/make.py --check    says which are not as they would be written
@@ -9,6 +9,7 @@ import struct
 import sys
 from pathlib import Path
 
+from odt import odf_files
 from package import write
 from word import WORD_FILES, paragraph, strict, with_large_text
 
@@ -49,7 +50,7 @@ def _entry(name: str, kind: int, *, right: int = FREE, child: int = FREE, start:
     return entry + bytes(36) + struct.pack("<IQ", start, size)
 
 
-def files() -> dict[str, bytes]:
+def word_files() -> dict[str, bytes]:
     made = {name: write(file.package_parts()) for name, file in WORD_FILES.items()}
     made["report-strict"] = strict(WORD_FILES["report"])
     made["password"] = compound_file({"EncryptedPackage": bytes(4096), "EncryptionInfo": bytes(4096)})
@@ -59,24 +60,33 @@ def files() -> dict[str, bytes]:
     lines = "".join(paragraph(f"Line {number} of a book that is too long.") for number in range(1, 101))
     made["too-much-text"] = with_large_text(lines, 1500)
     made["unpacks-to-very-much"] = with_large_text(" ", 64 << 20)
+    return {f"{name}.docx": content for name, content in made.items()}
+
+
+def files() -> dict[str, bytes]:
+    """All files by their paths from this folder on."""
+    made = {f"docx/{name}": content for name, content in word_files().items()}
+    made |= {f"odt/{name}": content for name, content in odf_files().items()}
+    made["odt/Holiday.odt"] = PICTURE
     return made
 
 
 def main() -> int:
     is_check = sys.argv[1:] == ["--check"]
-    folder = FOLDER / "docx"
-    made = {f"{name}.docx": content for name, content in files().items()}
+    made = files()
     differs = [
         name
         for name, content in made.items()
-        if not (folder / name).exists() or (folder / name).read_bytes() != content
+        if not (FOLDER / name).exists() or (FOLDER / name).read_bytes() != content
     ]
-    differs += [path.name for path in folder.glob("*") if path.name not in made]
+    kept = [path for folder in ("docx", "odt") for path in (FOLDER / folder).glob("*")]
+    differs += [name for path in kept if (name := path.relative_to(FOLDER).as_posix()) not in made]
     if is_check:
         print("\n".join(differs) or "all files are as they would be written")
         return 1 if differs else 0
     for name, content in made.items():
-        (folder / name).write_bytes(content)
+        (FOLDER / name).parent.mkdir(exist_ok=True)
+        (FOLDER / name).write_bytes(content)
     return 0
 
 
