@@ -25,3 +25,6 @@ when both wrote. Supersedes D3027 in part: gone is "until the offer exists in th
 a stand-in"; what stands is the rest. Taiga #1063.
 
 Amended by D3228 (Taiga #1211, 2026-12-24): at its first meeting, a document that was never apart is told of the other's work too.
+
+Amended by D3218 (Taiga #1246, 2026-12-28): after the last place that has the document was removed, its author writes on main.
+If the other side was not apart either when they meet again, both texts come together there, and whoever removed the place is told.

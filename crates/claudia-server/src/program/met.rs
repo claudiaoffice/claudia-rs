@@ -27,6 +27,11 @@ pub struct Met {
     /// The branch somebody wrote on in a copy of the file, and who (D3226), from when it came until who is signed in is told,
     /// as a connection is caught up or as they sign in.
     pub also_wrote: Option<(Dot, AuthorId)>,
+    /// Whether the last place that has the document was removed (D3218), until the document meets another device again.
+    pub alone: bool,
+    /// Who else wrote on main meanwhile, when the author here did too (D3218), from when it came until who is signed in is told
+    /// that both texts are together.
+    pub came_together: Option<AuthorId>,
 }
 
 /// The file, its dots as D3110 writes them.
@@ -40,6 +45,10 @@ struct MetFile {
     to_let_go: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     also_wrote: Option<AlsoWroteFile>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    alone: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    came_together: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,6 +91,11 @@ impl Met {
             came_as_a_file: file.came_as_a_file,
             to_let_go: file.to_let_go.iter().map(|text| dot(text)).collect::<Result<_, _>>()?,
             also_wrote: file.also_wrote.map(|wrote| wrote.read(&path)).transpose()?,
+            alone: file.alone,
+            came_together: file
+                .came_together
+                .map(|author| versioned::hex(&path, &author).map(AuthorId))
+                .transpose()?,
         })
     }
 
@@ -92,6 +106,10 @@ impl Met {
             came_as_a_file: self.came_as_a_file,
             to_let_go: self.to_let_go.iter().map(|dot| DotText(*dot).to_string()).collect(),
             also_wrote: self.also_wrote.map(AlsoWroteFile::of),
+            alone: self.alone,
+            came_together: self
+                .came_together
+                .map(|author| versioned::hex_of(author.0.to_be_bytes())),
         };
         versioned::write(&folder.join(MET), &file)
     }
@@ -117,6 +135,8 @@ mod tests {
             came_as_a_file: true,
             to_let_go: vec![dot(1), dot(0x1f)],
             also_wrote: Some((dot(2), AuthorId(0xcd))),
+            alone: true,
+            came_together: Some(AuthorId(0xef)),
         };
         met.write(&folder).unwrap();
         let again = Met::read(&folder).unwrap();

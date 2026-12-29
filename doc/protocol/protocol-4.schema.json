@@ -753,6 +753,10 @@
               "type": "null"
             }
           ]
+        },
+        "together": {
+          "description": "On main as somebody else wrote on it: whether this window's person wrote on it too meanwhile, not sharing the document, so\nthat both texts are together in it.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false,

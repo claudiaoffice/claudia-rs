@@ -115,6 +115,10 @@ exclude_re = [
     # A claim and a step of one opening are stamped by one clock, each later than all before: they never have the same stamp.
     # See doc/implementation-notes/e18-10-export.md.
     "replace > with >= in DocumentHost<S>::result_is_here",
+    # Whether any connection is in a first meeting only saves looking through the steps: when none is, no step has a first
+    # meeting (`as_first_met`), so looking anyway keeps nothing, only slower. Nothing counts in-memory work yet. See
+    # doc/implementation-notes/e18-14-places.md.
+    "replace AttachedConnections::any_in_first_meeting -> bool with true",
     # A connection's first have is kept only once, so the connection of the meeting going on is never the same one, and `<`
     # and `<=` never differ. See doc/implementation-notes/e18-13-copy-while-typing.md.
     "replace < with <= in AttachedConnections::keep_first_have",

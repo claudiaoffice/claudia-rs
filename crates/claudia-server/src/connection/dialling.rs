@@ -90,6 +90,7 @@ impl Connections {
         let writing = Arc::clone(&places);
         tasks.spawn(async move { writing.write_what_is_told().await });
         tasks.spawn(async move { places.give_up_after_a_break().await });
+        tasks.spawn(tell_without_place(Arc::clone(&this)));
         tasks.spawn(dial_all(Arc::clone(&this)));
         if let Some(listener) = listener {
             tasks.spawn(listen(this, listener, caps));
@@ -119,6 +120,38 @@ async fn look_at_address(places: Arc<Places>, listening: Option<SocketAddr>) {
     loop {
         sleep(LOOK_AT_ADDRESS_EVERY).await;
         places.reached_at(OwnAddress::of(listening));
+    }
+}
+
+/// Tells the document hosts, as long as this is polled, that no place is left that has their document (D3218). One that can't take
+/// it in now is told again.
+async fn tell_without_place<S>(this: Arc<ThisEnd<S>>)
+where
+    S: Store + Send + Sync + 'static,
+    S::Error: Send + Sync + 'static,
+{
+    let mut changes = this.places.changes();
+    loop {
+        changes.mark_unchanged();
+        let mut again_after = None;
+        for document in this.places.without_place().await {
+            if !this.places.is_without_place(document) {
+                continue;
+            }
+            match this.documents.no_place_left(document).await {
+                Ok(true) => this.places.told_without_place(document),
+                // The connection to the place that was removed is about to end.
+                Ok(false) => again_after = Some(DIAL_AGAIN_AFTER),
+                // Its file is away, or can't be opened.
+                Err(_) => again_after = again_after.or(Some(WAIT_AFTER_REFUSAL)),
+            }
+        }
+        if let Some(after) = again_after {
+            tokio::select! {
+                () = sleep(after) => {}
+                _ = changes.changed() => {}
+            }
+        }
     }
 }
 

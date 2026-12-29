@@ -4,11 +4,17 @@ import { alsoWroteNote, authorName, caretName, heldByWords, indicatorWords, pend
 describe('the words of a composes window on a device', () => {
   it('says the scenarios\' sentences for the bar and the note', () => {
     expect(notConnectedBar()).toBe('Not connected to other devices: what you write is kept and shared when they are back')
-    expect(alsoWroteNote({ branch: 'b7-12', name: 'Ben', own: false })).toBe(
+    expect(alsoWroteNote({ branch: 'b7-12', name: 'Ben', own: false, together: false })).toBe(
       'Ben also wrote while you were apart, merging their work from their branch into yours becomes possible later',
     )
-    expect(alsoWroteNote({ branch: 'a9-3', name: 'Ana', own: true })).toBe(
+    expect(alsoWroteNote({ branch: 'a9-3', name: 'Ana', own: true, together: false })).toBe(
       'You also wrote on another device while you were apart, merging that work from its branch into yours becomes possible later',
+    )
+    expect(alsoWroteNote({ branch: '5eed-1', name: 'Ben', own: false, together: true })).toBe(
+      'Ben also wrote in this document while you didn’t share it. Both texts are together in it now.',
+    )
+    expect(alsoWroteNote({ branch: '5eed-1', name: 'Ana', own: true, together: true })).toBe(
+      'You also wrote in this document on another device while you didn’t share it. Both texts are together in it now.',
     )
     expect(lostDeviceBar()).toContain('your device was lost')
   })

@@ -97,16 +97,17 @@ pub enum WindowEvent {
     OtherWroteApart(OtherWrote),
 }
 
-/// A branch another device wrote while apart, which main does not have here (#1099): the note names it.
+/// A branch another device wrote while apart, which main does not have here (#1099), or main: the note names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OtherWrote {
     /// The branch, by the dot that starts it; main's when the other wrote on main.
     pub branch: Dot,
     /// Their name, from their presence; `None` when not known here: "another device".
     pub author_name: Option<String>,
-    /// Whether the other wrote on main, which this device's author is not on: the note's kind is then main (the
-    /// owner, 2026-12-20).
+    /// Whether the other wrote on main: the note's kind is then main (the owner, 2026-12-20).
     pub on_main: bool,
+    /// Whether the author wrote on main too meanwhile, after they removed the last place: both texts are together in it (D3218).
+    pub together: bool,
 }
 
 /// What protocol 4's `branches` lists (Taiga #1063): the branch the author works on, and the branches others wrote

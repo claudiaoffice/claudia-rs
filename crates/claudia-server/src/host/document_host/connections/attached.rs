@@ -1,7 +1,7 @@
 //! Which connections are attached to a document host, and what it keeps of each: the two first haves, and what the other end
 //! was sent and said.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use claudia_core::replication::{Dot, VersionVector};
 
@@ -18,7 +18,7 @@ pub struct AttachedConnections {
     next: u64,
     pub(super) attached: BTreeMap<ConnectionKey, Attached>,
     /// Those that attached before the document had met another device.
-    in_first_meeting: BTreeSet<ConnectionKey>,
+    in_first_meeting: BTreeMap<ConnectionKey, BeforeMeeting>,
     /// The lock entries that were here as the first connection attached, also once it is gone; `None` before.
     locks_before_any: Option<VersionVector>,
     /// Of the meeting going on with each device, the first connection that has both first haves, with them, also once it is
@@ -49,19 +49,29 @@ impl AttachedConnections {
         key
     }
 
-    /// Keeps that `connection` attached before the document had met another device.
-    pub(super) fn count_to_first_meeting(&mut self, connection: ConnectionKey) {
-        self.in_first_meeting.insert(connection);
+    /// Keeps that `connection` attached before the document had met another device, which stood as `before` says.
+    pub(super) fn count_to_first_meeting(&mut self, connection: ConnectionKey, before: BeforeMeeting) {
+        self.in_first_meeting.insert(connection, before);
     }
 
-    /// The steps that were here as the document first met who had `step`, which was not here (D3226): as the connection attached
-    /// that was the first of those whose other end had it. `None` for a step of no first meeting.
-    pub(in crate::host::document_host) fn here_as_first_met(&self, step: Dot) -> Option<VersionVector> {
+    /// What was here, and there, as the document first met who had `step`, which was not here (D3226): the first haves of the
+    /// connection that was the first of those whose other end had it, and how the document stood. `None` for a step of no first
+    /// meeting.
+    pub(in crate::host::document_host) fn as_first_met(&self, step: Dot) -> Option<(FirstHaves, BeforeMeeting)> {
         self.in_first_meeting
             .iter()
-            .filter_map(|connection| self.attached.get(connection)?.first_haves())
-            .find(|first| first.brought(step))
-            .map(|first| first.ours.steps)
+            .filter_map(|(connection, &before)| Some((self.attached.get(connection)?.first_haves()?, before)))
+            .find(|(first, _)| first.brought(step))
+    }
+
+    /// Whether any attached before the document had met another device, and is attached still.
+    pub(in crate::host::document_host) fn any_in_first_meeting(&self) -> bool {
+        !self.in_first_meeting.is_empty()
+    }
+
+    /// Whether any is attached.
+    pub(in crate::host::document_host) fn any(&self) -> bool {
+        !self.attached.is_empty()
     }
 
     /// Whether the lock entry `entry` was here before any connection attached, so that none brought it, nor one that is gone.
@@ -182,6 +192,15 @@ pub(super) struct Attached {
     pub(super) subscribed_to_people: bool,
     /// Whether the other end said caught up.
     pub(super) caught_up_received: bool,
+}
+
+/// How a document that met no other device yet stood as a connection attached.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::host::document_host) struct BeforeMeeting {
+    /// Whether the last place that has the document had been removed (D3218).
+    pub(in crate::host::document_host) alone: bool,
+    /// Whether, then, a crash had left typing unfinished that the first have says nothing of, as nobody was signed in.
+    pub(in crate::host::document_host) typed_unseen: bool,
 }
 
 impl Attached {

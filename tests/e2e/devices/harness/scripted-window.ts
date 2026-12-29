@@ -165,6 +165,22 @@ export class ScriptedWindow {
     return typed
   }
 
+  /** Deletes the text of paragraph `index` (counted from 0), as a person who selects it and presses Delete. */
+  async deletesTextOf(index: number): Promise<void> {
+    const paragraph = (await this.paragraphs())[index]
+    const [first, last] = [paragraph?.chunks[0], paragraph?.chunks.at(-1)]
+    if (!paragraph || !first || !last) throw new Error(`${this.name} shows no text in paragraph ${String(index)}`)
+    const range = { from: [first.series, first.start], to: [last.series, last.start + scalarValues(last.text) - 1] }
+    await this.request('replace_text', { after: paragraph.id, remove: range, text: '' })
+    this.caret = paragraph.id
+  }
+
+  /** The names in the notes that both texts came together (D3218), as the device lists them for a window just opened. */
+  async cameTogetherWith(): Promise<string[]> {
+    const branches = (await this.request('branches')) as { label: string; together?: boolean }[]
+    return branches.filter((branch) => branch.together).map((branch) => branch.label)
+  }
+
   /** Whether the device counts itself apart, as it told the window last (D3129): what shows the "Not connected" bar. */
   get isApart(): boolean {
     return this.lastConnected()?.apart ?? this.apartWhenWelcomed

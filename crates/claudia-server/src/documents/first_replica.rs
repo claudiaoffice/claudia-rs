@@ -66,6 +66,17 @@ where
         }
     }
 
+    /// No place is left that has the document `id` (D3218): its document host waits for no other device any more. Whether that was
+    /// done; not while a connection is attached to it.
+    ///
+    /// # Errors
+    ///
+    /// As [`open_as`](Self::open_as).
+    pub(crate) async fn no_place_left(&self, id: DocumentId) -> Result<bool, Error> {
+        let asked = self.ask(id, true, |answer| (WindowRequest::NoPlaceLeft { answer }, ()));
+        Ok(asked.await?.0)
+    }
+
     /// The documents of the working folder, and those that are being fetched into it: the ones this device tells its places
     /// of (D3187).
     #[must_use]

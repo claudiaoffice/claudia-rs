@@ -49,3 +49,12 @@ export function placeCalled(page: Page, name: string): Locator {
 export function documentsShown(page: Page): Locator {
   return page.getByTestId('server-documents').locator('li .name')
 }
+
+/** Removes the place called `name`, as its person does on the front page. */
+export async function removePlace(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: `Name and address of ${name}…` }).click()
+  await page.getByRole('dialog', { name, exact: true }).getByRole('button', { name: 'Remove this place…' }).click()
+  const asks = page.getByRole('dialog', { name: `Remove ${name}?` })
+  await asks.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(asks).toBeHidden()
+}

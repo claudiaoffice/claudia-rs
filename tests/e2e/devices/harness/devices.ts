@@ -82,6 +82,9 @@ export class HarnessDevice {
   async isCalled(name: string): Promise<void> {
     await this.start()
     await this.stop()
+    // The next device made may be given the ports this one had, so they are not asked for again: nobody knows them yet.
+    this.port = null
+    this.peerAddress = null
     const file = join(this.data, 'device.toml')
     writeFileSync(file, readFileSync(file, 'utf8').replace(/^name = .*$/m, `name = ${JSON.stringify(name)}`))
   }

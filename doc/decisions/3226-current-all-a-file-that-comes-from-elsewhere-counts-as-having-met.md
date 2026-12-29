@@ -22,3 +22,6 @@ own offline branch and sees the bar "Not connected"; when the devices meet and b
 first meeting, which would mix both authors' words when the devices meet. A document made here and moved to another data folder
 of the same person counts as from elsewhere too: that folder knows nothing of it. Agreed by the owner with
 `doc/notes/e18-13-architecture.md` on 2026-12-23.
+
+Amended by D3218 (Taiga #1246, 2026-12-28): a document whose last place was removed counts as one that met nobody, so its
+author writes on main, not on a branch.

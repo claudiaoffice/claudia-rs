@@ -111,7 +111,7 @@ where
             held: shown.held,
             previews,
             connected: self.connected(),
-            apart: self.is_apart(),
+            apart: self.waits_for_others(),
         })
     }
 }

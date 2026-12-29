@@ -398,6 +398,7 @@ fn other_branch(other: &OtherWrote) -> Branch {
         active: false,
         forked_from: None,
         head: None,
+        together: other.together,
     }
 }
 
@@ -413,6 +414,7 @@ pub(crate) fn branches(known: &KnownBranches, author_name: &str) -> Vec<Branch> 
         active: known.own.is_none(),
         forked_from: None,
         head: None,
+        together: false,
     };
     let own = known.own.map(|own| Branch {
         id: BranchId(dot_id(own)),
@@ -421,6 +423,7 @@ pub(crate) fn branches(known: &KnownBranches, author_name: &str) -> Vec<Branch> 
         active: true,
         forked_from: None,
         head: None,
+        together: false,
     });
     std::iter::once(main)
         .chain(own)
