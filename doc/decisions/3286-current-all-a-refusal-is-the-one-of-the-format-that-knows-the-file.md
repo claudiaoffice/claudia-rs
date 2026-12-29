@@ -1,7 +1,7 @@
 ---
 id: D3286
 title: "A file that can't be imported is refused with the reason of the format that knows it, and its name counts only when none does"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.10 Import, export, printing: slice K (Taiga #1234)"
@@ -45,3 +45,5 @@ flat file for which nothing helps. *Rejected:* always saying what the file is.
 
 Second opinion (Fable): the same rules and codes, and asked that `single_xml_file` always has a way out. It would have said "is saved in a form that claudia
 can't import" of a flat file, since texts are a kind that claudia imports. The agreed scenario says "this kind of file", as here.
+
+Agreed by the owner on 2026-12-29.
