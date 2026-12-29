@@ -48,6 +48,11 @@ everything named `check_…` and `read_…`. `open_…` checks no signature: who
 `vectors/make.py` makes one of each object from the decisions alone, with Python's `cryptography`; it shares no code with claudia, but one author. HPKE and HKDF are
 written out in it. `sealed/tests/vectors.rs` opens what it made. It needs running only when a decision changes the bytes.
 
+## Mutation tests
+
+406 deliberate faults in the changed code. Of those the tests first missed, all have a test now: what a log shows of a cover, the limits of a cover and of a device's key,
+bytes left over at an end, and keys that several lines give. That last one guards the time it takes to open a document: without it, a junk line for each epoch doubles the work each time.
+
 ## The review
 
 Fable read the code against the decisions and found nine points. All that concern this part are fixed; those above marked with a part are for that one. *Accepted:* of a user's devices beyond 32, those with the lowest

@@ -349,6 +349,22 @@ mod tests {
     }
 
     #[test]
+    fn a_device_that_can_receive_no_keys_is_passed_over() {
+        let ana = SigningKeyPair::draw().unwrap();
+        let taken = |length: usize| {
+            let change = PeopleChange::DeviceNamed {
+                device: [1; 32],
+                receiving: PublicKey(vec![4; length]),
+            };
+            read(&record_of(change, &ana).bytes).is_some()
+        };
+        assert_eq!(
+            [PUBLIC_KEY - 1, PUBLIC_KEY, PUBLIC_KEY + 1].map(taken),
+            [false, true, false]
+        );
+    }
+
+    #[test]
     fn a_cover_that_is_too_long_is_passed_over() {
         let ana = SigningKeyPair::draw().unwrap();
         let taken = |title: usize, description: usize, keywords: Vec<String>| {
