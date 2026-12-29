@@ -114,8 +114,9 @@ macro_rules! xml_type {
 /// [`xml_type!`](crate::xml_type).
 ///
 /// A variant has a kind too: `element` for a child of a declared type; `text`, with a `String`, for characters between
-/// the elements, white space included; and `streamed` for a child that itself streams, which can only be an item of a
-/// type that streams. The enum gets one more variant, `Unread`, for every child that is none of these.
+/// the elements, white space included; `streamed` for a child that itself streams, which can only be an item of a
+/// type that streams; and `any`, without a name, for every child element that another list knows: kinds that stand in
+/// several lists are declared once. The enum gets one more variant, `Unread`, for every child that is none of these.
 ///
 /// ```
 /// # use claudia_office_package::{Namespace, xml_choice, xml_type};
@@ -131,6 +132,13 @@ macro_rules! xml_type {
 ///         text Text(String),
 ///         /// Emphasised ones.
 ///         element Emphasis(Emphasis) = N "em",
+///     }
+/// }
+/// xml_choice! {
+///     /// What a title holds.
+///     pub enum TitleItem {
+///         /// Emphasised words. The characters of the other list are none of this one.
+///         any Mixed(MixedItem),
 ///     }
 /// }
 /// ```
@@ -151,7 +159,7 @@ macro_rules! xml_choice {
         impl $crate::XmlChoice for $name {
             fn knows(name: &$crate::XmlName) -> bool {
                 let _ = name;
-                $($crate::__xml_item_knows!($kind [$($($namespace)? $local)?], name);)*
+                $($crate::__xml_item_knows!($kind $type, [$($($namespace)? $local)?], name);)*
                 false
             }
 
@@ -457,16 +465,22 @@ macro_rules! __xml_item_type {
     (element $type:ty) => { $type };
     (text $type:ty) => { $type };
     (streamed $type:ty) => { $crate::Streaming<$type> };
+    (any $type:ty) => { $type };
     ($kind:ident $type:ty) => {
-        compile_error!(concat!("`", stringify!($kind), "` is no kind of item: element, text, streamed"))
+        compile_error!(concat!("`", stringify!($kind), "` is no kind of item: element, text, streamed, any"))
     };
 }
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __xml_item_knows {
-    (text $name:tt, $element:ident) => {};
-    ($kind:ident $name:tt, $element:ident) => {
+    (text $type:ty, $name:tt, $element:ident) => {};
+    (any $type:ty, $name:tt, $element:ident) => {
+        if <$type as $crate::XmlChoice>::knows($element) {
+            return true;
+        }
+    };
+    ($kind:ident $type:ty, $name:tt, $element:ident) => {
         let (namespace, local) = $crate::__xml_name!($name);
         if $element.is(namespace, local) {
             return true;
@@ -487,6 +501,11 @@ macro_rules! __xml_item_read {
         let (namespace, local) = $crate::__xml_name!($name);
         if $element.name.is(namespace, local) {
             return ::std::result::Result::Ok($variant($crate::Streaming::begin($element, $xml)));
+        }
+    };
+    (any $type:ty, $name:tt, $variant:path, $element:ident, $xml:ident) => {
+        if <$type as $crate::XmlChoice>::knows(&$element.name) {
+            return <$type as $crate::XmlChoice>::read($element, $xml).map($variant);
         }
     };
     (text $type:ty, $name:tt, $variant:path, $element:ident, $xml:ident) => {};
@@ -514,6 +533,9 @@ macro_rules! __xml_item_write {
         let (namespace, local) = $crate::__xml_name!($name);
         $item.write_start(namespace, local, $xml)
     }};
+    (any $name:tt, $item:ident, $xml:ident) => {
+        $crate::XmlChoice::write($item, $xml)
+    };
     (text $name:tt, $item:ident, $xml:ident) => {
         $xml.text($item)
     };
@@ -527,6 +549,11 @@ macro_rules! __xml_item_write_end {
             return item.write_end($xml);
         }
     };
+    (any $variant:path, $self:ident, $xml:ident) => {
+        if let $variant(item) = $self {
+            return $crate::XmlChoice::write_end(item, $xml);
+        }
+    };
     ($kind:ident $variant:path, $self:ident, $xml:ident) => {};
 }
 
@@ -537,6 +564,11 @@ macro_rules! __xml_item_copy {
         if let $variant(item) = $self {
             let (namespace, local) = $crate::__xml_name!($name);
             return item.copy(namespace, local, $from, $to);
+        }
+    };
+    (any $name:tt, $variant:path, $self:ident, $from:ident, $to:ident) => {
+        if let $variant(item) = $self {
+            return $crate::XmlChoice::copy(item, $from, $to);
         }
     };
     ($kind:ident $name:tt, $variant:path, $self:ident, $from:ident, $to:ident) => {};

@@ -308,3 +308,29 @@ fn an_error_of_the_source_is_not_taken_for_damage() {
     assert_eq!(xml.root(), Err(Error::Stopped));
     assert_eq!(format!("{xml:?}"), "XmlReader(a.xml)");
 }
+
+#[test]
+fn whoever_lets_go_of_what_was_read_can_pass_through_a_part_of_any_length() {
+    let children = "<b/>".repeat(100);
+    let xml = format!("<a>{children}</a>");
+    let limits = ReadLimits {
+        held: 3 * ReadLimits::HELD_NAME,
+        ..ReadLimits::default()
+    };
+    let read = |lets_go: bool| {
+        let mut reader = XmlReader::from_bytes(xml.as_bytes(), "a.xml", &limits);
+        let root = reader.root()?;
+        let mut passed = 0;
+        while let Some(child) = reader.next_child(&root)? {
+            let XmlChild::Element(child) = child else { continue };
+            assert_eq!(reader.next_child(&child)?, None);
+            passed += 1;
+            if lets_go {
+                reader.let_go();
+            }
+        }
+        Ok(passed)
+    };
+    assert_eq!(read(true), Ok(100));
+    assert_eq!(read(false), Err(Error::TooLarge(Limit::Held)));
+}
