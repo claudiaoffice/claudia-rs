@@ -101,11 +101,8 @@ where
             characters: Vec::new(),
             first_paragraph: None,
         };
-        let Some(user) = self.user() else {
-            return nothing;
-        };
         let branch = self.branch().clone();
-        let Some(replica) = self.replica_mut() else {
+        let Some((user, replica)) = self.user().zip(self.replica_mut()) else {
             return nothing;
         };
         let view = replica.author_branch_view(&branch, user);

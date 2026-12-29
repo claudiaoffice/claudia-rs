@@ -17,10 +17,8 @@ where
     /// a store that failed closes the document (D3093); a saved session refused (of another format, naming what its
     /// branch lacks, over a limit) stays saved, and the document opens all the same (D3095).
     pub(super) fn recover(&mut self, now: HostNow) -> HostOutput {
-        let Some(user) = self.user() else {
-            return HostOutput::default();
-        };
-        let crashed = self.folder.crashed_openings_of(user);
+        let user = self.user();
+        let crashed = user.map_or_default(|user| self.folder.crashed_openings_of(user));
         // Also those the list does not know, as when it was forgotten with a file taken away (D3227).
         let mut ended = crashed.clone();
         ended.extend(

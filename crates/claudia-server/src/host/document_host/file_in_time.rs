@@ -120,10 +120,8 @@ where
     /// Releases `claims`, one after the other; one released already is passed over. None by who may not write, whose releases
     /// count nowhere, nor before they are confirmed (D3209): asked again then.
     pub(super) fn release_claims(&mut self, claims: Vec<Dot>, output: &mut HostOutput, now: HostNow) {
-        let Some(user) = self.user().filter(|_| self.counts_everywhere()) else {
-            return;
-        };
-        let Some(replica) = self.replica_mut() else {
+        let may = self.user().filter(|_| self.counts_everywhere());
+        let Some((user, replica)) = may.zip(self.replica_mut()) else {
             return;
         };
         for claim in claims {

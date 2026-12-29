@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AuthorId, Branch, Dot, Primitives, Step};
+use claudia_core::replication::{AuthorId, Branch, Dot, History, Primitives, Step};
 use claudia_core::storage::Store;
 
 use super::document::Document;
@@ -31,8 +31,8 @@ where
         if !self.connections.any_in_first_meeting() && !any_to_judge {
             return;
         }
-        let kept = self.branches_kept_here();
         let history = replica.history();
+        let kept = self.branches_kept_here(history);
         let main = history.creating_step();
         let mut met = self.met.clone();
         let steps = history.steps();
@@ -115,11 +115,7 @@ where
     }
 
     /// The branches the users of this device stay on since both wrote (D3180).
-    fn branches_kept_here(&self) -> BTreeSet<Dot> {
-        let Some(replica) = self.replica() else {
-            return BTreeSet::new();
-        };
-        let history = replica.history();
+    fn branches_kept_here(&self, history: &History<Primitives>) -> BTreeSet<Dot> {
         let main = history.creating_step();
         let off_main = history.steps().iter().filter(|step| Some(step.branch) != main);
         let authors: BTreeSet<AuthorId> = off_main
@@ -161,11 +157,9 @@ where
             .unreleased_claims()
             .into_iter()
             .chain(replica.undelivered_locks());
-        for claim in claims.filter(|&claim| up_to.contains(claim)) {
-            if !met.to_let_go.contains(&claim) {
-                met.to_let_go.push(claim);
-            }
-        }
+        let known: BTreeSet<Dot> = met.to_let_go.iter().copied().collect();
+        let new = claims.filter(|&claim| up_to.contains(claim) && !known.contains(&claim));
+        met.to_let_go.extend(new);
         let Some(((branch, author), kept)) = met.also_wrote.zip(met.together_once.take()) else {
             return;
         };

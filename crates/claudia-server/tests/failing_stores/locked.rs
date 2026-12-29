@@ -2,7 +2,7 @@
 
 use claudia_core::replication::{AllowAll, AuthorId, Branch, DotRange, Replica};
 use claudia_core::storage::SealedLock;
-use claudia_server::host::{DocumentHost, LockEntries, RequestToken, TextEdit, WindowCharId};
+use claudia_server::host::{DocumentHost, LockEntries, RequestToken, TextEdit, ToPeer, WindowCharId};
 use claudia_server::program::Settings;
 
 use crate::failing_store::{FailingStore, Then};
@@ -70,4 +70,42 @@ fn a_document_that_can_t_finish_what_is_typed_as_it_is_locked_closes_instead() {
     assert_eq!(host.user(), user);
     assert!(host.close(NOW).store_failed);
     assert_eq!(scratch.listed().len(), 1);
+}
+
+/// The last place is removed, and the claim of whoever was typing there is let go: that it can't be written closes the document.
+#[test]
+fn a_claim_that_can_t_be_let_go_closes_the_document() {
+    let steps = steps_of_a_peer(&["hello"]);
+    let mut peer = Replica::new(claudia_core::replication::OpeningId::from_random(5));
+    for step in &steps {
+        peer.receive(step.unseal().unwrap(), &AllowAll).unwrap();
+    }
+    // Somebody who counts, on another device.
+    let author = crate::signed_in::founding_author(LETTER);
+    let holds = vec![DotRange::of(steps[1].id)];
+    let claim = SealedLock::seal(peer.claim(author, 0, &Branch::Main, holds).unwrap());
+    let somebody = ToPeer {
+        device: claudia_encrypt::DeviceId([3; 32]),
+        replaces_one: false,
+    };
+    for fails in [false, true] {
+        let scratch = Scratch::new(&format!("let-go-fails-{fails}"));
+        let mut store = FailingStore::default();
+        store.locks_from = fails.then_some(1);
+        let mut host = opened(&scratch, store);
+        for step in &steps {
+            host.receive(None, step, NOW).unwrap();
+        }
+        let entries = LockEntries {
+            entries: vec![claim.clone()],
+            floor: None,
+        };
+        host.receive_locks(None, &entries, NOW).unwrap();
+        let (connection, _, _) = host.attach_connection(somebody, NOW);
+        host.caught_up_received(connection, NOW);
+        host.detach_connection(connection);
+        assert!(!host.store_failed());
+        host.no_place_left(NOW);
+        assert_eq!(host.store_failed(), fails);
+    }
 }

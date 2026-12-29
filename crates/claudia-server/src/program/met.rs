@@ -225,6 +225,14 @@ mod tests {
         let again = Met::read(&folder).unwrap();
         std::fs::write(folder.join(MET), "format = 1\nhas_met = true\nto_let_go = [\"x\"]\n").unwrap();
         let no_dot = Met::read(&folder);
+        for wrong in [
+            "let_go_up_to = [\"x\"]",
+            "came_together = \"Ana\"",
+            "[[unjudged]]\nkept_before = 1\nfirst = true\nalone = false\ntyped_unseen = false\ntheirs = [\"x\"]",
+        ] {
+            std::fs::write(folder.join(MET), format!("format = 1\nhas_met = true\n{wrong}\n")).unwrap();
+            assert!(matches!(Met::read(&folder), Err(Error::Corrupt { .. })), "{wrong}");
+        }
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(nobody, Met::default());
         assert_eq!(again, met);
