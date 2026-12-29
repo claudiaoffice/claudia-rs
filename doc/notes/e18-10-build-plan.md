@@ -1,4 +1,4 @@
-# E18.10: building the import and the export of Word files
+# E18.10: building the import and the export of Word files and OpenDocument texts
 
 Dec 27, 2026 · the coordinator's plan for task #1233, with #1236 and #1237. The architecture is
 `e18-10-architecture.md`, the rules are D3240 to D3243, the behaviour is `doc/specs/e18-10/word-import.feature`.
@@ -31,7 +31,7 @@ window to the file.
 | G · Export on the device | the text as the asking window shows it, as exchange values; the file and its report, made off the document host's task; how a window asks, is told the losses, and gets the file or forgets it | D, E | `claudia-server`, `claudia-protocol`, `claudia-composes-office` where needed |
 | H · Export dialog | the dialog as in mock 2, the words for what a file can't hold, saving under a name that a file can have | G, F | `web`, `tests/e2e` |
 
-H follows G, as it needs its protocol. OpenDocument (#1234) comes after both and brings its own row in the tables of G and H.
+H follows G, as it needs its protocol. OpenDocument (#1234) comes after both; its slices are below.
 
 What the export must hold, besides the eight points below:
 
@@ -52,6 +52,41 @@ What the export must hold, besides the eight points below:
    owner opens a few files in Word before the export is offered to others.
 
 Markdown is made in the window and stays in the list of formats as it is. The unencrypted claudia file is #1240.
+
+## The slices of OpenDocument
+
+Dec 29, 2026 · tasks #1234 and #1235. The behaviour is `doc/specs/e18-10/opendocument.feature`, and what it takes over from the two
+Word files. The dialogs stay as they are. The package, the exchange values, `TextDraft`, the loss report, holding files on the
+device and both dialogs are there; what is missing is the format.
+
+| Slice | Builds | Needs | Touches |
+| --- | --- | --- | --- |
+| I · OpenDocument library | `claudia-odf`: the package with its manifest, texts, their styles, writing a text; the test files in `tests/office/odt` | A | its own crate, `claudia-office-package` where needed, `tests/office` |
+| J · Mapping | odt to and from `ExchangeText` in `claudia-composes-office`, its table of names to loss kinds, the new kind for earlier versions with its code in the protocol and its words; the LibreOffice tests for odt | I | `claudia-composes-office`, `claudia-office`, `claudia-protocol`, `web/app/lib` for the words |
+| K · Device and window | the entry in the list of formats, telling two formats and their refusals apart, the endings and sentences of the import, the entry in the export dialog, the tests in the browser | J | `claudia-server`, `web`, `tests/e2e` |
+
+They run one after the other: each needs the one before.
+
+What OpenDocument must hold, besides the eight points below:
+
+1. **One library, three kinds of file.** What odt, ods and odp share (package, manifest, styles, paragraphs with their spans) stands
+   apart from what only a text has. A test reads a paragraph in a table's cell and one in a slide's shape with the same types, and
+   goes through a table with `number-rows-repeated` of a million without making a million rows. No reader for ods or odp is built.
+2. **Deleted words are found, counted and left out.** They stand as ordinary paragraphs in `text:tracked-changes`, and earlier
+   versions as whole files in the package. A test searches the document's creating step for them, not only the text.
+3. **The same words for the same thing.** One text saved by LibreOffice as docx and as odt gives the same paragraphs and the same kinds
+   of losses. Where the counts differ, the implementation note says why. A kind is added only for what Word has no kind for.
+4. **A plain letter of LibreOffice loses nothing.** Its default styles, settings, thumbnail and empty scripts are harmless, each with
+   its reason, as D3252 has them for Word.
+5. **A password is seen in the manifest.** The zip of such a file looks sound, and its parts look damaged. It is neither "damaged" nor
+   "something unknown".
+6. **A file is what is in it.** A Word file called `.odt` and the other way round are read by the right format. With two formats, the
+   refusal is the one of the format that the file is of; its name counts only when it is of none. An ods, an odp and an fodt are
+   known for what they are, so that the sentence is true.
+7. **Another entry, not another branch.** Neither the server nor a dialog asks "is it odt?". The made-up slides of the server's tests use
+   odt's code today, as it was free, and need another way once it is taken.
+8. **Nothing but the text leaves,** as for Word: no names, ids, dates or deleted words in any part, `meta.xml` among them.
+9. **LibreOffice reads every export** in the same CI job, and what it saves again comes back the same.
 
 ## What must hold for six formats
 
@@ -77,7 +112,7 @@ Checked in the review of every slice. A slice proves its part with a small test,
   (`CONTRIBUTING.md`, "Definition of done").
 - A design question goes to Fable first. What is settled that way is a decision marked undecided, for the owner. The
   numbers, of the range in `ranges.md`: A 3244 to 3246, B 3247 to 3249, C 3250 and 3251, D 3252 and 3253, E 3254 to 3256,
-  F 3257, G 3256 and 3258, H 3259. None is left after that.
+  F 3257, G 3256 and 3258, H 3259. From the second range: I 3280 to 3282, J 3283 to 3285, K 3286 and 3287.
 - Read `doc/open-points.md` first. New words go into `doc/vocabulary.md`, as composite words that clash with nothing:
   the kernel has `Content`, the glossary has "place" and "original".
 - Code from the Python core is GPL. In the six file libraries it is a reference for behaviour, never copied or translated
