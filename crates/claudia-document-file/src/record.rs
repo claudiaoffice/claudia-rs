@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use claudia_core::replication::{Dot, OpeningId};
+use claudia_core::replication::Dot;
 use claudia_core::storage::{
     BlobAddress, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
+    TakeBack,
 };
 use serde::{Deserialize, Serialize};
 
@@ -66,14 +67,7 @@ pub(crate) enum Record {
     /// Who opened a replica (D3196).
     Opening(SealedOpening),
     /// What an opening made from some counter on, before this line, is not here (D3274).
-    TakeBack {
-        /// The opening.
-        opening: OpeningId,
-        /// The counter of the first step that is not here.
-        step: Option<u64>,
-        /// The counter of the first lock entry that is not here.
-        lock: Option<u64>,
-    },
+    TakeBack(TakeBack),
     /// The lock entries named, forgotten, and the floor kept in place of the one before.
     Prune {
         /// The entries forgotten, of those before this line.
@@ -111,10 +105,11 @@ pub(crate) fn line(record: &Record) -> Vec<u8> {
             id: format!("{:x}", record.id),
             b: base64::encode(&record.bytes),
         },
-        Record::TakeBack { opening, step, lock } => Fields::TakeBack {
-            o: format!("{opening:x}"),
-            step: *step,
-            lock: *lock,
+        Record::TakeBack(back) => Fields::TakeBack {
+            o: format!("{:x}", back.opening),
+            record: back.record,
+            step: back.step,
+            lock: back.lock,
         },
         Record::Prune { ids, floor } => Fields::Prune {
             ids: ids.iter().copied().map(Id::of).collect(),
@@ -167,11 +162,12 @@ pub(crate) fn parse(line: &[u8]) -> Option<Record> {
             id: id.parse().ok()?,
             bytes: base64::decode(&b)?,
         }),
-        Fields::TakeBack { o, step, lock } => Record::TakeBack {
+        Fields::TakeBack { o, record, step, lock } => Record::TakeBack(TakeBack {
             opening: o.parse().ok()?,
+            record,
             step,
             lock,
-        },
+        }),
         Fields::Prune { ids, floor } => Record::Prune {
             ids: ids.iter().map(Id::dot).collect::<Option<_>>()?,
             floor: base64::decode(&floor)?,
@@ -221,6 +217,8 @@ enum Fields {
     },
     TakeBack {
         o: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        record: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         step: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -298,6 +296,8 @@ fn lower_hex(digits: &[u8], length: usize) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
+    use claudia_core::replication::OpeningId;
+
     use super::*;
 
     const ANA: OpeningId = OpeningId::from_random(0x00ab_cdef_0123_4567);
@@ -317,11 +317,12 @@ mod tests {
                 id: ANA,
                 bytes: vec![4, 5],
             }),
-            Record::TakeBack {
+            Record::TakeBack(TakeBack {
                 opening: ANA,
+                record: true,
                 step: Some(17),
                 lock: None,
-            },
+            }),
             Record::Prune {
                 ids: vec![
                     id,

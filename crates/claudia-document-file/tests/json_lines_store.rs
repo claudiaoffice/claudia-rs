@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence, VersionVector,
 };
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedOpening, SealedStep, Store};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedOpening, SealedStep, Store, TakeBack};
 use claudia_document_file::JsonLinesStore;
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -153,6 +153,16 @@ fn record(id: OpeningId) -> SealedOpening {
     }
 }
 
+/// What `opening` made from the counters `step` and `lock` on.
+fn from(opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> TakeBack {
+    TakeBack {
+        opening,
+        record: false,
+        step,
+        lock,
+    }
+}
+
 /// Who opened the document, and what an opening made being forgotten from some counter on, after which others have its ids (D3274).
 fn takes_back_what_an_opening_made<S: Store>(store: &mut S)
 where
@@ -169,11 +179,11 @@ where
     let steps = |store: &S| -> Vec<Dot> { store.missing_from(&all).unwrap().iter().map(|step| step.id).collect() };
     let locks = |store: &S| -> Vec<Dot> { store.locks().unwrap().iter().map(|entry| entry.id).collect() };
     let bens = [1, 2, 3].map(|counter| dot(BEN, counter));
-    store.take_back(ANA, Some(2), None).unwrap();
+    store.take_back(&from(ANA, Some(2), None)).unwrap();
     assert_eq!(steps(store), [&[dot(ANA, 1)], &bens[..]].concat());
     assert_eq!((locks(store).len(), store.step(dot(ANA, 2)).unwrap()), (6, None));
     assert_eq!(store.step(bens[1]).unwrap(), Some(sealed(BEN, 2)));
-    store.take_back(ANA, None, Some(1)).unwrap();
+    store.take_back(&from(ANA, None, Some(1))).unwrap();
     assert_eq!((locks(store), steps(store).len()), (bens.to_vec(), 4));
     let again = SealedStep {
         id: dot(ANA, 2),
@@ -182,7 +192,14 @@ where
     store.append(again.clone()).unwrap();
     store.append_lock(lock(ANA, 1)).unwrap();
     assert_eq!(store.step(again.id).unwrap(), Some(again));
-    assert_eq!(store.openings().unwrap(), [record(ANA), record(BEN)]);
+    let record_too = TakeBack {
+        record: true,
+        ..from(ANA, None, None)
+    };
+    store.take_back(&record_too).unwrap();
+    assert_eq!(store.openings().unwrap(), [record(BEN)]);
+    store.add_opening(record(ANA)).unwrap();
+    assert_eq!(store.openings().unwrap(), [record(BEN), record(ANA)]);
 }
 
 #[test]
@@ -197,7 +214,7 @@ fn what_was_taken_back_stays_forgotten_when_the_file_is_opened_again_and_compact
             bytes: vec![7; 1_200_000],
         })
         .unwrap();
-    store.take_back(BEN, Some(4), None).unwrap();
+    store.take_back(&from(BEN, Some(4), None)).unwrap();
     let of = |store: &JsonLinesStore| {
         let steps = store.missing_from(&VersionVector::default()).unwrap();
         (steps, store.locks().unwrap(), store.openings().unwrap())

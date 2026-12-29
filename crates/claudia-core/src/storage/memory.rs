@@ -5,9 +5,9 @@ use std::convert::Infallible;
 
 use super::{
     BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
-    Store,
+    Store, TakeBack,
 };
-use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
+use crate::replication::{AuthorId, Dot, VersionVector};
 
 /// A store that keeps everything in memory and never fails. What it holds is gone when it is dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -55,11 +55,10 @@ impl Store for MemoryStore {
         Ok(self.openings.clone())
     }
 
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Infallible> {
-        let is_from =
-            |id: Dot, first: Option<u64>| id.opening == opening && first.is_some_and(|first| id.counter >= first);
-        self.steps.retain(|kept| !is_from(kept.id, step));
-        self.locks.retain(|kept| !is_from(kept.id, lock));
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Infallible> {
+        self.openings.retain(|kept| !back.names_record(kept.id));
+        self.steps.retain(|kept| !back.names_step(kept.id));
+        self.locks.retain(|kept| !back.names_lock(kept.id));
         self.places = self.steps.iter().enumerate().map(|(at, kept)| (kept.id, at)).collect();
         Ok(())
     }

@@ -41,7 +41,7 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
             Record::Prune { floor, .. } => store.prune_locks(&[], &floor),
             Record::Opening(record) => store.add_opening(record),
             // No line that lives.
-            Record::TakeBack { .. } | Record::Blob { .. } => Ok(()),
+            Record::TakeBack(_) | Record::Blob { .. } => Ok(()),
             Record::People(record) => store.add_people_record(record).map(drop),
             Record::KeySlot(slot) => store.add_key_slot(slot).map(drop),
             Record::DropKeySlots(hashes) => store.drop_key_slots(&hashes),

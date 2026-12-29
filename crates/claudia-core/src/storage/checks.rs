@@ -16,6 +16,39 @@ pub struct SealedOpening {
     pub bytes: Vec<u8>,
 }
 
+/// What of an opening is read as not here: it was changed, or doesn't follow what is before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TakeBack {
+    /// The opening.
+    pub opening: OpeningId,
+    /// Whether its record is not.
+    pub record: bool,
+    /// The counter of its first step that is not; `None` when all are here.
+    pub step: Option<u64>,
+    /// The counter of its first lock entry that is not; `None` when all are here.
+    pub lock: Option<u64>,
+}
+
+impl TakeBack {
+    /// Whether the step `id` is not here.
+    #[must_use]
+    pub fn names_step(&self, id: Dot) -> bool {
+        id.opening == self.opening && self.step.is_some_and(|first| id.counter >= first)
+    }
+
+    /// Whether the lock entry `id` is not here.
+    #[must_use]
+    pub fn names_lock(&self, id: Dot) -> bool {
+        id.opening == self.opening && self.lock.is_some_and(|first| id.counter >= first)
+    }
+
+    /// Whether the record of `opening` is not here.
+    #[must_use]
+    pub fn names_record(&self, opening: OpeningId) -> bool {
+        self.record && opening == self.opening
+    }
+}
+
 /// What everybody can read of an opening's record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpeningMark {

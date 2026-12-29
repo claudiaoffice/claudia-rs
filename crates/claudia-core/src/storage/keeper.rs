@@ -138,7 +138,7 @@ impl<S: Store> Keeper<S> {
     /// When the store fails.
     pub fn take_back(&mut self, taken_back: &[TakenBack]) -> Result<(), S::Error> {
         for back in taken_back {
-            self.store.take_back(back.opening, back.step, back.lock)?;
+            self.store.take_back(&back.what)?;
         }
         Ok(())
     }
@@ -168,6 +168,17 @@ impl<S: Store> Keeper<S> {
         self.store.add_opening(record)?;
         self.openings.insert(id, Known::new(mark));
         Ok(true)
+    }
+
+    /// The records of the openings here, but those read as not here.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn openings(&self) -> Result<Vec<SealedOpening>, S::Error> {
+        let mut records = self.store.openings()?;
+        records.retain(|record| self.openings.contains_key(&record.id));
+        Ok(records)
     }
 
     /// The hashes that the next step and the next lock entry of `opening` have to name; `None` while its record is not here.

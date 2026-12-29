@@ -5,7 +5,7 @@ use claudia_core::replication::{
 use claudia_core::replication::Step;
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep,
+    SealedStep, TakeBack,
 };
 use tokio::sync::mpsc::error::TryRecvError;
 
@@ -321,8 +321,8 @@ impl Store for LocksFail {
     fn openings(&self) -> Result<Vec<SealedOpening>, LockFailed> {
         Ok(kept(self.0.openings()))
     }
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), LockFailed> {
-        kept(self.0.take_back(opening, step, lock));
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), LockFailed> {
+        kept(self.0.take_back(back));
         Ok(())
     }
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), LockFailed> {

@@ -5,7 +5,7 @@ use std::cell::Cell;
 use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store,
+    SealedStep, Store, TakeBack,
 };
 
 use super::document;
@@ -82,8 +82,8 @@ impl Store for Flaky {
         Ok(openings)
     }
 
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Failed> {
-        let Ok(()) = self.inner.take_back(opening, step, lock);
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Failed> {
+        let Ok(()) = self.inner.take_back(back);
         Ok(())
     }
 

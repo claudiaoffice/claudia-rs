@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use claudia_core::replication::{AuthorId, Dot, LockKind, OpeningId, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store,
+    SealedStep, Store, TakeBack,
 };
 use claudia_server::host::{DocumentHost, HostNow, HostOutput, MadeHere, TextEdit};
 use claudia_server::program::Settings;
@@ -56,8 +56,8 @@ impl Store for SharedStore {
     fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
         Ok(kept(self.inner().0.openings()))
     }
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Failed> {
-        kept(self.inner().0.take_back(opening, step, lock));
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Failed> {
+        kept(self.inner().0.take_back(back));
         Ok(())
     }
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {

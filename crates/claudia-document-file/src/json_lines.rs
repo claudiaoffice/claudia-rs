@@ -4,10 +4,10 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
-    Store,
+    Store, TakeBack,
 };
 
 use crate::guard::Guard;
@@ -312,9 +312,9 @@ impl Store for JsonLinesStore {
         records.collect()
     }
 
-    /// One line says it, so that the steps and the lock entries go together or not at all.
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Error> {
-        self.write(&Record::TakeBack { opening, step, lock })
+    /// One line says it, so that all of it goes or nothing.
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Error> {
+        self.write(&Record::TakeBack(*back))
     }
 
     /// A blob at an address already here is passed over: it is on the disk already.

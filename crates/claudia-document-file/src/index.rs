@@ -6,7 +6,7 @@ use std::io::{BufRead, Read};
 use std::path::Path;
 
 use claudia_core::replication::{Dot, OpeningId};
-use claudia_core::storage::{BlobAddress, KeySlotHash, PeopleRecordId};
+use claudia_core::storage::{BlobAddress, KeySlotHash, PeopleRecordId, TakeBack};
 
 use crate::record::{self, Record};
 use crate::{Error, io_error};
@@ -69,7 +69,7 @@ impl Index {
             }
             Record::Step(_)
             | Record::Opening(_)
-            | Record::TakeBack { .. }
+            | Record::TakeBack(_)
             | Record::Blob { .. }
             | Record::People(_)
             | Record::KeySlot(_)
@@ -88,7 +88,7 @@ impl Index {
             }
             Record::Lock(entry) => self.locks.push((entry.id, place)),
             Record::Opening(record) => self.openings.push((record.id, place)),
-            Record::TakeBack { opening, step, lock } => self.take_back(*opening, *step, *lock, place),
+            Record::TakeBack(back) => self.take_back(back, place),
             Record::Prune { ids, .. } => {
                 let ids: BTreeSet<&Dot> = ids.iter().collect();
                 let dead = &mut self.dead;
@@ -122,20 +122,18 @@ impl Index {
         }
     }
 
-    /// Forgets what `opening` made from the counters `step` and `lock` on, as the line at `place` says. That line is dead with them: it is
-    /// about lines before it only.
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>, place: Place) {
-        self.dead += place.length;
-        let dead = &mut self.dead;
-        let mut stays = |(id, line): &(Dot, Place), first: Option<u64>| {
-            let gone = id.opening == opening && first.is_some_and(|first| id.counter >= first);
-            if gone {
-                *dead += line.length;
-            }
-            !gone
+    /// Forgets what `back`, the line at `place`, names. That line is dead with it: it is about lines before it only.
+    fn take_back(&mut self, back: &TakeBack, place: Place) {
+        let mut dead = place.length;
+        let mut is_gone = |line: &Place, gone: bool| {
+            dead += if gone { line.length } else { 0 };
+            gone
         };
-        self.steps.retain(|kept| stays(kept, step));
-        self.locks.retain(|kept| stays(kept, lock));
+        self.openings
+            .retain(|(id, line)| !is_gone(line, back.names_record(*id)));
+        self.steps.retain(|(id, line)| !is_gone(line, back.names_step(*id)));
+        self.locks.retain(|(id, line)| !is_gone(line, back.names_lock(*id)));
+        self.dead += dead;
         let numbers = self.steps.iter().enumerate();
         self.numbers = numbers.map(|(number, (id, _))| (*id, number)).collect();
     }

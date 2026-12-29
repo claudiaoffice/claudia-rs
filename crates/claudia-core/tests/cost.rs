@@ -11,7 +11,7 @@ use claudia_core::replication::{
 };
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store,
+    SealedStep, Store, TakeBack,
 };
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -64,8 +64,8 @@ impl Store for Counting {
         self.inner.openings()
     }
 
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Infallible> {
-        self.inner.take_back(opening, step, lock)
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Infallible> {
+        self.inner.take_back(back)
     }
 
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Infallible> {

@@ -5,18 +5,14 @@ use std::sync::Arc;
 
 use super::{Keeper, Known};
 use crate::replication::{Dot, LockFloor, OpenError, OpeningId, ReplayError, VersionVector};
-use crate::storage::{Checks, EntryHash, Envelope, OpeningMark, Store, UnsealError, unseal};
+use crate::storage::{Checks, EntryHash, Envelope, OpeningMark, Store, TakeBack, UnsealError, unseal};
 
-/// From where on something an opening made is read as not here: it was changed, or doesn't follow what is before it.
+/// Something read as not here, as it was changed or doesn't follow what is before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TakenBack {
-    /// The opening.
-    pub opening: OpeningId,
-    /// The counter of its first step that is not here.
-    pub step: Option<u64>,
-    /// The counter of its first lock entry that is not here.
-    pub lock: Option<u64>,
-    /// The first of them, and why it could not be read, if that is why.
+    /// What.
+    pub what: TakeBack,
+    /// The first step or lock entry of it, and why it could not be read, if that is why.
     first: (Dot, Option<UnsealError>),
 }
 
@@ -94,9 +90,11 @@ pub type Checked<S> = (Keeper<S>, Vec<TakenBack>);
 /// See [`Keeper::open_checked`].
 pub(super) fn open<S: Store>(store: S, checks: Arc<dyn Checks>) -> Result<Checked<S>, OpenError<S::Error>> {
     let mut marks: BTreeMap<OpeningId, OpeningMark> = BTreeMap::new();
+    let mut false_records = BTreeSet::new();
     for record in store.openings().map_err(OpenError::Store)? {
-        if let Some(mark) = checks.opening(&record) {
-            marks.insert(record.id, mark);
+        match checks.opening(&record) {
+            Some(mark) => drop(marks.insert(record.id, mark)),
+            None => drop(false_records.insert(record.id)),
         }
     }
     let mark_of = |id: OpeningId| marks.get(&id).cloned().or_else(|| checks.without_record(id));
@@ -123,7 +121,7 @@ pub(super) fn open<S: Store>(store: S, checks: Arc<dyn Checks>) -> Result<Checke
     );
     locks.check_signatures(|id, entry| mark_of(id).is_some_and(|mark| checks.is_lock_signed(entry, &mark)));
 
-    let taken_back = taken_back(&steps.misfits, &locks.misfits);
+    let taken_back = taken_back(&false_records, &steps.misfits, &locks.misfits);
     let mut keeper = Keeper::empty(store, checks);
     keeper.locks = pruned;
     keeper.openings = marks.into_iter().map(|(id, mark)| (id, Known::new(mark))).collect();
@@ -145,17 +143,22 @@ pub(super) fn open<S: Store>(store: S, checks: Arc<dyn Checks>) -> Result<Checke
 
 type Misfits = BTreeMap<OpeningId, (Dot, Option<UnsealError>)>;
 
-/// What doesn't fit among the `steps` and the `locks`, by opening.
-fn taken_back(steps: &Misfits, locks: &Misfits) -> Vec<TakenBack> {
-    let openings: BTreeSet<OpeningId> = steps.keys().chain(locks.keys()).copied().collect();
+/// What doesn't fit among the `records`, the `steps` and the `locks`, by opening.
+fn taken_back(records: &BTreeSet<OpeningId>, steps: &Misfits, locks: &Misfits) -> Vec<TakenBack> {
+    let with_entries = steps.keys().chain(locks.keys());
+    let openings: BTreeSet<OpeningId> = records.iter().chain(with_entries).copied().collect();
     let of = |opening| {
         let (step, lock) = (steps.get(&opening), locks.get(&opening));
-        Some(TakenBack {
-            opening,
-            step: step.map(|(id, _)| id.counter),
-            lock: lock.map(|(id, _)| id.counter),
-            first: *step.or(lock)?,
-        })
+        let nothing_made = (Dot { opening, counter: 1 }, None);
+        TakenBack {
+            what: TakeBack {
+                opening,
+                record: records.contains(&opening),
+                step: step.map(|(id, _)| id.counter),
+                lock: lock.map(|(id, _)| id.counter),
+            },
+            first: step.or(lock).copied().unwrap_or(nothing_made),
+        }
     };
-    openings.into_iter().filter_map(of).collect()
+    openings.into_iter().map(of).collect()
 }

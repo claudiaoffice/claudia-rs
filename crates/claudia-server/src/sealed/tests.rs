@@ -11,6 +11,7 @@ use super::*;
 
 mod document;
 mod people;
+mod seals;
 mod vectors;
 
 const EPOCH: PeopleRecordId = PeopleRecordId([7; 32]);

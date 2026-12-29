@@ -2,10 +2,10 @@
 
 use std::cell::Cell;
 
-use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store,
+    SealedStep, Store, TakeBack,
 };
 
 /// A store failure, injected.
@@ -78,9 +78,9 @@ impl Store for Failing {
         let Ok(openings) = self.inner.openings();
         Ok(openings)
     }
-    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Failed> {
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Failed> {
         self.write(|inner| {
-            let Ok(()) = inner.take_back(opening, step, lock);
+            let Ok(()) = inner.take_back(back);
         })
     }
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {

@@ -270,7 +270,10 @@ fn must_not_break_a_changed_step_and_all_after_it_are_taken_back_and_can_come_ag
             let [back] = &taken_back[..] else {
                 panic!("one opening is taken back: {taken_back:?}");
             };
-            assert_eq!((back.opening, back.step, back.lock), (BEN, Some(left + 1), None));
+            assert_eq!(
+                (back.what.opening, back.what.step, back.what.lock),
+                (BEN, Some(left + 1), None)
+            );
             keeper.take_back(&taken_back).unwrap();
             assert_eq!(
                 whole[at..].iter().map(|step| keep(&mut keeper, step)).sum::<usize>(),
@@ -293,14 +296,14 @@ fn what_stands_before_a_gap_is_checked_by_its_signature_too() {
         Arc::new(Toy),
     )
     .unwrap();
-    assert_eq!((keeper.steps().last(BEN), taken_back[0].step), (2, Some(3)));
+    assert_eq!((keeper.steps().last(BEN), taken_back[0].what.step), (2, Some(3)));
 }
 
 #[test]
 fn lock_entries_are_taken_back_by_themselves() {
     let (keeper, taken_back) = Keeper::open_checked(store(|_, locks| locks[1].bytes[40] ^= 1), Arc::new(Toy)).unwrap();
     assert_eq!((keeper.locks().last(BEN), keeper.steps().last(BEN)), (1, 6));
-    assert_eq!((taken_back[0].step, taken_back[0].lock), (None, Some(2)));
+    assert_eq!((taken_back[0].what.step, taken_back[0].what.lock), (None, Some(2)));
     let mut keeper = keeper;
     keeper.take_back(&taken_back).unwrap();
     assert_eq!(keeper.store().locks().unwrap().len(), 3);
@@ -315,7 +318,7 @@ fn what_an_opening_without_a_record_made_is_taken_back() {
     }
     let (keeper, taken_back) = Keeper::open_checked(store, Arc::new(Toy)).unwrap();
     assert_eq!((keeper.number_kept(), keeper.first_step()), (0, None));
-    assert_eq!((taken_back[0].opening, taken_back[0].step), (BEN, Some(1)));
+    assert_eq!((taken_back[0].what.opening, taken_back[0].what.step), (BEN, Some(1)));
 }
 
 /// What one opening makes, sealed as the toys are; and what it opens: of the openings whose user it knows, whatever it says of the author.
@@ -536,4 +539,32 @@ proptest! {
         let again = again.unwrap();
         prop_assert_eq!(again.content(), ben.content());
     }
+}
+
+/// The right record, from another device, takes its place, and what the opening made comes again.
+#[test]
+fn a_changed_record_is_taken_back_with_all_its_opening_made() {
+    let mut changed = MemoryStore::default();
+    changed
+        .add_opening(SealedOpening {
+            id: BEN,
+            bytes: b"changed".to_vec(),
+        })
+        .unwrap();
+    changed.add_opening(record(CARLA)).unwrap();
+    let whole = steps(BEN, &["a"]);
+    changed.append(whole[0].clone()).unwrap();
+    let (mut keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
+    let [back] = &taken_back[..] else {
+        panic!("one opening is taken back: {taken_back:?}");
+    };
+    assert_eq!(
+        (back.what.opening, back.what.record, back.what.step),
+        (BEN, true, Some(1))
+    );
+    assert_eq!(keeper.openings().unwrap(), [record(CARLA)]);
+    keeper.take_back(&taken_back).unwrap();
+    assert!(keeper.keep_opening(record(BEN)).unwrap());
+    assert_eq!(keep(&mut keeper, &whole[0]), 1);
+    assert_eq!(keeper.openings().unwrap(), [record(CARLA), record(BEN)]);
 }
