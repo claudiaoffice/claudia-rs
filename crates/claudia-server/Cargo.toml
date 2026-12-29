@@ -56,6 +56,8 @@ zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 nix = { version = "0.32.0", default-features = false, features = ["resource"] }
 
 [dev-dependencies]
+# A device that says it is another (Taiga #1229).
+claudia-encrypt = { workspace = true, features = ["testing"] }
 # Property tests, as the kernel's (D3040): the peer protocol's decoder on random bytes (D3160, coding standards §7) and
 # saved lock sessions (#1044).
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

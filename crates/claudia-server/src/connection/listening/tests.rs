@@ -6,12 +6,12 @@ use std::path::PathBuf;
 
 use claudia_core::replication::{AllowAll, AuthorId, Dot, OpeningId, Primitives, Replica};
 use claudia_core::storage::STEP_FORMAT;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
 use crate::connection::kept::KeptCounts;
-use crate::connection::link::Incoming;
-use crate::connection::wire::{ConnectionEnd, DeviceId, DocumentNaming, HELLO_FRAME_LIMIT, Hello, Received};
+use crate::connection::testing::{PlayedEnd, device_key};
+use crate::connection::wire::{ConnectionEnd, HELLO_FRAME_LIMIT, Hello, Received};
 use crate::documents::Documents;
 use crate::program::{DataFolder, DocumentId};
 use tokio::sync::watch;
@@ -22,8 +22,8 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
     counter: 1,
 });
 
-/// The scripted device, a place of the one under test.
-const PLACE: DeviceId = DeviceId([5; 32]);
+/// The number of the scripted device, a place of the one under test.
+const PLACE: u8 = 5;
 
 /// A data folder of its own with the document [`LETTER`], deleted when the test ends.
 struct Scratch(PathBuf);
@@ -47,39 +47,44 @@ impl Drop for Scratch {
     }
 }
 
-/// The other end of a connection to the listener, scripted by the test.
+/// The other end of a connection to the listener, scripted by the test, once it is secure.
 struct Other {
-    incoming: Incoming<OwnedReadHalf>,
-    writer: OwnedWriteHalf,
+    played: PlayedEnd,
     /// Whether the listener's preamble was read.
     preamble_read: bool,
 }
 
 impl Other {
-    /// A connection to `address` that has sent nothing yet.
+    /// A secure connection to `address` on which nothing was said yet.
     async fn open(address: &str) -> Self {
-        let (reader, writer) = TcpStream::connect(address).await.unwrap().into_split();
+        Self::on(TcpStream::connect(address).await.unwrap()).await
+    }
+
+    async fn on(stream: TcpStream) -> Self {
         Self {
-            incoming: Incoming::new(reader),
-            writer,
+            played: PlayedEnd::secure(stream, ConnectionEnd::Dialler, &device_key(PLACE)).await,
             preamble_read: false,
         }
     }
 
     /// Sends the preamble and a hello for [`LETTER`] from the program run `run`.
     async fn hello(&mut self, run: u8) {
-        self.writer.write_all(&preamble(&[7; 32])).await.unwrap();
-        let theirs = self.incoming.preamble().await.unwrap();
-        self.preamble_read = true;
-        let naming = DocumentNaming::new(ConnectionEnd::Dialler, &[7; 32], &theirs);
+        self.played.writer.write_all(&preamble()).await.unwrap();
+        self.played.writer.flush().await.unwrap();
+        self.hears_the_preamble().await;
         let hello = Message::Hello(Hello {
-            device: PLACE,
-            document: naming.ours(LETTER),
+            document: self.played.naming.ours(LETTER),
             program_run: [run; 8],
             step_formats: vec![STEP_FORMAT],
         });
         // A listener that refuses the connection may have closed it already.
-        let _ = self.writer.write_all(&encode(&hello)).await;
+        let _ = self.played.writer.write_all(&encode(&hello)).await;
+        let _ = self.played.writer.flush().await;
+    }
+
+    async fn hears_the_preamble(&mut self) {
+        self.played.incoming.preamble().await.unwrap();
+        self.preamble_read = true;
     }
 
     /// The first message the listener sends but pings: its hello when it admitted the connection and the hello came,
@@ -87,10 +92,10 @@ impl Other {
     async fn answer(&mut self) -> Message {
         let answer = async {
             if !self.preamble_read {
-                self.incoming.preamble().await.unwrap();
+                self.played.incoming.preamble().await.unwrap();
             }
             loop {
-                match self.incoming.next_within(HELLO_FRAME_LIMIT).await.unwrap() {
+                match self.played.incoming.next_within(HELLO_FRAME_LIMIT).await.unwrap() {
                     Received::Message(Message::Ping) => {}
                     Received::Message(message) => return message,
                     other @ Received::Unknown(_) => panic!("not a message: {other:?}"),
@@ -110,7 +115,7 @@ async fn listening(scratch: &Scratch, caps: ListenerCaps) -> (String, watch::Rec
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let documents = Arc::new(Documents::new(DataFolder::lock(&scratch.0).unwrap()));
-    let this = ThisEnd::knowing(documents, PLACE, None);
+    let this = ThisEnd::knowing(documents, device_key(PLACE).id(), None);
     let counts = this.kept.counts();
     tokio::spawn(listen(this, listener, caps));
     (address, counts)
@@ -128,8 +133,9 @@ async fn met(counts: &mut watch::Receiver<KeptCounts>, met: u64) {
 async fn a_refused_connection_is_let_go_once_the_other_end_closed() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    let (mut other, taken) = tokio::join!(Other::open(&address), listener.accept());
-    let refusing = tokio::spawn(refuse(taken.unwrap().0));
+    let (stream, taken) = tokio::join!(TcpStream::connect(&address), listener.accept());
+    let refusing = tokio::spawn(async move { refuse(taken.unwrap().0, &device_key(6)).await });
+    let mut other = Other::on(stream.unwrap()).await;
     // What it sends meanwhile is read, and passed over.
     other.hello(1).await;
     assert_eq!(other.answer().await, refusal());
@@ -144,6 +150,8 @@ async fn must_not_break_connections_that_say_nothing_do_not_keep_an_honest_one_o
     let scratch = Scratch::new("cap-in-hello");
     let (address, _counts) = listening(&scratch, ListenerCaps::new(8, 2).unwrap()).await;
     let mut first = Other::open(&address).await;
+    // Then it is secure at the listener's end too, which can tell it why it ends.
+    first.hears_the_preamble().await;
     let _second = Other::open(&address).await;
     let mut honest = Other::open(&address).await;
     honest.hello(3).await;
@@ -152,6 +160,24 @@ async fn must_not_break_connections_that_say_nothing_do_not_keep_an_honest_one_o
         first.answer().await,
         refusal(),
         "the one longest in its hello made room"
+    );
+}
+
+/// Must not break: E18.9. The key risk of TLS under the cap: connections that never begin it are in no hello yet, and keep every
+/// honest device out. There is nothing to tell them the reason on.
+#[tokio::test]
+async fn must_not_break_connections_that_never_begin_tls_do_not_keep_an_honest_one_out() {
+    let scratch = Scratch::new("cap-in-tls");
+    let (address, _counts) = listening(&scratch, ListenerCaps::new(8, 2).unwrap()).await;
+    let mut first = TcpStream::connect(&address).await.unwrap();
+    let _second = TcpStream::connect(&address).await.unwrap();
+    let mut honest = Other::open(&address).await;
+    honest.hello(3).await;
+    assert!(matches!(honest.answer().await, Message::Hello(_)));
+    let ended = timeout(Duration::from_secs(1), first.read(&mut [0; 1])).await;
+    assert!(
+        matches!(ended, Ok(Ok(0) | Err(_))),
+        "made room, long before its 5 s: {ended:?}"
     );
 }
 

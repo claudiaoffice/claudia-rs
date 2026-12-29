@@ -11,10 +11,12 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
 use super::caps::InHello;
-use super::exchange::{HELLO_WITHIN, ThisEnd, send};
+use super::exchange::{HELLO_WITHIN, send};
 use super::link::{Ended, Incoming};
+use super::this_end::ThisEnd;
 use super::wire::{
-    ClosingReason, DeviceHello, DocumentNaming, DocumentTag, FRAME_LIMIT, HELLO_FRAME_LIMIT, Message, Received, encode,
+    ClosingReason, DeviceHello, DeviceId, DocumentNaming, DocumentTag, FRAME_LIMIT, HELLO_FRAME_LIMIT, Message,
+    Received, encode,
 };
 use crate::places::{Met, PlaceLink, Reached, ToSay};
 use crate::program::DocumentId;
@@ -24,6 +26,10 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// What a place connection begins with: the other's hello, and what the first frames settled.
 pub(super) struct Opened {
+    /// The device the other end proved to be.
+    pub(super) device: DeviceId,
+    /// Where it is.
+    pub(super) address: SocketAddr,
     pub(super) hello: DeviceHello,
     pub(super) reached: Reached,
     pub(super) naming: DocumentNaming,
@@ -33,19 +39,16 @@ pub(super) struct Opened {
 
 /// What this device says of itself.
 pub(super) fn own_hello<S>(this: &ThisEnd<S>) -> Message {
-    let device = this.places.this_device();
     Message::DeviceHello(DeviceHello {
-        device: device.id,
-        name: device.name,
+        name: this.places.this_device().name,
         port: this.port,
     })
 }
 
-/// Runs the place connection to the device at `address` until it ends, and says how.
+/// Runs the place connection until it ends, and says how.
 pub(super) async fn run<R, S>(
     incoming: Incoming<R>,
     queue: &mpsc::Sender<Vec<u8>>,
-    address: SocketAddr,
     this: &ThisEnd<S>,
     opened: Opened,
 ) -> Ended
@@ -55,6 +58,8 @@ where
     S::Error: Send + Sync + 'static,
 {
     let Opened {
+        device,
+        address,
         hello,
         reached,
         naming,
@@ -62,6 +67,7 @@ where
     } = opened;
     let was_dialled = matches!(reached, Reached::ItDialled);
     let met = this.places.met(Met {
+        device,
         hello,
         address,
         reached,

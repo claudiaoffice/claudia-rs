@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_core::storage::Store;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use claudia_encrypt::DeviceKey;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -13,9 +13,12 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::caps::{Admissions, ListenerCaps};
 use super::dialling::{DIAL_AGAIN_AFTER, connect};
-use super::exchange::{Side, ThisEnd};
+use super::exchange::Side;
+use super::network_bytes::NetworkBytes;
 use super::refusals::Refusals;
-use super::wire::{CONNECTION_RANDOM, ClosingReason, Message, encode, preamble};
+use super::securing::{as_listener, say_and_let_go};
+use super::this_end::ThisEnd;
+use super::wire::{ClosingReason, Message, encode, preamble};
 
 /// How many refused connections the listener sends the closing "limit" at once (D3186).
 const REFUSING_AT_ONCE: usize = 8;
@@ -51,8 +54,9 @@ where
             }
             // Over this many at once, a connection is dropped without the closing.
             if let Ok(room) = Arc::clone(&refusing).try_acquire_owned() {
+                let this = Arc::clone(&this);
                 connections.spawn(async move {
-                    refuse(stream).await;
+                    refuse(stream, this.places.key()).await;
                     drop(room);
                 });
             }
@@ -86,21 +90,17 @@ fn wait_after(error: &std::io::Error, not_taken: &mut Refusals, now: Instant) ->
     DIAL_AGAIN_AFTER
 }
 
-/// Refuses the connection on `stream` (D3186): sends the preamble and the closing "limit", so that a dialler waits its
-/// longest before it dials again (D3164), and reads what the other end sends until it closes, all within
-/// [`REFUSAL_WITHIN`]. Dropping a connection with bytes unread resets it, and the other end may lose the closing.
-async fn refuse(mut stream: TcpStream) {
-    // Its random bytes name nothing, as no hello follows.
-    let mut refusal = preamble(&[0; CONNECTION_RANDOM]);
+/// Refuses the connection on `stream` (D3186), as the device of `key`: secures it, and sends the preamble and the closing
+/// "limit", so that a dialler waits its longest before it dials again (D3164), all within [`REFUSAL_WITHIN`].
+async fn refuse(stream: TcpStream, key: &DeviceKey) {
+    let mut refusal = preamble();
     refusal.extend(encode(&Message::Closing(ClosingReason::Limit)));
     let refused = async {
-        stream.write_all(&refusal).await?;
-        stream.shutdown().await?;
-        let mut unread = [0; 1024];
-        while stream.read(&mut unread).await? > 0 {}
-        Ok::<_, std::io::Error>(())
+        if let Ok(secure) = as_listener(NetworkBytes::new(stream), key).await {
+            // Whatever goes wrong, the connection is dropped all the same.
+            let _ = say_and_let_go(secure.stream, &refusal).await;
+        }
     };
-    // Whatever went wrong, the connection is dropped all the same.
     let _ = timeout(REFUSAL_WITHIN, refused).await;
 }
 

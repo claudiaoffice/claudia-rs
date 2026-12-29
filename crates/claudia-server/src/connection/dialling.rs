@@ -17,10 +17,11 @@ use tokio::time::{sleep, timeout};
 use tracing::Instrument;
 
 use super::caps::ListenerCaps;
-use super::exchange::{Side, ThisEnd, run};
+use super::exchange::{Side, run};
 use super::kept::{KeptConnections, KeptCounts};
 use super::link::Ended;
 use super::listening::listen;
+use super::this_end::ThisEnd;
 use super::wire::{ClosingReason, DeviceId, OfferId};
 use crate::Error;
 use crate::documents::{Documents, FetchEnded};
@@ -83,6 +84,7 @@ impl Connections {
             places: Arc::clone(&places),
             port: address.map_or(0, |address| address.port()),
             kept: Arc::clone(&kept),
+            older: std::sync::Mutex::default(),
         });
         let mut tasks = JoinSet::new();
         places.reached_at(OwnAddress::of(address));
@@ -374,8 +376,7 @@ where
     };
     // What the connection logs names the other end's address.
     let span = tracing::info_span!("device", %address);
-    let (reader, writer) = stream.into_split();
-    run(reader, writer, address, this, side).instrument(span).await
+    run(stream, address, this, side).instrument(span).await
 }
 
 /// 64 random bits for a wait; none when the system gives none, which only makes the waits the same every time.

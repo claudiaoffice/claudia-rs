@@ -1,4 +1,4 @@
-//! The bytes of the peer protocol, version 0.2 (D3160, D3202): the preamble, then frames, each a `u32` length,
+//! The bytes of the peer protocol, version 1.0 (D3160, D3202, D3272), inside TLS: the preamble, then frames, each a `u32` length,
 //! big-endian, a byte naming the message's kind and the message in `postcard`. Reading is a reader that is given bytes
 //! as they come and gives back whole frames, so that it knows no socket and counts every byte that came (D3164).
 
@@ -13,16 +13,16 @@ mod naming;
 mod places;
 mod reader;
 
-pub use claudia_encrypt::{CONNECTION_RANDOM, ConnectionEnd, DeviceId, DocumentTag};
+pub use claudia_encrypt::{ConnectionEnd, DeviceId, DocumentTag};
 pub use naming::DocumentNaming;
 pub use places::{DeviceHello, NAME_LIMIT, Offer, OfferAnswer, OfferId, OfferedApp, OfferedDocument};
 pub use reader::{FrameReader, preamble};
 
-/// The major version of the peer protocol this build speaks: 0 until the first stable release (D3160).
-pub const MAJOR: u16 = 0;
+/// The major version of the peer protocol this build speaks: the first inside TLS (D3187).
+pub const MAJOR: u16 = 1;
 
 /// The minor version of the peer protocol this build speaks.
-pub const MINOR: u16 = 2;
+pub const MINOR: u16 = 0;
 
 /// The longest frame, read from its length before anything of it is kept (D3163).
 pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;
@@ -35,7 +35,7 @@ pub const SEALED_LIMIT: usize = claudia_core::storage::SEALED_LIMIT;
 pub const HELLO_FRAME_LIMIT: usize = 4 * 1024;
 
 /// The bytes the preamble starts with.
-const MAGIC: &[u8; 8] = b"claudia\0";
+pub(super) const MAGIC: &[u8; 8] = b"claudia\0";
 
 /// The bytes of the length before each frame.
 const LENGTH: usize = 4;
@@ -43,8 +43,6 @@ const LENGTH: usize = 4;
 /// The first frame each end sends on a connection that carries a document (D3161).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
-    /// The device's id. Until E18.9 it only says so: nothing proves it (D3187).
-    pub device: DeviceId,
     /// The document, named by the tag this end makes of it on this connection, so that a device that does not have it
     /// learns nothing (D3187, D3202).
     pub document: DocumentTag,

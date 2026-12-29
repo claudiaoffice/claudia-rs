@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use claudia_encrypt::DeviceId;
+use claudia_encrypt::{DeviceId, DeviceKey};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -57,6 +57,8 @@ const WRITE_TOLD_EVERY: Duration = Duration::from_secs(1);
 pub struct Places {
     /// This device's id, which stays the same.
     id: DeviceId,
+    /// Its key, which proves that id to others (D3187).
+    key: DeviceKey,
     /// The data folder, where this device and its places are kept.
     data: PathBuf,
     state: Mutex<State>,
@@ -110,7 +112,7 @@ impl Places {
     /// When `device.toml` or `places.toml` cannot be read or written, or is not what this program writes; when the system
     /// gives no random numbers for a new device's key.
     pub fn open(data: &Path) -> Result<Self, Error> {
-        let this = ThisDevice::load(data)?;
+        let (this, key) = ThisDevice::load(data)?;
         let id = this.id;
         let state = State {
             this,
@@ -128,6 +130,7 @@ impl Places {
         let shown = watch::Sender::new(Arc::new(DeviceShown::of(&state)));
         Ok(Self {
             id,
+            key,
             data: data.to_owned(),
             state: Mutex::new(state),
             shown,
@@ -139,6 +142,11 @@ impl Places {
     #[must_use]
     pub fn this_device(&self) -> ThisDevice {
         self.state().this.clone()
+    }
+
+    /// This device's key.
+    pub(crate) fn key(&self) -> &DeviceKey {
+        &self.key
     }
 
     /// What the pages show, now and each time it changes.

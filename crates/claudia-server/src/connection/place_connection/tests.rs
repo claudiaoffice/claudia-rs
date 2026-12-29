@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use claudia_core::replication::{AllowAll, AuthorId, Dot, OpeningId, Primitives, Replica};
 use claudia_document_file::JsonLinesStore;
-use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf, duplex, split};
+use tokio::io::{AsyncWriteExt, ReadHalf, WriteHalf, duplex};
 
 use super::*;
 use crate::connection::caps::{Admissions, ListenerCaps};
 use crate::connection::exchange::{Side, run as run_connection};
-use crate::connection::wire::{ConnectionEnd, DeviceId, Offer, OfferAnswer, OfferId, OfferedApp, preamble};
+use crate::connection::testing::{Bytes, PlayedEnd, device_key};
+use crate::connection::wire::{ConnectionEnd, DeviceId, Offer, OfferAnswer, OfferId, OfferedApp};
 use crate::documents::Documents;
 use crate::program::DataFolder;
 
@@ -20,7 +21,9 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
 });
 
 /// The scripted device.
-const OTHER: DeviceId = DeviceId([5; 32]);
+fn other_device() -> DeviceId {
+    device_key(5).id()
+}
 
 const OFFER: OfferId = OfferId([8; 16]);
 
@@ -57,9 +60,11 @@ impl Drop for Scratch {
 
 /// The other end, scripted.
 struct Other {
-    incoming: Incoming<ReadHalf<DuplexStream>>,
-    writer: WriteHalf<DuplexStream>,
+    incoming: Incoming<ReadHalf<Box<dyn Bytes>>>,
+    writer: WriteHalf<Box<dyn Bytes>>,
     naming: DocumentNaming,
+    /// The device under test, as it proved.
+    device: DeviceId,
     ended: tokio::task::JoinHandle<Ended>,
 }
 
@@ -77,27 +82,23 @@ impl Other {
     /// The other end, `end`, of a connection whose end `side` is under test, the preambles exchanged.
     async fn meets(this: &Arc<ThisEnd<JsonLinesStore>>, side: Side, end: ConnectionEnd) -> Self {
         let (ours, theirs) = duplex(1 << 20);
-        let (reader, writer) = split(ours);
         let this = Arc::clone(this);
         let ended = tokio::spawn(async move {
             let address = SocketAddr::from(([10, 0, 0, 9], 50_000));
-            run_connection(reader, writer, address, &this, side).await
+            run_connection(ours, address, &this, side).await
         });
-        let (reader, mut writer) = split(theirs);
-        let mut incoming = Incoming::new(reader);
-        writer.write_all(&preamble(&[7; 32])).await.unwrap();
-        let random = incoming.preamble().await.unwrap();
+        let played = PlayedEnd::meet(theirs, end, &device_key(5)).await;
         Self {
-            incoming,
-            writer,
-            naming: DocumentNaming::new(end, &[7; 32], &random),
+            incoming: played.incoming,
+            writer: played.writer,
+            naming: played.naming,
+            device: played.device,
             ended,
         }
     }
 
     async fn says_hello(&mut self) {
         let hello = DeviceHello {
-            device: OTHER,
             name: "Ana's laptop".into(),
             port: 9000,
         };
@@ -106,6 +107,7 @@ impl Other {
 
     async fn says(&mut self, message: &Message) {
         self.writer.write_all(&encode(message)).await.unwrap();
+        self.writer.flush().await.unwrap();
     }
 
     /// The next message other than a ping.
@@ -145,8 +147,8 @@ async fn must_not_break_a_stranger_that_offers_nothing_learns_the_name_and_id_an
     let this = scratch.device(DeviceId([1; 32]));
     let mut other = Other::dials(&this).await;
     let own = this.places.this_device();
+    assert_eq!(other.device, own.id);
     let expected = DeviceHello {
-        device: own.id,
         name: own.name.clone(),
         port: 0,
     };
@@ -196,7 +198,7 @@ async fn a_stranger_that_asks_for_documents_or_sends_a_long_frame_is_closed() {
 #[tokio::test]
 async fn a_place_is_told_the_tags_and_what_both_have_is_found() {
     let scratch = Scratch::new("tags");
-    let this = scratch.device(OTHER);
+    let this = scratch.device(other_device());
     let mut other = Other::dials(&this).await;
     other.hears().await;
     assert_eq!(other.hears().await, Message::Tags(vec![other.naming.theirs(LETTER)]));
@@ -210,7 +212,7 @@ async fn a_place_is_told_the_tags_and_what_both_have_is_found() {
     changes.mark_unchanged();
     other.says(&Message::Tags(tags)).await;
     changes.changed().await.unwrap();
-    assert_eq!(this.places.common_with(), [(OTHER, BTreeSet::from([LETTER]))]);
+    assert_eq!(this.places.common_with(), [(other_device(), BTreeSet::from([LETTER]))]);
     other.says(&Message::CaughtUp).await;
     assert_eq!(other.hears().await, Message::Closing(ClosingReason::Malformed));
 }
@@ -219,7 +221,7 @@ async fn a_place_is_told_the_tags_and_what_both_have_is_found() {
 #[tokio::test(start_paused = true)]
 async fn a_place_is_told_again_when_the_documents_here_change() {
     let scratch = Scratch::new("tags-change");
-    let this = scratch.device(OTHER);
+    let this = scratch.device(other_device());
     let mut other = Other::dials(&this).await;
     other.hears().await;
     other.hears().await;
@@ -238,7 +240,7 @@ async fn a_place_is_told_again_when_the_documents_here_change() {
 #[tokio::test]
 async fn must_not_break_a_document_that_begins_to_come_as_the_tags_are_said_is_one_both_have() {
     let scratch = Scratch::new("tags-as-it-comes");
-    let this = scratch.device(OTHER);
+    let this = scratch.device(other_device());
     let mut other = Other::dials(&this).await;
     other.hears().await;
     other.hears().await;
@@ -256,7 +258,7 @@ async fn must_not_break_a_document_that_begins_to_come_as_the_tags_are_said_is_o
         while !this.documents.here().contains(&thesis) {
             tokio::task::yield_now().await;
         }
-        this.places.tags_are_to_be_said(OTHER);
+        this.places.tags_are_to_be_said(other_device());
         let Message::Tags(tags) = other.hears().await else {
             panic!("the tags again");
         };
@@ -267,7 +269,7 @@ async fn must_not_break_a_document_that_begins_to_come_as_the_tags_are_said_is_o
         ended = this.documents.fetch(thesis) => panic!("it does not come: {ended:?}"),
         () = said => {}
     }
-    assert_eq!(this.places.common_with(), [(OTHER, BTreeSet::from([thesis]))]);
+    assert_eq!(this.places.common_with(), [(other_device(), BTreeSet::from([thesis]))]);
     this.documents.stop().await;
 }
 

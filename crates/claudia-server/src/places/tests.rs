@@ -89,7 +89,6 @@ impl Side {
 
     fn hello(&self) -> DeviceHello {
         DeviceHello {
-            device: self.id(),
             name: self.places.this_device().name,
             port: DEVICE_PORT,
         }
@@ -167,12 +166,14 @@ impl Joined {
             coming: VecDeque::new(),
         };
         let its = other.places.met(Met {
+            device: dialler.id(),
             hello: dialler.hello(),
             address: address(dialler),
             reached: Reached::ItDialled,
         });
         // The listener's hello comes whatever it decided.
         let ours = dialler.places.met(Met {
+            device: other.id(),
             hello: other.hello(),
             address: address(other),
             reached,

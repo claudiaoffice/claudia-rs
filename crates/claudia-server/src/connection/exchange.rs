@@ -1,4 +1,4 @@
-//! One connection, from its first byte to its end (D3161, D3162): the preamble and the hellos, within
+//! One connection, from its first byte to its end (D3161, D3162): TLS, the preamble and the hellos, within
 //! [`HELLO_WITHIN`]; then each end's have, the presence and previews known, catch-up in parts, one per have, caught
 //! up, and live steps, presence and previews always sent before any step that waits (D3162). It hands the
 //! document host the other end's first have (Taiga #1063) and the other's caught up, and decides nothing about being
@@ -9,58 +9,34 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_core::storage::{SealedStep, Store};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, split};
 use tokio::sync::mpsc;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use super::caps::InHello;
-use super::kept::{Keeping, KeptConnections};
+use super::kept::Keeping;
 use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
+use super::network_bytes::NetworkBytes;
 use super::place_connection;
+use super::this_end::ThisEnd;
 use super::wire::{ClosingReason, DeviceId, Message, Received, encode};
-use crate::documents::{ConnectionSender, Documents};
+use crate::documents::ConnectionSender;
 use crate::host::{
     BODY_LIMIT, CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace,
     PeopleBytes, PeopleHave, PresenceOutbox, StepRefusal, ToPeer,
 };
-use crate::places::{Places, Reached};
+use crate::places::Reached;
 use crate::program::DocumentId;
 
 mod hellos;
 
-use hellos::{DocumentMet, FirstFrames, hellos};
+use hellos::{DocumentMet, FirstFrames, OtherEnd, hellos, secured};
 
-/// The preamble and the hello must come within this long of the connection opening (D3163).
+/// TLS, the preamble and the hello must come within this long of the connection opening (D3163).
 pub const HELLO_WITHIN: Duration = Duration::from_secs(5);
 
 /// How many items wait to be written before the connection waits to queue more.
 const WRITES_WAITING: usize = 16;
-
-/// What every connection of this device needs.
-#[derive(Debug)]
-pub(super) struct ThisEnd<S> {
-    pub(super) documents: Arc<Documents<S>>,
-    pub(super) places: Arc<Places>,
-    /// The port other devices reach this one at; 0 when they can't.
-    pub(super) port: u16,
-    /// Of two connections to the same program run for one document, the one kept (D3161).
-    pub(super) kept: Arc<KeptConnections>,
-}
-
-#[cfg(test)]
-impl ThisEnd<claudia_document_file::JsonLinesStore> {
-    /// The end of the device that has `documents`, which knows the device `place`.
-    pub(super) fn knowing(documents: Arc<Documents>, place: DeviceId, address: Option<&str>) -> Arc<Self> {
-        let places = Arc::new(Places::open(documents.data().path()).unwrap());
-        places.know(place, address);
-        Arc::new(Self {
-            documents,
-            places,
-            port: 0,
-            kept: KeptConnections::new(),
-        })
-    }
-}
 
 /// Which end of the connection this is, and what it is for.
 #[derive(Debug)]
@@ -85,19 +61,32 @@ pub(super) enum Side {
     },
 }
 
-/// Runs the connection to the other end at `address`, whose bytes come from `reader` and go to `writer`, until it ends, and
-/// says how.
-pub(super) async fn run<R, W, S>(reader: R, writer: W, address: SocketAddr, this: &ThisEnd<S>, side: Side) -> Ended
+/// Runs the connection on `stream` to the other end at `address` until it ends, and says how.
+pub(super) async fn run<C, S>(stream: C, address: SocketAddr, this: &ThisEnd<S>, mut side: Side) -> Ended
 where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
+    C: AsyncRead + AsyncWrite + Unpin,
     S: Store + Send + 'static,
     S::Error: Send + Sync + 'static,
 {
+    let hello_until = Instant::now() + HELLO_WITHIN;
+    let bytes = NetworkBytes::new(stream);
+    let seen = bytes.seen();
+    let secured = match timeout_at(hello_until, secured(bytes, address, this, &mut side)).await {
+        Ok(Ok(secured)) => secured,
+        Ok(Err(ended)) => return ended,
+        Err(_) => return Ended::Closed(ClosingReason::Limit),
+    };
+    let other = OtherEnd {
+        device: secured.device,
+        address,
+        secret: secured.secret,
+        hello_until,
+    };
+    let (reader, writer) = split(secured.stream);
     let (queue, queued) = mpsc::channel(WRITES_WAITING);
-    let writing = write_queued(writer, queued);
+    let writing = write_queued(writer, Arc::clone(&seen), queued);
     tokio::pin!(writing);
-    let exchange = exchange(Incoming::new(reader), queue, address, this, side);
+    let exchange = exchange(Incoming::new(reader, seen), queue, other, this, side);
     let ended = tokio::select! {
         ended = exchange => ended,
         written = &mut writing => return written.err().unwrap_or(Ended::Broken),
@@ -111,7 +100,7 @@ where
 async fn exchange<R, S>(
     mut incoming: Incoming<R>,
     queue: mpsc::Sender<Vec<u8>>,
-    address: SocketAddr,
+    other: OtherEnd,
     this: &ThisEnd<S>,
     side: Side,
 ) -> Ended
@@ -121,10 +110,10 @@ where
     S::Error: Send + Sync + 'static,
 {
     let dialled_here = !matches!(side, Side::Listener { .. });
-    let opened = timeout(HELLO_WITHIN, hellos(&mut incoming, &queue, this, side)).await;
+    let opened = timeout_at(other.hello_until, hellos(&mut incoming, &queue, this, &other, side)).await;
     let ended = match opened.unwrap_or(Err(Ended::Closed(ClosingReason::Limit))) {
         Ok(FirstFrames::Document(met)) => carry_document(incoming, &queue, this, met, dialled_here).await,
-        Ok(FirstFrames::Place(opened)) => place_connection::run(incoming, &queue, address, this, opened).await,
+        Ok(FirstFrames::Place(opened)) => place_connection::run(incoming, &queue, this, opened).await,
         Err(ended) => ended,
     };
     // Not to an end of another version, which may not read this version's frames (D3160).

@@ -191,25 +191,26 @@ async fn an_offer_to_an_address_where_no_claudia_is_ends_not_reached() {
 /// Ben's device has as many questions as it takes: Ana is told at once, instead of waiting for an answer nobody can give.
 #[tokio::test]
 async fn an_offer_the_other_device_refuses_ends_busy() {
-    use crate::connection::wire::{Message, encode, preamble};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use crate::connection::testing::{PlayedEnd, device_key};
+    use crate::connection::wire::{ConnectionEnd, Message, encode};
+    use tokio::io::AsyncWriteExt;
     let scratch = Scratch::new("busy");
     let this = scratch.device();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = DeviceAddress::typed(&listener.local_addr().unwrap().to_string()).unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = listener.accept().await.unwrap();
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ben = PlayedEnd::meet(stream, ConnectionEnd::Listener, &device_key(5)).await;
             let hello = crate::connection::wire::DeviceHello {
-                device: DeviceId([5; 32]),
                 name: "Ben's laptop".into(),
                 port: 0,
             };
-            let mut said = preamble(&[7; 32]);
-            said.extend(encode(&Message::DeviceHello(hello)));
+            let mut said = encode(&Message::DeviceHello(hello));
             said.extend(encode(&Message::Closing(ClosingReason::Limit)));
-            stream.write_all(&said).await.unwrap();
-            let _ = stream.read_to_end(&mut Vec::new()).await;
+            ben.writer.write_all(&said).await.unwrap();
+            ben.writer.flush().await.unwrap();
+            while ben.incoming.next().await.is_ok() {}
         }
     });
     let file = crate::places::OfferedFile {
@@ -224,4 +225,60 @@ async fn an_offer_the_other_device_refuses_ends_busy() {
         .unwrap();
     let shown = this.places.shown().borrow().sent[0].clone();
     assert_eq!((shown.state, shown.to.as_str()), ("busy", "Ben's laptop"));
+}
+
+/// Must not break: E18.9. The key risk of dialling a place: a device at the address of Ben's laptop says that it is Ben's laptop,
+/// without its key, and is told which documents Ana has.
+#[tokio::test]
+async fn must_not_break_who_says_it_is_bens_laptop_without_its_key_is_told_nothing_and_shown() {
+    use crate::connection::testing::device_key;
+    let scratch = Scratch::new("pretending");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let ben = device_key(5).id();
+    let this = ThisEnd::knowing(scratch.documents(), ben, Some(&address));
+    let mallory = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        claudia_encrypt::listen_pretending(stream, &device_key(6), &device_key(5)).await
+    });
+    let mut shown = this.places.shown();
+    let dialling = tokio::spawn({
+        let this = Arc::clone(&this);
+        async move { dial_place(&this, ben).await }
+    });
+    let different = shown.wait_for(|shown| shown.places[0].state == "other_device");
+    let place = timeout(Duration::from_secs(10), different)
+        .await
+        .unwrap()
+        .unwrap()
+        .places[0]
+        .clone();
+    assert_eq!(place.other.unwrap().name, "127.0.0.1");
+    assert!(mallory.await.unwrap().is_err(), "nothing was ever said to it");
+    dialling.abort();
+}
+
+/// An older claudia at a place's address is dialled again only after the longest wait, and the log says why, once.
+#[tokio::test]
+async fn an_older_claudia_at_a_places_address_ends_the_connection_with_version() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let scratch = Scratch::new("older");
+    let this = scratch.device();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let stream = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let older = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        stream.write_all(b"claudia\0\0\0\0\x02").await.unwrap();
+        let _ = stream.read_to_end(&mut Vec::new()).await;
+    });
+    let side = Side::Dialler {
+        document: LETTER,
+        device: NOBODY,
+    };
+    let ended = connect(stream, &this, side).await;
+    assert_eq!(ended, Ended::Closed(ClosingReason::Version));
+    assert_eq!(wait_after(ended, 0), WAIT_AFTER_REFUSAL);
+    let later = tokio::time::Instant::now() + Duration::from_secs(61);
+    assert_eq!(this.older.lock().unwrap().one_more(later), Some(1), "said once already");
+    older.await.unwrap();
 }
