@@ -155,6 +155,8 @@ fn a_line_of_keys_gives_each_what_they_are_to_have() {
     let bytes = line.to_bytes();
     assert_eq!(EpochKeysLine::of_bytes(&bytes), Some(line.clone()));
     assert_eq!(hash_of_line(&bytes).0, sha256(&bytes));
+    let longer = [bytes.as_slice(), &[0]].concat();
+    assert_eq!(EpochKeysLine::of_bytes(&longer), None, "something is left over");
     assert_eq!(line.open(EntryKey::Own(&ana)), Some(keys.clone()));
     let bens = line.open(EntryKey::Receiving(&ben, &marks)).unwrap();
     assert_eq!(bens, viewers);

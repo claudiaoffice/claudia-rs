@@ -349,6 +349,36 @@ mod tests {
     }
 
     #[test]
+    fn a_cover_that_is_too_long_is_passed_over() {
+        let ana = SigningKeyPair::draw().unwrap();
+        let taken = |title: usize, description: usize, keywords: Vec<String>| {
+            let cover = claudia_core::people::Cover {
+                title: "ä".repeat(title),
+                description: "ä".repeat(description),
+                keywords,
+                app: claudia_core::people::DocumentApp::Composes,
+                created: 1,
+            };
+            let change = PeopleChange::CoverSet {
+                cover,
+                replaces: [].into(),
+            };
+            read(&record_of(change, &ana).bytes).is_some()
+        };
+        let word = |length: usize| "ä".repeat(length);
+        assert!(taken(0, 0, vec![]));
+        assert!(taken(
+            LONGEST_NAME,
+            LONGEST_DESCRIPTION,
+            vec![word(LONGEST_NAME); MOST_KEYWORDS]
+        ));
+        assert!(!taken(LONGEST_NAME + 1, 0, vec![]));
+        assert!(!taken(0, LONGEST_DESCRIPTION + 1, vec![]));
+        assert!(!taken(0, 0, vec![word(1); MOST_KEYWORDS + 1]));
+        assert!(!taken(0, 0, vec![word(1), word(LONGEST_NAME + 1)]));
+    }
+
+    #[test]
     fn only_who_invited_with_a_code_is_asked_what_became_of_it() {
         let (ana, stranger) = (SigningKeyPair::draw().unwrap(), SigningKeyPair::draw().unwrap());
         let document = Dot {

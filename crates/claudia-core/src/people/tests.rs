@@ -346,4 +346,5 @@ fn what_a_document_is_called_reaches_no_log() {
     };
     let said = format!("{cover:?}");
     assert!(!said.contains("Thesis") && !said.contains("rivers"), "{said}");
+    assert!(said.contains("Composes"), "{said}");
 }

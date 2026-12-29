@@ -281,3 +281,48 @@ impl Reading {
         self.read
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use claudia_core::replication::{Dot, OpeningId};
+    use claudia_encrypt::KeyHolder;
+
+    use super::super::epoch_keys::NewEpoch;
+    use super::*;
+
+    /// Anybody can add lines to a file. Were the keys of an older epoch taken in once for each line that gives them, every epoch would
+    /// double the work, and a long-lived document would never open.
+    #[test]
+    fn keys_that_several_lines_give_are_taken_in_once() {
+        let epochs = [(); 3].map(|()| EpochKeys::draw().unwrap());
+        let secret = Secret::new([1; 32]);
+        let access_key = AccessKey::draw().unwrap();
+        let line = |at: usize| {
+            let follows: Vec<_> = at.checked_sub(1).map(|before| &epochs[before]).into_iter().collect();
+            let new = NewEpoch {
+                follows: &follows,
+                access_key: &access_key,
+                devices: &[],
+            };
+            let holders = [(KeyHolder::Own(&secret), &epochs[at])];
+            let line = EpochKeysLine::of(&epochs[at], &holders, &EntryMarks([6; 32]), Some(new));
+            line.unwrap().unwrap().to_bytes()
+        };
+        // Two lines for each epoch, in the order of their bytes.
+        let mut lines: Vec<_> = [0, 0, 1, 1, 2, 2].map(line).into();
+        let other = Secret::new([2; 32]);
+        let own = |secret: &Secret| OwnKeys {
+            secret: secret.clone(),
+            receiving: Vec::new(),
+        };
+        lines.sort();
+        let kept = KeptBytes {
+            epoch_keys: &lines,
+            records: &[],
+        };
+        let reading = Reading::of(&own(&secret), kept);
+        assert_eq!((reading.lines.len(), reading.opened.len()), (6, 3));
+        assert_eq!(reading.fresh.len(), 3);
+        assert_eq!(Reading::of(&own(&other), kept).opened.len(), 0);
+    }
+}
