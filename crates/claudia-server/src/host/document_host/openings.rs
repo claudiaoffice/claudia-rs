@@ -283,3 +283,33 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ANA: DeviceId = DeviceId([1; 32]);
+    const STRANGER: DeviceId = DeviceId([2; 32]);
+
+    fn opening(number: usize) -> OpeningId {
+        OpeningId::from_random(number as u128)
+    }
+
+    /// Must not break: E18.9. The key risk of a device that relays while nobody is signed in: a stranger who has the access key fills its
+    /// disk, or keeps out what Ana's other device brings.
+    #[test]
+    fn must_not_break_a_device_brings_only_so_much_while_nobody_is_signed_in_and_keeps_nobody_else_out() {
+        let mut new = NewOpenings::default();
+        assert!((0..NEW_OPENINGS).all(|number| new.takes(opening(number), STRANGER)));
+        assert!(!new.passed_over);
+        assert!(!new.takes(opening(NEW_OPENINGS), STRANGER) && new.passed_over);
+        assert!(new.takes(opening(NEW_OPENINGS + 1), ANA));
+
+        let (one, other) = (opening(1), opening(2));
+        assert!(new.takes_of(one, NEW_OPENINGS_BYTES - 1) && new.takes_of(other, 1));
+        assert!(!new.takes_of(one, 1) && !new.takes_of(other, 1), "together");
+        assert!(new.takes_of(opening(NEW_OPENINGS + 1), NEW_OPENINGS_BYTES), "Ana's");
+        // One that was here before anybody brought something is not counted.
+        assert!(new.takes_of(opening(usize::MAX), usize::MAX));
+    }
+}
