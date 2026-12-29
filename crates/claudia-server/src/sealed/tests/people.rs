@@ -155,8 +155,6 @@ fn a_line_of_keys_gives_each_what_they_are_to_have() {
     let bytes = line.to_bytes();
     assert_eq!(EpochKeysLine::of_bytes(&bytes), Some(line.clone()));
     assert_eq!(hash_of_line(&bytes).0, sha256(&bytes));
-    let longer = [bytes.as_slice(), &[0]].concat();
-    assert_eq!(EpochKeysLine::of_bytes(&longer), None, "something is left over");
     assert_eq!(line.open(EntryKey::Own(&ana)), Some(keys.clone()));
     let bens = line.open(EntryKey::Receiving(&ben, &marks)).unwrap();
     assert_eq!(bens, viewers);
@@ -167,14 +165,29 @@ fn a_line_of_keys_gives_each_what_they_are_to_have() {
     assert_eq!(line.access_key(&bens), Some(access_key.clone()));
     assert_eq!(line.access_key_for(&laptop), Some(access_key.clone()));
     assert_eq!(line.access_key_for(&ben), None);
+}
 
+#[test]
+fn a_line_that_shares_keys_gives_no_access_key_and_viewers_make_none() {
+    let (keys, older) = (EpochKeys::draw().unwrap(), EpochKeys::draw().unwrap());
+    let ana = Secret::new([1; 32]);
+    let marks = EntryMarks::draw().unwrap();
+    let holders = [(KeyHolder::Own(&ana), &keys)];
     let shared = EpochKeysLine::of(&keys, &holders, &marks, None).unwrap().unwrap();
-    assert_eq!(EpochKeysLine::of_bytes(&shared.to_bytes()), Some(shared.clone()));
+    let bytes = shared.to_bytes();
+    assert_eq!(EpochKeysLine::of_bytes(&bytes), Some(shared.clone()));
+    let longer = [bytes.as_slice(), &[0]].concat();
+    assert_eq!(EpochKeysLine::of_bytes(&longer), None, "something is left over");
     assert_eq!(shared.access_key(&keys), None);
-    assert_eq!(EpochKeysLine::of(&viewers, &holders, &marks, None).unwrap(), None);
+    assert_eq!(
+        EpochKeysLine::of(&keys.for_viewer(), &holders, &marks, None).unwrap(),
+        None
+    );
+    let access_key = AccessKey::draw().unwrap();
     let new = NewEpoch {
-        follows: &[&viewers],
-        ..new
+        follows: &[&older.for_viewer()],
+        access_key: &access_key,
+        devices: &[],
     };
     assert_eq!(EpochKeysLine::of(&keys, &holders, &marks, Some(new)).unwrap(), None);
 }

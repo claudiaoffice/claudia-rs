@@ -284,7 +284,6 @@ impl Reading {
 
 #[cfg(test)]
 mod tests {
-    use claudia_core::replication::{Dot, OpeningId};
     use claudia_encrypt::KeyHolder;
 
     use super::super::epoch_keys::NewEpoch;
