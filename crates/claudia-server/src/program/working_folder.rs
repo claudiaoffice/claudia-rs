@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use claudia_document_file::{JsonLinesStore, ends_whole, first_step};
+use claudia_document_file::{JsonLinesStore, document_in, ends_whole};
 // The runtime's clock, not the system's, so that a test can move the time on instead of waiting.
 use tokio::time::Instant;
 
@@ -416,7 +416,7 @@ impl WorkingFolder {
                 seen.insert(path, file.clone());
                 continue;
             }
-            let step = first_step(&path);
+            let step = document_in(&path);
             // Not its name, nor the error, which holds it: a document's name is its author's own words (§6). Said once.
             match &step {
                 Err(claudia_document_file::Error::OlderFormat { .. }) if same.is_none() => {
@@ -479,7 +479,7 @@ impl WorkingFolder {
             }
             before(&file_name)?;
             let path = self.path.join(&file_name);
-            match JsonLinesStore::make(&path) {
+            match JsonLinesStore::make(&path, id.creating_step()) {
                 Ok(()) => {
                     let made = Here {
                         path: path.clone(),
@@ -529,7 +529,7 @@ impl WorkingFolder {
         if !self.has(file_name) {
             return Ok(());
         }
-        first_step(&self.path.join(file_name))
+        document_in(&self.path.join(file_name))
             .map(|_| ())
             .map_err(|error| Error::Document(Box::new(error)))
     }
@@ -541,7 +541,7 @@ impl WorkingFolder {
         if !may_have_no_byte && std::fs::metadata(&path).is_ok_and(|file| file.len() == 0) {
             return false;
         }
-        let held_nothing = matches!(first_step(&path), Ok(None));
+        let held_nothing = matches!(document_in(&path), Ok(None));
         remove_if_empty(&path);
         held_nothing
     }
@@ -629,7 +629,7 @@ fn names_in(folder: &Path) -> Result<Vec<String>, Error> {
 
 /// Removes the document's file at `path` if it has no step: a file with anything a person could miss is never removed.
 fn remove_if_empty(path: &Path) {
-    if matches!(first_step(path), Ok(None)) && std::fs::remove_file(path).is_err() {
+    if matches!(document_in(path), Ok(None)) && std::fs::remove_file(path).is_err() {
         // Not the file, whose name is the document's (§6).
         tracing::warn!("a claudia file with nothing in it could not be removed");
     }

@@ -11,7 +11,7 @@ use super::{ANA, Folder, dot, lock, sealed};
 /// slot dropped has, as format 4 says; the CRCs were worked
 /// out apart from this code, by a few lines of Python.
 const FORMAT_4: &str = concat!(
-    "{\"claudia\":4,\"kind\":\"document-store\"}\n",
+    "{\"claudia\":4,\"kind\":\"document-store\",\"id\":\"0000000000000000000000000000a11a-1\"}\n",
     "{\"t\":\"step\",\"id\":{\"o\":\"0000000000000000000000000000a11a\",\"n\":1},\"b\":\"AQIB\",\"crc\":\"aaad1265\"}\n",
     "{\"t\":\"lock\",\"id\":{\"o\":\"0000000000000000000000000000a11a\",\"n\":1},\"b\":\"AwA=\",\"crc\":\"7460952c\"}\n",
     "{\"t\":\"prune\",\"ids\":[{\"o\":\"0000000000000000000000000000a11a\",\"n\":1}],\"floor\":\"Zmxvb3I=\",\"crc\":\"9172f27f\"}\n",
@@ -23,7 +23,7 @@ const FORMAT_4: &str = concat!(
 );
 
 #[test]
-fn the_bytes_of_file_format_3_do_not_change() {
+fn the_bytes_of_file_format_4_do_not_change() {
     let folder = Folder::new("format-3");
     let mut store = folder.open();
     store.append(sealed(ANA, 1)).unwrap();
@@ -134,7 +134,7 @@ fn must_not_break_a_file_of_an_older_version_says_so_and_is_left_as_it_is() {
     std::fs::write(folder.file(), older).unwrap();
     let refused = [
         open_error(&folder),
-        claudia_document_file::first_step(&folder.file()).unwrap_err(),
+        claudia_document_file::document_in(&folder.file()).unwrap_err(),
         claudia_document_file::read(&folder.file()).unwrap_err(),
     ];
     for error in refused {

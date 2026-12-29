@@ -106,10 +106,10 @@ fn the_first_step_is_found_after_people_records_and_slots() {
     let folder = Folder::new("people-first");
     let mut store = folder.open();
     with_people(&mut store);
-    assert_eq!(claudia_document_file::first_step(&folder.file()).unwrap(), None);
+    assert_eq!(claudia_document_file::document_in(&folder.file()).unwrap(), None);
     store.append(sealed(BEN, 1)).unwrap();
     assert_eq!(
-        claudia_document_file::first_step(&folder.file()).unwrap(),
-        Some(dot(BEN, 1))
+        claudia_document_file::document_in(&folder.file()).unwrap(),
+        Some(dot(ANA, 1))
     );
 }

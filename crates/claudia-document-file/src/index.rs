@@ -21,8 +21,10 @@ pub(crate) struct Place {
 }
 
 /// The lines of a file that are live, by what they hold.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Index {
+    /// The document, as the first line names it.
+    pub(crate) document: Dot,
     /// Each opening's record, in the order added.
     pub(crate) openings: Vec<(OpeningId, Place)>,
     /// Each step's id and line, in the order appended.
@@ -52,6 +54,25 @@ pub(crate) struct Index {
 }
 
 impl Index {
+    /// That of a file of `document` with only its first line.
+    pub(crate) fn of(document: Dot) -> Self {
+        Self {
+            document,
+            openings: Vec::new(),
+            steps: Vec::new(),
+            numbers: BTreeMap::new(),
+            locks: Vec::new(),
+            floor: None,
+            blobs: BTreeMap::new(),
+            people: Vec::new(),
+            key_slots: BTreeMap::new(),
+            dropped_key_slots: BTreeSet::new(),
+            drops: Vec::new(),
+            holds_a_dropped_key_slot: false,
+            dead: 0,
+        }
+    }
+
     /// Why `record` cannot follow the lines taken in so far, if it cannot: a step or a blob kept twice.
     pub(crate) fn refuses(&self, record: &Record) -> Option<&'static str> {
         match record {
@@ -163,20 +184,19 @@ pub(crate) struct Scanned {
     pub(crate) end: u64,
 }
 
-/// The id of the first step in the file at `path`, read from `reader` no further than that step's line: `None` when it
+/// The document in the file at `path`, read from `reader` no further than the first line of a step: `None` when it
 /// has none yet, as when a crash cut its first line or its first step's short.
-pub(crate) fn first_step(mut reader: impl BufRead, path: &Path) -> Result<Option<Dot>, Error> {
-    let header = record::header(record::DOCUMENT);
+pub(crate) fn document_in(mut reader: impl BufRead, path: &Path) -> Result<Option<Dot>, Error> {
     let mut line = Vec::new();
     // Not to the first line feed: a file of another kind may have none for as long as it is.
     let read = (&mut reader)
         .take(LONGEST_HEADER)
         .read_until(b'\n', &mut line)
         .map_err(io_error(path))?;
-    if read < header.len() && header.as_bytes().starts_with(&line) {
+    if read == 0 || !line.ends_with(b"\n") && record::begins_a_header(&line) {
         return Ok(None);
     }
-    record::check_header(&line, record::DOCUMENT, path)?;
+    let document = record::check_header(&line, path)?;
     let mut number = 1;
     loop {
         line.clear();
@@ -185,7 +205,7 @@ pub(crate) fn first_step(mut reader: impl BufRead, path: &Path) -> Result<Option
             return Ok(None);
         }
         match record::parse(&line) {
-            Some(Record::Step(step)) => return Ok(Some(step.id)),
+            Some(Record::Step(_)) => return Ok(Some(document)),
             Some(_) => {}
             None if reader.fill_buf().map_err(io_error(path))?.is_empty() => return Ok(None),
             None => {
@@ -209,9 +229,9 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
         reader.read_until(b'\n', line).map_err(io_error(path))
     };
     read(&mut reader, &mut line)?;
-    record::check_header(&line, record::DOCUMENT, path)?;
+    let document = record::check_header(&line, path)?;
     let mut scanned = Scanned {
-        index: Index::default(),
+        index: Index::of(document),
         length: line.len() as u64,
         end: line.len() as u64,
     };

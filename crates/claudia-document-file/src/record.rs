@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use claudia_core::replication::Dot;
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::{
     BlobAddress, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
     TakeBack,
@@ -20,15 +20,41 @@ pub const FORMAT: u16 = 4;
 /// The kind the first line of a document's file names.
 pub(crate) const DOCUMENT: &str = "document-store";
 
-/// The first line of a file of `kind`, its line feed included.
-pub(crate) fn header(kind: &str) -> String {
-    format!("{{\"claudia\":{FORMAT},\"kind\":\"{kind}\"}}\n")
+/// The first line of the file of the document `document`, its line feed included: which document it is stands there, as its creating step may
+/// be missing in a file somebody changed (D3274).
+pub(crate) fn header(document: Dot) -> String {
+    let Dot { opening, counter } = document;
+    format!("{{\"claudia\":{FORMAT},\"kind\":\"{DOCUMENT}\",\"id\":\"{opening:x}-{counter:x}\"}}\n")
 }
 
-/// Checks that `line`, the first of the file at `path`, is the first line of a file of `kind` in this format.
-pub(crate) fn check_header(line: &[u8], kind: &str, path: &Path) -> Result<(), Error> {
-    if line == header(kind).as_bytes() {
-        return Ok(());
+/// Whether `line` is the beginning of a first line of this format, cut short by a crash.
+pub(crate) fn begins_a_header(line: &[u8]) -> bool {
+    let some = header(Dot {
+        opening: OpeningId::from_random(0),
+        counter: 1,
+    });
+    // Up to where the document's id begins.
+    let fixed = some.find("\"id\":\"").map_or(some.len(), |at| at + 6);
+    let common = line.len().min(fixed);
+    line[..common] == some.as_bytes()[..common]
+}
+
+/// The document that `line`, the first of the file at `path`, names, in this format.
+pub(crate) fn check_header(line: &[u8], path: &Path) -> Result<Dot, Error> {
+    /// The fields of the first line; that it is written as this version writes it is checked by writing it again.
+    #[derive(Deserialize)]
+    struct Header {
+        id: String,
+    }
+    let named = serde_json::from_slice::<Header>(line).ok().and_then(|header| {
+        let (opening, counter) = header.id.split_once('-')?;
+        Some(Dot {
+            opening: opening.parse().ok()?,
+            counter: u64::from_str_radix(counter, 16).ok()?,
+        })
+    });
+    if let Some(document) = named.filter(|&document| line == self::header(document).as_bytes()) {
+        return Ok(document);
     }
     check_format(line, path)?;
     Err(Error::Corrupt {
@@ -296,8 +322,6 @@ fn lower_hex(digits: &[u8], length: usize) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
-    use claudia_core::replication::OpeningId;
-
     use super::*;
 
     const ANA: OpeningId = OpeningId::from_random(0x00ab_cdef_0123_4567);

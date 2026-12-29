@@ -166,7 +166,7 @@ mod tests {
             counter: 1,
         };
         let one = folder.path().join("One.claudia");
-        JsonLinesStore::make(&one).unwrap();
+        JsonLinesStore::make(&one, step).unwrap();
         let mut store = JsonLinesStore::open(&one, path.join("session")).unwrap();
         store
             .append(SealedStep {

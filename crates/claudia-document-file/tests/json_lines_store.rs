@@ -61,7 +61,7 @@ impl Folder {
 fn made_if_missing(file: &std::path::Path) {
     if !file.exists() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        JsonLinesStore::make(file).unwrap();
+        JsonLinesStore::make(file, dot(ANA, 1)).unwrap();
     }
 }
 

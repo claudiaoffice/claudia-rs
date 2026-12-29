@@ -193,7 +193,7 @@ async fn only_claudia_files_with_a_document_in_them_are_documents() {
     std::fs::copy(working.join("Old.claudia"), working.join("inside").join("Deep.claudia")).unwrap();
     std::fs::copy(working.join("Old.claudia"), working.join("Thesis.txt")).unwrap();
     std::fs::write(working.join("Words.claudia"), "not a store\n").unwrap();
-    JsonLinesStore::make(&working.join("Nothing.claudia")).unwrap();
+    JsonLinesStore::make(&working.join("Nothing.claudia"), id.creating_step()).unwrap();
     let before = seen_in(&working);
     let documents = started(scratch.path());
     assert_eq!(documents.data().document_ids().unwrap(), [id]);
@@ -265,11 +265,11 @@ fn crash(data: &Path, how: &Crashed) -> (PathBuf, PathBuf) {
         Crashed::BeforeItsFile => {}
         Crashed::InItsFile => std::fs::write(&file, "{\"claudia\":4,").unwrap(),
         Crashed::AsItWasCreated => {
-            JsonLinesStore::make(&file).unwrap();
+            JsonLinesStore::make(&file, HALF.creating_step()).unwrap();
             openings("00000000000000000000000000004a1f");
         }
         Crashed::AsItWasFetched => {
-            JsonLinesStore::make(&file).unwrap();
+            JsonLinesStore::make(&file, HALF.creating_step()).unwrap();
             openings("000000000000000000000000000000bb");
         }
     }

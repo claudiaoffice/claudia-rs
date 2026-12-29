@@ -11,7 +11,9 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{AllowAll, AuthorId, DotRange, Key, OpeningId, Primitive, Primitives, Replica, Value};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Dot, DotRange, Key, OpeningId, Primitive, Primitives, Replica, Value,
+};
 use claudia_document_file::JsonLinesStore;
 use common::Scratch;
 
@@ -26,7 +28,11 @@ const ANA: AuthorId = AuthorId(0x0a7a);
 /// Ana's document in the folder `folder`, in which she typed "Hello, world" as she created it.
 fn create_greeting(folder: &Path) -> Replica<JsonLinesStore> {
     std::fs::create_dir_all(folder).unwrap();
-    JsonLinesStore::make(&folder.join("document.jsonl")).unwrap();
+    let creating = Dot {
+        opening: OpeningId::from_random(0x0a7a),
+        counter: 1,
+    };
+    JsonLinesStore::make(&folder.join("document.jsonl"), creating).unwrap();
     let store = JsonLinesStore::open(folder.join("document.jsonl"), folder.join("session")).unwrap();
     let mut ana = Replica::open(OpeningId::from_random(0x0a7a), store, &AllowAll).unwrap();
     let typing = Primitives(vec![Primitive::Insert {

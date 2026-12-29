@@ -8,7 +8,11 @@ fn new_store(test: &str) -> (PathBuf, JsonLinesStore) {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("document.jsonl");
-    JsonLinesStore::make(&file).unwrap();
+    let some = Dot {
+        opening: claudia_core::replication::OpeningId::from_random(1),
+        counter: 1,
+    };
+    JsonLinesStore::make(&file, some).unwrap();
     let store = JsonLinesStore::open(file, folder.join("session")).unwrap();
     (folder, store)
 }

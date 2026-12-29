@@ -75,16 +75,16 @@ pub enum FileAt {
 const KNOWN_ENDING: u64 = 64;
 
 impl JsonLinesStore {
-    /// Makes a document's file at `file`, with its first line and no step, for [`JsonLinesStore::open`] to open; its
-    /// folder must exist. A crash can leave the first line cut short, which [`first_step`](crate::first_step) reads as a
+    /// Makes the file of the document `document`, by its creating step, at `file`, with its first line and no step, for [`JsonLinesStore::open`] to open; its
+    /// folder must exist. A crash can leave the first line cut short, which [`document_in`](crate::document_in) reads as a
     /// file with no step.
     ///
     /// # Errors
     ///
     /// When something has the name already, which is left as it is: an [`Error::Io`] of the kind `AlreadyExists`; and
     /// when the file cannot be written, which then may be left with no whole line.
-    pub fn make(file: &Path) -> Result<(), Error> {
-        durable::write_new(file, record::header(record::DOCUMENT).as_bytes())
+    pub fn make(file: &Path, document: Dot) -> Result<(), Error> {
+        durable::write_new(file, record::header(document).as_bytes())
     }
 
     /// The store in the file at `file`, which [`JsonLinesStore::make`] made, its saved session at `session`. Reads every line once; passes over a torn last line, which only a crash leaves; deletes temporary
@@ -137,6 +137,12 @@ impl JsonLinesStore {
             failed: false,
             changed: false,
         })
+    }
+
+    /// The document the file says it holds.
+    #[must_use]
+    pub fn document(&self) -> Dot {
+        self.index.document
     }
 
     /// How the file stands to what this store wrote, looked at now.
