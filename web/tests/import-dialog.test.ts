@@ -6,6 +6,7 @@ import { createSSRApp, h, reactive } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import ImportDialog from '~/components/start/ImportDialog.vue'
 import type { FileImport, ImportPhase } from '~/lib/file-import'
+import { IMPORTED_NOW } from '~/lib/import-formats'
 import { lossLine } from '~/lib/import-loss-words'
 import { refusalWords } from '~/lib/import-refusals'
 import type { ImportProblem } from '~/lib/import-request'
@@ -99,12 +100,37 @@ describe('the import dialog', () => {
     const said = (problem: ImportProblem, name = 'a.docx') => { const { says, then, again } = refusalWords(problem, name); return [says.join(' '), then, again] }
     expect(said({ error: 'file_too_large', most_bytes: 134217728 })[0]).toBe('{name} is too large. claudia imports files of up to 128 MB.')
     expect(said({ error: 'file_too_large' })[0]).toBe('{name} is too large.')
-    expect(said({ error: 'unknown_kind' })).toEqual(['{name} is of a kind that claudia can’t import.', 'claudia imports Word texts here.', false])
+    expect(said({ error: 'unknown_kind' })).toEqual(['{name} is of a kind that claudia can’t import.', 'claudia imports Word and OpenDocument texts here.', false])
     expect(said({ error: 'unknown_kind' }, 'Thesis.claudia')[0]).toBe('{name} is a claudia document already.')
     expect(said({ error: 'not_this_format', named_as: 'odt' })[0]).toBe('{name} is not an OpenDocument file.')
     expect(said({ error: 'not_this_format' })[0]).toBe('{name} is of a kind that claudia can’t import.')
     for (const error of ['took_too_long', 'interrupted', 'failed', 'bad_request'] as const) expect(said({ error })[2]).toBe(true)
     expect(said({ error: 'of a newer version' } as unknown as ImportProblem)).toEqual(said({ error: 'failed' }))
+  })
+
+  it('says that a file of another kind can’t be imported, and what it is only where its name says something else', () => {
+    const said = (problem: ImportProblem, name: string) => { const { says, then } = refusalWords(problem, name); return [...says, then] }
+    const [cant, which] = ['{name} is of a kind that claudia can’t import.', 'claudia imports Word and OpenDocument texts here.']
+    expect(said({ error: 'unknown_kind', looks_like: 'spreadsheet' }, 'Prices.ods')).toEqual([cant, which])
+    expect(said({ error: 'unknown_kind', looks_like: 'presentation' }, 'Talk.odp')).toEqual([cant, which])
+    expect(said({ error: 'unknown_kind', looks_like: 'picture' }, 'Holiday.png')).toEqual([cant, which])
+    expect(said({ error: 'unknown_kind', looks_like: 'spreadsheet' }, 'Letter.odt')).toEqual([cant, 'It is a table with another name.', which])
+    expect(said({ error: 'unknown_kind', looks_like: 'presentation' }, 'Letter.DOCX')).toEqual([cant, 'It is a presentation with another name.', which])
+    expect(said({ error: 'unknown_kind', looks_like: 'picture' }, 'Holiday.ott')).toEqual([cant, 'It is a picture with another name.', which])
+  })
+
+  it('says how to save a file that is a single XML file, whatever the format', () => {
+    const said = refusalWords({ error: 'single_xml_file', save_as: 'odt' }, 'Letter.fodt')
+    expect(said).toEqual({
+      says: ['{name} is of a kind that claudia can’t import.'],
+      then: 'Save it as .odt in the program it comes from, then import it again.',
+      again: false,
+    })
+  })
+
+  it('offers the files of every format that is imported, templates too', () => {
+    expect(IMPORTED_NOW.endings).toBe('.docx,.docm,.dotx,.dotm,.odt,.ott')
+    expect(IMPORTED_NOW.toChoose()).toBe('Word and OpenDocument texts, or drop one anywhere on this page.')
   })
 
   it('offers to try the same file again where that may help', async () => {
