@@ -1,5 +1,10 @@
 //! What a locked document can't tell as it comes, and is judged as somebody signs in, as of when it came (D3267).
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
 use claudia_core::replication::{AllowAll, AuthorId, Branch, LockKind, OpeningId, Primitives, Replica};
 use claudia_core::storage::{SealedLock, SealedStep};
 use claudia_server::host::{CatchUpPart, Have};

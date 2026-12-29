@@ -1,6 +1,11 @@
 //! While Ana is away her document is locked, and only kept (D3267). As she signs in again she finds what she would have found
 //! had it been open all along: the text, who wrote beside her, and which claims were let go.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
+
 use claudia_core::replication::LockKind;
 use claudia_core::storage::SealedLock;
 use claudia_server::host::Have;
@@ -46,6 +51,7 @@ fn act() -> impl Strategy<Value = Act> {
 }
 
 /// Ana and Ben, who has a copy of her file, as `acts` leave them.
+#[expect(clippy::struct_excessive_bools, reason = "how things stand, each asked alone")]
 struct Story {
     pair: Pair,
     /// Whether her document is locked while she is away.

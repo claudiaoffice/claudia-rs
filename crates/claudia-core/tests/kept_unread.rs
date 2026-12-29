@@ -61,14 +61,14 @@ fn made(rounds: usize) -> Vec<Came> {
 /// The reader's document: read, or only kept.
 enum Document {
     Read(Box<Replica>),
-    Kept(Keeper<MemoryStore>),
+    Kept(Box<Keeper<MemoryStore>>),
 }
 
 impl Document {
     fn locked(self, locked: bool) -> Self {
         match (self, locked) {
-            (Self::Read(replica), true) => Self::Kept(replica.into_keeper()),
-            (Self::Kept(keeper), false) => Self::Read(Box::new(Replica::unlock(READER, keeper, &AllowAll).unwrap())),
+            (Self::Read(replica), true) => Self::Kept(Box::new(replica.into_keeper())),
+            (Self::Kept(keeper), false) => Self::Read(Box::new(Replica::unlock(READER, *keeper, &AllowAll).unwrap())),
             (as_it_is, _) => as_it_is,
         }
     }
