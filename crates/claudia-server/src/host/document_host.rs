@@ -409,12 +409,14 @@ where
     /// the session made, and whether a write to the store failed in this document host, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
         let output = self.end_what_is_signed_in(now);
-        if self.closes_cleanly() && self.folder.closes().is_err() {
+        self.forget_meetings_judged();
+        // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks. Before it counts
+        // as closed cleanly: by older ones, the file would be taken for another copy (D3228).
+        let kept = self.keep_last_entries();
+        if kept && self.closes_cleanly() && self.folder.closes().is_err() {
             // It counts as crashed, and recovery releases nothing for it.
             tracing::warn!("{LIST_NOT_WRITTEN}");
         }
-        // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks.
-        self.keep_last_entries();
         HostClosed {
             store_failed: self.write_failed,
             file: (self.file_state)(self.store()),
@@ -431,6 +433,7 @@ where
         if self.write_failed {
             return output;
         }
+        self.forget_meetings_judged();
         // One with a claim left is recovered as its user signs in again.
         if self.closes_cleanly() && self.folder.close_openings(&[self.folder.opening()]).is_err() {
             tracing::warn!("{LIST_NOT_WRITTEN}");

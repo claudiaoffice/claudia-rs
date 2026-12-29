@@ -6,11 +6,11 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AuthorId, Branch, Dot, Primitives, Replica, Step, VersionVector};
+use claudia_core::replication::{AuthorId, Branch, Dot, Primitives, Step};
 use claudia_core::storage::Store;
 
 use super::document::Document;
-use super::unjudged::{FirstMeeting, FirstMeetings};
+use super::unjudged::{Meeting, Meetings};
 use super::{DocumentHost, HostNow, HostOutput};
 use crate::program::{Met, PlaceBranch};
 
@@ -19,11 +19,11 @@ where
     S::Error: Send + Sync + 'static,
 {
     /// Keeps which branch somebody wrote on in a copy of the file while it was written in here, on main and never apart, as the
-    /// last `delivered` steps came (D3226): at once, as a later connection, also one after a restart, may show nothing of it
+    /// last `delivered` steps came that one of the first `meetings` brought (D3226): at once, as a later connection, also one after a restart, may show nothing of it
     /// any more (Taiga #1247). A refused step does not count: whoever made it is told of once they count (D3209).
     ///
     /// Once the last place was removed (D3218), what somebody wrote on main is kept on its own: both texts are together there.
-    pub(super) fn keep_who_also_wrote(&mut self, delivered: usize) {
+    pub(super) fn keep_who_also_wrote(&mut self, delivered: usize, mut meetings: Meetings) {
         let any_to_judge = self.met.unjudged.iter().any(|meeting| meeting.first);
         let Some(replica) = self.replica() else {
             return;
@@ -36,12 +36,14 @@ where
         let main = history.creating_step();
         let mut met = self.met.clone();
         let steps = history.steps();
-        let mut meetings = FirstMeetings::default();
         for (number, step) in steps.iter().enumerate().skip(steps.len() - delivered) {
             if history.is_refused(step.id) {
                 continue;
             }
-            let Some(FirstMeeting { first, before, last }) = meetings.that_brought(step.id, self) else {
+            let Some(Meeting {
+                first, before, last, ..
+            }) = meetings.that_brought(step.id, self)
+            else {
                 continue;
             };
             // Who works on main never follows what was written on a kept branch: it counts only if the other end lacked it.
@@ -65,14 +67,13 @@ where
         }
     }
 
-    /// `noted`, or the branch of the first of the last `delivered` steps written beside ours on main, with its author, if that
-    /// says more. `here` tells the steps that were here as the devices met of which one had a step; `None` for a step that is not
-    /// judged.
+    /// `noted`, or the branch of the first step from the number `from` on that another device wrote beside ours on main, with its
+    /// author, if that says more: one brought by one of `meetings`, by which it is told what was here.
     pub(super) fn first_to_write_beside_main(
         &self,
         noted: Option<(Dot, AuthorId)>,
-        delivered: usize,
-        here: impl Fn(Dot) -> Option<VersionVector>,
+        from: usize,
+        mut meetings: Meetings,
     ) -> Option<(Dot, AuthorId)> {
         let Some(replica) = self.replica() else {
             return noted;
@@ -80,14 +81,17 @@ where
         let history = replica.history();
         let main = history.creating_step();
         let mut also_wrote = noted;
-        let steps = history.steps();
-        for (number, step) in steps.iter().enumerate().skip(steps.len() - delivered) {
-            if self.says_more(step.branch, also_wrote)
-                && !history.is_refused(step.id)
-                && here(step.id).is_some_and(|here| {
-                    self.was_written_beside_ours(number, |id, branch| Some(branch) == main && here.contains(id))
-                })
-            {
+        for (number, step) in history.steps().iter().enumerate().skip(from) {
+            let is_ours = self.folder.made_here(step.id.opening);
+            if is_ours || history.is_refused(step.id) || !self.says_more(step.branch, also_wrote) {
+                continue;
+            }
+            let Some(meeting) = meetings.that_brought(step.id, self) else {
+                continue;
+            };
+            let on_main_then = |id, branch| Some(branch) == main && meeting.first.ours.steps.contains(id);
+            let last = *meeting.last.get_or_init(|| self.last_made_here(on_main_then));
+            if last.is_some_and(|last| !history.has_seen(number, last)) {
                 also_wrote = Some((step.branch, step.author));
             }
         }
@@ -101,16 +105,8 @@ where
         noted.is_none_or(|(noted, _)| Some(noted) == main && Some(branch) != main)
     }
 
-    /// Whether the author of the step `number` had not seen all of the steps made here that count, as `counts` says of a step's id
-    /// and its branch. The last of them says it, as each follows those before it.
-    fn was_written_beside_ours(&self, number: usize, counts: impl Fn(Dot, Dot) -> bool) -> bool {
-        let unseen = |replica: &Replica<S>, last| !replica.history().has_seen(number, last);
-        self.replica()
-            .zip(self.last_made_here(counts))
-            .is_some_and(|(replica, last)| unseen(replica, last))
-    }
-
-    /// The number of the last step made here that `counts`.
+    /// The number of the last step made here that counts, as `counts` says of a step's id and its branch. Who has not seen it wrote
+    /// beside ours: each follows those before it.
     fn last_made_here(&self, counts: impl Fn(Dot, Dot) -> bool) -> Option<usize> {
         let steps = self.replica()?.history().steps();
         steps

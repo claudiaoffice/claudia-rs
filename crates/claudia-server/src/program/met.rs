@@ -48,6 +48,8 @@ pub struct Met {
 pub struct UnjudgedMeeting {
     /// How many steps were kept here, as they stand in the document's file.
     pub kept_before: usize,
+    /// How many were as this was kept, before the first step to be judged by it: those before were judged as they came.
+    pub kept_since: usize,
     /// Whether the document had met no other device before.
     pub first: bool,
     /// Whether the last place that has the document had been removed (D3218).
@@ -86,6 +88,8 @@ struct MetFile {
 #[serde(deny_unknown_fields)]
 struct UnjudgedMeetingFile {
     kept_before: usize,
+    #[serde(default)]
+    kept_since: usize,
     first: bool,
     alone: bool,
     typed_unseen: bool,
@@ -145,6 +149,7 @@ impl Met {
                 .map(|meeting| {
                     Ok(UnjudgedMeeting {
                         kept_before: meeting.kept_before,
+                        kept_since: meeting.kept_since,
                         first: meeting.first,
                         alone: meeting.alone,
                         typed_unseen: meeting.typed_unseen,
@@ -171,6 +176,7 @@ impl Met {
             unjudged: (self.unjudged.iter())
                 .map(|meeting| UnjudgedMeetingFile {
                     kept_before: meeting.kept_before,
+                    kept_since: meeting.kept_since,
                     first: meeting.first,
                     alone: meeting.alone,
                     typed_unseen: meeting.typed_unseen,
@@ -208,6 +214,7 @@ mod tests {
             came_together: Some(AuthorId(0xef)),
             unjudged: vec![UnjudgedMeeting {
                 kept_before: 3,
+                kept_since: 5,
                 first: true,
                 alone: false,
                 typed_unseen: true,

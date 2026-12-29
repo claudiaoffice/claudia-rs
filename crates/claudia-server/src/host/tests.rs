@@ -399,7 +399,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     let (_stopping, stopping) = watch::channel(false);
     let (answer, answered) = oneshot::channel();
     windows
-        .send(WindowRequest::VersionVectorNow { answer })
+        .send(WindowRequest::Overview { answer })
         .expect("the document host takes requests");
     let folder = path.clone();
     let open = move || {

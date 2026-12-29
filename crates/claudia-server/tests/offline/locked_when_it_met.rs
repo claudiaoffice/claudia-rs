@@ -170,3 +170,50 @@ fn what_came_in_the_first_meeting_is_told_after_any_number_of_later_ones() {
     assert_eq!(pair.ana.host().branches().others.len(), 1);
     assert_eq!(pair.ana.met().unjudged, []);
 }
+
+/// What Ana was told is settled: who signs in after her on the same device is not told of it as if it were new.
+#[test]
+fn what_was_judged_is_not_judged_again_for_who_signs_in_next() {
+    for restarts in [false, true] {
+        let mut pair = Pair::new(&format!("met-next-{restarts}"), &[DOG]);
+        pair.ben_copies_anas_file();
+        pair.grace_over(Who::Ben);
+        pair.types_after(Who::Ben, "dog", "!");
+        pair.types_after(Who::Ana, "brown", " red");
+        pair.locks(Who::Ana);
+        pair.link();
+        pair.signs_in(Who::Ana);
+        assert_eq!(pair.ana.host().branches().others.len(), 1);
+        pair.locks(Who::Ana);
+        pair.types_after(Who::Ben, "quick", " and");
+        if restarts {
+            pair.unlink();
+            pair.start_again_locked(Who::Ana);
+        }
+        pair.signs_in_as(Who::Ana, "Cleo");
+        assert_eq!(pair.ana.host().branches().others, [], "{restarts}");
+        assert_eq!(pair.ana.met().also_wrote, None);
+    }
+}
+
+/// Were the step kept, it would be here at the next start, and nothing would say who brought it.
+#[test]
+fn a_step_whose_meeting_can_t_be_kept_is_not_kept_either() {
+    for locked in [false, true] {
+        let mut pair = Pair::new(&format!("met-not-kept-{locked}"), &[DOG]);
+        pair.ben_copies_anas_file();
+        pair.types_after(Who::Ben, "dog", "!");
+        if locked {
+            pair.locks(Who::Ana);
+        }
+        let before = pair.ana.host().have().steps;
+        pair.ana.block_met();
+        pair.link_until_caught_up();
+        assert_eq!(
+            pair.ana.host().store_failed(),
+            locked,
+            "signed in, the step is judged at once and need not wait"
+        );
+        assert_eq!(pair.ana.host().have().steps == before, locked);
+    }
+}

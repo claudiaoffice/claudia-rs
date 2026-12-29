@@ -149,16 +149,22 @@ pub(crate) enum WindowRequest {
     },
     /// The branches a window lists (protocol 4's `branches`, Taiga #1063).
     Branches {
+        /// The window.
+        window: WindowId,
         /// Where they go.
         answer: oneshot::Sender<KnownBranches>,
     },
     /// The users of the document and who is invited, for the Share window (protocol 4's `roster`).
     ListedPeople {
+        /// The window.
+        window: WindowId,
         /// Where they go.
         answer: oneshot::Sender<Vec<ListedPerson>>,
     },
     /// Whether an owner may invite somebody now, before a code is made for them (D3195).
     MayInvite {
+        /// The window.
+        window: WindowId,
         /// Whom.
         invitee: Invitee,
         /// Where the answer goes: the name their code goes with and the document's first people record.
@@ -166,6 +172,8 @@ pub(crate) enum WindowRequest {
     },
     /// Invite somebody: answered once it is stored.
     Invite {
+        /// The window.
+        window: WindowId,
         /// Whom.
         invitee: Invitee,
         /// What the invitation is made of.
@@ -184,6 +192,8 @@ pub(crate) enum WindowRequest {
     },
     /// The newest lines of the history (protocol 4's `log`, D3119).
     HistoryLines {
+        /// The window.
+        window: WindowId,
         /// How many at most.
         limit: usize,
         /// Where they go.
@@ -191,6 +201,8 @@ pub(crate) enum WindowRequest {
     },
     /// What the replica has now: the `version` of protocol 4's answers (Taiga #1042).
     VersionVectorNow {
+        /// The window.
+        window: WindowId,
         /// Where the version vector goes.
         answer: oneshot::Sender<VersionVector>,
     },
@@ -234,6 +246,34 @@ pub(crate) enum WindowRequest {
         /// Where the fingerprint goes.
         answer: oneshot::Sender<MainFingerprint>,
     },
+}
+
+impl WindowRequest {
+    /// The window that asks; `None` for a request that is no attached window's.
+    fn window(&self) -> Option<WindowId> {
+        match self {
+            Self::Detach(window)
+            | Self::ReplaceText { window, .. }
+            | Self::Look { window, .. }
+            | Self::ShownTextNow { window, .. }
+            | Self::TextToExport { window, .. }
+            | Self::Branches { window, .. }
+            | Self::ListedPeople { window, .. }
+            | Self::MayInvite { window, .. }
+            | Self::Invite { window, .. }
+            | Self::HistoryLines { window, .. }
+            | Self::VersionVectorNow { window, .. }
+            | Self::Select { window, .. } => Some(*window),
+            Self::People { .. }
+            | Self::Attach { .. }
+            | Self::CameIn { .. }
+            | Self::Overview { .. }
+            | Self::CheckFile { .. }
+            | Self::LeaveFile { .. }
+            | Self::NoPlaceLeft { .. }
+            | Self::DebugFingerprint { .. } => None,
+        }
+    }
 }
 
 /// A window attached to a document host: its events come here, and dropping it detaches it.
@@ -580,6 +620,14 @@ where
     }
 
     fn serve_window(&mut self, request: WindowRequest) {
+        // A window let go may still have asked: somebody else may be signed in by now, whom it is not to be answered for, nor to
+        // act for. Dropping the answer says that it is let go.
+        if request
+            .window()
+            .is_some_and(|window| !self.windows.contains_key(&window))
+        {
+            return;
+        }
         match request {
             WindowRequest::People { answer } => {
                 if let Some(waiting) = &mut self.waiting {
@@ -623,19 +671,21 @@ where
                     let _ = answer.send(text);
                 }
             }
-            WindowRequest::Branches { answer } => {
+            WindowRequest::Branches { answer, .. } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.branches());
             }
-            WindowRequest::ListedPeople { answer } => {
+            WindowRequest::ListedPeople { answer, .. } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.listed_people());
             }
-            WindowRequest::MayInvite { invitee, answer } => {
+            WindowRequest::MayInvite { invitee, answer, .. } => {
                 // As above.
                 let _ = answer.send(self.host.may_invite(&invitee));
             }
-            WindowRequest::Invite { invitee, made, answer } => {
+            WindowRequest::Invite {
+                invitee, made, answer, ..
+            } => {
                 let invited = self.host.invite(&invitee, made, self.clock.now());
                 // As above. An invitation whose window is gone stands, and gets a new code.
                 let _ = answer.send(invited.map(|output| self.send(output)));
@@ -655,11 +705,11 @@ where
                 // Whoever asked stopped waiting: they come in with their password.
                 let _ = answer.send(stored);
             }
-            WindowRequest::HistoryLines { limit, answer } => {
+            WindowRequest::HistoryLines { limit, answer, .. } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.history_lines(limit));
             }
-            WindowRequest::VersionVectorNow { answer } => {
+            WindowRequest::VersionVectorNow { answer, .. } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.version_vector().clone());
             }

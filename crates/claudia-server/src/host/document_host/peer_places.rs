@@ -25,7 +25,8 @@ pub const PRESENCE_RESENT: u64 = 2;
 /// The most openings whose presence a document host keeps (D3163): presence of more is not kept.
 pub const PRESENCE_OPENINGS: usize = 256;
 
-/// The most previews whose claim is not here yet that one connection may have brought (D3163): more are not kept.
+/// The most previews that one connection may have brought whose claim is not here yet, or that came to a locked document (D3163):
+/// more are not kept.
 pub const PREVIEWS_WAITING: usize = 64;
 
 /// What a document host keeps of presence and previews between devices.
@@ -544,7 +545,11 @@ where
             None => {
                 match self.claim_state(claim) {
                     ClaimState::Ended => return false,
-                    ClaimState::NotHere if self.previews_waiting_of(connection) >= PREVIEWS_WAITING => return false,
+                    ClaimState::NotHere | ClaimState::Unread
+                        if self.previews_waiting_of(connection) >= PREVIEWS_WAITING =>
+                    {
+                        return false;
+                    }
                     ClaimState::NotHere | ClaimState::Unread | ClaimState::Holds { .. } => {}
                 }
                 now.wall_seconds
@@ -563,13 +568,14 @@ where
         true
     }
 
-    /// How many previews whose claim is not here yet `connection` brought.
+    /// How many previews `connection` brought whose claim is not here yet, or can't be told to hold as the document is locked.
     fn previews_waiting_of(&self, connection: ConnectionKey) -> usize {
         self.places
             .previews
             .iter()
             .filter(|&(&claim, preview)| {
-                preview.came_on == connection && matches!(self.claim_state(claim), ClaimState::NotHere)
+                preview.came_on == connection
+                    && matches!(self.claim_state(claim), ClaimState::NotHere | ClaimState::Unread)
             })
             .count()
     }
@@ -577,7 +583,7 @@ where
     /// Where the claim `claim` stands here.
     fn claim_state(&self, claim: Dot) -> ClaimState {
         let Some(replica) = self.replica() else {
-            return if self.keeper().locks().contains(claim) {
+            return if claim.counter > 0 && self.keeper().locks().contains(claim) {
                 ClaimState::Unread
             } else {
                 ClaimState::NotHere

@@ -4,7 +4,7 @@
 
 use std::cell::OnceCell;
 
-use claudia_core::replication::Dot;
+use claudia_core::replication::{Dot, VersionVector};
 use claudia_core::storage::Store;
 
 use super::DocumentHost;
@@ -49,6 +49,7 @@ where
         let keeper = self.keeper();
         let meeting = UnjudgedMeeting {
             kept_before: keeper.number_kept_at(&first.ours.steps),
+            kept_since: keeper.number_kept(),
             theirs: theirs.into_iter().filter(|last| last.counter > 0).collect(),
             first: before.is_some(),
             alone: before.is_some_and(|before| before.alone),
@@ -68,95 +69,126 @@ where
         self.keep_met_or_close(met);
     }
 
-    /// Forgets the meetings kept to be judged once every step is delivered, while none goes on that may bring more.
+    /// Forgets the meetings kept to be judged once every step is delivered, so also judged. One that goes on is kept again if it brings
+    /// more that waits.
     pub(super) fn forget_meetings_judged(&mut self) {
-        let all_judged = self.replica().is_some_and(|replica| replica.history().buffered() == 0);
-        if self.met.unjudged.is_empty() || !all_judged || self.connections.any() {
+        if !self.replica().is_some_and(|replica| replica.history().buffered() == 0) {
             return;
         }
         self.meetings_kept.clear();
-        let mut met = self.met.clone();
-        met.unjudged.clear();
-        self.keep_met_or_close(met);
+        if !self.met.unjudged.is_empty() {
+            let mut met = self.met.clone();
+            met.unjudged.clear();
+            self.keep_met_or_close(met);
+        }
     }
 
-    /// The first haves of the meeting that brought `step`, one going on or one kept to be judged.
-    pub(super) fn as_met(&self, step: Dot) -> Option<FirstHaves> {
-        let going_on = self.connections.first_haves_as_met(step).cloned();
-        going_on.or_else(|| self.unjudged_that_brought(step))
-    }
-
-    /// The first haves of the meeting kept to be judged that brought `step`.
-    fn unjudged_that_brought(&self, step: Dot) -> Option<FirstHaves> {
-        let theirs = self.met.unjudged.iter().filter(|meeting| meeting.theirs.contains(step));
-        theirs
-            .map(|meeting| self.first_haves_of(meeting))
-            .find(|haves| haves.brought(step))
-    }
-
-    /// The first haves of `meeting`, kept to be judged, as far as judging asks for them.
-    fn first_haves_of(&self, meeting: &UnjudgedMeeting) -> FirstHaves {
+    /// `meeting`, kept to be judged, as far as judging asks for it.
+    fn judged_later(&self, meeting: &UnjudgedMeeting) -> Meeting {
         let steps_of = |steps| Have {
             steps,
             ..Have::default()
         };
-        FirstHaves {
-            ours: steps_of(self.keeper().steps_when(meeting.kept_before)),
-            theirs: steps_of(meeting.theirs.clone()),
+        Meeting {
+            first: FirstHaves {
+                ours: steps_of(self.keeper().steps_when(meeting.kept_before)),
+                theirs: steps_of(meeting.theirs.clone()),
+            },
+            before: BeforeMeeting {
+                alone: meeting.alone,
+                typed_unseen: meeting.typed_unseen,
+            },
+            judged: self.keeper().steps_when(meeting.kept_since),
+            last: OnceCell::new(),
         }
     }
 }
 
-/// How the document first met another device.
+/// How the document met another device.
 #[derive(Debug)]
-pub(super) struct FirstMeeting {
-    /// What was here, and there.
+pub(super) struct Meeting {
+    /// What was here, and there, as it began.
     pub(super) first: FirstHaves,
-    /// How the document stood.
+    /// How the document stood then; as nothing special for one that is not the first.
     pub(super) before: BeforeMeeting,
+    /// What it brought that was judged as it came.
+    judged: VersionVector,
     /// The number of the last step made here that whoever wrote there should have seen, once it was asked for.
     pub(super) last: OnceCell<Option<usize>>,
 }
 
-/// The first meetings by which steps are judged, those going on before those kept to be judged, each worked out once for all the
-/// steps judged together, as many are when a document is unlocked.
-#[derive(Debug, Default)]
-pub(super) struct FirstMeetings {
-    going_on: Option<Vec<FirstMeeting>>,
-    kept: Option<Vec<FirstMeeting>>,
+impl Meeting {
+    /// One that goes on.
+    fn going_on(first: FirstHaves, before: BeforeMeeting) -> Self {
+        Self {
+            first,
+            before,
+            judged: VersionVector::default(),
+            last: OnceCell::new(),
+        }
+    }
+
+    /// Whether it brought `step`, which is to be judged by it.
+    fn is_to_judge(&self, step: Dot) -> bool {
+        self.first.brought(step) && !self.judged.contains(step)
+    }
 }
 
-impl FirstMeetings {
-    /// The first meeting of `host` that brought `step`; `None` for a step of no first meeting.
-    pub(super) fn that_brought<S: Store>(&mut self, step: Dot, host: &DocumentHost<S>) -> Option<&FirstMeeting>
+/// The meetings by which steps are judged, those going on before those kept to be judged, each worked out once for all the steps
+/// judged together, as many are when a document is unlocked.
+#[derive(Debug)]
+pub(super) struct Meetings {
+    /// Whether only first meetings count (D3226), or any (D3207).
+    only_first: bool,
+    going_on: Vec<Meeting>,
+    /// Those kept to be judged, once one of them is asked for.
+    kept: Option<Vec<Meeting>>,
+}
+
+impl Meetings {
+    /// Those by which `host` judges steps as they are delivered: only first ones if `only_first`.
+    pub(super) fn as_steps_come<S: Store>(only_first: bool, host: &DocumentHost<S>) -> Self {
+        let going_on = if only_first {
+            let firsts = host.connections.first_meetings();
+            firsts.map(|(first, before)| Meeting::going_on(first, before)).collect()
+        } else {
+            let any = host.connections.meetings_going_on();
+            any.map(|first| Meeting::going_on(first.clone(), BeforeMeeting::default()))
+                .collect()
+        };
+        Self {
+            only_first,
+            going_on,
+            kept: None,
+        }
+    }
+
+    /// The first ones, by which what came while the document was locked is judged: all of them were kept.
+    pub(super) fn first_ones_while_locked() -> Self {
+        Self {
+            only_first: true,
+            going_on: Vec::new(),
+            kept: None,
+        }
+    }
+
+    /// The meeting of `host` that brought `step`, by which it is to be judged; `None` for a step of none.
+    pub(super) fn that_brought<S: Store>(&mut self, step: Dot, host: &DocumentHost<S>) -> Option<&Meeting>
     where
         S::Error: Send + Sync + 'static,
     {
-        let meeting = |(first, before)| FirstMeeting {
-            first,
-            before,
-            last: OnceCell::new(),
-        };
-        let that_brought = |meetings: &&FirstMeeting| meetings.first.brought(step);
-        let going_on = self
-            .going_on
-            .get_or_insert_with(|| host.connections.first_meetings().map(meeting).collect());
-        if let Some(brought) = going_on.iter().find(that_brought) {
-            return Some(brought);
+        let is_to_judge = |meeting: &&Meeting| meeting.is_to_judge(step);
+        if let Some(meeting) = self.going_on.iter().find(is_to_judge) {
+            return Some(meeting);
         }
-        let firsts = || host.met.unjudged.iter().filter(|meeting| meeting.first);
-        if !firsts().any(|meeting| meeting.theirs.contains(step)) {
+        let only_first = self.only_first;
+        let kept = || host.met.unjudged.iter().filter(move |kept| kept.first || !only_first);
+        if !kept().any(|meeting| meeting.theirs.contains(step)) {
             return None;
         }
-        let kept = self.kept.get_or_insert_with(|| {
-            let before = |meeting: &UnjudgedMeeting| BeforeMeeting {
-                alone: meeting.alone,
-                typed_unseen: meeting.typed_unseen,
-            };
-            firsts()
-                .map(|kept| meeting((host.first_haves_of(kept), before(kept))))
-                .collect()
-        });
-        kept.iter().find(that_brought)
+        let kept = self
+            .kept
+            .get_or_insert_with(|| kept().map(|meeting| host.judged_later(meeting)).collect());
+        kept.iter().find(is_to_judge)
     }
 }

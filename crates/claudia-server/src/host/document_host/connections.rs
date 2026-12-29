@@ -13,6 +13,7 @@ use claudia_core::storage::{KeepError, SealedLock, SealedStep, StepEnvelope, Sto
 use super::buffer_shares::ASK_ANEW_AFTER;
 use super::buffer_shares::Waiting;
 use super::document::Document;
+use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
@@ -258,7 +259,7 @@ where
         } = self.take_in(sealed)?;
         let waits = |replica: &Replica<S>| kept.iter().any(|&id| replica.history().is_undelivered(id));
         self.ask_for_what_waits(self.replica().is_some_and(waits), now);
-        self.keep_who_also_wrote(delivered.len());
+        self.keep_who_also_wrote(delivered.len(), Meetings::as_steps_come(true, self));
         self.keep_who_also_wrote_apart(delivered.len());
         let bringers: Vec<Vec<ConnectionKey>> = kept
             .iter()
@@ -304,10 +305,17 @@ where
             tracing::warn!("a step from another device could not be unsealed and is refused");
             StepRefusal::Malformed
         };
+        if self.is_empty_and_not_begun_by(sealed.id) {
+            tracing::debug!("a step that came before the document's creating step is passed over: it is offered again");
+            return Ok(Received::default());
+        }
         let received = if let Some(replica) = self.replica() {
             let step = sealed.unseal().map_err(malformed)?;
             if !replica.can_deliver(&step) {
                 self.keep_the_meeting_of(step.id);
+            }
+            if self.write_failed {
+                return Ok(Received::default());
             }
             let Document::Unlocked(signed_in) = &mut self.document else {
                 return Ok(Received::default());
@@ -318,6 +326,10 @@ where
         } else {
             let envelope = StepEnvelope::read(sealed).map_err(malformed)?;
             self.keep_the_meeting_of(envelope.id);
+            if self.write_failed {
+                // Nothing would say who brought it.
+                return Ok(Received::default());
+            }
             only_kept(self.keeper_mut().keep_step(envelope, sealed.clone()))
         };
         Ok(received.unwrap_or_else(|received| {

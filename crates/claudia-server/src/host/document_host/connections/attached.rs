@@ -126,11 +126,9 @@ impl AttachedConnections {
         Some(first.map_or(own, |(_, first)| first.clone()))
     }
 
-    /// The first haves of the meeting going on with a device that had `step`, which was not here; `None` for a step no
-    /// device had as its meeting began.
-    pub(in crate::host::document_host) fn first_haves_as_met(&self, step: Dot) -> Option<&FirstHaves> {
-        let mut meetings = self.meetings.values();
-        meetings.find(|(_, first)| first.brought(step)).map(|(_, first)| first)
+    /// The first haves of the meetings going on, one for each device.
+    pub(in crate::host::document_host) fn meetings_going_on(&self) -> impl Iterator<Item = &FirstHaves> + '_ {
+        self.meetings.values().map(|(_, first)| first)
     }
 
     /// The meetings going on are decided: what comes over the connections attached now belongs to none of them.
@@ -208,7 +206,7 @@ pub(super) struct Attached {
 }
 
 /// How a document that met no other device yet stood as a connection attached.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(in crate::host::document_host) struct BeforeMeeting {
     /// Whether the last place that has the document had been removed (D3218).
     pub(in crate::host::document_host) alone: bool,

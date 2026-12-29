@@ -41,6 +41,11 @@ where
         met.has_met |= (went_back || replaced) && self.others_wrote();
         met.also_wrote = met.also_wrote.filter(|&(branch, _)| self.has_step(branch));
         met.came_together = met.came_together.filter(|_| !went_back);
+        if went_back || replaced {
+            // They count the steps of the file that was here.
+            met.unjudged.clear();
+            met.together_once = None;
+        }
         self.keep_met(met)?;
         self.folder.notice_crashes()
     }
@@ -85,14 +90,15 @@ where
     }
 
     /// Keeps the last step and lock entry in the document's file beside it. When it cannot be written, a file that goes back
-    /// in time is not noticed by it: said, and passed over.
-    pub(super) fn keep_last_entries(&self) {
-        if self
+    /// in time is not noticed by it: said, and passed over. Returns whether it was.
+    pub(super) fn keep_last_entries(&self) -> bool {
+        let failed = self
             .last_entries()
-            .is_some_and(|last| self.folder.keep_last_entries(last).is_err())
-        {
+            .is_some_and(|last| self.folder.keep_last_entries(last).is_err());
+        if failed {
             tracing::warn!("the last step of a document could not be kept beside its file");
         }
+        !failed
     }
 
     /// The last step and the last lock entry in the document's file; `None` when it has no step, or cannot be read.

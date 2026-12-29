@@ -1,7 +1,7 @@
 //! Creating a document (Taiga #1046): its creating step, which names it and main (D3055) and holds what the
 //! document starts with, whatever its app; and the check, as a document opens, that its file holds the document its folder names.
 
-use claudia_core::replication::{AllowAll, Key, Primitive, Primitives, Replica, Value};
+use claudia_core::replication::{AllowAll, Dot, Key, Primitive, Primitives, Replica, Value};
 use claudia_core::storage::{Keeper, SealedStep, Store};
 
 use super::DocumentHost;
@@ -58,6 +58,12 @@ where
             .map_err(|error| Error::Document(Box::new(error)))?;
         self.list_steps();
         Ok(())
+    }
+
+    /// Whether the document has no step yet and `step` is not the creating step its folder names: kept first, it would have the
+    /// document taken for another at the next start.
+    pub(super) fn is_empty_and_not_begun_by(&self, step: Dot) -> bool {
+        self.keeper().first_step().is_none() && self.folder.id().is_some_and(|id| id.creating_step() != step)
     }
 
     /// What the document is called, on main (D3097); `None` when it has no name. Never log it (coding standards §6).

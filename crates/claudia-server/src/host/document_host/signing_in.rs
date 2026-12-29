@@ -11,6 +11,7 @@ use claudia_encrypt::SigningKeyPair;
 
 use super::document::Document;
 use super::sessions::{LiveText, Sessions};
+use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, HostParts, ShownTextChange};
 use crate::Error;
 use crate::error::UserName;
@@ -252,7 +253,7 @@ where
     /// and which claims are to be let go.
     fn judge_what_came_while_locked(&mut self) {
         let delivered = self.replica().map_or(0, |replica| replica.history().steps().len());
-        self.keep_who_also_wrote(delivered);
+        self.keep_who_also_wrote(delivered, Meetings::first_ones_while_locked());
         let mut met = self.met.clone();
         self.work_out_what_was_met(&mut met);
         if met != self.met {

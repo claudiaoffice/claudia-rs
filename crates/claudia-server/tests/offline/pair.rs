@@ -441,6 +441,12 @@ impl Pair {
         side.told.clear();
     }
 
+    /// The user called `name` signs in to `who`'s locked document.
+    pub(crate) fn signs_in_as(&mut self, who: Who, name: &'static str) {
+        self.side(who).name = name;
+        self.signs_in(who);
+    }
+
     /// `who`'s device is killed, and started again by the user called `name`.
     pub(crate) fn kill_and_start_again_as(&mut self, who: Who, name: &'static str) {
         self.side(who).name = name;

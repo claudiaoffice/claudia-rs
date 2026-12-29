@@ -296,6 +296,16 @@ async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_
     assert_eq!(bens.welcome().out, None);
     while again.next_event().await.is_some() {}
     assert_eq!(again.why_gone().await, WindowGone::HostEnded, "made way for him");
+    // What that window still asks is not answered for him who is signed in now, nor done in his name.
+    assert_eq!(again.listed_people().await, None);
+    assert_eq!(again.history_lines(5).await, None);
+    assert_eq!(again.branches().await, None);
+    assert_eq!(again.version_vector_now().await, None);
+    let refused = b
+        .documents()
+        .invite(again.people_requests(), Invitee::Again("Ben".to_owned()))
+        .await;
+    assert!(matches!(refused, Err(Error::DocumentHostEnded)));
     lists(&anas, &[person("Ben", Role::Editor, None)]).await;
     types(&bens, "Hello Ana").await.unwrap();
     reads(&anas, "Hello Ana").await;

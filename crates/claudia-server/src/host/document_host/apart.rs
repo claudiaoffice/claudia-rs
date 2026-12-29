@@ -11,6 +11,7 @@ use claudia_core::storage::Store;
 
 use super::document::Document;
 use super::signing_in::SignedIn;
+use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{ConnectionKey, FirstHaves};
 use crate::host::{KnownBranches, OtherWrote, WindowEvent};
@@ -227,25 +228,20 @@ where
 
     /// Keeps in the place which branch another device wrote on without having seen what was written here on main, as in the
     /// grace, while this one is apart, as the last `delivered` steps came (D3207): the connection that brought them may go before
-    /// it is caught up, and by the next one's first haves neither end lacks anything (Taiga #1248). While the document is locked
-    /// nothing is kept, nor is main: what is written there she finds in her text, at the latest after a restart.
+    /// it is caught up, and by the next one's first haves neither end lacks anything (Taiga #1248). Not main: what is written there
+    /// she finds in her text, at the latest after a restart. Nor is what came while the document was locked, as decided (D3207).
     pub(super) fn keep_who_also_wrote_apart(&mut self, delivered: usize) {
+        let steps = self.replica().map_or(0, |replica| replica.history().steps().len());
+        let main = self.main();
         let Some(mut place) = self.place().cloned() else {
             return;
         };
-        let Some(ApartBranch::FromMain { also_wrote, .. }) = &mut place.apart else {
-            return;
-        };
-        let here = |step: Dot| {
-            let by_another = !self.folder.made_here(step.opening);
-            by_another
-                .then(|| self.as_met(step).map(|first| first.ours.steps))
-                .flatten()
-        };
-        let main = self.main();
-        *also_wrote = self
-            .first_to_write_beside_main(*also_wrote, delivered, here)
-            .filter(|&(branch, _)| Some(branch) != main);
+        if let Some(ApartBranch::FromMain { also_wrote, .. }) = &mut place.apart {
+            let meetings = Meetings::as_steps_come(false, self);
+            *also_wrote = self
+                .first_to_write_beside_main(*also_wrote, steps - delivered, meetings)
+                .filter(|&(branch, _)| Some(branch) != main);
+        }
         if self.place() != Some(&place) {
             self.keep_place(place);
         }
