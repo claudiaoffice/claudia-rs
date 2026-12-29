@@ -89,6 +89,10 @@ brings the owner only the points that the story touches. Rules:
   the export is offered to others. *Matters when* the first export is offered to a person. (#995)
 - **Exported files are counted, not weighed.** Eight are held at most (D3256), which is little for texts. With pictures they can have 100 MB
   each. *Matters when* an exported file can hold pictures. (#1235)
+- **A PDF's name is not made safe for a file.** The print preview saves it under the document's id; an export has `fileNameOf` for that.
+  *Matters when* printing is built on protocol 4. (#995)
+- **An unencrypted claudia file can't be exported from a text.** The old dialog offered it, no claudia device makes it, and the new one leaves it
+  out. *Matters when* #1240 is built.
 
 ## Decided, not carried out yet
 

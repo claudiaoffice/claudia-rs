@@ -443,3 +443,60 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(state.caretAt).toBe(3)
   })
 })
+
+describe('waiting until what was typed is sent (Taiga #1235)', () => {
+  /** What `allSent` said, once it has said something. */
+  function asked(view: TextView) {
+    const said: { sent?: boolean } = {}
+    void view.allSent().then((sent) => (said.sent = sent))
+    return said
+  }
+
+  it('is done at once when nothing waits', async () => {
+    const { view } = await opened()
+    expect(await view.allSent()).toBe(true)
+  })
+
+  it('[must not break: E18.10] waits for every edit in the queue, not only for the one on its way', async () => {
+    const { socket, view } = await opened()
+    view.type('h')
+    view.type('e')
+    view.enter()
+    const said = asked(view)
+    for (const k of [0, 1, 2]) {
+      await flush()
+      expect([sentEdits(socket).length, said.sent]).toEqual([k + 1, undefined])
+      const { id, params } = sentEdits(socket)[k]!
+      const text = (params as { text: string }).text
+      socket.push('text', { cause: id, operations: [{ op: 'insert', after: k ? ['~1', k] : a(4), chunk: { series: '~1', start: k + 1, text, author: 'Ana', via: null } }] })
+      socket.answer(id, { ...WRITTEN, cursor: ['~1', k + 1] })
+    }
+    await flush()
+    expect(said.sent).toBe(true)
+  })
+
+  it('says no as soon as the device is lost, with words on their way or still waiting', async () => {
+    const { socket, state, view } = await opened()
+    view.type('h')
+    view.type('e')
+    const said = asked(view)
+    state.status = 'reconnecting'
+    socket.drop(1006)
+    await flush()
+    expect(said.sent).toBe(false)
+    expect(await view.allSent()).toBe(false)
+  })
+
+  it('waits while the text is loaded again, and says no when it can\'t be', async () => {
+    const { socket, view } = await opened()
+    view.type('h')
+    socket.refuse(sentEdits(socket)[0]!.id, 'not_found', 'no such character')
+    await flush()
+    const said = asked(view)
+    await flush()
+    expect(said.sent).toBeUndefined()
+    socket.refuse(socket.last('paragraphs')!.id, 'internal', 'no')
+    await flush()
+    expect(said.sent).toBe(false)
+  })
+})

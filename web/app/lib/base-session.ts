@@ -900,16 +900,6 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     return 'refused' in answer ? { code: String(answer.refused), message: String(answer.message) } : null
   }
 
-  /** How many paragraphs have a description an export could write as a review comment (A4): none for an app that has no
-   * such option, or a server that does not know the request. The export dialog shows its tick only above zero. */
-  async exportDescriptions(): Promise<number> {
-    try {
-      return ((await this.need().request('export_choices', {})) as unknown as { descriptions: number }).descriptions ?? 0
-    } catch {
-      return 0
-    }
-  }
-
   /** What the Name & describe… dialog shows about a thing (D1317); `false` (with the reason shown) when it is gone. */
   async thingDetails(id: string): Promise<ThingDetails | false> {
     return (await this.attempt('thing_details', { id })) as unknown as ThingDetails | false
@@ -1472,7 +1462,6 @@ export abstract class BaseSession<S extends BaseState = BaseState> {
     const params = {
       format,
       ...(options.trackedChanges ? { tracked_changes: true } : {}),
-      ...(options.descriptionComments ? { description_comments: true } : {}),
       ...(options.chartPictures && Object.keys(options.chartPictures).length ? { chart_pictures: options.chartPictures } : {}),
     }
     await this.flush() // the file shows what she typed before she asked (CODE-150); typing on does not wait for it

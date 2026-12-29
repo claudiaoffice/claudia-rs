@@ -34,7 +34,6 @@ export const NOT_BUILT_COMMANDS = {
   redact: false,
   // files, fonts, help, scrapbook, people
   downloadClaudia: false,
-  exportOffice: false,
   exportClaudia: false,
   exportPrivateNotes: false,
   openPrintPreview: undefined,
@@ -142,7 +141,6 @@ export const SILENT_READS = {
   giveSigningKey: () => Promise.resolve('unavailable' as const),
   fontsInDocument: () => Promise.resolve(NOTHING_CHECKED),
   checkFontFile: () => Promise.resolve(null),
-  exportDescriptions: () => Promise.resolve(0),
   reportOutput: () => Promise.resolve(false),
   closePrintPreview: () => undefined,
   scrapbook: () => Promise.resolve(false as const),
@@ -216,6 +214,7 @@ export const BUILT_ACTIONS: ReadonlySet<string> = new Set([
   'file.close',
   'file.manage.share',
   'file.manage.send',
+  'file.manage.export',
   'edit.copy',
   'edit.cut',
   'edit.paste',

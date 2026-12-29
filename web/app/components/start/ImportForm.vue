@@ -4,9 +4,10 @@ import { nextTick, onMounted, ref, watch } from 'vue'
 import type { ImportError, NewDocumentFields } from '~/lib/file-import'
 import { useI18n } from '~/lib/i18n'
 import { FORMAT_WORDS, MADE_OF_IT, fileSize } from '~/lib/import-formats'
+import { importReportWords } from '~/lib/import-loss-words'
 import type { FileToImport } from '~/lib/protocol-4.generated'
 import AppIcon from '~/components/ui/AppIcon.vue'
-import ImportReport from '~/components/start/ImportReport.vue'
+import LossReport from '~/components/ui/LossReport.vue'
 import PasswordInput from '~/components/ui/PasswordInput.vue'
 
 const { t } = useI18n()
@@ -65,7 +66,7 @@ function submit() {
     </div>
     <!-- Whoever goes from field to field with a screen reader passes over the report: the button they press reads it out. -->
     <div id="import-report" class="report">
-      <ImportReport :losses="told.losses" />
+      <LossReport :losses="told.losses" :words="importReportWords()" way="import" />
       <p class="small">{{ t('Everyone on this document will see that it came from {name}.', { name: told.name }) }}</p>
     </div>
     <p v-if="error" id="import-error" class="error" role="alert">{{ error.words }}</p>

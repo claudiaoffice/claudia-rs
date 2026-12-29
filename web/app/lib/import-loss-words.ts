@@ -1,25 +1,8 @@
 // The words for what an import loses (D3242, D3252). The device tells codes; what a person reads of each is here, once, for
 // every app and every file format.
 import { translate as t } from './i18n'
-import type { Loss, LossEffect, LossKind } from './protocol-4.generated'
-
-/** A line of the report. */
-export interface LossLine {
-  title: string
-  /** What happens to it. */
-  hint: string
-  /** Which ones, in the file's own words. */
-  details: string[]
-  /** Whether there are more than `details` names. */
-  more: boolean
-}
-
-/** The words for one, and for several, which may say how many with `{count}`. */
-type OneOrMore = () => [one: string, more: string]
-
-interface LossWords extends Partial<Record<LossEffect, OneOrMore>> {
-  title: OneOrMore
-}
+import { always, lineOf, type LossLine, type LossTable, type OneOrMore, type ReportWords } from './loss-lines'
+import type { Loss, LossEffect } from './protocol-4.generated'
 
 /** What is said of something whose words don't foresee that it is gone, or changed: always true, if not more. */
 const HINTS: Record<LossEffect, OneOrMore> = {
@@ -27,10 +10,7 @@ const HINTS: Record<LossEffect, OneOrMore> = {
   changed: () => [t('It comes along in another form.'), t('They come along in another form.')],
 }
 
-/** `words`, however many there are. */
-const always = (words: string): [string, string] => [words, words]
-
-const WORDS: Record<LossKind, LossWords> = {
+const WORDS: LossTable['kinds'] = {
   comment: {
     title: () => [t('Comment'), t('Comments ({count})')],
     gone: () => [t('What it says won’t be in the document.'), t('What they say won’t be in the document.')],
@@ -119,17 +99,13 @@ const WORDS: Record<LossKind, LossWords> = {
   },
 }
 
-/** The most details the device tells of a loss. */
-const MOST_DETAILS = 3
-
 /** What a person reads of `loss`. */
-export function lossLine({ kind, effect, count, details }: Loss): LossLine {
-  const words = WORDS[kind]
-  const which = count === 1 ? 0 : 1
-  return {
-    title: words.title()[which].replace('{count}', String(count)),
-    hint: (words[effect] ?? HINTS[effect])()[which],
-    details,
-    more: details.length >= MOST_DETAILS && count > details.length,
-  }
-}
+export const lossLine = (loss: Loss): LossLine => lineOf(loss, { kinds: WORDS, hints: HINTS })
+
+/** The report of an import. */
+export const importReportWords = (): ReportWords => ({
+  heads: { gone: t('Won’t come along'), changed: t('Comes along changed') },
+  nothing: t('Everything in this file comes along.'),
+  rest: t('Everything else comes along.'),
+  line: lossLine,
+})

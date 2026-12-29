@@ -178,7 +178,7 @@ describe('the words for a loss', () => {
 
 it('has every word in German', () => {
   const german = JSON.parse(readFileSync('public/i18n/de.json', 'utf8')) as Record<string, string>
-  const files = ['lib/import-formats.ts', 'lib/import-loss-words.ts', 'lib/import-refusals.ts', 'lib/file-import.ts', 'components/start/ImportDialog.vue', 'components/start/ImportForm.vue', 'components/start/ImportReport.vue', 'components/start/ImportRefusal.vue']
+  const files = ['lib/import-formats.ts', 'lib/import-loss-words.ts', 'lib/import-refusals.ts', 'lib/file-import.ts', 'components/start/ImportDialog.vue', 'components/start/ImportForm.vue', 'components/ui/LossReport.vue', 'components/start/ImportRefusal.vue']
   const words = files.flatMap((file) => [...readFileSync(`app/${file}`, 'utf8').matchAll(/\bt\('([^']+)'/g)].map((found) => found[1] ?? ''))
   expect(words.length).toBeGreaterThan(90)
   expect(words.filter((each) => !german[each])).toEqual([])

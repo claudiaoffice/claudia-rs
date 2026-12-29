@@ -1,32 +1,33 @@
 <script setup lang="ts">
-// What won't come along of a file, and what comes along changed (D3242): two lists under headings, or one calm line.
+// What an import or an export loses, and what it changes (D3242): two lists under headings, or one calm line. The words
+// are the way's own.
 import { computed } from 'vue'
-import { useI18n } from '~/lib/i18n'
-import { lossLine } from '~/lib/import-loss-words'
+import type { ReportWords } from '~/lib/loss-lines'
 import type { Loss, LossEffect } from '~/lib/protocol-4.generated'
 
-const { t } = useI18n()
+const props = defineProps<{ losses: Loss[]; words: ReportWords; way: 'import' | 'export' }>()
 
-const props = defineProps<{ losses: Loss[] }>()
-
-const groups = computed(() => {
-  const heads: [LossEffect, string][] = [['gone', t('Won’t come along')], ['changed', t('Comes along changed')]]
-  return heads
-    .map(([effect, head]) => ({ effect, head, lines: props.losses.filter((loss) => loss.effect === effect).map((loss) => ({ kind: loss.kind, ...lossLine(loss) })) }))
-    .filter(({ lines }) => lines.length > 0)
-})
+const EFFECTS: LossEffect[] = ['gone', 'changed']
+const groups = computed(() =>
+  EFFECTS.map((effect) => ({
+    id: `${props.way}-${effect}`,
+    effect,
+    head: props.words.heads[effect],
+    lines: props.losses.filter((loss) => loss.effect === effect).map((loss) => ({ kind: loss.kind, ...props.words.line(loss) })),
+  })).filter(({ lines }) => lines.length > 0),
+)
 </script>
 
 <template>
   <p v-if="!losses.length" class="all">
     <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.2" /><path d="M4.8 8.2L7.1 10.5L11.3 5.7" /></svg>
-    {{ t('Everything in this file comes along.') }}
+    {{ words.nothing }}
   </p>
   <template v-else>
-    <section v-for="{ effect, head, lines } in groups" :key="effect" class="group" :class="effect">
-      <h3 :id="`import-${effect}`">{{ head }}</h3>
+    <section v-for="{ id, effect, head, lines } in groups" :key="effect" class="group" :class="effect">
+      <h3 :id="id">{{ head }}</h3>
       <!-- Without marks a list is no list to Safari's screen reader, unless it says so. -->
-      <ul role="list" :aria-labelledby="`import-${effect}`" :data-testid="`import-${effect}`">
+      <ul role="list" :aria-labelledby="id" :data-testid="id">
         <li v-for="line in lines" :key="line.kind" :data-loss="line.kind">
           <svg class="mark" viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="8" cy="8" r="7.2" />
@@ -35,7 +36,7 @@ const groups = computed(() => {
           <div class="words">
             <div class="title">{{ line.title }}</div>
             <div class="hint">{{ line.hint }}</div>
-            <!-- the file's own words, which may run the other way -->
+            <!-- the file's or the document's own words, which may run the other way -->
             <div v-if="line.details.length" class="hint">
               <template v-for="(detail, i) in line.details" :key="i">{{ i ? ', ' : '' }}<q><bdi>{{ detail }}</bdi></q></template>{{ line.more ? ', …' : '' }}
             </div>
@@ -43,7 +44,7 @@ const groups = computed(() => {
         </li>
       </ul>
     </section>
-    <p class="hint">{{ t('Everything else comes along.') }}</p>
+    <p class="hint">{{ words.rest }}</p>
   </template>
 </template>
 

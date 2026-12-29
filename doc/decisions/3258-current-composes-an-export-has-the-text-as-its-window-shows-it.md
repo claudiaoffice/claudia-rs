@@ -15,6 +15,7 @@ superseded-by: []
 Ben reads. Her own words are in the file as well, also those that wait for Cem to let go of a place. What another branch has isn't.
 
 - **It is the text at Export, not at Save.** What anybody types while Ana reads what the file can't hold is not in it.
+  One exception: a file that claudia has forgotten is made again at Save, with the text of that moment (D3259).
 - **Others' typing is laid over the text as the web draws it** (D3133): in place of the words it replaces, up to the end of their
   paragraph. Where two people type in one place before that is decided, both are in the file, as both are on the screen. Once the
   finished words are here, their preview goes, though the lock is not released yet: nothing is there twice.

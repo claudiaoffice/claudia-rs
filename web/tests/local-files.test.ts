@@ -1,6 +1,6 @@
 // Saving and choosing files of this computer (D501): the shell's dialogs in a desktop window, the browser's in a tab.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { downloadBase64, downloadJSON, downloadText, saveBlob } from '~/lib/download'
+import { downloadBase64, downloadJSON, saveBlob } from '~/lib/download'
 import { chooseLocalFile } from '~/lib/local-files'
 import { createShellBridge } from '~/lib/shell-bridge'
 
@@ -38,7 +38,7 @@ describe('saving a file', () => {
   it('in a desktop window goes through the shell, and says where it went', async () => {
     const { bridge, posted } = shellThatAnswers()
     detachers.push(bridge.detach)
-    expect(await downloadText('notes.md', '# hi', 'text/markdown')).toEqual({ kind: 'saved', path: '/home/ann/out' })
+    expect(await saveBlob('notes.md', new Blob(['# hi'], { type: 'text/markdown' }))).toEqual({ kind: 'saved', path: '/home/ann/out' })
     expect(posted.find((m) => m.type === 'save_file')).toMatchObject({ name: 'notes.md', size: 4, mime: 'text/markdown' })
     expect(await downloadJSON('a.json', { a: 1 })).toEqual({ kind: 'saved', path: '/home/ann/out' })
     expect(await downloadBase64('a.bin', 'application/octet-stream', btoa('xyz'))).toEqual({ kind: 'saved', path: '/home/ann/out' })

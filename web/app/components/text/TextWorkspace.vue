@@ -10,6 +10,7 @@ import { placeSaid } from '~/lib/objects-list'
 import { NEW_OBJECT_CAP, pictureSize, type PictureImport } from '~/lib/images'
 import { pictureOf, useObjectClipboard } from '~/lib/object-clipboard'
 import { NEW_OBJECT_WRAP, wrapAnnouncement, wrapLabel, wrapOf } from '~/lib/wrap'
+import { officeFormatsOf, type ExportFormat } from '~/lib/export-formats'
 import { toMarkdown } from '~/lib/markdown'
 import { textStyleHost } from '~/lib/text-style-host'
 import type { LeaveOptions } from '~/lib/open'
@@ -221,12 +222,14 @@ function closeProposal() {
   active.value = null
 }
 
-/** File ▸ Export… (D212, D401): Markdown is built here from `state.paragraphs`, Word and OpenDocument text by the server. The window sends what is
- * still being typed before it opens the dialog (`DocumentFrame.openDialog`), so both see the text as it stands. */
-const exportFormats = [
-  { value: 'md', get label() { return t('Markdown (.md)') }, mimeType: 'text/markdown', local: () => toMarkdown(state.paragraphs, Object.values(state.styles)) },
-  { value: 'docx', get label() { return t('Word document (.docx)') } },
-  { value: 'odt', get label() { return t('OpenDocument text (.odt)') } },
+/** File ▸ Export… (D212): Markdown is written here from `state.paragraphs`. */
+const exportFormats: ExportFormat[] = [
+  ...officeFormatsOf('composes'),
+  {
+    kind: () => t('Markdown'),
+    ending: 'md',
+    writtenBy: { window: () => new Blob([toMarkdown(state.paragraphs, Object.values(state.styles))], { type: 'text/markdown' }) },
+  },
 ]
 
 function openStyleMenu(at = editor.value?.caretPoint() ?? { x: 80, y: 120 }, mode: 'edit' | 'apply' = 'edit') {

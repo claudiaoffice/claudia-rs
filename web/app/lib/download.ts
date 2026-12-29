@@ -33,11 +33,6 @@ export function downloadJSON(filename: string, data: unknown): Promise<Saved> {
   return saveBlob(filename, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
 }
 
-/** Save `text` as a file called `filename` (e.g. Markdown). */
-export function downloadText(filename: string, text: string, mimeType = 'text/plain'): Promise<Saved> {
-  return saveBlob(filename, new Blob([text], { type: mimeType }))
-}
-
 /** Save base64 `data` (as `exportOffice` returns it) as a file called `filename`. */
 export function downloadBase64(filename: string, mimeType: string, data: string): Promise<Saved> {
   const raw = atob(data)

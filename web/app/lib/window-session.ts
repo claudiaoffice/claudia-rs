@@ -2,6 +2,7 @@
 // An interface of its own, in groups by what they are about, so that a component knows no protocol: a session on
 // protocol 4 (`protocol-4/device-composes-session.ts`) is as good to it as one on protocol 3, which goes later.
 import type { DevicePeople } from './protocol-4/invitations'
+import type { FileFormat, FileToSave } from './protocol-4.generated'
 import type { PageSetupData } from '@claudia/layout'
 import type { AccountApi } from './account-api'
 import type { FontFileCheck } from './add-font'
@@ -179,26 +180,34 @@ export interface FontsSession {
   addFontToServer(params: { family: string; admin: string; licence: string; files?: string[] }): Promise<ServerRefusal | null>
 }
 
+/** A file made for another program, which the device holds until it is given up; or why there is none. */
+export type MadeFile = { made: FileToSave } | { refused: 'failed' | 'not_built' }
+
+/** Files for other programs, made by the claudia device of the document as this window shows it (D3256). */
+export interface OfficeFiles {
+  /** Has one made, with what is still being typed; it takes the place of the one before. */
+  make(format: FileFormat): Promise<MadeFile>
+  /** The file itself, as often as it is asked for; `forgotten` once the device doesn't hold it any more. */
+  fetch(made: FileToSave): Promise<Blob | 'forgotten' | 'failed'>
+  /** Stops making it, or has the device forget it. */
+  giveUp(): void
+}
+
 /** What leaves the document as a file or on paper. */
 export interface FilesSession {
   /** The document as Claudia's own sealed file, for File ▸ Download (D110): the whole file for an owner, the file
    * with only your own key slot for an editor, and for a viewer only what the content key opens. `data` is base64.
    * Confirmed with your own current password, which is also what finds your slot. `false` after saying why not. */
   downloadClaudia(password: string): Promise<SealedFile | false>
-  /** The document's current content as bytes of a Word, Excel, PowerPoint or OpenDocument file (`format` is one of
-   * what the app supports: "docx", "odt", "xlsx", "ods", "pptx" or "odp"), as `{format, content_type, data}` with
-   * `data` base64 — no history, no chat; just the document as it stands now. With `trackedChanges` the text app also writes its
-   * open proposals as tracked changes, dated and signed (D411); the parameter is only sent when asked for, because
-   * the other apps do not know it. The answer of a format that reports them also has `losses`: what the file could not
-   * hold, as `{kind, detail, count}` codes, which the Export dialog says in words (UX-70, `lib/export-losses.ts`). */
-  exportOffice(format: string, options?: ExportOptions): Promise<ExportedFile | false>
+  /** Files for other programs; missing on protocol 3. */
+  readonly officeFiles?: OfficeFiles
+  /** The same on protocol 3, for sheets and slides until they are on protocol 4 (#1138): `data` is base64, and `losses` are
+   *  codes, which the dialog says in words (`lib/export-losses.ts`). */
+  exportOffice?(format: string, options?: ExportOptions): Promise<ExportedFile | false>
   /** File ▸ Export… ▸ Claudia, unencrypted (D1270): one zip anybody can read, with the content and, if an owner asks
    * (`includeHistory`), the history with its hidden branches and the chat. No keys, no passwords, no people. The server
    * records the export for you (D1271). `false` after saying why not (an editor or a viewer asking for the history). */
   exportClaudia(includeHistory?: boolean): Promise<UnprotectedFile | false>
-  /** How many paragraphs have a description an export could write as a review comment (A4): none for an app that has no
-   * such option, or a server that does not know the request. The export dialog shows its tick only above zero. */
-  exportDescriptions(): Promise<number>
   /** Your private notes as one HTML page to keep (D2123), `data` base64; `false` after saying why not. Owners and
    * editors only. It is not an export of the document, and the server does not record it. */
   exportPrivateNotes(): Promise<PrivateNotesFile | false>
