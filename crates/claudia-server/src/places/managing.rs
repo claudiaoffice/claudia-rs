@@ -366,6 +366,13 @@ impl State {
         true
     }
 
+    /// Another device answered at the address of the check `number`, called `name`, which proved no id.
+    pub(super) fn other_answered_check(&mut self, number: u64, name: &str) {
+        if let Some(check) = self.checks.remove(&number) {
+            let _ = check.tell.send(AddressChange::OtherDevice(name.to_owned()));
+        }
+    }
+
     /// This device itself answered at the address of the check `number`.
     pub(super) fn checked_itself(&mut self, number: u64) {
         if let Some(check) = self.checks.remove(&number) {

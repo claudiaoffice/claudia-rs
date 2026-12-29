@@ -190,12 +190,12 @@ impl Device {
             "format = 1\n[locks]\nidle = 3600\nlongest = 3600\n",
         )
         .unwrap();
-        Self::open(scratch, listener, dials)
+        Self::open(scratch, Some(listener), dials)
     }
 
-    /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener` and dialling
-    /// `dials`.
-    fn open(scratch: Scratch, listener: TcpListener, dials: &[SocketAddr]) -> Self {
+    /// A device on the data folder `scratch`, its documents opened, connected: listening on `listener`, if others
+    /// can reach it, and dialling `dials`.
+    pub(crate) fn open(scratch: Scratch, listener: Option<TcpListener>, dials: &[SocketAddr]) -> Self {
         let documents = Documents::new(DataFolder::lock(scratch.path()).unwrap());
         let documents = Arc::new(documents.with_password_cost(PasswordCost::cheap()));
         let places = Arc::new(Places::open(scratch.path()).unwrap());
@@ -223,26 +223,26 @@ impl Device {
     /// dialling `dials`. Opening its document recovers what the kill left (D3095).
     pub(crate) async fn start_again(data: Scratch, dials: &[SocketAddr]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        Self::open(data, listener, dials)
+        Self::open(data, Some(listener), dials)
     }
 
     /// As [`start_again`](Self::start_again), listening on `listener`, as at the address its places know, and dialling them
     /// only.
     pub(crate) fn start_again_on(data: Scratch, listener: TcpListener) -> Self {
-        Self::open(data, listener, &[])
+        Self::open(data, Some(listener), &[])
     }
 
     /// Connects the device again: listening on a free port of 127.0.0.1 and dialling `dials`.
     pub(crate) async fn connect(&mut self, dials: &[SocketAddr]) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        self.connect_on(listener, dials);
+        self.connect_on(Some(listener), dials);
     }
 
     /// Connects the device: the one way tests connect devices of the program (E18.14), as people do it. It sends its
     /// document to each device at `dials`, whose person accepts, so that both are places of each other from then on.
-    fn connect_on(&mut self, listener: TcpListener, dials: &[SocketAddr]) {
+    fn connect_on(&mut self, listener: Option<TcpListener>, dials: &[SocketAddr]) {
         let (documents, places) = (Arc::clone(&self.documents), Arc::clone(&self.places));
-        let connections = Connections::start(documents, places, Some(listener), ListenerCaps::default());
+        let connections = Connections::start(documents, places, listener, ListenerCaps::default());
         self.connections = Some(connections.unwrap());
         for &address in dials {
             self.dials(address);
@@ -252,8 +252,13 @@ impl Device {
     /// Sends its document to the device at `address`, which takes connections already: an offer nobody answers within
     /// seconds is given up, until the person sends it again (D3212).
     pub(crate) fn dials(&self, address: SocketAddr) {
+        self.sends_to(DOCUMENT, address);
+    }
+
+    /// Sends the document `id` to the device at `address`.
+    pub(crate) fn sends_to(&self, id: DocumentId, address: SocketAddr) {
         let address = DeviceAddress::typed(&address.to_string()).unwrap();
-        self.offer(DOCUMENT, &SendTo::Address(address));
+        self.offer(id, &SendTo::Address(address));
     }
 
     fn offer(&self, document: DocumentId, to: &SendTo) {

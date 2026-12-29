@@ -2,7 +2,7 @@
 //! to its stop (D3091), started again when a window attaches after a panic, and never two for one store. Each
 //! document's program run id is drawn here too (D3161).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -66,6 +66,8 @@ pub struct Documents<S = JsonLinesStore> {
     creating: creating::Sources,
     /// Told at each document host started, for the place connections, which tell the places what is here.
     starts: watch::Sender<()>,
+    /// The documents that were here after the last look at the working folder.
+    here_told: watch::Sender<BTreeSet<DocumentId>>,
     /// Held while the working folder is looked at and its documents follow it, one look at a time.
     looking: tokio::sync::Mutex<()>,
     /// What was read from the files of documents with several (D3229).
@@ -175,6 +177,7 @@ where
             stopping: watch::Sender::new(false),
             creating: creating::Sources::default(),
             starts: watch::Sender::new(()),
+            here_told: watch::Sender::default(),
             looking: tokio::sync::Mutex::new(()),
             files_read: Arc::default(),
             sign_ins: SignIns::default(),

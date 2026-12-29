@@ -1,16 +1,15 @@
 //! Reading the preamble and the frames from the bytes of a connection, as they come.
 
-use super::{CONNECTION_RANDOM, FRAME_LIMIT, LENGTH, MAGIC, MAJOR, MINOR, Received, WireError, decode};
+use super::{FRAME_LIMIT, LENGTH, MAGIC, MAJOR, MINOR, Received, WireError, decode};
 
-/// How many bytes of the preamble say what the end speaks, whatever its version.
-const SPOKEN: usize = MAGIC.len() + 4;
+/// How many bytes the preamble has.
+const PREAMBLE: usize = MAGIC.len() + 4;
 
-/// What each end sends first, without waiting for the other's: `claudia`, a zero byte, the major and the minor version,
-/// each a `u16`, big-endian (D3160), then `random`, drawn anew for each connection, from which both ends work out how
-/// they name documents (D3202).
+/// What each end sends first inside TLS, without waiting for the other's: `claudia`, a zero byte, the major and the minor
+/// version, each a `u16`, big-endian (D3160).
 #[must_use]
-pub fn preamble(random: &[u8; CONNECTION_RANDOM]) -> Vec<u8> {
-    [&MAGIC[..], &MAJOR.to_be_bytes(), &MINOR.to_be_bytes(), random].concat()
+pub fn preamble() -> Vec<u8> {
+    [&MAGIC[..], &MAJOR.to_be_bytes(), &MINOR.to_be_bytes()].concat()
 }
 
 /// Reads the preamble and the frames from the bytes it is given, as they come.
@@ -26,29 +25,25 @@ impl FrameReader {
         self.buffer.extend_from_slice(bytes);
     }
 
-    /// The random bytes of the other's preamble, once all of it came; `None` until then.
+    /// Reads the other's preamble: whether all of it came.
     ///
     /// # Errors
     ///
-    /// [`WireError::Malformed`] when the bytes are not a claudia preamble, as when a browser reached the port;
-    /// [`WireError::Version`] as soon as it names another version: while the major one is 0, each minor one breaks with
-    /// the one before (D3202).
-    pub fn preamble(&mut self) -> Result<Option<[u8; CONNECTION_RANDOM]>, WireError> {
+    /// [`WireError::Malformed`] when the bytes are not a claudia preamble; [`WireError::Version`] when it names another
+    /// version: until the first stable release, each minor one may break with the one before (D3272).
+    pub fn preamble(&mut self) -> Result<bool, WireError> {
         let came = self.buffer.len().min(MAGIC.len());
         if self.buffer[..came] != MAGIC[..came] {
             return Err(WireError::Malformed);
         }
-        let Some(spoken) = self.buffer.get(MAGIC.len()..SPOKEN) else {
-            return Ok(None);
+        let Some(spoken) = self.buffer.get(MAGIC.len()..PREAMBLE) else {
+            return Ok(false);
         };
-        if *spoken != [MAJOR.to_be_bytes(), MINOR.to_be_bytes()].concat() {
+        if *spoken != preamble()[MAGIC.len()..] {
             return Err(WireError::Version);
         }
-        let Some(&random) = self.buffer[SPOKEN..].first_chunk() else {
-            return Ok(None);
-        };
-        self.buffer.drain(..SPOKEN + CONNECTION_RANDOM);
-        Ok(Some(random))
+        self.buffer.drain(..PREAMBLE);
+        Ok(true)
     }
 
     /// The next frame, once all of it came; `None` until then. Read after the preamble.

@@ -3,7 +3,6 @@
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::hash::sha256_of;
 use crate::{Error, PRIVATE_KEY, PrivateKeyBytes, SigningKeyPair, sha256};
 
 /// The id of a device, by which other devices know it: the SHA-256 of its public key's 97 bytes.
@@ -59,9 +58,6 @@ impl DeviceKey {
     }
 }
 
-/// How many random bytes each end of a connection sends as it opens.
-pub const CONNECTION_RANDOM: usize = 32;
-
 /// Which end of a connection says something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionEnd {
@@ -71,8 +67,7 @@ pub enum ConnectionEnd {
     Listener,
 }
 
-/// What two ends of one connection share, and no other connection has: TLS's exported secret (D3187). Until the
-/// server connects by TLS (Taiga #1229), it is made from the random bytes of both, and whoever listens in knows it too.
+/// What two ends of one connection share, and nobody else and no other connection has: TLS's exported secret (D3187).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ConnectionSecret([u8; 32]);
 
@@ -84,12 +79,6 @@ impl std::fmt::Debug for ConnectionSecret {
 }
 
 impl ConnectionSecret {
-    /// Of the connection whose dialler sent `dialler` and whose listener sent `listener`.
-    #[must_use]
-    pub fn of(dialler: &[u8; CONNECTION_RANDOM], listener: &[u8; CONNECTION_RANDOM]) -> Self {
-        Self(sha256_of(&[b"claudia 1 connection\0", dialler, listener]))
-    }
-
     /// The one TLS exported.
     pub(crate) fn exported(secret: [u8; 32]) -> Self {
         Self(secret)
@@ -155,7 +144,7 @@ mod tests {
     /// With it and an access key, a log would tell which documents were named.
     #[test]
     fn a_connections_secret_is_never_shown() {
-        let secret = ConnectionSecret::of(&[1; 32], &[2; 32]);
+        let secret = ConnectionSecret::exported([1; 32]);
         assert_eq!(format!("{secret:?}"), "ConnectionSecret { .. }");
     }
 
@@ -171,12 +160,13 @@ mod tests {
     }
 
     const DEVICE_ID: &str = "c8b9a8e7f164515be2e59bce8ef78d1fe1f5d605411be6cda64ef6bc050c192b";
+    const EXPORTED: &str = "f9619879865a72f3590b3998dd3c79b82d83d810d932e0ddc7616550476852d4";
     const DIALLERS_TAG: &str = "20a0c45169f2ec73c5f43770bc2d62e6c4ac4f4760c4a5e60e09543f724148a8";
 
     /// Must not break: E18.14. The key risk of a tag: a device learns which documents another has beside the common ones.
     #[test]
     fn must_not_break_a_tag_is_the_same_only_for_one_document_connection_and_end() {
-        let connection = ConnectionSecret::of(&[1; 32], &[2; 32]);
+        let connection = ConnectionSecret::exported(unhex(EXPORTED).try_into().unwrap());
         let thesis = AccessKey::of_document(b"Thesis");
         let tag = thesis.tag(&connection, ConnectionEnd::Dialler);
         assert_eq!(
@@ -188,10 +178,8 @@ mod tests {
             tag,
             AccessKey::of_document(b"Diary").tag(&connection, ConnectionEnd::Dialler)
         );
-        for other in [([1; 32], [3; 32]), ([2; 32], [1; 32])] {
-            let other = ConnectionSecret::of(&other.0, &other.1);
-            assert_ne!(tag, thesis.tag(&other, ConnectionEnd::Dialler));
-        }
+        let other = ConnectionSecret::exported([3; 32]);
+        assert_ne!(tag, thesis.tag(&other, ConnectionEnd::Dialler));
         assert_eq!(
             tag.0.to_vec(),
             unhex(DIALLERS_TAG),

@@ -94,6 +94,12 @@ where
     pub fn starts(&self) -> watch::Receiver<()> {
         self.starts.subscribe()
     }
+
+    /// The documents [here](Self::here) after the last look at the working folder, told when they are others than at the look
+    /// before.
+    pub(crate) fn here_changes(&self) -> watch::Receiver<BTreeSet<DocumentId>> {
+        self.here_told.subscribe()
+    }
 }
 
 /// What opening a document that is not in the working folder does.

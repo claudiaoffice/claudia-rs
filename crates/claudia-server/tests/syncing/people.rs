@@ -8,7 +8,6 @@ use claudia_document_file::read;
 use claudia_server::connection::wire::{ClosingReason, Message, encode};
 use claudia_server::host::{Have, PeopleBytes, PeopleHave};
 use claudia_server::program::DocumentId;
-use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
 use crate::devices::scripted::Scripted;
@@ -121,7 +120,7 @@ async fn a_first_replica_keeps_at_most_16_mebibytes_of_people_before_its_documen
     let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
     let mut peer = accept_for(&listener, ELSEWHERE).await;
     assert_eq!(peer.people_have().await, PeopleHave::default());
-    peer.stream.write_all(&large).await.unwrap();
+    assert!(peer.writes(&large).await);
     // Answered in the order sent: all four were kept.
     peer.send(&Message::Have(Have::default())).await;
     loop {
@@ -146,7 +145,7 @@ async fn a_first_replica_refuses_a_people_record_over_4_mebibytes() {
     }));
     let _place = ScriptedPlace::new(b.address(), listener.local_addr().unwrap().port(), ELSEWHERE).await;
     let mut peer = accept_for(&listener, ELSEWHERE).await;
-    peer.stream.write_all(&over).await.unwrap();
+    assert!(peer.writes(&over).await);
     peer.closes_limit().await;
 }
 

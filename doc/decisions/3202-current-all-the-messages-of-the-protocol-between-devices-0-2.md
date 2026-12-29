@@ -49,3 +49,5 @@ The device id in a hello is only a claim until TLS proves it.
 place connection finds the common documents, and each then gets its own. *Hashes are not sent beside the bytes they name*, so
 that they can't disagree. *The access key in "offered document"* can be worked out from the id today, but not with E18.9; it is
 there now so that this message needn't change (Fable). Second opinion: Fable. Agreed with the owner on 2026-12-27.
+
+Superseded in part by D3272, agreed with the owner on 2026-12-29: the random bytes of the preamble, the secret made of them, and the device id in both hellos go. What stands: everything else.
