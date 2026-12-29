@@ -97,7 +97,7 @@ where
 
     /// The last step and the last lock entry in the document's file; `None` when it has no step, or cannot be read.
     fn last_entries(&self) -> Option<LastEntries> {
-        let step = self.replica.history().steps().last()?.id;
+        let step = self.replica.keeper().last_step()?;
         let locks = self.replica.store().locks().ok()?;
         Some(LastEntries {
             step,
@@ -168,7 +168,7 @@ where
     }
 
     fn has_step(&self, id: Dot) -> bool {
-        self.replica.history().version_vector().contains(id)
+        self.replica.keeper().steps().contains(id)
     }
 
     /// `place`, or, when it names a branch the file does not know, main.

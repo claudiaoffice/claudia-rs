@@ -1,6 +1,6 @@
 //! A replica's locks (P2P design, decisions 22–25; D3032): claims and releases made, received and checked.
 
-use super::{MakeError, ReceiveError, Replica};
+use super::{Came, MakeError, ReceiveError, Received, Replica};
 use crate::replication::{
     Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes, Primitives, Rights,
 };
@@ -74,25 +74,45 @@ impl<S: Store> Replica<S> {
         OverLimit::check_parents(entry.parents.len()).map_err(MakeError::Limit)?;
         let sealed = SealedLock::seal(&entry);
         OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
-        self.store.append_lock(sealed).map_err(MakeError::Store)?;
+        self.keeper.keep_made_lock(sealed).map_err(MakeError::Store)?;
         self.replicated.deliver_made_lock(entry).ok_or(MakeError::NotHeld)
     }
 
-    /// Takes in a claim or release from another replica, checked by `rights`: stores every entry it makes ready before delivering it, as
-    /// [`Replica::receive`] does for steps. An entry waits until the steps it follows and, for a release, its claim are
-    /// here; one here already, or pruned, is ignored. Returns the ids of the entries delivered.
+    /// Takes in a claim or release from another replica, as [`Replica::receive_lock_as_it_came`] does. Returns the ids of the
+    /// entries delivered.
     ///
     /// # Errors
     ///
-    /// When the store fails: the entry it failed on and those after it wait; those delivered before are named.
+    /// When the store fails: see [`ReceiveError`].
     pub fn receive_lock(
         &mut self,
         entry: LockEntry,
         rights: &impl Rights<Primitives>,
     ) -> Result<Vec<Dot>, ReceiveError<S::Error>> {
-        self.replicated
-            .receive_lock(Some(entry), rights, &mut self.store)
-            .map_err(|(delivered, error)| ReceiveError { delivered, error })
+        let sealed = SealedLock::seal(&entry);
+        self.receive_lock_as_it_came(entry, sealed, rights)
+            .map(|received| received.locks_delivered)
+    }
+
+    /// Takes in `entry`, a claim or release from another replica, which came as `sealed`: keeps it as it came, once the entry
+    /// before it in its opening is kept, then delivers every entry that can be, checked by `rights`: one whose steps, and for a
+    /// release whose claim, are delivered. One here already, or pruned, is ignored, and one of this opening is as in
+    /// [`Replica::receive_as_it_came`].
+    ///
+    /// # Errors
+    ///
+    /// When the store fails: see [`ReceiveError`].
+    pub fn receive_lock_as_it_came(
+        &mut self,
+        entry: LockEntry,
+        sealed: SealedLock,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Received, ReceiveError<S::Error>> {
+        if entry.id.opening == self.replicated.history().opening() && !self.replicated.can_deliver_lock(&entry) {
+            return Ok(Received::default());
+        }
+        let kept = self.keeper.keep_lock(sealed);
+        self.deliver_kept(kept, Came::Lock(entry), rights)
     }
 
     /// The claims that hold on `branch` now: not released and not lost (P2P design, decision 24), each with what it
@@ -157,28 +177,17 @@ impl<S: Store> Replica<S> {
         if prune.claims.is_empty() {
             return Ok(Vec::new());
         }
-        self.store
+        self.keeper
+            .store_mut()
             .prune_locks(&prune.entries, &seal(&self.replicated.locks().floor()))?;
         self.replicated.prune(&prune.claims);
         Ok(prune.claims)
     }
 
-    /// How many lock entries wait for what they follow.
+    /// How many lock entries are kept and wait for what they follow.
     #[must_use]
     pub fn locks_buffered(&self) -> usize {
         self.replicated.locks().buffered()
-    }
-
-    /// Whether the lock entry whose id is `id` waits for what it follows.
-    #[must_use]
-    pub fn is_lock_waiting(&self, id: Dot) -> bool {
-        self.replicated.locks().is_waiting(id)
-    }
-
-    /// Drops the lock entries named by `ids` that wait for what they follow (D3163), as [`Replica::drop_waiting`]
-    /// does for steps, and says how many there were.
-    pub fn drop_waiting_locks(&mut self, ids: &[Dot]) -> usize {
-        self.replicated.drop_waiting_locks(ids)
     }
 
     /// How long lock sessions last, as the host set them.

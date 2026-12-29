@@ -5,6 +5,13 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Only the people I choose can read my document (E18.9)
+
+- Protocol between devices 0.3 (D3265). Its messages are as in 0.2. But a step or lock entry may come before one it follows, if only the
+  one before it in its opening came. *Have* counts what a device keeps, delivered or not.
+- Document file: a step or lock entry may stand before one it follows (D3265). An older claudia may call such a file damaged. The format stays 3.
+- `met.toml` beside a document may have the list `unjudged` (D3266). An older claudia refuses a `met.toml` that has it.
+
 ### Import (E18.10)
 
 - Document file: the creating step of an imported document may set the registers `import-format`, `import-file` and

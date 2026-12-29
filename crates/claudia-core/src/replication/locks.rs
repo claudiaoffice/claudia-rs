@@ -17,7 +17,8 @@ pub use pending::Pending;
 pub(crate) use pruning::Prune;
 pub(crate) use rule::Attempt;
 
-use super::{Branch, Dot, History, LockEntry, LockKind, OpeningId, Primitives, Rights, VersionVector};
+use super::undelivered::{Missing, Readiness, Source, Undelivered};
+use super::{Branch, Dot, History, LockEntry, LockKind, OpeningId, Primitives, ReplayError, Rights, VersionVector};
 
 /// A claim or release delivered, with the branch it covers.
 #[derive(Debug, Clone)]
@@ -44,7 +45,8 @@ pub(crate) struct Locks {
     cut_off: BTreeSet<Dot>,
     version_vector: VersionVector,
     lamport: u64,
-    buffer: Vec<LockEntry>,
+    /// The entries that are here and wait for what they follow.
+    undelivered: Undelivered,
 }
 
 impl Locks {
@@ -55,23 +57,44 @@ impl Locks {
         self.lamport = self.lamport.max(floor.lamport);
     }
 
-    /// Delivers `entry`, read back from a store in the order it was delivered, unless a step it follows is not in
-    /// `history`. Its claim, if it is a release, may be gone: a prune cut short.
+    /// The lock stream that `entries`, read back from a store in its order, make after `history`'s steps, each checked by
+    /// `rights`. Those that `floor` counts had all been delivered as the store last pruned: the claims go first, as a
+    /// release may stand before its claim, and one whose claim was pruned is only counted.
+    ///
+    /// # Errors
+    ///
+    /// The first entry that comes before the one before it in its opening, or a second time.
     pub(crate) fn replay(
-        &mut self,
-        entry: LockEntry,
+        entries: Vec<LockEntry>,
+        floor: Option<&LockFloor>,
         history: &History<Primitives>,
         rights: &impl Rights<Primitives>,
-    ) -> bool {
-        let ready = !self.version_vector.contains(entry.id)
-            && entry
-                .parents
-                .iter()
-                .all(|&parent| history.version_vector().contains(parent));
-        if ready {
-            self.deliver(entry, history, rights);
+    ) -> Result<Self, ReplayError> {
+        let mut locks = Self::default();
+        let counted = |entry: &LockEntry| floor.is_some_and(|floor| floor.version_vector.contains(entry.id));
+        let (before, since): (Vec<LockEntry>, Vec<LockEntry>) = entries.into_iter().partition(counted);
+        let (claims, releases): (Vec<LockEntry>, Vec<LockEntry>) = before.into_iter().partition(LockEntry::is_claim);
+        for entry in claims.into_iter().chain(releases) {
+            if locks.delivered.contains_key(&entry.id) {
+                return Err(ReplayError { step: entry.id });
+            }
+            locks.deliver(entry, history, rights);
         }
-        ready
+        if let Some(floor) = floor {
+            locks.raise_to(floor);
+        }
+        let mut here = locks.version_vector.clone();
+        let mut held = BTreeMap::new();
+        for entry in since {
+            if entry.id.counter != here.last(entry.id.opening) + 1 {
+                return Err(ReplayError { step: entry.id });
+            }
+            here.advance_to(entry.id);
+            let id = entry.id;
+            held.insert(id, entry);
+            let Ok(_) = locks.receive(&[id], history, rights, &mut held);
+        }
+        Ok(locks)
     }
 
     /// The id of the next entry made in `opening`.
@@ -82,64 +105,73 @@ impl Locks {
         }
     }
 
-    /// Whether `entry` is here already, delivered, pruned or waiting.
-    fn has(&self, entry: &LockEntry) -> bool {
-        self.version_vector.contains(entry.id) || self.is_waiting(entry.id)
-    }
-
-    /// Whether the entry whose id is `id` waits for what it follows.
-    pub(crate) fn is_waiting(&self, id: Dot) -> bool {
-        self.buffer.iter().any(|waiting| waiting.id == id)
-    }
-
-    /// Drops the entries named by `ids` that wait (D3163), and says how many there were; others are passed over.
-    pub(crate) fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
-        let ids: BTreeSet<Dot> = ids.iter().copied().collect();
-        let waiting = self.buffer.len();
-        self.buffer.retain(|entry| !ids.contains(&entry.id));
-        waiting - self.buffer.len()
-    }
-
     /// Whether `entry` can be delivered: it is the next of its opening, its parents are in `history`, and a release's
     /// claim is here.
-    fn is_ready(&self, entry: &LockEntry, history: &History<Primitives>) -> bool {
-        let claim_here = match entry.kind {
-            LockKind::Claim { .. } => true,
-            LockKind::Release { claim } => self.version_vector.contains(claim),
-        };
-        entry.id.counter == self.version_vector.last(entry.id.opening) + 1
-            && entry
-                .parents
-                .iter()
-                .all(|&parent| history.version_vector().contains(parent))
-            && claim_here
+    pub(crate) fn readiness(&self, entry: &LockEntry, history: &History<Primitives>) -> Readiness {
+        let counter = self.version_vector.last(entry.id.opening) + 1;
+        if entry.id.counter < counter {
+            return Readiness::Never;
+        }
+        if entry.id.counter > counter {
+            return Readiness::Lacks(Missing::Lock(Dot {
+                opening: entry.id.opening,
+                counter: entry.id.counter - 1,
+            }));
+        }
+        let steps = history.version_vector();
+        if let Some(&parent) = entry.parents.iter().find(|&&parent| !steps.contains(parent)) {
+            return Readiness::Lacks(Missing::Step(parent));
+        }
+        match entry.kind {
+            LockKind::Release { claim } if !self.version_vector.contains(claim) => {
+                Readiness::Lacks(Missing::Lock(claim))
+            }
+            LockKind::Claim { .. } | LockKind::Release { .. } => Readiness::Ready,
+        }
     }
 
-    /// Takes in `entry` and delivers every entry that is ready now, calling `persist` before each. Returns the
-    /// entries delivered; when `persist` fails, that entry and those after it wait, and the error comes back with
-    /// those delivered before it.
-    pub(crate) fn receive<E>(
+    /// Takes in that the entries `ids` came, in this order, to be looked at later.
+    pub(crate) fn came(&mut self, ids: &[Dot]) {
+        for &id in ids {
+            self.undelivered.came(id);
+        }
+    }
+
+    /// Takes in the entries `ids`, in this order, which `source` has, and delivers every entry that can be. Returns the
+    /// entries delivered; when `source` fails, the error comes back with those delivered before.
+    pub(crate) fn receive<S: Source<LockEntry>>(
         &mut self,
-        entry: Option<LockEntry>,
+        ids: &[Dot],
         history: &History<Primitives>,
         rights: &impl Rights<Primitives>,
-        mut persist: impl FnMut(&LockEntry) -> Result<(), E>,
-    ) -> Result<Vec<Dot>, (Vec<Dot>, E)> {
-        if let Some(entry) = entry
-            && !self.has(&entry)
-        {
-            self.buffer.push(entry);
-        }
+        source: &mut S,
+    ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
+        self.came(ids);
         let mut delivered = Vec::new();
-        while let Some(index) = self.buffer.iter().position(|waiting| self.is_ready(waiting, history)) {
-            if let Err(error) = persist(&self.buffer[index]) {
-                return Err((delivered, error));
+        while let Some(id) = self.undelivered.first() {
+            let entry = match source.take(id) {
+                Ok(entry) => entry,
+                Err(error) => return Err((delivered, error)),
+            };
+            let ready = entry
+                .as_ref()
+                .map_or(Readiness::Never, |entry| self.readiness(entry, history));
+            self.undelivered.looked_at(id, ready);
+            match (entry, ready) {
+                (Some(entry), Readiness::Ready) => {
+                    delivered.push(id);
+                    self.deliver(entry, history, rights);
+                }
+                (Some(entry), _) => source.put_back(entry),
+                (None, _) => {}
             }
-            let entry = self.buffer.remove(index);
-            delivered.push(entry.id);
-            self.deliver(entry, history, rights);
         }
         Ok(delivered)
+    }
+
+    /// The step `step` was delivered, up to its dot `last`: the entries that follow it are to be looked at again.
+    pub(crate) fn step_delivered(&mut self, step: Dot, last: Dot) {
+        self.undelivered.delivered(Missing::Step(step), Missing::Step(last));
     }
 
     /// Delivers `entry`, which is ready, checked by `rights`. A release whose claim was pruned is counted and not kept: it can matter to
@@ -151,6 +183,8 @@ impl Locks {
         rights: &impl Rights<Primitives>,
     ) {
         self.version_vector.advance_to(entry.id);
+        self.undelivered
+            .delivered(Missing::Lock(entry.id), Missing::Lock(entry.id));
         self.lamport = self.lamport.max(entry.lamport);
         if let LockKind::Release { claim } = entry.kind {
             if !self.delivered.contains_key(&claim) {
@@ -275,7 +309,7 @@ impl Locks {
 
     /// How many entries wait for what they follow.
     pub(crate) fn buffered(&self) -> usize {
-        self.buffer.len()
+        self.undelivered.len()
     }
 }
 

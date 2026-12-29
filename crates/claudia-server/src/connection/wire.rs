@@ -22,7 +22,7 @@ pub use reader::{FrameReader, preamble};
 pub const MAJOR: u16 = 0;
 
 /// The minor version of the peer protocol this build speaks.
-pub const MINOR: u16 = 2;
+pub const MINOR: u16 = 3;
 
 /// The longest frame, read from its length before anything of it is kept (D3163).
 pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;

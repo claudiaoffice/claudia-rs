@@ -1,16 +1,14 @@
-//! What a replica keeps of its document, delivered (D3050, D3056): the history with its causal buffer, the lock stream,
+//! What a replica keeps of its document, delivered (D3050, D3056): the history with what waits, the lock stream,
 //! the footprint index and the branch views, kept in step with each other.
 //!
 //! Every step and lock entry goes in through here, so that the views follow the history and the lock stream without
 //! a caller having to remember how: a step delivered is taken into the index and the views; a lock entry delivered or
 //! pruned raises the clock and makes again the views whose pending steps it changes; lock entries that waited for the
-//! steps just delivered are delivered with them. Storing is the replica's: it is handed in as a [`StoreFirst`] and
-//! called before each step or entry is delivered.
+//! steps just delivered are delivered with them. Storing is the keeper's: what comes in here is stored.
 
 mod branches;
 #[cfg(test)]
 mod tests;
-mod waiting;
 
 use std::collections::BTreeSet;
 
@@ -19,6 +17,7 @@ use branches::{Branches, Undoing};
 use super::branch::Steps;
 use super::content::{NamedRange, named_ranges};
 use super::locks::{Attempt, Locks, Prune, branch_of};
+use super::undelivered::{Readiness, Source};
 use super::undo::{Reversal, inverse};
 use super::{
     Acknowledged, AllowAll, AuthorBranchView, AuthorId, Branch, BranchView, Dot, DotRange, Footprint, History, Key,
@@ -27,16 +26,19 @@ use super::{
 };
 use crate::storage::OverLimit;
 
-/// Where a replica keeps what it delivers: each step and lock entry is stored before it is delivered (D3050).
-pub(crate) trait StoreFirst {
-    /// Why storing failed.
-    type Error;
+/// What was delivered at once, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Delivered {
+    pub(crate) steps: Vec<Dot>,
+    pub(crate) locks: Vec<Dot>,
+}
 
-    /// Stores `step`, about to be delivered.
-    fn step(&mut self, step: &Step<Primitives>) -> Result<(), Self::Error>;
-
-    /// Stores `entry`, about to be delivered.
-    fn lock(&mut self, entry: &LockEntry) -> Result<(), Self::Error>;
+/// What was delivered, and the error that ended it, if one did.
+fn split<E>(result: Result<Vec<Dot>, (Vec<Dot>, E)>) -> (Vec<Dot>, Option<E>) {
+    match result {
+        Ok(delivered) => (delivered, None),
+        Err((delivered, error)) => (delivered, Some(error)),
+    }
 }
 
 /// The steps and lock entries one replica delivered, and the branch views they make, kept in step.
@@ -68,7 +70,7 @@ impl Replicated {
         }
     }
 
-    /// The history: every step delivered, and those waiting in the causal buffer.
+    /// The history: every step delivered, and which ones wait.
     pub(crate) fn history(&self) -> &History<Primitives> {
         &self.history
     }
@@ -337,7 +339,7 @@ impl Replicated {
     ///
     /// # Errors
     ///
-    /// [`MakeError::HasDocument`] when a step is here already, delivered or waiting in the causal buffer.
+    /// [`MakeError::HasDocument`] when a step is here already, delivered or waiting.
     pub(crate) fn creating_step<E>(
         &self,
         author: AuthorId,
@@ -360,27 +362,53 @@ impl Replicated {
     ) -> &Step<Primitives> {
         let first = self.history.steps().len();
         self.history.deliver_checked(step, rights);
-        self.branches.take_in(&self.history, &self.locks, first);
+        self.follow_steps(first);
         &self.history.steps()[first]
     }
 
-    /// Takes in a step from another replica, checked by `rights`, and delivers every step it frees, each stored first
-    /// with `store`; then the lock entries that waited for them. Returns the steps delivered. When storing a step
-    /// fails, it and those after it wait, the steps delivered before it come back with the error, and no lock entry
-    /// is delivered; when storing a lock entry fails, the error comes back with the steps delivered.
-    pub(crate) fn receive<S: StoreFirst>(
+    /// Takes in the steps `steps` and the lock entries `locks`, which `source` has, and delivers every step that can be, checked
+    /// by `rights`; then every lock entry that can be. When `source` fails, what was delivered before comes with the error.
+    pub(crate) fn receive_kept<E>(
         &mut self,
-        step: Step<Primitives>,
+        steps: &[Dot],
+        locks: &[Dot],
         rights: &impl Rights<Primitives>,
-        store: &mut S,
-    ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
+        source: &mut (impl Source<Step<Primitives>, Error = E> + Source<LockEntry, Error = E>),
+    ) -> (Delivered, Result<(), E>) {
         let first = self.history.steps().len();
-        let result = self.history.receive_persisted(step, rights, |step| store.step(step));
+        let (steps, failed) = split(self.history.receive_kept(steps, rights, source));
+        self.follow_steps(first);
+        if let Some(error) = failed {
+            // The lock entries are looked at with the next one that comes.
+            self.locks.came(locks);
+            let locks = Vec::new();
+            return (Delivered { steps, locks }, Err(error));
+        }
+        let (locks, failed) = split(self.locks.receive(locks, &self.history, rights, source));
+        self.history.witness(self.locks.lamport());
+        if !locks.is_empty() {
+            self.branches.take_locks(&self.history, &self.locks);
+        }
+        (Delivered { steps, locks }, failed.map_or(Ok(()), Err))
+    }
+
+    /// Whether `step` can be delivered now.
+    pub(crate) fn can_deliver(&self, step: &Step<Primitives>) -> bool {
+        self.history.readiness(step) == Readiness::Ready
+    }
+
+    /// Whether the lock entry `entry` can be delivered now.
+    pub(crate) fn can_deliver_lock(&self, entry: &LockEntry) -> bool {
+        self.locks.readiness(entry, &self.history) == Readiness::Ready
+    }
+
+    /// The steps from number `first` on were delivered: the views take them in, and the lock entries that wait for them are to
+    /// be looked at.
+    fn follow_steps(&mut self, first: usize) {
         self.branches.take_in(&self.history, &self.locks, first);
-        let steps = result?;
-        self.receive_lock(None, rights, store)
-            .map_err(|(_, error)| (steps.clone(), error))?;
-        Ok(steps)
+        for step in &self.history.steps()[first..] {
+            self.locks.step_delivered(step.id, step.last());
+        }
     }
 
     /// The lock entry this opening makes next of `kind` on `branch`, after its heads; not delivered yet, so that it can
@@ -411,28 +439,6 @@ impl Replicated {
         self.locks.deliver(entry, &self.history, &AllowAll);
         self.branches.take_locks(&self.history, &self.locks);
         self.locks.entry(id)
-    }
-
-    /// Takes in `entry`, if any, from another replica, and delivers every lock entry ready, checked by `rights`, each stored
-    /// first with `store`; then raises the clock and makes again the views whose pending steps changed. Returns the entries
-    /// delivered; when storing one fails, it and those after it wait, and the error comes back with those delivered.
-    pub(crate) fn receive_lock<S: StoreFirst>(
-        &mut self,
-        entry: Option<LockEntry>,
-        rights: &impl Rights<Primitives>,
-        store: &mut S,
-    ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
-        let result = self
-            .locks
-            .receive(entry, &self.history, rights, |entry| store.lock(entry));
-        self.history.witness(self.locks.lamport());
-        let delivered = match &result {
-            Ok(delivered) | Err((delivered, _)) => delivered,
-        };
-        if !delivered.is_empty() {
-            self.branches.take_locks(&self.history, &self.locks);
-        }
-        result
     }
 
     /// Judges every step and lock entry again by `rights`, and makes the views again when one is judged otherwise than before

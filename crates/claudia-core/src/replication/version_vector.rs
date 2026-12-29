@@ -37,6 +37,11 @@ impl VersionVector {
         self.0.values().copied().map(u128::from).sum()
     }
 
+    /// The last thing that is here of each opening.
+    pub fn lasts(&self) -> impl Iterator<Item = Dot> + '_ {
+        self.0.iter().map(|(&opening, &counter)| Dot { opening, counter })
+    }
+
     /// Takes in that everything `other` has is here too.
     pub(crate) fn join(&mut self, other: &Self) {
         for (&opening, &last) in &other.0 {
@@ -48,6 +53,17 @@ impl VersionVector {
     /// Takes in that every counter of `last`'s opening up to `last` is here.
     pub(crate) fn advance_to(&mut self, last: Dot) {
         self.0.insert(last.opening, last.counter);
+    }
+}
+
+impl FromIterator<Dot> for VersionVector {
+    /// That of who has everything up to each of `lasts`; of two of one opening, the later one counts.
+    fn from_iter<T: IntoIterator<Item = Dot>>(lasts: T) -> Self {
+        let mut vector = Self::default();
+        for last in lasts {
+            vector.advance_to(last);
+        }
+        vector
     }
 }
 

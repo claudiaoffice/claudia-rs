@@ -135,13 +135,6 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
     let Some(MadeHere::Lock(release)) = output.made.get(1) else {
         panic!("the lost session's release is made after its result: {output:?}");
     };
-    let carls_claim = host
-        .replica
-        .lock_entries()
-        .into_iter()
-        .find(|entry| entry.id.opening == carls_step.id.opening)
-        .map(SealedLock::seal)
-        .expect("Carl's claim, delivered with his step");
     let locks = |entry: SealedLock| {
         ConnectionEvent::Locks(LockEntries {
             entries: vec![entry],
@@ -153,15 +146,13 @@ fn must_not_break_one_receive_delivers_refreshes_settles_and_passes_on() {
         output.connections,
         [
             (ben, ConnectionEvent::Steps(vec![sealed_step])),
-            (ana, locks(carls_claim.clone())),
-            (ben, locks(carls_claim)),
             (ana, ConnectionEvent::Steps(vec![result.clone()])),
             (ben, ConnectionEvent::Steps(vec![result])),
             (ana, locks(release.clone())),
             (ben, locks(release)),
         ],
-        "Carl's step to Ben, who did not bring it, and his claim it delivered to both, as which brought it is not \
-         kept; then the lost session's result and release to both, after them"
+        "Carl's step to Ben, who did not bring it, then the lost session's result and release to both; his claim went \
+         on as it came"
     );
 }
 

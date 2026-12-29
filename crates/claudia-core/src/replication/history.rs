@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::undelivered::{Missing, Readiness, Source, Undelivered};
 use super::{AuthorId, Branch, Dot, LockEntry, OpeningId, Payload, Step, VersionVector};
 
 /// The rights check on receipt (D3038): was the author allowed to make this step, or this claim or release? The step names
@@ -36,7 +37,7 @@ impl<P> Rights<P> for AllowAll {
     }
 }
 
-/// A step that a replay found out of place: it came before a step it follows, or twice.
+/// A step or lock entry that a replay found out of place: it came before the one before it in its opening, or twice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplayError {
     /// The step that could not be replayed.
@@ -47,7 +48,7 @@ impl std::fmt::Display for ReplayError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "step {:?} could not be replayed: it comes before a step it follows, or twice",
+            "step {:?} could not be replayed: it comes before the one before it in its opening, or twice",
             self.step
         )
     }
@@ -56,8 +57,8 @@ impl std::fmt::Display for ReplayError {
 impl std::error::Error for ReplayError {}
 
 /// The steps one replica has of a document, in one opening: each delivered only after its parents, so in an order
-/// that respects causality, whatever order they arrived in. A step that arrives before its parents waits in the
-/// causal buffer; a step that is here already is ignored. The first step delivered is the document's creating step,
+/// that respects causality, whatever order they arrived in. A step that arrives before its parents waits, and of those
+/// that can be delivered the first that arrived goes first (D3265); a step that is here already is ignored. The first step delivered is the document's creating step,
 /// and every other step comes after it (D3055).
 #[derive(Debug, Clone)]
 pub struct History<P> {
@@ -69,7 +70,10 @@ pub struct History<P> {
     version_vector: VersionVector,
     heads: BTreeSet<Dot>,
     lamport: u64,
-    buffer: Vec<Step<P>>,
+    /// The steps that arrived and are not delivered.
+    undelivered: Undelivered,
+    /// Those of them that are nowhere but here: none in a replica, whose store keeps them.
+    held: BTreeMap<Dot, Step<P>>,
 }
 
 impl<P: Payload> History<P> {
@@ -84,29 +88,37 @@ impl<P: Payload> History<P> {
             version_vector: VersionVector::default(),
             heads: BTreeSet::new(),
             lamport: 0,
-            buffer: Vec::new(),
+            undelivered: Undelivered::default(),
+            held: BTreeMap::new(),
         }
     }
 
-    /// The history opened as `opening` that `steps` make when delivered in the order given, each checked by `rights`: a
-    /// history read back from storage. Unlike [`History::receive`] it holds nothing back.
+    /// The history opened as `opening` that `steps` make as they arrive in the order given, each checked by `rights`: a
+    /// history read back from storage. One that follows a step further on waits for it, as it did live.
     ///
     /// # Errors
     ///
-    /// The first step that comes before a step it follows, or a second time.
+    /// The first step that comes before the one before it in its opening, or a second time.
     pub fn replay(
         opening: OpeningId,
         steps: impl IntoIterator<Item = Step<P>>,
         rights: &impl Rights<P>,
     ) -> Result<Self, ReplayError> {
         let mut history = Self::new(opening);
+        let mut here = VersionVector::default();
         for step in steps {
-            if !history.is_ready(&step) {
+            if step.id.counter != here.last(step.id.opening) + 1 {
                 return Err(ReplayError { step: step.id });
             }
-            history.deliver_checked(step, rights);
+            here.advance_to(step.last());
+            history.receive(step, rights);
         }
         Ok(history)
+    }
+
+    /// Forgets the content of the steps that wait, which a store has.
+    pub(crate) fn hold_none(&mut self) {
+        self.held.clear();
     }
 
     /// Makes a step in this opening, after everything this replica has, on main, and delivers it checked by `rights`,
@@ -163,31 +175,54 @@ impl<P: Payload> History<P> {
     /// order: none when it has to wait for its parents or is here already, several when it frees steps that waited
     /// for it.
     pub fn receive(&mut self, step: Step<P>, rights: &impl Rights<P>) -> Vec<Dot> {
-        let Ok(delivered) = self.receive_persisted(step, rights, |_| Ok::<(), std::convert::Infallible>(()));
+        if self.version_vector.contains(step.id) || self.undelivered.has(step.id) {
+            return Vec::new();
+        }
+        self.undelivered.came(step.id);
+        let mut held = std::mem::take(&mut self.held);
+        held.insert(step.id, step);
+        let Ok(delivered) = self.deliver_from(&mut held, rights);
+        self.held = held;
         delivered
     }
 
-    /// Takes in a step as [`History::receive`] does, calling `persist` on each step before it is delivered. When
-    /// `persist` fails, that step is not delivered and stays in the causal buffer, as do the steps after it; the
-    /// error comes back with the ids of the steps delivered before it.
-    pub(crate) fn receive_persisted<E>(
+    /// Takes in the steps `ids`, in this order, which `source` has, and delivers every step that can be. Returns the ids of
+    /// the steps delivered, in order. When `source` fails, the step it failed on is looked at first the next time, and the
+    /// error comes back with the ids of those delivered before.
+    pub(crate) fn receive_kept<S: Source<Step<P>>>(
         &mut self,
-        step: Step<P>,
+        ids: &[Dot],
         rights: &impl Rights<P>,
-        mut persist: impl FnMut(&Step<P>) -> Result<(), E>,
-    ) -> Result<Vec<Dot>, (Vec<Dot>, E)> {
-        // A step here already is not taken in again, but a step it frees is retried: one whose persisting failed.
-        if !self.has(&step) {
-            self.buffer.push(step);
+        source: &mut S,
+    ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
+        for &id in ids {
+            self.undelivered.came(id);
         }
+        self.deliver_from(source, rights)
+    }
+
+    /// Delivers every step that can be, of several the first that arrived, each read from `source`.
+    fn deliver_from<S: Source<Step<P>>>(
+        &mut self,
+        source: &mut S,
+        rights: &impl Rights<P>,
+    ) -> Result<Vec<Dot>, (Vec<Dot>, S::Error)> {
         let mut delivered = Vec::new();
-        while let Some(index) = self.buffer.iter().position(|waiting| self.is_ready(waiting)) {
-            if let Err(error) = persist(&self.buffer[index]) {
-                return Err((delivered, error));
+        while let Some(id) = self.undelivered.first() {
+            let step = match source.take(id) {
+                Ok(step) => step,
+                Err(error) => return Err((delivered, error)),
+            };
+            let ready = step.as_ref().map_or(Readiness::Never, |step| self.readiness(step));
+            self.undelivered.looked_at(id, ready);
+            match (step, ready) {
+                (Some(step), Readiness::Ready) => {
+                    delivered.push(id);
+                    self.deliver_checked(step, rights);
+                }
+                (Some(step), _) => source.put_back(step),
+                (None, _) => {}
             }
-            let step = self.buffer.remove(index);
-            delivered.push(step.id);
-            self.deliver_checked(step, rights);
         }
         Ok(delivered)
     }
@@ -375,43 +410,39 @@ impl<P: Payload> History<P> {
         &self.heads
     }
 
-    /// How many steps wait in the causal buffer for their parents.
+    /// How many steps are here and wait for what they follow.
     #[must_use]
     pub fn buffered(&self) -> usize {
-        self.buffer.len()
-    }
-
-    /// Whether the step whose id is `id` waits in the causal buffer.
-    #[must_use]
-    pub fn is_waiting(&self, id: Dot) -> bool {
-        self.buffer.iter().any(|waiting| waiting.id == id)
-    }
-
-    /// Drops the steps named by `ids` that wait in the causal buffer (D3163), and says how many there were. A step
-    /// dropped is taken in again when it comes again, as it was never delivered; one delivered or not here is passed
-    /// over.
-    pub fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
-        let ids: BTreeSet<Dot> = ids.iter().copied().collect();
-        let waiting = self.buffer.len();
-        self.buffer.retain(|step| !ids.contains(&step.id));
-        waiting - self.buffer.len()
-    }
-
-    /// Whether `step` was delivered or waits already. A step whose first dot is taken counts as here, whole.
-    fn has(&self, step: &Step<P>) -> bool {
-        self.version_vector.contains(step.id) || self.is_waiting(step.id)
+        self.undelivered.len()
     }
 
     /// Whether `step` can be delivered now: it is the next step of its opening, and its parents are here. A step
     /// after nothing is ready only as the creating step of an empty history (D3055): two documents never mix, and
     /// which step is the creating step never depends on the order steps arrived in.
-    fn is_ready(&self, step: &Step<P>) -> bool {
-        let in_place = if step.parents.is_empty() {
-            step.is_creating() && self.delivered.is_empty()
-        } else {
-            step.parents.iter().all(|&parent| self.version_vector.contains(parent))
-        };
-        in_place && step.id.counter == self.version_vector.last(step.id.opening) + 1
+    pub(crate) fn readiness(&self, step: &Step<P>) -> Readiness {
+        let counter = self.version_vector.last(step.id.opening) + 1;
+        if step.id.counter < counter {
+            // Another step has its dot.
+            return Readiness::Never;
+        }
+        if step.id.counter > counter {
+            return Readiness::Lacks(Missing::Step(Dot {
+                opening: step.id.opening,
+                counter: step.id.counter - 1,
+            }));
+        }
+        if step.parents.is_empty() {
+            return if step.is_creating() && self.delivered.is_empty() {
+                Readiness::Ready
+            } else {
+                Readiness::Never
+            };
+        }
+        let missing = step
+            .parents
+            .iter()
+            .find(|&&parent| !self.version_vector.contains(parent));
+        missing.map_or(Readiness::Ready, |&parent| Readiness::Lacks(Missing::Step(parent)))
     }
 
     /// Delivers `step`, which is ready, checked by `rights`.
@@ -432,6 +463,7 @@ impl<P: Payload> History<P> {
         if !allowed {
             self.refused.insert(step.id);
         }
+        self.undelivered.delivered(Missing::Step(step.id), Missing::Step(last));
         self.numbers.insert(last, self.delivered.len());
         self.delivered.push(step);
     }

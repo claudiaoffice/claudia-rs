@@ -98,8 +98,10 @@ pub struct DocumentHost<S> {
     previews: previews::Previews,
     /// The connections to other devices attached (Taiga #1059).
     connections: connections::AttachedConnections,
-    /// Which connection brought each step that waits in the causal buffer (D3163).
+    /// Which connection brought each step that waits for the one before it in its opening (D3163).
     buffer_shares: buffer_shares::BufferShares,
+    /// When the others are asked anew for what kept steps follow and is not here (D3265).
+    asking: asking::Asking,
     /// The acknowledgements known, this device's own among them once sent (D3162).
     acknowledgements: acknowledgements::Acknowledgements,
     /// What this device knows of the document meeting others, as its folder keeps it.
@@ -162,6 +164,7 @@ where
             previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
+            asking: asking::Asking::default(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
             met,
             places: peer_places::PeerPlaces::default(),
@@ -169,6 +172,7 @@ where
             file_at: |_, _| None,
         };
         host.fit_to_the_file()?;
+        host.forget_meetings_judged();
         host.keep_last_entries();
         Ok(host)
     }
@@ -325,6 +329,9 @@ where
         let asking = self
             .buffer_shares
             .deadline()
+            .into_iter()
+            .chain(self.asking.deadline())
+            .min()
             .map(|wall_seconds| HostNow { wall_seconds });
         sessions
             .into_iter()
@@ -449,6 +456,7 @@ const LIST_NOT_WRITTEN: &str = "the list of a document's openings could not be w
 
 mod acknowledgements;
 mod apart;
+mod asking;
 mod buffer_shares;
 mod came_in;
 mod connections;
@@ -463,6 +471,7 @@ mod recovery;
 mod signing_in;
 #[cfg(test)]
 mod tests;
+mod unjudged;
 mod welcome;
 mod who_writes;
 

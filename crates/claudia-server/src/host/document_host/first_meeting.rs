@@ -22,7 +22,8 @@ where
     ///
     /// Once the last place was removed (D3218), what somebody wrote on main is kept on its own: both texts are together there.
     pub(super) fn keep_who_also_wrote(&mut self, delivered: usize) {
-        if !self.connections.any_in_first_meeting() {
+        let any_to_judge = self.met.unjudged.iter().any(|meeting| meeting.first);
+        if !self.connections.any_in_first_meeting() && !any_to_judge {
             return;
         }
         let kept = self.branches_kept_here();
@@ -34,7 +35,7 @@ where
             if history.is_refused(step.id) {
                 continue;
             }
-            let Some((first, before)) = self.connections.as_first_met(step.id) else {
+            let Some((first, before)) = self.as_first_met(step.id) else {
                 continue;
             };
             // Who works on main never follows what was written on a kept branch: it counts only if the other end lacked it.

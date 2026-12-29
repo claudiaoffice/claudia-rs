@@ -90,6 +90,11 @@ impl Store for Failing {
         Ok(locks)
     }
 
+    fn lock(&self, id: Dot) -> Result<Option<SealedLock>, Failed> {
+        let Ok(entry) = self.inner.lock(id);
+        Ok(entry)
+    }
+
     fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Failed> {
         self.write(|inner| {
             let Ok(()) = inner.prune_locks(pruned, floor);

@@ -60,6 +60,10 @@ impl Store for MemoryStore {
         Ok(self.locks.clone())
     }
 
+    fn lock(&self, id: Dot) -> Result<Option<SealedLock>, Infallible> {
+        Ok(self.locks.iter().rev().find(|entry| entry.id == id).cloned())
+    }
+
     fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Infallible> {
         self.locks.retain(|entry| !pruned.contains(&entry.id));
         self.lock_floor = Some(floor.to_vec());

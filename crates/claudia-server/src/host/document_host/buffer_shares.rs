@@ -1,5 +1,5 @@
-//! Each connection's buffer share (D3163): which connection brought each step that waits in the causal buffer, and how
-//! many steps and sealed bytes of each connection wait. The kernel keeps the steps and knows no connection; the
+//! Each connection's buffer share (D3163): which connection brought each step that waits for the one before it in its opening,
+//! and how many steps and sealed bytes of each connection wait. The kernel's keeper holds the steps and knows no connection; the
 //! document host keeps this record beside it, so that it can drop what one connection brought when its buffer share
 //! is full or it closes, and send a step released from the buffer to every connection but the one that brought it
 //! (D3162). The connections that brought what waits are also asked anew once it has waited a while, and again while
@@ -11,10 +11,10 @@ use claudia_core::replication::Dot;
 
 use crate::host::connections::ConnectionKey;
 
-/// The most steps one connection brought that may wait in the causal buffer (D3163): at as many, they are dropped.
+/// The most steps one connection brought that may wait for the ones before them (D3163): at as many, they are dropped.
 pub const BUFFER_SHARE_STEPS: usize = 1000;
 
-/// The most sealed bytes of the steps one connection brought that may wait in the causal buffer (D3163), counted as
+/// The most sealed bytes of the steps one connection brought that may wait for the ones before them (D3163), counted as
 /// they came: at as many, they are dropped.
 pub const BUFFER_SHARE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -29,7 +29,7 @@ fn asked_after_waiting_from(now: u64) -> u64 {
     now.saturating_add(ASK_ANEW_AFTER + 1)
 }
 
-/// What waits and was brought by a connection: a step in the causal buffer, or a lock entry in the lock stream's (Taiga
+/// What waits and was brought by a connection: a step or a lock entry, for the one before it in its opening (Taiga
 /// #1060). Steps and lock entries are numbered apart, so one of each may have the same dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Waiting {
@@ -68,7 +68,7 @@ struct BufferShare {
     ask_at: u64,
 }
 
-/// A connection's buffer share, taken out of the record: the steps to drop from the causal buffer, and the other
+/// A connection's buffer share, taken out of the record: the steps to drop, and the other
 /// connections to ask anew, as they brought one of them again.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct TakenShare {
@@ -123,8 +123,8 @@ impl BufferShares {
         })
     }
 
-    /// Forgets `ids`, delivered: they wait no more.
-    pub(super) fn delivered(&mut self, ids: impl IntoIterator<Item = Waiting>) {
+    /// Forgets `ids`, kept: they wait no more.
+    pub(super) fn kept(&mut self, ids: impl IntoIterator<Item = Waiting>) {
         for id in ids {
             if let Some(brought) = self.brought.remove(&id) {
                 self.lessen(brought.bringer, brought.bytes);
