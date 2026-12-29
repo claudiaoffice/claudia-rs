@@ -211,6 +211,18 @@ describe('files for other programs (D3256)', () => {
     expect(asked(socket)).toEqual([])
   })
 
+  it('[must not break: E18.10] are not made once they were given up, while the last words were sent', async () => {
+    const { window, socket } = await opened()
+    window.type('x')
+    const making = window.officeFiles!.make('docx')
+    window.officeFiles!.giveUp()
+    const edit = socket.last('replace_text')!
+    socket.push('text', { cause: edit.id, operations: [{ op: 'insert', after: a(8), chunk: { series: '~1', start: 1, text: 'x', author: 'Ana', via: null } }] })
+    socket.answer(edit.id, { version: 'v2', waiting: false, cursor: ['~1', 1] })
+    expect(await making).toEqual({ refused: 'failed' })
+    expect(asked(socket)).toEqual([])
+  })
+
   it('can be made by someone who may only look', async () => {
     const { window, session, socket } = await opened()
     session.device.me = { ...session.device.me!, role: 'viewer' }

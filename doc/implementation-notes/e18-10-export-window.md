@@ -19,7 +19,7 @@ The decision is D3259, undecided: what happens when claudia has forgotten the fi
 1. **Export** waits until the queue of edits is empty, then sends `export_office`. If the words can't be sent, as the device is gone or the text
    can't be loaded, there is no file: it would lack words that the window shows. She is told at once, and can try again. Cancel works meanwhile.
 2. **Nothing lost:** the file is fetched, saved, and given up on the device. **Else** the list comes, and the file is fetched when Save is pressed.
-3. **Cancel, Escape, "Other format…", closing** and a saved file each send `cancel_export`. An answer that comes later changes nothing.
+3. **Cancel, Escape, "Other format…", closing** and a saved file each send `cancel_export`. While words are still being sent, `export_office` isn't sent any more. An answer that comes later changes nothing.
 4. **Markdown** is written in the window, from the text it shows. It says "Saved." and nothing of losses, as it doesn't know them.
 
 | Answer | What the dialog does |
@@ -73,7 +73,7 @@ saves the file, and the test unpacks it with code of its own.
 | The file can't be made | "The file can't be made while the device is gone, and then it can" | |
 | A very long text | in Rust (slice G) | |
 
-Besides: a forgotten file, and the keyboard alone.
+Besides: a forgotten file, one that can't be fetched either, and the keyboard alone.
 
 ## The file's name
 
@@ -99,8 +99,8 @@ or dark. No BITV deviation is known; nobody has tried a real screen reader.
 ## Changed in other slices
 
 - The import: `ImportReport.vue` is `ui/LossReport.vue` and is given its words. The dialog reads the same.
-- `DeviceComposesSession.flush()` waits now. Its other callers get what they were promised: the caret at the end of a paragraph, for one, waits for the
-  words typed just before.
+- `DeviceComposesSession.flush()` waits now. In `TextEditor.vue`, Up on the first line and Down on the last wait only where words are held back until
+  they are sent (protocol 3); on a device the caret would else jump late, away from where she types on.
 - No Rust was changed.
 
 ## Assumptions

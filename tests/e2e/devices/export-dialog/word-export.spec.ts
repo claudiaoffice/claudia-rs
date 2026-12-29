@@ -137,6 +137,21 @@ test('A file that claudia has forgotten is made again, and Ana reads what is new
   expect(wordParagraphs(await exporting.saves('Save'))).toEqual(REPORT)
 })
 
+test('The keyboard is still in the dialog when a file made again can\'t be fetched', async ({ desk: { report, between } }) => {
+  report.window.expectedErrors.push('404', '500', '/api/exports')
+  between.losses = [COMMENTS]
+  const exporting = await ExportDialog.on(report)
+  await exporting.button('Export').click()
+  await expect(exporting.button('Save')).toBeVisible()
+  between.forgetsTheFile()
+  between.losses = []
+  let fetched = 0
+  await report.window.page.route('**/api/exports', (route) => (++fetched === 1 ? route.continue() : route.fulfill({ status: 500 })))
+  await exporting.button('Save').click()
+  await expect(exporting.dialog.getByRole('alert')).toContainText('the file wasn’t saved')
+  await expect(exporting.dialog.getByLabel('Save as')).toBeFocused()
+})
+
 test('A name that a file can\'t have', async ({ desk: { ana }, openWindow }) => {
   const costs = await ComposesWindow.create(await openWindow(ana), 'Costs 1/2: draft?')
   await costs.write('One.')

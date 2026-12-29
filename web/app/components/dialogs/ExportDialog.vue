@@ -45,9 +45,11 @@ const focusOn = (selector: string) => void nextTick(() => body.value?.querySelec
 watch([reads, losses], ([shown]) => {
   if (shown) focusOn('.report')
 })
-watch(phase, (now, before) => {
+watch(phase, async (now) => {
   if (now === 'saved') focusOn('.done')
-  else if (now === 'choosing' && before === 'telling') focusOn('select')
+  if (now !== 'choosing') return
+  await nextTick()
+  if (!body.value?.contains(document.activeElement)) focusOn('select') // the button pressed went with the list
 })
 </script>
 

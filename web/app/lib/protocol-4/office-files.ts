@@ -15,10 +15,14 @@ export interface OfficeFilesNeeds {
 }
 
 export class DeviceOfficeFiles implements OfficeFiles {
+  /** Counts what was given up: a file not asked for yet needs none any more. */
+  private givenUp = 0
+
   constructor(private needs: OfficeFilesNeeds) {}
 
   async make(format: FileFormat): Promise<MadeFile> {
-    if (!(await this.needs.allSent())) return { refused: 'failed' }
+    const before = this.givenUp
+    if (!(await this.needs.allSent()) || before !== this.givenUp) return { refused: 'failed' }
     try {
       return { made: await this.needs.socket().request('export_office', { format }) }
     } catch (error) {
@@ -38,6 +42,7 @@ export class DeviceOfficeFiles implements OfficeFiles {
   }
 
   giveUp(): void {
+    this.givenUp += 1
     try {
       this.needs.socket().request('cancel_export', {}).catch(() => {})
     } catch {
