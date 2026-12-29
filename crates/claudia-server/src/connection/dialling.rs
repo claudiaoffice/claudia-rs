@@ -85,6 +85,7 @@ impl Connections {
             port: address.map_or(0, |address| address.port()),
             kept: Arc::clone(&kept),
             older: std::sync::Mutex::default(),
+            look_every: super::place_connection::LOOK_EVERY,
         });
         let mut tasks = JoinSet::new();
         places.reached_at(OwnAddress::of(address));

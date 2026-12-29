@@ -1,6 +1,7 @@
 //! What every connection of this device shares.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::kept::KeptConnections;
 use super::refusals::Refusals;
@@ -20,6 +21,8 @@ pub(super) struct ThisEnd<S> {
     pub(super) kept: Arc<KeptConnections>,
     /// The devices refused as their claudia is older, for the log.
     pub(super) older: Mutex<Refusals>,
+    /// How often its documents are looked at for each place connection.
+    pub(super) look_every: Duration,
 }
 
 #[cfg(test)]
@@ -34,6 +37,7 @@ impl ThisEnd<claudia_document_file::JsonLinesStore> {
             port: 0,
             kept: KeptConnections::new(),
             older: Mutex::default(),
+            look_every: super::place_connection::LOOK_EVERY,
         })
     }
 }

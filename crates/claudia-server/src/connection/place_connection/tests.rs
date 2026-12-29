@@ -235,6 +235,37 @@ async fn a_place_is_told_again_when_the_documents_here_change() {
     this.documents.stop().await;
 }
 
+/// Must not break: E18.13. The key risk of a file that is taken out for a moment: the place never hears that it went, and once it
+/// is back waits out the 30 s of a refusal (D3164). So it is told at once: here, no other look at the documents ever comes.
+#[tokio::test]
+async fn must_not_break_a_place_is_told_at_once_that_a_file_went_and_that_it_is_back() {
+    let scratch = Scratch::new("tags-as-a-file-goes");
+    let known = Arc::into_inner(scratch.device(other_device())).unwrap();
+    let this = Arc::new(ThisEnd {
+        look_every: Duration::from_secs(3600),
+        ..known
+    });
+    let mut other = Other::dials(&this).await;
+    other.hears().await;
+    assert_eq!(other.hears().await, Message::Tags(vec![other.naming.theirs(LETTER)]));
+    let file = scratch.0.join("Claudia").join(format!("{LETTER}.claudia"));
+    let away = scratch.0.join("away");
+    std::fs::rename(&file, &away).unwrap();
+    this.documents.look_again().await.unwrap();
+    // One that is missed for a second is gone, and one that is there for a second is back.
+    let a_second_goes_by = Duration::from_millis(1100);
+    tokio::time::sleep(a_second_goes_by).await;
+    this.documents.look_again().await.unwrap();
+    assert_eq!(other.hears().await, Message::Tags(Vec::new()));
+    std::fs::rename(&away, &file).unwrap();
+    this.documents.look_again().await.unwrap();
+    other.says(&Message::Ping).await;
+    tokio::time::sleep(a_second_goes_by).await;
+    this.documents.look_again().await.unwrap();
+    assert_eq!(other.hears().await, Message::Tags(vec![other.naming.theirs(LETTER)]));
+    this.documents.stop().await;
+}
+
 /// Must not break: E18.14. The key risk of common documents: Ben accepted one that Ana has, and his device never asks hers for it.
 /// Here the tags are to be said again at the very moment at which the document begins to come.
 #[tokio::test]

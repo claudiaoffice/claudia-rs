@@ -21,8 +21,10 @@ proves which device it is. The decisions are D3187, and D3272 and D3273, agreed 
 - *The dialler still waits for the listener's preamble* before it names a document, so that no other version ever hears a tag.
 - *A dialler is done with TLS before the listener is.* A connection that is pushed out in between sees only that it broke, and dials again at once.
 
-- *Found and fixed on the way:* a file taken out while its connection was still being refused "not here" connected again only 30 s after it was
-  back, as the dialler kept the wait of that refusal. It could happen before; TLS makes the refusal take longer, and so likelier.
+- *Found and fixed on the way:* a file taken out for a moment could connect again only 30 s after it was back. While it is away, both devices
+  are refused "not here" and wait their longest; only hearing that it went ends that wait. The other device heard of it from a look every 2 s,
+  which could miss it, and forgot it if it came during the refusal. Now places are told right after the look at the working folder that finds
+  other documents here, and the dialler notices it during a connection too. The bug was there before TLS, and showed on Windows in CI.
 
 ## Threat note
 
