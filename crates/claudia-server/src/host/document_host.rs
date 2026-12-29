@@ -212,6 +212,7 @@ where
         host.fit_to_the_file(!taken_back.is_empty())?;
         if !taken_back.is_empty() {
             tracing::warn!("a document's file was changed: what doesn't fit is asked of other devices again");
+            file_in_time::set_aside(&host.folder.file());
             // Last: a crash before finds it again.
             host.keeper_mut()
                 .take_back(&taken_back)

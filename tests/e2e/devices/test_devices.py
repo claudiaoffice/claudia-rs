@@ -13,8 +13,8 @@ from claudia_windows import HarnessWindow
 
 #: The seed documents (``tests/fixtures/documents``), made by ``claudia-server``'s ``seed_documents`` test.
 SEEDS = ROOT / "tests" / "fixtures" / "documents"
-#: The seed ``greeting``'s document id (D3110): its creating step's dot, made by the opening 0xa7a.
-GREETING_ID = "00000000000000000000000000000a7a-1"
+#: The seed ``greeting``'s document id (D3110): its creating step's dot, another each time the seeds are written.
+GREETING_ID = (SEEDS / "ID").read_text(encoding="utf-8").strip()
 GREETING = {GREETING_ID: SEEDS / "greeting"}
 
 

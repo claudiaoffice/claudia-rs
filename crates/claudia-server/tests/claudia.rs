@@ -88,6 +88,16 @@ fn seed_greeting(data: &std::path::Path) {
     std::fs::copy(seed.join("document.jsonl"), folder.join("Greeting.claudia")).unwrap();
 }
 
+/// The id of the seed "greeting", as a log says it.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper of the tests, where a panic is the failure wanted"
+)]
+fn greeting_id() -> String {
+    let seeds = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/documents");
+    std::fs::read_to_string(seeds.join("ID")).unwrap().trim_end().to_owned()
+}
+
 /// Each line `running` logs, from a thread of its own, so that a test can wait for one with a timeout.
 #[expect(
     clippy::unwrap_used,
@@ -143,15 +153,9 @@ fn two_claudias_say_when_they_connect() {
     let ben_says = log_lines(&mut dialling);
     let dialled = said(&ben_says, "connected to another device").expect("the dialler says it connected");
     assert!(dialled.contains(&format!("address={address}")), "{dialled}");
-    assert!(
-        dialled.contains("document=00000000000000000000000000000a7a-1"),
-        "{dialled}"
-    );
+    assert!(dialled.contains(&format!("document={}", greeting_id())), "{dialled}");
     let answered = said(&ana_says, "connected to another device").expect("the listener says it connected");
-    assert!(
-        answered.contains("document=00000000000000000000000000000a7a-1"),
-        "{answered}"
-    );
+    assert!(answered.contains(&format!("document={}", greeting_id())), "{answered}");
     assert!(answered.contains("address=127.0.0.1:"), "{answered}");
 }
 

@@ -3,12 +3,29 @@
 
 use std::collections::BTreeSet;
 
+use std::path::{Path, PathBuf};
+
 use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Replica, Session};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere};
 use crate::Error;
 use crate::program::{ApartBranch, AuthorPlace, LastEntries, Met, PlaceBranch};
+
+/// What a copy of a file that was changed ends with, beside it: no claudia file, so that nobody takes it for the document.
+const DAMAGED: &str = ".damaged";
+
+/// Copies `file`, in which something was changed, aside, unless there is such a copy: a person may want to look at it, as what this device wrote and
+/// never sent can come from nobody else.
+pub(super) fn set_aside(file: &Path) {
+    let mut name = file.as_os_str().to_owned();
+    name.push(DAMAGED);
+    let copy = PathBuf::from(name);
+    if !copy.exists() && std::fs::copy(file, &copy).is_err() {
+        // The document goes on: what was changed in it is still in its file until that is compacted.
+        tracing::warn!("a document's file that was changed could not be copied aside");
+    }
+}
 
 impl<S: Store> DocumentHost<S>
 where

@@ -12,7 +12,7 @@ from claudia_devices import ROOT, HarnessDevices, agree
 SEEDS = ROOT / "tests" / "fixtures" / "documents"
 #: The seed ``greeting`` under its document id, the dot of its creating step (D3161), as connections need: with all its
 #: steps, and as a device has it that has only the first of them.
-GREETING_ID = "00000000000000000000000000000a7a-1"
+GREETING_ID = (SEEDS / "ID").read_text(encoding="utf-8").strip()
 GREETING = {GREETING_ID: SEEDS / "greeting"}
 ITS_BEGINNING = {GREETING_ID: SEEDS / "beginning"}
 

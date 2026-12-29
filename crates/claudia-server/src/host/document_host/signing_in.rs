@@ -252,7 +252,13 @@ where
     ) -> Result<AuthorPlace, Error> {
         let signed_in = self.signed_in();
         if !signed_in.is_some_and(|signed_in| is_theirs(&signed_in.replica, &signed_in.people)) {
-            return Err(Error::WrongNameOrPassword);
+            // Somebody changed the first step in the file, and no other device sent it again yet: their password is right (D3274).
+            let has_begun = self.main().is_some();
+            return Err(if has_begun {
+                Error::WrongNameOrPassword
+            } else {
+                Error::UnfinishedDocument
+            });
         }
         self.folder.signed_in(user)?;
         self.replica_mut()

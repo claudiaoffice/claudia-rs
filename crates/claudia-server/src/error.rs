@@ -47,7 +47,8 @@ pub enum Error {
     NotADocumentId,
     /// The document's file holds another document than the one its folder is named after (D3110).
     OtherDocument,
-    /// The document's create did not finish: its file holds no creating step (D3112).
+    /// The document's create did not finish: its file holds no creating step (D3112). Or somebody changed that step, and it did not come
+    /// again yet.
     UnfinishedDocument,
     /// No document by that id is in the working folder: creating one is not opening one (Taiga #1046), and a document
     /// another device has comes as a first replica (Taiga #1062).

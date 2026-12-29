@@ -230,3 +230,63 @@ async fn must_not_break_a_document_created_while_the_program_runs_reaches_the_de
     a.types_into(created, &typed).await;
     b.has_in(created, &typed).await;
 }
+
+/// Changes the byte at `at` of what the line `number` of `file` holds, and makes its CRC right again, as somebody does who knows the format.
+fn change_line(file: &std::path::Path, number: usize, at: usize) {
+    let text = std::fs::read_to_string(file).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let line = &mut lines[number];
+    let content = line.find("\"b\":\"").unwrap() + 5 + at;
+    let other = if line.as_bytes()[content] == b'A' { "B" } else { "A" };
+    line.replace_range(content..=content, other);
+    let end = line.rfind(",\"crc\"").unwrap();
+    let crc = crc32c(&line.as_bytes()[..end]);
+    line.replace_range(end.., &format!(",\"crc\":\"{crc:08x}\"}}"));
+    std::fs::write(file, lines.join("\n") + "\n").unwrap();
+}
+
+fn crc32c(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(u32::MAX, |crc, &byte| {
+        (0..8).fold(crc ^ u32::from(byte), |crc, _| {
+            crc >> 1 ^ if crc & 1 == 1 { 0x82f6_3b78 } else { 0 }
+        })
+    })
+}
+
+/// Must not break: E18.9. The key risk of a changed file: Ana is shown words nobody wrote, or her document stays behind for good. It shows
+/// what is still sound, a copy of the file is kept, and the rest comes from Ben.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn must_not_break_a_file_somebody_changed_shows_only_what_is_sound_and_gets_the_rest_again() {
+    let written = Author::new().types("a", 5);
+    let b = Device::start("b", &written, &[]).await;
+    // The kinds of lines: the creating step and those written, and the records of who opened the document.
+    for kind in ["step", "opening"] {
+        let a = Device::start(&format!("a-{kind}"), &written, &[]).await;
+        let (file, before) = (a.file(), a.main().await);
+        let data = a.stopped().await;
+        let text = std::fs::read_to_string(&file).unwrap();
+        let of_kind = |line: &&str| line.starts_with(&format!("{{\"t\":\"{kind}\""));
+        let last_but_one = text.lines().filter(of_kind).count() - 2;
+        let changed = text.lines().enumerate().filter(|(_, line)| of_kind(line));
+        change_line(&file, changed.map(|(number, _)| number).nth(last_but_one).unwrap(), 90);
+        let as_changed = std::fs::read(&file).unwrap();
+
+        let a = Device::start_again(data, &[]).await;
+        let shown = a.main().await;
+        assert_ne!(shown, before, "{kind}");
+        let aside = file.with_file_name(format!("{}.claudia.damaged", document()));
+        assert_eq!(std::fs::read(aside).unwrap(), as_changed);
+        let opened = crate::signed_in::window(a.documents(), document()).await;
+        // Without its first step it can't be opened yet, which isn't Ana's password's fault.
+        assert_eq!(opened.is_ok(), kind == "step");
+        assert!(!matches!(opened, Err(claudia_server::Error::WrongNameOrPassword)));
+        drop(opened);
+        a.dials(b.address());
+        a.keeps(&[&[creating_step()], &written[..]].concat()).await;
+        a.has(&written).await;
+        assert_eq!(a.main().await, before, "{kind}");
+        // It stays so.
+        let a = Device::start_again(a.stopped().await, &[]).await;
+        assert_eq!(a.main().await, before, "{kind}");
+    }
+}
