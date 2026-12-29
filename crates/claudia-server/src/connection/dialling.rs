@@ -326,14 +326,27 @@ where
             wait = again(draw());
             continue;
         };
-        let ended = connect(stream, this, Side::Dialler { document, device }).await;
+        let mut went = false;
+        let mut connecting = std::pin::pin!(connect(stream, this, Side::Dialler { document, device }));
+        let ended = loop {
+            tokio::select! {
+                biased;
+                () = this.places.no_longer_with(device, document), if !went => went = true,
+                ended = &mut connecting => break ended,
+            }
+        };
         if let Ended::Closed(ClosingReason::Twice) | Ended::ClosedByOther(ClosingReason::Twice) = ended {
             // Not while the other connection lives (D3164): once a kept one ended, at once.
             this.kept.one_ended().await;
             wait = Duration::ZERO;
             continue;
         }
-        wait = wait_after(ended, draw());
+        // When it went meanwhile, how this ended says nothing of the time when it is back.
+        wait = if went {
+            at_once(draw())
+        } else {
+            wait_after(ended, draw())
+        };
     }
 }
 

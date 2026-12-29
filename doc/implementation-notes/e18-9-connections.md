@@ -21,6 +21,9 @@ proves which device it is. The decisions are D3187, and D3272 and D3273, agreed 
 - *The dialler still waits for the listener's preamble* before it names a document, so that no other version ever hears a tag.
 - *A dialler is done with TLS before the listener is.* A connection that is pushed out in between sees only that it broke, and dials again at once.
 
+- *Found and fixed on the way:* a file taken out while its connection was still being refused "not here" connected again only 30 s after it was
+  back, as the dialler kept the wait of that refusal. It could happen before; TLS makes the refusal take longer, and so likelier.
+
 ## Threat note
 
 - *What somebody in between sees:* addresses, times, and how much is sent. Not the text, names, document ids or device ids; a test records a

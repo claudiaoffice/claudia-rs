@@ -282,3 +282,46 @@ async fn an_older_claudia_at_a_places_address_ends_the_connection_with_version()
     assert_eq!(this.older.lock().unwrap().one_more(later), Some(1), "said once already");
     older.await.unwrap();
 }
+
+/// Must not break: E18.13. Ben took his file out, and Ana's device heard of it while his was still refusing her connection for
+/// it: once the file is back, she connects at once, and does not wait out the 30 s of that refusal (D3164, D3225).
+#[tokio::test]
+async fn must_not_break_a_file_that_went_while_its_connection_was_refused_connects_at_once_when_it_is_back() {
+    use std::collections::BTreeSet;
+
+    use crate::connection::testing::{PlayedEnd, device_key};
+    use crate::connection::wire::{ConnectionEnd, DeviceHello, Message, encode};
+    use crate::places::Met;
+    use tokio::io::AsyncWriteExt;
+    let scratch = Scratch::new("refused-as-it-went");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let ben = device_key(5).id();
+    let this = ThisEnd::knowing(scratch.documents(), ben, Some(&address.to_string()));
+    let met = Met {
+        device: ben,
+        hello: DeviceHello {
+            name: "Ben's laptop".into(),
+            port: address.port(),
+        },
+        address,
+        reached: Reached::AsPlace(ben, DeviceAddress::typed(&address.to_string()).unwrap()),
+    };
+    let link = this.places.met(met).unwrap();
+    link.tags_came(BTreeSet::from([LETTER])).unwrap();
+    let dialling = tokio::spawn({
+        let this = Arc::clone(&this);
+        async move { dial_document(&this, ben, LETTER).await }
+    });
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut played = PlayedEnd::meet(stream, ConnectionEnd::Listener, &device_key(5)).await;
+    link.tags_came(BTreeSet::new()).unwrap();
+    let refusal = encode(&Message::Closing(ClosingReason::NotHere));
+    played.writer.write_all(&refusal).await.unwrap();
+    played.writer.flush().await.unwrap();
+    while played.incoming.next().await.is_ok() {}
+    link.tags_came(BTreeSet::from([LETTER])).unwrap();
+    let again = timeout(Duration::from_secs(5), listener.accept()).await;
+    assert!(again.is_ok(), "it waits out the refusal of before");
+    dialling.abort();
+}
