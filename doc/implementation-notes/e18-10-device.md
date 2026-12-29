@@ -7,7 +7,7 @@ Slice E of `doc/notes/e18-10-build-plan.md` (Taiga #1233, #1237), over the mappi
 | --- | --- |
 | `claudia-protocol`, `imports.rs` | `FileToImport`, `ImportRefused`, `ImportEnded`; `Hello::import`; `ErrorCode::ImportGone` |
 | `claudia-server`, `web/imports.rs` | The route: takes a file in, answers, and keeps the answer open |
-| … `imports.rs`, `imports/` | `ImportLimits`; `formats` (the one list of formats), `reading` (one file, on a thread of its own), `held` (until Import) |
+| … `imports.rs`, `imports/` | `ImportLimits`; `reading` (one file, on a thread of its own), `held` (until Import) |
 | … `documents/creating.rs` | `DocumentToCreate::start`, `new_text`: every document is created with ready primitives |
 
 ## For slice F
@@ -101,8 +101,8 @@ device has the same creating step (`word-import.spec.ts`).
 
 `must_not_break_a_format_of_another_app_needs_one_entry_only` (`web/imports/tests.rs`) adds a made-up format of slides: an entry in the list, and
 what its pieces start a document with. The route, the hello, the documents and the document host are untouched, and the document
-starts with its slides and its import record. For xlsx: `ImportFormat::of::<ExcelFormat>()`, `ImportedPiece` for the workbook's pieces, and in
-`FileFormat` and `ImportedFormat` its code. Two things wait for that story: a workbook over 4 MiB needs several steps (D3240), and
+starts with its slides and its import record. For xlsx: `OfficeFileFormat::of::<ExcelFormat>()`, `AppPiece` for the workbook's pieces, and in
+`FileFormat`, here and in the protocol, its code. Two things wait for that story: a workbook over 4 MiB needs several steps (D3240), and
 the welcome says `composes` for every document.
 
 ## Threat note

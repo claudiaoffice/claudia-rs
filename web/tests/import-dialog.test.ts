@@ -9,7 +9,7 @@ import type { FileImport, ImportPhase } from '~/lib/file-import'
 import { lossLine } from '~/lib/import-loss-words'
 import { refusalWords } from '~/lib/import-refusals'
 import type { ImportProblem } from '~/lib/import-request'
-import type { FileToImport, ImportLoss, ImportLossKind } from '~/lib/protocol-4.generated'
+import type { FileToImport, Loss, LossKind } from '~/lib/protocol-4.generated'
 import { TWO_FOOTNOTES, toldOf } from './support/import-request'
 
 interface Shown {
@@ -36,7 +36,7 @@ async function lines(shown: Shown): Promise<string[]> {
   return words.split('\n').map((line) => line.trim().replace(/\s+/g, ' ')).filter(Boolean)
 }
 
-const loss = (kind: ImportLossKind, effect: ImportLoss['effect'], count = 1, details: string[] = []): ImportLoss => ({ kind, effect, count, details })
+const loss = (kind: LossKind, effect: Loss['effect'], count = 1, details: string[] = []): Loss => ({ kind, effect, count, details })
 const EVERYONE = (name: string) => `Everyone on this document will see that it came from ${name}.`
 
 describe('the import dialog', () => {
@@ -145,7 +145,7 @@ describe('the import dialog', () => {
 })
 
 /** Every kind, as the generated types have them. */
-const KINDS = [...readFileSync('app/lib/protocol-4.generated.ts', 'utf8').match(/export type ImportLossKind =([^/]+)/)![1]!.matchAll(/'([^']+)'/g)].map(([, kind]) => kind as ImportLossKind)
+const KINDS = [...readFileSync('app/lib/protocol-4.generated.ts', 'utf8').match(/export type LossKind =([^/]+)/)![1]!.matchAll(/'([^']+)'/g)].map(([, kind]) => kind as LossKind)
 
 describe('the words for a loss', () => {
   it('are there for each kind, gone and changed, one and several, and never a word of a file format', () => {
