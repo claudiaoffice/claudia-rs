@@ -374,6 +374,11 @@ impl<'a> XmlReader<'a> {
         self
     }
 
+    /// What was read so far is let go: what is held is counted anew. For who only passes through a part and keeps nothing.
+    pub fn let_go(&mut self) {
+        self.held = 0;
+    }
+
     /// The next item is asked for. Unless items are kept, the one before was let go: what is held is counted anew.
     pub(crate) fn begin_item(&mut self) {
         if !self.keeps_items {
