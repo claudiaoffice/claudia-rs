@@ -361,3 +361,5 @@ brings the owner only the points that the story touches. Rules:
 - **Working out the epochs of a document with very many users.** Who counted is worked out anew for each epoch, so the time grows with the
   square of the number of changes (`doc/implementation-notes/e18-9-epochs.md`). *Matters when* a document has more than about 100 users.
   (#1226)
+- **A document's file was damaged and claudia read it only up to a point.** The rest comes from another device, but what this device wrote and never sent is lost to its user, who isn't told. A copy of the
+  damaged file is kept. Needs words and a mock. *Matters when* parts 2 to 4 of #1226 are merged. (#1226)

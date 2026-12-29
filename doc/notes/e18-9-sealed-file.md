@@ -48,7 +48,7 @@ whom the opening record names.
 **The hash covers all bytes of the step before, its signature too.** So nobody but the author can have changed anything before a last step whose
 signature is good. Were it only the content, somebody could swap a signature in the middle: this device would load the file, but no other
 would take that step from it. An author with a changed claudia can still do that to their own steps. It is no worse than two different steps under
-one dot, which is accepted.
+one dot, which is accepted. *(Found wrong as part 3 was planned: `e18-9-openings.md`, "Two steps under one dot".)*
 
 **How large it gets.** By my estimate a step or lock entry takes about 500 bytes in the file, about two and a half times as much as today.
 10,000 stretches of typing, each with a claim and a release, come to about 15 MB. Leaving out the epoch where it doesn't change saves about 1 MB
