@@ -19,6 +19,9 @@ open one:
 
 It does so also when it already has a good epoch to write with.
 
+**An epoch that doesn't open one it says to follow** follows it no more, for every device that has its keys and its line. So whoever lacks the older one gets it like any other. Nobody without the keys of any epoch
+begins one, once the document has some.
+
 **Who came in and isn't confirmed yet** may write with an epoch that only *lacks* somebody. Whoever is lacking gets the keys later, and nobody reads it who shouldn't.
 They still begin and share none. If somebody who is out can have the keys of every epoch they know, they can't type until an owner's or editor's claudia is
 online, and the window says why.

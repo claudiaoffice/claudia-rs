@@ -15,7 +15,7 @@ superseded-by: []
 
 - *Who:* any confirmed user who may edit. Of a cover that isn't an owner's only description and keywords count; title, app and time are the
   owner's.
-- *Which counts:* the one that no other knew; of several, the one with the lowest id.
+- *Which counts:* each names the covers it replaces, and the one counts that no other replaces; of several, the one with the lowest id.
 - *At most* 2,000 characters of description and 50 keywords, each and the title as long as a name may be.
 
 **`DeviceNamed`** says that a user signed in on a device for the first time, with the device's id and what it receives keys with. Whoever begins an epoch seals its access key for

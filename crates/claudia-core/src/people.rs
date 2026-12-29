@@ -142,6 +142,8 @@ pub enum PeopleChange {
         access_key_hash: [u8; 32],
         /// The keys themselves, sealed for those who are to have them. Named here, so that nobody can pass off others as these.
         keys: EpochKeysHash,
+        /// What the entries there are marked with, so that everybody finds theirs.
+        marks: [u8; 32],
     },
     /// The keys of an epoch are now also sealed for those who count by the records this one builds on, and lacked them (D3264).
     EpochShared {
@@ -149,10 +151,17 @@ pub enum PeopleChange {
         epoch: PeopleRecordId,
         /// The keys, sealed for them.
         keys: EpochKeysHash,
+        /// As in [`EpochBegun`](Self::EpochBegun).
+        marks: [u8; 32],
     },
     /// What the document is called and what is said about it, by somebody who may edit (D3277). What everybody can read of it stands
     /// outside, and is made from this.
-    CoverSet(Cover),
+    CoverSet {
+        /// The cover.
+        cover: Cover,
+        /// The covers its maker knew, by the records that set them, of which none replaces another.
+        replaces: BTreeSet<PeopleRecordId>,
+    },
     /// A user signed in on a device for the first time, so that it gets the access keys of later epochs, also while the document is
     /// locked there (D3187).
     DeviceNamed {
@@ -175,7 +184,7 @@ impl std::fmt::Debug for PeopleChange {
             Self::Voided { .. } => "Voided",
             Self::EpochBegun { .. } => "EpochBegun",
             Self::EpochShared { .. } => "EpochShared",
-            Self::CoverSet(_) => "CoverSet",
+            Self::CoverSet { .. } => "CoverSet",
             Self::DeviceNamed { .. } => "DeviceNamed",
         })
     }

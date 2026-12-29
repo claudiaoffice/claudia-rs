@@ -5,21 +5,22 @@
 //! | --- | --- |
 //! | 1 | The version |
 //! | 128 | The hashes of the four keys. The keys are random, so nobody learns anything by them |
-//! | 2, then 254 each | The entries (D3263) |
+//! | 2, then 262 each | The entries (D3263), each after 8 bytes by which its holder finds it |
 //! | 2, then 368 each | The epochs before, each the hashes of its keys and the keys, sealed with these |
 //! | 1, then 60 | One and the access key, sealed with the people key; or zero |
 //! | 2, then 145 each | The access key for each device |
 
 use claudia_core::storage::EpochKeysHash;
 use claudia_encrypt::{
-    AccessKey, EPOCH_ENTRY, EntryKey, EpochKeyHashes, EpochKeys, Error, KeyHolder, OLDER_EPOCH_KEYS, ReceivingKeyPair,
-    ReceivingPublicKey, SEALED_ACCESS_KEY, SEALED_KEY, Secret, epoch_entries, open_epoch_entry, sha256,
+    AccessKey, EPOCH_ENTRY, EntryKey, EntryMarks, EpochKeyHashes, EpochKeys, Error, KeyHolder, OLDER_EPOCH_KEYS,
+    ReceivingKeyPair, ReceivingPublicKey, SEALED_ACCESS_KEY, SEALED_KEY, Secret, epoch_entries, open_epoch_entry,
+    sha256,
 };
 
 use super::VERSION;
 use super::reading::Reading;
 
-/// The most entries, epochs before and devices of one line: far more than a document has users or was ever changed at once.
+/// The most entries, epochs before and devices of one line: more than a document has users or was ever changed at once.
 const AT_MOST: usize = 4096;
 
 /// One line, taken apart.
@@ -52,7 +53,7 @@ pub fn hash_of_line(bytes: &[u8]) -> EpochKeysHash {
 
 impl EpochKeysLine {
     /// The line that gives `keys` to `holders`, each the keys beside them, for an epoch just begun, or, without `new`, for one that is
-    /// there and lacked them. `None` when one of the keys are those of somebody who may only look, who can't give them.
+    /// there and lacked them. `marks` are what the record that names the line says too. `None` when one of the keys are those of somebody who may only look, who can't give them.
     ///
     /// # Errors
     ///
@@ -60,12 +61,13 @@ impl EpochKeysLine {
     pub fn of(
         keys: &EpochKeys,
         holders: &[(KeyHolder<'_>, &EpochKeys)],
+        marks: &EntryMarks,
         new: Option<NewEpoch<'_>>,
     ) -> Result<Option<Self>, Error> {
         let Some(hashes) = keys.hashes() else {
             return Ok(None);
         };
-        let entries = epoch_entries(&hashes, holders)?;
+        let entries = epoch_entries(&hashes, holders, marks)?;
         let mut line = Self {
             // Each is as long as every entry is.
             entries: entries
@@ -95,14 +97,15 @@ impl EpochKeysLine {
         Ok(Some(line))
     }
 
-    /// The line by which somebody who came in gives `keys`, those of the epoch whose keys have `hashes`, to themselves, by the secret
-    /// `own` in their new key slot: also who may only look.
+    /// The line that gives `keys`, those of the epoch whose keys have `hashes`, by the secret `own` in a key slot: to whoever comes in, by
+    /// themselves, also who may only look; and to a new code, by whoever invites, who gives those of a viewer if it lets in one
+    /// ([`EpochKeys::for_viewer`]). So everybody begins to read without trying a key pair.
     ///
     /// # Errors
     ///
     /// When the system gives no random numbers.
     pub fn for_oneself(hashes: EpochKeyHashes, keys: &EpochKeys, own: &Secret) -> Result<Self, Error> {
-        let entries = epoch_entries(&hashes, &[(KeyHolder::Own(own), keys)])?;
+        let entries = epoch_entries(&hashes, &[(KeyHolder::Own(own), keys)], &EntryMarks::draw()?)?;
         Ok(Self {
             entries: entries
                 .iter()

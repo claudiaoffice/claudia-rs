@@ -1,19 +1,21 @@
 //! The keys of a document as one user has them, and its people records, opened (D3193, D3275).
 //!
 //! Which keys are right is said by the records, and these open only with the keys. What gets it going is that everybody has one entry
-//! that opens with the secret in their own key slot, from founding the document or from coming in. Its keys open the first records. The
+//! that opens with the secret in their own key slot, from founding the document or from coming in; a code has one from whoever invites. Its keys open the first records. The
 //! record that begins an epoch opens with the keys of any epoch it follows, and names the line with the new keys. So a device gets from
-//! one epoch to the next, and tries its key pair, which takes long, only on lines that a record names. The store keeps few others.
+//! one epoch to the next, and tries its key pair, which takes long, only on lines that a record names, and there only on its own entry.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::people::{PeopleChange, PeopleRecord};
 use claudia_core::storage::{EpochKeysHash, PeopleRecordId};
-use claudia_encrypt::{AccessKey, EntryKey, EpochKeyHashes, EpochKeys, ReceivingKeyPair, Secret, sha256};
+use claudia_encrypt::{
+    AccessKey, EntryKey, EntryMarks, EpochKeyHashes, EpochKeys, ReceivingKeyPair, Secret, VerifyingKey, sha256,
+};
 
 use super::DocumentBytes;
 use super::epoch_keys::{EpochKeysLine, hash_of_line};
-use super::people::{OpenedRecord, open_people_record};
+use super::people::{OpenedRecord, SealedRecord, open_people_record};
 use crate::people_records;
 
 /// What a user's key slot holds that opens a document's keys.
@@ -40,6 +42,8 @@ pub struct DocumentKeys {
     /// Those of each epoch, by the id of the record that began it, checked against the hashes there.
     epochs: BTreeMap<PeopleRecordId, EpochKeys>,
     access_keys: BTreeMap<PeopleRecordId, AccessKey>,
+    /// What each says to follow and doesn't open, where its line is here.
+    unopened: BTreeMap<PeopleRecordId, BTreeSet<PeopleRecordId>>,
 }
 
 impl DocumentKeys {
@@ -60,21 +64,19 @@ impl DocumentKeys {
         self.access_keys.get(&epoch)
     }
 
-    /// The epochs whose keys are here, for [`Epochs`](claudia_core::people::Epochs): only those whose keys open all it follows that is
-    /// known, as somebody with a changed claudia can begin one that does not.
+    /// The epochs whose keys are here, for [`Epochs`](claudia_core::people::Epochs). Only those of which it is known whether they open what
+    /// they follow, which the line with their keys says: that may still be on its way.
     #[must_use]
-    pub fn held(&self, records: &BTreeMap<PeopleRecordId, PeopleRecord>) -> BTreeSet<PeopleRecordId> {
-        let opens_all = |id: &PeopleRecordId| match records.get(id).map(|record| &record.change) {
-            Some(PeopleChange::EpochBegun { follows, .. }) => {
-                let begun = |id: &&PeopleRecordId| {
-                    let record = records.get(*id);
-                    record.is_some_and(|record| matches!(record.change, PeopleChange::EpochBegun { .. }))
-                };
-                follows.iter().filter(begun).all(|id| self.epochs.contains_key(id))
-            }
-            _ => false,
-        };
-        self.epochs.keys().filter(|id| opens_all(id)).copied().collect()
+    pub fn held(&self) -> BTreeSet<PeopleRecordId> {
+        let known = self.epochs.keys().filter(|id| self.unopened.contains_key(id));
+        known.copied().collect()
+    }
+
+    /// Of each epoch [`held`](Self::held), those it says to follow and its keys don't open, for
+    /// [`Epochs::without_links`](claudia_core::people::Epochs::without_links).
+    #[must_use]
+    pub fn unopened(&self) -> &BTreeMap<PeopleRecordId, BTreeSet<PeopleRecordId>> {
+        &self.unopened
     }
 }
 
@@ -105,14 +107,15 @@ struct Reading {
     lines: BTreeMap<EpochKeysHash, EpochKeysLine>,
     /// All keys that opened, by their hashes. Each fits them, but only a record says that they are an epoch's.
     opened: BTreeMap<EpochKeyHashes, EpochKeys>,
-    /// The hashes of the keys of each epoch, and of its access key, by the records.
-    begun: BTreeMap<PeopleRecordId, (EpochKeyHashes, [u8; 32])>,
-    /// The lines that records name and whose entries were not tried yet.
-    named: BTreeSet<EpochKeysHash>,
+    /// The hashes of the keys of each epoch, by the records.
+    begun: BTreeMap<PeopleRecordId, EpochKeyHashes>,
+    /// The keys that opened since the records were last gone through: those a document is founded with don't say which opens them, so each
+    /// key is tried on them once.
+    fresh: Vec<EpochKeyHashes>,
+    /// The lines that records name and whose entries were not tried yet, and what these are marked with.
+    named: BTreeMap<EpochKeysHash, EntryMarks>,
     /// The bytes not opened yet, by their hashes, so that of one record in several bytes most devices keep the same.
     waiting: BTreeMap<[u8; 32], Vec<u8>>,
-    /// The ids of all records opened.
-    ids: BTreeSet<PeopleRecordId>,
     read: ReadPeople,
 }
 
@@ -126,13 +129,13 @@ impl Reading {
         let mut reading = Self {
             opened: BTreeMap::new(),
             begun: BTreeMap::new(),
-            named: BTreeSet::new(),
+            fresh: Vec::new(),
+            named: BTreeMap::new(),
             waiting: kept
                 .records
                 .iter()
                 .map(|bytes| (sha256(bytes), bytes.clone()))
                 .collect(),
-            ids: BTreeSet::new(),
             read: ReadPeople::default(),
             lines: BTreeMap::new(),
         };
@@ -140,11 +143,6 @@ impl Reading {
         let first: Vec<_> = (lines.values())
             .filter_map(|line| Some((line.hashes.clone(), line.open(EntryKey::Own(&own.secret))?)))
             .collect();
-        if first.is_empty() {
-            // Only somebody who comes in with a code may have none, when their keys were sealed by who doesn't know its secret. Then no
-            // record can say yet which line to try.
-            reading.named = lines.keys().copied().collect();
-        }
         reading.lines = lines;
         for (hashes, keys) in first {
             reading.take_in(hashes, keys);
@@ -165,6 +163,7 @@ impl Reading {
                 let older = line.open_older(&keys);
                 next.extend(older.map(|(hashes, older)| (hashes.clone(), older)));
             }
+            self.fresh.push(hashes.clone());
             self.opened.insert(hashes, keys);
         }
     }
@@ -172,46 +171,56 @@ impl Reading {
     /// Opens every record that the keys here open, and says whether there was one.
     fn open_records(&mut self, document: DocumentBytes) -> bool {
         let mut any = false;
+        let fresh = std::mem::take(&mut self.fresh);
         for (hash, bytes) in std::mem::take(&mut self.waiting) {
-            let keys_of = |epoch| self.opened.get(&self.begun.get(&epoch)?.0);
-            match open_people_record(document, &bytes, keys_of, self.opened.values()) {
-                OpenedRecord::LacksKey => {
+            let keys_of = |epoch| self.opened.get(self.begun.get(&epoch)?);
+            match open_people_record(
+                document,
+                &bytes,
+                keys_of,
+                fresh.iter().filter_map(|hashes| self.opened.get(hashes)),
+            ) {
+                OpenedRecord::Waits => {
                     self.waiting.insert(hash, bytes);
                 }
                 OpenedRecord::Broken => {
                     self.read.to_drop.insert(hash);
                 }
-                OpenedRecord::Record(signed) => {
+                OpenedRecord::Record(opened) => {
                     any = true;
-                    self.keep(hash, &signed);
+                    self.keep(hash, &opened);
                 }
             }
         }
         any
     }
 
-    /// Keeps the record `signed`, whose sealed bytes have `hash`, if this version reads it and it is not here yet.
-    fn keep(&mut self, hash: [u8; 32], signed: &[u8]) {
-        let id = people_records::id_of(signed);
-        if !self.ids.insert(id) {
+    /// Keeps the record in `opened`, whose sealed bytes have `hash`, if this version reads it and it is not here yet.
+    fn keep(&mut self, hash: [u8; 32], opened: &SealedRecord) {
+        let Some(record) = people_records::read(&opened.signed) else {
+            if people_records::is_falsely_signed(&opened.signed) {
+                self.read.to_drop.insert(hash);
+            }
+            return;
+        };
+        let signer = record.signer.0.as_slice().try_into().map(VerifyingKey);
+        let id = people_records::id_of(&opened.signed);
+        if !signer.is_ok_and(|signer| opened.is_sealed_by(&signer)) || self.read.records.contains_key(&id) {
             self.read.to_drop.insert(hash);
             return;
         }
-        let Some(record) = people_records::read(signed) else {
-            return;
-        };
         match &record.change {
             PeopleChange::EpochBegun {
                 key_hashes,
-                access_key_hash,
                 keys,
+                marks,
                 ..
             } => {
-                self.begun.insert(id, (EpochKeyHashes(*key_hashes), *access_key_hash));
-                self.named.insert(*keys);
+                self.begun.insert(id, EpochKeyHashes(*key_hashes));
+                self.named.insert(*keys, EntryMarks(*marks));
             }
-            PeopleChange::EpochShared { keys, .. } => {
-                self.named.insert(*keys);
+            PeopleChange::EpochShared { keys, marks, .. } => {
+                self.named.insert(*keys, EntryMarks(*marks));
             }
             _ => {}
         }
@@ -221,7 +230,7 @@ impl Reading {
     /// Tries the user's key pairs on the lines that records name, and says whether that opened keys that were not here.
     fn open_named_lines(&mut self, own: &OwnKeys) -> bool {
         let mut any = false;
-        for named in std::mem::take(&mut self.named) {
+        for (named, marks) in std::mem::take(&mut self.named) {
             let Some(line) = self.lines.get(&named) else {
                 continue;
             };
@@ -230,7 +239,7 @@ impl Reading {
                 continue;
             }
             let pairs = own.receiving.iter();
-            let opened = pairs.filter_map(|pair| line.open(EntryKey::Receiving(pair)));
+            let opened = pairs.filter_map(|pair| line.open(EntryKey::Receiving(pair, &marks)));
             let more = opened.max_by_key(|keys| keys.hashes().is_some());
             if let Some(keys) = more.filter(|keys| had.is_none_or(|had| had != keys)) {
                 any = true;
@@ -242,14 +251,30 @@ impl Reading {
     }
 
     fn end(mut self) -> ReadPeople {
-        for (id, (hashes, access_key_hash)) in &self.begun {
-            let Some(keys) = self.opened.get(hashes) else {
+        for (id, record) in &self.read.records {
+            let PeopleChange::EpochBegun {
+                follows,
+                key_hashes,
+                access_key_hash,
+                keys: named,
+                ..
+            } = &record.change
+            else {
+                continue;
+            };
+            let hashes = EpochKeyHashes(*key_hashes);
+            let Some(keys) = self.opened.get(&hashes) else {
                 continue;
             };
             self.read.keys.epochs.insert(*id, keys.clone());
-            let lines = self.lines.values().filter(|line| line.hashes == *hashes);
-            let mut access_keys = lines.filter_map(|line| line.access_key(keys));
-            if let Some(access_key) = access_keys.find(|key| key.hash() == *access_key_hash) {
+            let Some(line) = self.lines.get(named) else { continue };
+            let opens: BTreeSet<_> = line.open_older(keys).map(|(hashes, _)| hashes).collect();
+            // One that is no epoch, or not known here, is none that somebody would lack.
+            let unopened = follows
+                .iter()
+                .filter(|&id| self.begun.get(id).is_some_and(|hashes| !opens.contains(hashes)));
+            self.read.keys.unopened.insert(*id, unopened.copied().collect());
+            if let Some(access_key) = line.access_key(keys).filter(|key| key.hash() == *access_key_hash) {
                 self.read.keys.access_keys.insert(*id, access_key);
             }
         }

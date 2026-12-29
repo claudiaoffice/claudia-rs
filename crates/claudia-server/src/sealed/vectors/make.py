@@ -109,6 +109,7 @@ OLDER = [bytes([part]) * 32 for part in (5, 6, 7, 8)]
 PARTS = (b"people\0", b"view\0", b"steps\0", b"chat\0")
 ANA, BEN, OPENING, LAPTOP = Pair(0xA11A), Pair(0xBE11), Pair(0x09E6), Pair(0x1A97)
 SECRET = bytes([9]) * 32
+MARKS = bytes([12]) * 32
 ACCESS = bytes([10]) * 32
 
 
@@ -149,6 +150,18 @@ def entry(kind, counter, dots, epoch, previous, pieces):
     return clear + b"".join(sealed) + signature
 
 
+def hash_of_entry(made, pieces):
+    """What the next entry names: the clear part, the hash of each piece, the signature."""
+    start = 13 + (33 if made[13] else 1)
+    sizes = [struct.unpack_from(">I", made, start + 4 * at)[0] for at in range(pieces)]
+    clear = start + 4 * pieces + 32
+    parts, at = [made[:clear]], clear
+    for size in sizes:
+        parts.append(sha(made[at : at + size]))
+        at += size
+    return sha(*parts, made[at:])
+
+
 def step(previous):
     first = dot(1, 1)
     past = several([first]) + first + NONE + number(2) + number(1001) + some(several([EPOCH]))
@@ -173,12 +186,11 @@ def shared(label, beside, body):
 # --- A people record -------------------------------------------------------------------------------------------------
 def people_record(signed, epochs):
     name, key = sha(signed), bytes([11]) * 32
-    beside = DOCUMENT + name
     made = b"\x01" + name + struct.pack(">H", len(epochs)) + b"".join(epochs)
-    for _ in range(max(1, len(epochs))):
-        made += seal(object_key(PEOPLE, b"people record", name), beside, key)
-    content = struct.pack(">I", len(signed)) + signed
-    return made + seal(key, beside, content + bytes(-len(content) % 256))
+    for epoch in epochs or [b""]:
+        made += seal(object_key(PEOPLE, b"people record", name), DOCUMENT + name + epoch, key)
+    content = ANA.sign(b"people record sealed", DOCUMENT + made) + struct.pack(">I", len(signed)) + signed
+    return made + seal(key, DOCUMENT + made, content + bytes(-len(content) % 256))
 
 
 # --- The line with the epoch's keys ----------------------------------------------------------------------------------
@@ -187,8 +199,10 @@ def epoch_keys():
     held = b"\x01" + b"".join(KEYS)
     own_point = Pair(0x77).public
     own = own_point + seal(object_key(SECRET, b"own epoch entry", own_point), bound, held)
-    bens = hpke(Pair(0x88), BEN.public, b"claudia 1 epoch entry", bound, held + bytes(12))
-    unused = [Pair(0x90 + at).public + bytes([at]) * 157 for at in range(6)]
+    own = bytes([13]) * 8 + own
+    mark = hkdf(MARKS, b"claudia 1 mark of an epoch entry\0" + BEN.public)[:8]
+    bens = mark + hpke(Pair(0x88), BEN.public, b"claudia 1 epoch entry", bound, held + bytes(12))
+    unused = [bytes([14 + at]) * 8 + Pair(0x90 + at).public + bytes([at]) * 157 for at in range(6)]
     entries = sorted([own, bens, *unused])
     older = b"".join(seal(object_key(new, b"older epoch", fingerprint(OLDER)), b"", old) for new, old in zip(KEYS, OLDER))
     access = seal(object_key(PEOPLE, b"access key", bound), b"", ACCESS)
@@ -203,6 +217,7 @@ STEP = step(sha(RECORD))
 made = {
     "opening record": RECORD,
     "step": STEP,
+    "hash of the step": hash_of_entry(STEP, 2),
     "claim": claim(sha(RECORD)),
     "presence": shared(b"presence", struct.pack(">Q", 7), b"where Ben is"),
     "preview": shared(b"preview", struct.pack(">QQ", 1, 8), b"what Ben types"),

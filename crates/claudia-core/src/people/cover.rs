@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::list::Known;
 use super::{People, PeopleChange, PeopleRecord, PublicKey, Role};
 use crate::replication::AuthorId;
 use crate::storage::PeopleRecordId;
@@ -53,21 +54,23 @@ pub type Devices<'a> = Vec<([u8; 32], &'a PublicKey)>;
 impl People {
     /// The document's cover by `records`, which these people were worked out from; `None` when nobody who counts set one.
     ///
-    /// The one counts that no other knew; of several, that with the lowest id. The title, the app and the time are the owner's to
+    /// The one counts that no other replaces; of several, that with the lowest id. The title, the app and the time are the owner's to
     /// set: of anybody else's cover only the rest counts.
     #[must_use]
     pub fn cover(&self, records: &BTreeMap<PeopleRecordId, PeopleRecord>) -> Option<Cover> {
-        let set_by = |may: fn(Role) -> bool| {
-            let by_them = records.iter().filter_map(move |(&id, record)| match &record.change {
-                PeopleChange::CoverSet(cover) if self.signer(&record.signer).is_some_and(|(_, role)| may(role)) => {
-                    Some((id, cover))
+        let covers = self
+            .known(records)
+            .into_iter()
+            .filter_map(|(id, record)| match &record.change {
+                PeopleChange::CoverSet { cover, replaces } => {
+                    let (_, role) = self.signer(&record.signer)?;
+                    (role != Role::Viewer).then_some((id, (role, cover, replaces)))
                 }
                 _ => None,
             });
-            last_set(records, by_them.collect())
-        };
-        let owners = set_by(|role| role == Role::Owner)?;
-        let latest = set_by(|role| role != Role::Viewer).unwrap_or(owners);
+        let covers: Covers<'_> = covers.collect();
+        let owners = last_set(&covers, |role| role == Role::Owner)?;
+        let latest = last_set(&covers, |_| true).unwrap_or(owners);
         Some(Cover {
             description: latest.description.clone(),
             keywords: latest.keywords.clone(),
@@ -80,7 +83,7 @@ impl People {
     #[must_use]
     pub fn devices<'a>(&self, records: &'a BTreeMap<PeopleRecordId, PeopleRecord>) -> BTreeMap<AuthorId, Devices<'a>> {
         let mut devices: BTreeMap<AuthorId, Devices<'a>> = BTreeMap::new();
-        for record in records.values() {
+        for record in self.known(records).into_values() {
             let PeopleChange::DeviceNamed { device, receiving } = &record.change else {
                 continue;
             };
@@ -95,6 +98,16 @@ impl People {
         devices
     }
 
+    /// Those of `records` that lack none they build on: the same on every device that has them.
+    fn known<'a>(
+        &self,
+        records: &'a BTreeMap<PeopleRecordId, PeopleRecord>,
+    ) -> BTreeMap<PeopleRecordId, &'a PeopleRecord> {
+        let first = self.first_record();
+        let founding = records.get(&first);
+        founding.map_or_default(|founding| Known::from(first, founding, records).records)
+    }
+
     /// The confirmed user who signs with `key`, and what they may do.
     fn signer(&self, key: &PublicKey) -> Option<(AuthorId, Role)> {
         let mut users = self.users().filter(|(_, user)| user.confirmed);
@@ -104,22 +117,20 @@ impl People {
     }
 }
 
-/// The one of `covers` that no other knew, by what each of `records` builds on; of several, that with the lowest id.
-fn last_set<'a>(
-    records: &BTreeMap<PeopleRecordId, PeopleRecord>,
-    mut covers: BTreeMap<PeopleRecordId, &'a Cover>,
-) -> Option<&'a Cover> {
-    let mut known = BTreeSet::new();
-    let mut next: Vec<_> = covers
-        .keys()
-        .filter_map(|id| records.get(id))
-        .flat_map(|record| &record.knew)
-        .collect();
+/// The covers set by those who may edit, each with its maker's role and what it replaces.
+type Covers<'a> = BTreeMap<PeopleRecordId, (Role, &'a Cover, &'a BTreeSet<PeopleRecordId>)>;
+
+/// Of the covers by those who `may` set what is asked for, the one that no other of them replaces, directly or not; of several, that with
+/// the lowest id.
+fn last_set<'a>(covers: &Covers<'a>, may: fn(Role) -> bool) -> Option<&'a Cover> {
+    let theirs = || covers.iter().filter(|(_, (role, ..))| may(*role));
+    let mut replaced = BTreeSet::new();
+    let mut next: Vec<_> = theirs().flat_map(|(_, (.., replaces))| *replaces).collect();
     while let Some(id) = next.pop() {
-        if known.insert(*id) {
-            next.extend(records.get(id).into_iter().flat_map(|record| &record.knew));
+        if replaced.insert(*id) {
+            next.extend(covers.get(id).into_iter().flat_map(|(.., replaces)| *replaces));
         }
     }
-    covers.retain(|id, _| !known.contains(id));
-    covers.into_values().next()
+    let (_, (_, cover, _)) = theirs().find(|(id, _)| !replaced.contains(id))?;
+    Some(cover)
 }

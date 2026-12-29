@@ -23,6 +23,7 @@ fn begun(follows: &[u8]) -> PeopleChange {
         key_hashes: [[7; 32]; 4],
         access_key_hash: [8; 32],
         keys: EpochKeysHash([9; 32]),
+        marks: [1; 32],
     }
 }
 
@@ -30,6 +31,7 @@ fn shared(epoch: u8) -> PeopleChange {
     PeopleChange::EpochShared {
         epoch: id(epoch),
         keys: EpochKeysHash([9; 32]),
+        marks: [1; 32],
     }
 }
 
@@ -478,4 +480,29 @@ fn records_about_epochs_read_back_as_they_were_written() {
         printed.contains("EpochBegun") && printed.contains("EpochShared"),
         "{printed}"
     );
+}
+
+/// Ben's changed claudia begins an epoch, says that it follows the first, and doesn't give its keys. Dave, who came in after, would by the
+/// records be able to read what was written before, and nobody would see that he can't (D3276).
+#[test]
+fn an_epoch_whose_keys_do_not_open_the_one_it_says_to_follow_follows_it_no_more() {
+    let mut records = Records::of_anas_document();
+    records.add(3, "Ana", &[2], begun(&[]));
+    records.add(4, "Ana", &[2], invited("Dave", Role::Editor, "code 1", &[]));
+    records.add(5, "Ana", &[4], begun(&[3]));
+    let held = ids(&[3, 5]);
+    let does = |epochs: &Epochs| (epochs.for_writing(ANA, &held), epochs.to_give(ANA, &held));
+    assert_eq!(does(&records.epochs()), (Some(uses(5)), None));
+    let unopened = [(id(5), ids(&[3]))].into();
+    let epochs = Epochs::without_links(&records.people(), &records.0, &unopened).unwrap();
+    assert_eq!(does(&epochs), (Some(uses(5)), Some(shares(3, &[("code 1", ALL)]))));
+    assert_eq!(epochs.to_follow(&held), held, "one begun now follows both");
+}
+
+#[test]
+fn who_has_no_keys_of_a_document_that_has_epochs_begins_none() {
+    let mut records = Records::of_anas_document();
+    assert_eq!(records.epochs().for_writing(ANA, &ids(&[])), Some(begins(&[])));
+    records.add(3, "Ana", &[2], begun(&[]));
+    assert_eq!(records.epochs().for_writing(ANA, &ids(&[])), None);
 }

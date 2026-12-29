@@ -1,4 +1,4 @@
-//! Steps, and claims and releases (D3196). Each names the hash of the one before it in its opening, so that a good signature on the last
+//! Steps, and claims and releases (D3196, D3274). Each names the hash of the one before it in its opening, so that a good signature on the last
 //! one says that nobody but the opening changed any before it.
 //!
 //! | Bytes | What |
@@ -61,7 +61,7 @@ pub struct Entry {
     pub dots: u32,
     /// The epoch it is sealed with; `None` for that of its opening record.
     pub epoch: Option<PeopleRecordId>,
-    /// The hash of the entry before it in its opening, or of the opening record.
+    /// The hash of the entry before it in its opening, or, of the first, the SHA-256 of the opening record.
     pub previous: [u8; 32],
 }
 
@@ -110,12 +110,16 @@ pub struct OpenedLock {
     pub knew: Option<BTreeSet<PeopleRecordId>>,
 }
 
-/// The hash by which the next entry of the opening names the entry, or the opening record, in `bytes`: of all of them, the
-/// signature too. Otherwise somebody could change a signature in the middle, which this device would not notice and every other
-/// would refuse.
+/// The hash by which the next entry of the opening names the entry `bytes` of `stream`: of what is in the clear, the hash of each sealed
+/// piece, and the signature; `None` when they are no entry. Without the signature somebody could change one in the middle, which this
+/// device would not notice and every other would refuse. By the hashes of the pieces it stays the same when a command is taken out
+/// one day.
 #[must_use]
-pub fn hash_of(bytes: &[u8]) -> [u8; 32] {
-    sha256(bytes)
+pub fn hash_of(stream: Stream, bytes: &[u8]) -> Option<[u8; 32]> {
+    let parts = parts(stream, bytes)?;
+    Some(sha256(
+        &[&signed_bytes(parts.clear, &parts.pieces)[..], parts.signature].concat(),
+    ))
 }
 
 /// `step`, made by `opening`, sealed with `keys` for the epoch `epoch` names, after the entry whose hash is `previous`. `None` when
@@ -132,6 +136,21 @@ pub fn seal_step(
     previous: [u8; 32],
     opening: &OpeningKey,
 ) -> Result<Option<Vec<u8>>, Error> {
+    let contents = contents_of(step, knew)?;
+    let clear = Entry {
+        counter: step.id.counter,
+        dots: step.payload.span().get(),
+        epoch,
+        previous,
+    };
+    seal(Stream::Steps, &clear, &contents, place, keys, opening)
+}
+
+/// What the two pieces of `step` hold: its past, then its command.
+fn contents_of(
+    step: &Step<Primitives>,
+    knew: Option<BTreeSet<PeopleRecordId>>,
+) -> Result<[Zeroizing<Vec<u8>>; 2], Error> {
     let past = Past {
         parents: step.parents.clone(),
         branch: step.branch,
@@ -142,13 +161,7 @@ pub fn seal_step(
     };
     let salt: [u8; SALT] = random::bytes()?;
     let command = Zeroizing::new([&salt[..], &encoded(&step.payload)].concat());
-    let clear = Entry {
-        counter: step.id.counter,
-        dots: step.payload.span().get(),
-        epoch,
-        previous,
-    };
-    seal(Stream::Steps, &clear, &[encoded(&past), command], place, keys, opening)
+    Ok([encoded(&past), command])
 }
 
 /// `entry`, made by `opening`, sealed as [`seal_step`] seals a step.
@@ -354,6 +367,12 @@ fn dot(place: &Place, entry: &Entry) -> Dot {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    /// What the pieces of `step` hold.
+    pub(in crate::sealed) fn contents(step: &Step<Primitives>) -> (Vec<u8>, Vec<u8>) {
+        let [past, command] = contents_of(step, None).unwrap();
+        (past.to_vec(), command.to_vec())
+    }
 
     /// A step that says `entry` and holds `contents`, as a changed claudia could make it.
     pub(in crate::sealed) fn sealed(

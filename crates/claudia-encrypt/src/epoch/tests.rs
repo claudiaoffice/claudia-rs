@@ -10,6 +10,8 @@ const HASHES: [&str; 4] = [
 ];
 const STEP_COMMAND_KEY: &str = "1294fa13f6ddaa6603fe111701c297dbdda319f4362ed7711ff7858a8240100d";
 
+const MARKS: EntryMarks = EntryMarks([3; 32]);
+
 struct Holder {
     receiving: ReceivingKeyPair,
     own: Secret,
@@ -24,7 +26,7 @@ fn holder() -> Holder {
 
 fn opened(entries: &[Vec<u8>], hashes: &EpochKeyHashes, holder: &Holder) -> Option<EpochKeys> {
     let own = open_epoch_entry(entries, hashes, EntryKey::Own(&holder.own));
-    own.or_else(|| open_epoch_entry(entries, hashes, EntryKey::Receiving(&holder.receiving)))
+    own.or_else(|| open_epoch_entry(entries, hashes, EntryKey::Receiving(&holder.receiving, &MARKS)))
 }
 
 /// Must not break: E18.9. The key risk of an epoch's entries: somebody gets keys who is no holder, or a viewer those of the
@@ -44,6 +46,7 @@ fn must_not_break_each_holder_gets_the_keys_of_their_role_and_nobody_else_any() 
                 &keys.for_viewer(),
             ),
         ],
+        &MARKS,
     )
     .unwrap();
     assert_eq!(opened(&entries, &hashes, &ana), Some(keys.clone()));
@@ -66,10 +69,13 @@ fn of_two_entries_the_one_with_more_keys_counts_in_any_order() {
     let public = carla.receiving.public().unwrap();
     for (holder, key) in [
         (KeyHolder::Own(&carla.own), EntryKey::Own(&carla.own)),
-        (KeyHolder::Receiving(&public), EntryKey::Receiving(&carla.receiving)),
+        (
+            KeyHolder::Receiving(&public),
+            EntryKey::Receiving(&carla.receiving, &MARKS),
+        ),
     ] {
-        let viewers = epoch_entries(&hashes, &[(holder, &keys.for_viewer())]).unwrap();
-        let editors = epoch_entries(&hashes, &[(holder, &keys)]).unwrap();
+        let viewers = epoch_entries(&hashes, &[(holder, &keys.for_viewer())], &MARKS).unwrap();
+        let editors = epoch_entries(&hashes, &[(holder, &keys)], &MARKS).unwrap();
         for entries in [[viewers.clone(), editors.clone()].concat(), [editors, viewers].concat()] {
             assert_eq!(open_epoch_entry(&entries, &hashes, key), Some(keys.clone()));
         }
@@ -85,7 +91,7 @@ fn entries_look_alike_and_come_in_eights() {
             .iter()
             .map(|one| (KeyHolder::Own(&one.own), &keys))
             .collect();
-        epoch_entries(&keys.hashes().unwrap(), &holders).unwrap()
+        epoch_entries(&keys.hashes().unwrap(), &holders, &MARKS).unwrap()
     };
     for (count, expected) in [(0, 0), (1, 8), (8, 8), (9, 16)] {
         let entries = of(count);
@@ -94,7 +100,7 @@ fn entries_look_alike_and_come_in_eights() {
         for entry in &entries {
             assert_eq!(entry.len(), EPOCH_ENTRY);
             assert!(
-                is_key(&ReceivingPublicKey(*entry.first_chunk().unwrap())),
+                is_key(&ReceivingPublicKey(*entry[MARK..].first_chunk().unwrap())),
                 "each begins with a point"
             );
         }
@@ -103,6 +109,7 @@ fn entries_look_alike_and_come_in_eights() {
     let received = epoch_entries(
         &keys.hashes().unwrap(),
         &[(KeyHolder::Receiving(&public), &keys.for_viewer())],
+        &MARKS,
     )
     .unwrap();
     assert!(received.iter().all(|entry| entry.len() == EPOCH_ENTRY));
@@ -117,7 +124,7 @@ fn a_holder_whose_key_is_none_gets_nothing_and_holds_up_nobody() {
         (KeyHolder::Receiving(&ReceivingPublicKey([9; PUBLIC_KEY])), &keys),
         (KeyHolder::Own(&ana.own), &keys),
     ];
-    let entries = epoch_entries(&keys.hashes().unwrap(), &holders).unwrap();
+    let entries = epoch_entries(&keys.hashes().unwrap(), &holders, &MARKS).unwrap();
     assert_eq!(entries.len(), 8);
     assert_eq!(opened(&entries, &keys.hashes().unwrap(), &ana), Some(keys));
 }
@@ -129,7 +136,7 @@ fn keys_that_do_not_fit_the_epochs_hashes_are_passed_over() {
     let ben = holder();
     let public = ben.receiving.public().unwrap();
     let hashes = keys.hashes().unwrap();
-    let sealed = |keys: &EpochKeys| epoch_entries(&hashes, &[(KeyHolder::Receiving(&public), keys)]).unwrap();
+    let sealed = |keys: &EpochKeys| epoch_entries(&hashes, &[(KeyHolder::Receiving(&public), keys)], &MARKS).unwrap();
     assert_eq!(opened(&sealed(&junk), &hashes, &ben), None);
     let both = [sealed(&junk), sealed(&keys)].concat();
     assert_eq!(
@@ -276,4 +283,22 @@ fn unfinished_typing_opens_with_the_secret_of_its_user_only() {
     let open = |secret| ObjectKey::of_unfinished_typing(secret).open(b"", &sealed);
     assert_eq!(*open(&ana).unwrap(), b"secret plan");
     assert_eq!(open(&ben), None);
+}
+
+/// Whoever is out could name lines with thousands of entries, and trying each takes long (D3275).
+#[test]
+fn an_entry_is_tried_only_with_the_mark_its_holder_looks_for() {
+    let keys = EpochKeys::draw().unwrap();
+    let hashes = keys.hashes().unwrap();
+    let ben = holder();
+    let public = ben.receiving.public().unwrap();
+    let entries = epoch_entries(&hashes, &[(KeyHolder::Receiving(&public), &keys)], &MARKS).unwrap();
+    let open =
+        |entries: &[Vec<u8>], marks| open_epoch_entry(entries, &hashes, EntryKey::Receiving(&ben.receiving, marks));
+    assert_eq!(open(&entries, &MARKS), Some(keys.clone()));
+    assert_eq!(open(&entries, &EntryMarks([4; 32])), None);
+    let false_one = [&MARKS.of(&public)[..], &unused_entry().unwrap()[MARK..]].concat();
+    let after = |count: usize| [vec![false_one.clone(); count], entries.clone()].concat();
+    assert_eq!(open(&after(ENTRIES_TRIED - 1), &MARKS), Some(keys));
+    assert_eq!(open(&after(ENTRIES_TRIED), &MARKS), None, "no more are tried");
 }

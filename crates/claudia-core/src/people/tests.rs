@@ -226,15 +226,19 @@ fn a_long_chain_of_records_holds_nothing_up() {
     assert_eq!(records.anas_slot(), Some(slot(3)));
 }
 
-/// A cover called `title`, about `description`.
-fn cover(title: &str, description: &str) -> PeopleChange {
-    PeopleChange::CoverSet(Cover {
+/// A cover called `title`, about `description`, in place of those the records `replaces` set.
+fn cover(title: &str, description: &str, replaces: &[u8]) -> PeopleChange {
+    let cover = Cover {
         title: title.to_owned(),
         description: description.to_owned(),
         keywords: vec![format!("about {description}")],
         app: DocumentApp::Composes,
         created: 100,
-    })
+    };
+    PeopleChange::CoverSet {
+        cover,
+        replaces: replaces.iter().map(|&number| id(number)).collect(),
+    }
 }
 
 impl Records {
@@ -254,11 +258,11 @@ fn said(title: &str, description: &str) -> (String, String) {
 fn the_cover_that_counts_is_the_last_of_somebody_who_may_edit_and_its_title_the_owners() {
     let mut records = Records::of_anas_document();
     assert_eq!(records.title_and_description(), None);
-    records.add(10, "Ana", &[2], cover("Thesis", "rivers"));
+    records.add(10, "Ana", &[2], cover("Thesis", "rivers", &[]));
     assert_eq!(records.title_and_description(), Some(said("Thesis", "rivers")));
     records.add(4, "Ana", &[10], came_in::invited("Ben", Role::Editor, "code 1", &[]));
     records.add(5, "code 1", &[4], came_in::accepted(4, came_in::BEN, "Ben"));
-    records.add(9, "Ben", &[4, 10], cover("Mine", "lakes"));
+    records.add(9, "Ben", &[4], cover("Mine", "lakes", &[10]));
     assert_eq!(
         records.title_and_description(),
         Some(said("Thesis", "rivers")),
@@ -267,22 +271,28 @@ fn the_cover_that_counts_is_the_last_of_somebody_who_may_edit_and_its_title_the_
     records.add(6, "Ana", &[4], came_in::confirmed(4, 5));
     assert_eq!(records.title_and_description(), Some(said("Thesis", "lakes")));
     // Of two that didn't know of each other, the one with the lower id; whoever knew both comes after them.
-    records.add(8, "Ana", &[10], cover("Thesis 2", "seas"));
+    records.add(8, "Ana", &[10], cover("Thesis 2", "seas", &[10]));
     assert_eq!(records.title_and_description(), Some(said("Thesis 2", "seas")));
-    records.add(20, "Ben", &[8, 9], cover("Mine", "ponds"));
+    records.add(20, "Ben", &[4], cover("Mine", "ponds", &[8, 9]));
     assert_eq!(records.title_and_description(), Some(said("Thesis 2", "ponds")));
-    records.add(7, "Stranger", &[20], cover("Bad", "words"));
+    // Nobody else has what Ben's builds on: no device goes by it, and none waits.
+    records.add(3, "Ben", &[99], cover("Mine", "seas", &[8, 9, 20]));
     assert_eq!(records.title_and_description(), Some(said("Thesis 2", "ponds")));
+    // The owner's title replaces that of an earlier one also when another's cover stands between them.
+    records.add(30, "Ana", &[10], cover("Thesis 3", "ponds", &[20]));
+    assert_eq!(records.title_and_description(), Some(said("Thesis 3", "ponds")));
+    records.add(7, "Stranger", &[20], cover("Bad", "words", &[20]));
+    assert_eq!(records.title_and_description(), Some(said("Thesis 3", "ponds")));
 }
 
 #[test]
 fn who_only_looks_sets_no_cover() {
     let mut records = Records::of_anas_document();
-    records.add(3, "Ana", &[2], cover("Thesis", "rivers"));
+    records.add(3, "Ana", &[2], cover("Thesis", "rivers", &[]));
     records.add(4, "Ana", &[3], came_in::invited("Ben", Role::Viewer, "code 1", &[]));
     records.add(5, "code 1", &[4], came_in::accepted(4, came_in::BEN, "Ben"));
     records.add(6, "Ana", &[4], came_in::confirmed(4, 5));
-    records.add(7, "Ben", &[3], cover("Thesis", "lakes"));
+    records.add(7, "Ben", &[3], cover("Thesis", "lakes", &[3]));
     assert_eq!(records.title_and_description(), Some(said("Thesis", "rivers")));
 }
 
@@ -311,13 +321,27 @@ fn of_a_users_devices_so_many_count_and_of_a_strangers_none() {
         records.add(device, "Ana", &[2], named(device));
     }
     assert_eq!(devices(&records), [(ANA, DEVICES_OF_A_USER)]);
+    let people = records.people();
+    let numbers: Vec<u8> = people.devices(&records.0)[&ANA]
+        .iter()
+        .map(|(device, _)| device[0])
+        .collect();
+    assert_eq!(
+        numbers,
+        [vec![1], (10..41).collect()].concat(),
+        "those of the lowest ids"
+    );
+    records.add(6, "Ana", &[99], named(9));
+    assert_eq!(devices(&records), [(ANA, DEVICES_OF_A_USER)]);
+    let people = records.people();
+    assert!(!people.devices(&records.0)[&ANA].contains(&([9; 32], &PublicKey(vec![9]))));
 }
 
 #[test]
 fn what_a_document_is_called_reaches_no_log() {
-    let said = format!("{:?}", cover("Thesis", "rivers"));
+    let said = format!("{:?}", cover("Thesis", "rivers", &[]));
     assert_eq!(said, "CoverSet");
-    let PeopleChange::CoverSet(cover) = cover("Thesis", "rivers") else {
+    let PeopleChange::CoverSet { cover, .. } = cover("Thesis", "rivers", &[]) else {
         unreachable!("made just now");
     };
     let said = format!("{cover:?}");

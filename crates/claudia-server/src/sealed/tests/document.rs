@@ -4,11 +4,15 @@
 use claudia_core::people::{EpochForWriting, Epochs, People, PeopleChange, PeopleRecord, PublicKeys, Role, ToDecide};
 use claudia_core::storage::KeySlotHash;
 use claudia_encrypt::{
-    AccessKey, KeyHolder, PUBLIC_KEY, ReceivingKeyPair, ReceivingPublicKey, Secret, SignedKind, compared_name,
+    AccessKey, EntryMarks, EpochKeyHashes, KeyHolder, PUBLIC_KEY, ReceivingKeyPair, ReceivingPublicKey, Secret,
+    SignedKind, compared_name,
 };
 
 use super::*;
 use crate::people_records;
+
+/// What all entries are marked with here: a device draws others for each line.
+const MARKS: EntryMarks = EntryMarks([6; 32]);
 
 /// Somebody's keys, or those of an invitation.
 struct Keys {
@@ -85,7 +89,7 @@ impl Copy {
     fn add(&mut self, record: &PeopleRecord, signer: &SigningKeyPair, epochs: &[(Option<PeopleRecordId>, &EpochKeys)]) {
         let content = people_records::signed(record, signer).unwrap();
         self.records
-            .push(seal_people_record(thesis(), &content, epochs).unwrap());
+            .push(seal_people_record(thesis(), &content, epochs, signer).unwrap().unwrap());
     }
 }
 
@@ -104,8 +108,8 @@ impl Seen {
             .iter()
             .find(|(_, record)| matches!(record.change, PeopleChange::Founded { .. }));
         let people = People::of(*founding.unwrap().0, &read.records).unwrap();
-        let epochs = Epochs::of(&people, &read.records).unwrap();
-        let held = read.keys.held(&read.records);
+        let epochs = Epochs::without_links(&people, &read.records, read.keys.unopened()).unwrap();
+        let held = read.keys.held();
         Self {
             read,
             people,
@@ -121,6 +125,18 @@ impl Seen {
             .into_iter()
             .map(|id| (Some(id), self.read.keys.of(id).unwrap()))
             .collect()
+    }
+
+    /// The lines that give the keys of these epochs to whoever has `own` in their slot.
+    fn own_entries(&self, own: &Secret, role: Role) -> Vec<Vec<u8>> {
+        let line = |(epoch, keys): (Option<PeopleRecordId>, &EpochKeys)| {
+            let hashes = self.epochs.get(epoch.unwrap()).unwrap().key_hashes;
+            let viewers = keys.for_viewer();
+            let keys = if role == Role::Viewer { &viewers } else { keys };
+            let line = EpochKeysLine::for_oneself(EpochKeyHashes(hashes), keys, own);
+            line.unwrap().to_bytes()
+        };
+        self.newest().into_iter().map(line).collect()
     }
 }
 
@@ -171,7 +187,7 @@ impl Everybody {
             access_key: &access_key,
             devices: &[],
         };
-        let line = EpochKeysLine::of(&keys, &[(KeyHolder::Own(&ana.secret), &keys)], Some(new));
+        let line = EpochKeysLine::of(&keys, &[(KeyHolder::Own(&ana.secret), &keys)], &MARKS, Some(new));
         let line = line.unwrap().unwrap().to_bytes();
         let begun = PeopleRecord {
             signer: ana.public.signing.clone(),
@@ -181,6 +197,7 @@ impl Everybody {
                 key_hashes: keys.hashes().unwrap().0,
                 access_key_hash: access_key.hash(),
                 keys: hash_of_line(&line),
+                marks: MARKS.0,
             },
         };
         copy.add(&begun, &ana.signing, &[(None, &keys)]);
@@ -219,7 +236,10 @@ impl Everybody {
                         (KeyHolder::Receiving(key), if all { epoch } else { &viewers })
                     })
                     .collect();
-                EpochKeysLine::of(epoch, &holders, new).unwrap().unwrap().to_bytes()
+                EpochKeysLine::of(epoch, &holders, &MARKS, new)
+                    .unwrap()
+                    .unwrap()
+                    .to_bytes()
             };
             match does {
                 EpochForWriting::Use(_) => unreachable!("handled above"),
@@ -228,6 +248,7 @@ impl Everybody {
                     let change = PeopleChange::EpochShared {
                         epoch,
                         keys: hash_of_line(&line),
+                        marks: MARKS.0,
                     };
                     copy.lines.push(line);
                     copy.add(&PeopleRecord { signer, knew, change }, &keys.signing, &seen.newest());
@@ -247,6 +268,7 @@ impl Everybody {
                         key_hashes: epoch.hashes().unwrap().0,
                         access_key_hash: access_key.hash(),
                         keys: hash_of_line(&line),
+                        marks: MARKS.0,
                     };
                     copy.lines.push(line);
                     let readers: Vec<_> = follows.iter().copied().map(Some).zip(older.iter().copied()).collect();
@@ -283,8 +305,11 @@ impl Everybody {
             },
         };
         copy.add(&record, &self.people["Ana"].signing, &ana.newest());
-        self.codes.insert(name.to_owned(), code);
         self.settles(copy, "Ana");
+        // So that whoever has the code gets from here on by what the records name.
+        let ana = self.sees(copy, "Ana");
+        copy.lines.extend(ana.own_entries(&code.secret, role));
+        self.codes.insert(name.to_owned(), code);
     }
 
     /// `name` comes in with their last code, with new keys, if it lets them in.
@@ -301,11 +326,7 @@ impl Everybody {
         };
         let mut new = Keys::draw();
         new.came_in_by = Some(code.pair());
-        for (epoch, keys) in seen.newest() {
-            let hashes = seen.epochs.get(epoch.unwrap()).unwrap().key_hashes;
-            let line = EpochKeysLine::for_oneself(claudia_encrypt::EpochKeyHashes(hashes), keys, &new.secret);
-            copy.lines.push(line.unwrap().to_bytes());
-        }
+        copy.lines.extend(seen.own_entries(&new.secret, Role::Editor));
         let record = PeopleRecord {
             signer: code.public.signing.clone(),
             knew: [invitation].into(),
@@ -383,8 +404,10 @@ impl Everybody {
             };
             assert_eq!(read.records, anas.read.records, "{name}");
             assert!(read.keys.epochs().eq(anas.read.keys.epochs()), "{name}");
-            let opens_steps = read.keys.of(now).unwrap().hashes().is_some();
-            assert_eq!(opens_steps, user.role != Role::Viewer, "{name}");
+            for epoch in read.keys.epochs() {
+                let opens_steps = read.keys.of(epoch).unwrap().hashes().is_some();
+                assert_eq!(opens_steps, user.role != Role::Viewer, "{name}");
+            }
             assert_eq!(read.keys.access_key(now), anas.read.keys.access_key(now));
             assert!(read.keys.access_key(now).is_some());
         }
@@ -464,7 +487,7 @@ fn what_is_false_keeps_nobody_from_reading() {
     let (epoch, keys) = honest.newest()[0];
     let junk = EpochKeys::draw().unwrap();
     let ben = everybody.people["Ben"].receiving.public().unwrap();
-    let line = EpochKeysLine::of(&junk, &[(KeyHolder::Receiving(&ben), &junk)], None)
+    let line = EpochKeysLine::of(&junk, &[(KeyHolder::Receiving(&ben), &junk)], &MARKS, None)
         .unwrap()
         .unwrap();
     // It says to give the keys of the epoch, and gives others.
@@ -472,84 +495,158 @@ fn what_is_false_keeps_nobody_from_reading() {
     false_line[1..129].copy_from_slice(keys.hashes().unwrap().0.as_flattened());
     let epochs = |epoch: PeopleRecordId| honest.read.keys.of(epoch);
     let last = copy.records.last().unwrap();
-    let OpenedRecord::Record(signed) = open_people_record(thesis(), last, epochs, []) else {
+    let OpenedRecord::Record(opened) = open_people_record(thesis(), last, epochs, []) else {
         panic!("Ben reads it");
     };
-    let again = seal_people_record(thesis(), &signed, &[(epoch, keys)]).unwrap();
-    let no_record = seal_people_record(thesis(), b"no record", &[(epoch, keys)]).unwrap();
+    // It was Ana's, whose device can seal it again; Ben's can't.
+    let ana = &everybody.people["Ana"].signing;
+    let bens = &everybody.people["Ben"].signing;
+    let seal = |signed: &[u8], signer| {
+        seal_people_record(thesis(), signed, &[(epoch, keys)], signer)
+            .unwrap()
+            .unwrap()
+    };
+    let again = seal(&opened.signed, ana);
+    let not_his = seal(&opened.signed, bens);
+    let no_record = seal(b"no record", bens);
+    let mut falsely_signed = opened.signed.to_vec();
+    falsely_signed[0] ^= 1;
+    let falsely_signed = seal(&falsely_signed, ana);
     let mut broken = again.clone();
     *broken.last_mut().unwrap() ^= 1;
     copy.lines.splice(0..0, [line.to_bytes(), false_line, vec![1, 2, 3]]);
-    copy.records.splice(0..0, [again.clone(), broken.clone(), no_record]);
+    copy.records.splice(
+        0..0,
+        [
+            again.clone(),
+            broken.clone(),
+            no_record,
+            not_his.clone(),
+            falsely_signed.clone(),
+        ],
+    );
     let seen = everybody.sees(&copy, "Ben");
     assert_eq!((&seen.read.records, &seen.held), (&honest.read.records, &honest.held));
-    assert_eq!(
-        seen.read.to_drop.len(),
-        2,
-        "the broken one, and one of the two of the same record"
+    let dropped = &seen.read.to_drop;
+    assert_eq!(dropped.len(), 4, "of the two of one record the other");
+    assert!(
+        [broken, not_his, falsely_signed]
+            .iter()
+            .all(|bytes| dropped.contains(&sha256(bytes)))
     );
-    assert!(seen.read.to_drop.contains(&sha256(&broken)));
 }
 
-/// An editor's changed claudia begins an epoch whose keys don't open the one it says to follow: nobody is to write with it.
+/// Ben's changed claudia begins an epoch, says that it follows the first, and leaves the first one's keys out. Ana sees that, and gives
+/// these to the code that lacks them.
 #[test]
-fn an_epoch_whose_keys_don_t_open_the_one_before_is_not_held() {
+fn an_epoch_whose_keys_do_not_open_the_one_before_shuts_nobody_out() {
     let (mut everybody, mut copy) = Everybody::founded();
     everybody.invites(&mut copy, "Ben", Role::Editor);
-    let seen = everybody.sees(&copy, "Ana");
-    let ana = &everybody.people["Ana"];
-    let code = everybody.codes["Ben"].receiving.public().unwrap();
+    everybody.comes_in(&mut copy, "Ben");
+    everybody.decides(&mut copy);
+    let first = everybody.sees(&copy, "Ana").newest()[0].0.unwrap();
+    // The code is here, and nothing was sealed for it yet.
+    let without_the_code = copy.clone();
+    everybody.invites(&mut copy, "Dave", Role::Editor);
+    let invited = copy.records.iter().find(|bytes| {
+        let here = without_the_code.records.contains(bytes);
+        let is_dave = |id| {
+            matches!(
+                everybody.sees(&copy, "Ana").read.records[&id].change,
+                PeopleChange::Invited { .. }
+            )
+        };
+        !here && is_dave(read_people_record(bytes).unwrap().id)
+    });
+    let invited = invited.unwrap().clone();
+    copy = without_the_code;
+    copy.records.push(invited);
+
+    let seen = everybody.sees(&copy, "Ben");
     let (keys, access_key) = (EpochKeys::draw().unwrap(), AccessKey::draw().unwrap());
     let new = NewEpoch {
         follows: &[],
         access_key: &access_key,
         devices: &[],
     };
-    let line = EpochKeysLine::of(
-        &keys,
-        &[
-            (KeyHolder::Own(&ana.secret), &keys),
-            (KeyHolder::Receiving(&code), &keys),
-        ],
-        Some(new),
-    );
-    let line = line.unwrap().unwrap().to_bytes();
-    let change = PeopleChange::EpochBegun {
-        follows: seen.held.clone(),
-        key_hashes: keys.hashes().unwrap().0,
-        access_key_hash: [0; 32],
-        keys: hash_of_line(&line),
-    };
+    let holders: Vec<ReceivingPublicKey> = (seen.epochs.key_holders().keys())
+        .map(|keys| ReceivingPublicKey(keys.receiving.0.as_slice().try_into().unwrap()))
+        .collect();
+    let holders: Vec<_> = holders.iter().map(|key| (KeyHolder::Receiving(key), &keys)).collect();
+    let line = EpochKeysLine::of(&keys, &holders, &MARKS, Some(new))
+        .unwrap()
+        .unwrap()
+        .to_bytes();
+    let ben = &everybody.people["Ben"];
     let record = PeopleRecord {
-        signer: ana.public.signing.clone(),
+        signer: ben.public.signing.clone(),
         knew: seen.people.owners_heads().clone(),
-        change,
+        change: PeopleChange::EpochBegun {
+            follows: [first].into(),
+            key_hashes: keys.hashes().unwrap().0,
+            access_key_hash: [0; 32],
+            keys: hash_of_line(&line),
+            marks: MARKS.0,
+        },
     };
-    copy.add(&record, &ana.signing, &seen.newest());
+    copy.add(&record, &ben.signing, &seen.newest());
+    let ana = everybody.sees(&copy, "Ana");
+    assert!(
+        ana.read.keys.epochs().eq(seen.held.iter().copied()),
+        "the line is not here yet"
+    );
     copy.lines.push(line);
-    let with_the_code = OwnKeys {
-        secret: Secret::new([0; 32]),
-        receiving: vec![everybody.codes["Ben"].pair()],
-    };
-    for read in [copy.read_with(&everybody.own("Ana")), copy.read_with(&with_the_code)] {
-        assert_eq!(read.keys.epochs().count(), 2);
-        let access_keys = read
+    let ana = everybody.sees(&copy, "Ana");
+    let false_one = *ana.held.difference(&seen.held).next().unwrap();
+    assert_eq!(ana.read.keys.unopened()[&false_one], [first].into());
+    assert!(
+        ana.read.keys.access_key(false_one).is_none(),
+        "it isn't the one its record says"
+    );
+    let gives = ana.epochs.to_give(everybody.people["Ana"].user(), &ana.held);
+    assert!(matches!(gives, Some(EpochForWriting::Share { epoch, .. }) if epoch == first));
+}
+
+/// Ben may only look, and may edit from now on: he keeps his keys, and gets a second entry.
+#[test]
+fn who_may_edit_from_now_on_gets_the_keys_they_lacked() {
+    let (mut everybody, mut copy) = Everybody::founded();
+    everybody.invites(&mut copy, "Ben", Role::Viewer);
+    everybody.comes_in(&mut copy, "Ben");
+    everybody.decides(&mut copy);
+    let looks = everybody.sees(&copy, "Ben");
+    assert!(
+        looks
+            .read
             .keys
             .epochs()
-            .filter(|&epoch| read.keys.access_key(epoch).is_some());
-        assert_eq!(access_keys.count(), 1, "the other isn't the one its record says");
-    }
-    // Without the line that has the first epoch's keys, Ben has only the false one's.
-    let first = copy.lines.clone();
-    copy.lines
-        .retain(|line| EpochKeysLine::of_bytes(line).unwrap().hashes == keys.hashes().unwrap());
-    let read = copy.read_with(&with_the_code);
-    assert_eq!(
-        (read.keys.epochs().count(), read.records.len()),
-        (0, 0),
-        "nothing here opens a record"
+            .all(|epoch| looks.read.keys.of(epoch).unwrap().hashes().is_none())
     );
-    assert_eq!(first.len(), 3);
+    let ana = everybody.sees(&copy, "Ana");
+    let (epoch, keys) = ana.newest()[0];
+    let ben = everybody.people["Ben"].receiving.public().unwrap();
+    let line = EpochKeysLine::of(keys, &[(KeyHolder::Receiving(&ben), keys)], &MARKS, None);
+    let line = line.unwrap().unwrap().to_bytes();
+    let record = PeopleRecord {
+        signer: everybody.people["Ana"].public.signing.clone(),
+        knew: ana.people.owners_heads().clone(),
+        change: PeopleChange::EpochShared {
+            epoch: epoch.unwrap(),
+            keys: hash_of_line(&line),
+            marks: MARKS.0,
+        },
+    };
+    copy.add(&record, &everybody.people["Ana"].signing, &ana.newest());
+    copy.lines.push(line);
+    let edits = everybody.sees(&copy, "Ben");
+    assert!(edits.read.keys.epochs().eq(ana.read.keys.epochs()));
+    for epoch in edits.read.keys.epochs() {
+        assert_eq!(
+            edits.read.keys.of(epoch),
+            ana.read.keys.of(epoch),
+            "of the older ones too"
+        );
+    }
 }
 
 /// Lines come one by one, and a newer epoch's gives the keys of the older ones too.
@@ -572,12 +669,8 @@ fn the_keys_of_an_older_epoch_are_here_before_its_own_line_is() {
         .filter(|line| EpochKeysLine::of_bytes(line).unwrap().hashes.0 == hashes)
         .collect();
     copy.lines.extend(
-        EpochKeysLine::for_oneself(
-            claudia_encrypt::EpochKeyHashes(hashes),
-            all.read.keys.of(now).unwrap(),
-            &ben.secret,
-        )
-        .map(|line| line.to_bytes()),
+        EpochKeysLine::for_oneself(EpochKeyHashes(hashes), all.read.keys.of(now).unwrap(), &ben.secret)
+            .map(|line| line.to_bytes()),
     );
     copy.records = records;
     assert!(!copy.lines.iter().any(|line| first.contains(line)));
@@ -634,4 +727,64 @@ proptest! {
         everybody.decides(&mut copy);
         everybody.check(&copy);
     }
+}
+
+proptest! {
+    // Each case reads the document some hundred times.
+    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 32, ..ProptestConfig::default() })]
+
+    /// Lines and records arrive a few at a time, among sealings somebody without keys cut an epoch out of, and what is to be dropped is
+    /// dropped for good each time. In the end everybody reads what they would have read of all at once.
+    #[test]
+    fn what_arrives_in_parts_is_read_as_what_was_there_at_once(turned in any::<u64>(), at_once in 1..6_usize) {
+        let (mut everybody, mut copy) = Everybody::founded();
+        everybody.invites(&mut copy, "Ben", Role::Editor);
+        everybody.comes_in(&mut copy, "Ben");
+        everybody.decides(&mut copy);
+        everybody.invites(&mut copy, "Carol", Role::Viewer);
+        let mut desktop = copy.clone();
+        everybody.comes_in(&mut copy, "Carol");
+        everybody.decides(&mut copy);
+        everybody.invites(&mut desktop, "Dave", Role::Editor);
+        everybody.comes_in(&mut desktop, "Dave");
+        everybody.decides(&mut desktop);
+        copy.meets(&mut desktop);
+        everybody.decides(&mut copy);
+        let cut: Vec<Vec<u8>> = copy.records.iter().filter_map(|bytes| cut_to_one_epoch(bytes)).collect();
+        prop_assert!(!cut.is_empty());
+        for name in ["Ana", "Ben", "Carol", "Dave"] {
+            let own = everybody.own(name);
+            let all = copy.read_with(&own);
+            let mut coming: Vec<(bool, Vec<u8>)> = copy.lines.iter().map(|line| (true, line.clone())).collect();
+            coming.extend(copy.records.iter().chain(&cut).map(|record| (false, record.clone())));
+            coming.sort_by_key(|(_, bytes)| sha256(&[&turned.to_be_bytes()[..], bytes].concat()));
+            let (mut here, mut dropped) = (Copy::default(), BTreeSet::new());
+            for part in coming.chunks(at_once) {
+                for (is_line, bytes) in part {
+                    if *is_line { here.lines.push(bytes.clone()) } else { here.records.push(bytes.clone()) }
+                }
+                dropped.extend(here.read_with(&own).to_drop);
+                here.records.retain(|bytes| !dropped.contains(&sha256(bytes)));
+            }
+            let read = here.read_with(&own);
+            prop_assert_eq!(&read.records, &all.records, "{}", name);
+            prop_assert!(read.keys.epochs().eq(all.keys.epochs()), "{}", name);
+            prop_assert!(dropped.iter().all(|hash| !copy.records.iter().any(|bytes| sha256(bytes) == *hash)));
+        }
+    }
+}
+
+/// The sealed record `bytes` as somebody without any key can cut it: only the first of its epochs is left. `None` when it has one.
+fn cut_to_one_epoch(bytes: &[u8]) -> Option<Vec<u8>> {
+    let count = read_people_record(bytes)?.epochs.len();
+    let keys = 35 + 32 * count;
+    let sealed = keys + claudia_encrypt::SEALED_KEY * count;
+    let one = [
+        &bytes[..33],
+        &[0, 1],
+        &bytes[35..67],
+        &bytes[keys..keys + claudia_encrypt::SEALED_KEY],
+        &bytes[sealed..],
+    ];
+    (count > 1).then(|| one.concat())
 }

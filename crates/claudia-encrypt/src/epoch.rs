@@ -299,20 +299,51 @@ pub enum KeyHolder<'a> {
 /// How many bytes an entry holds: whether there are all four keys, then four, those missing as zeros.
 const HELD: usize = 1 + 4 * 32;
 
-/// How many bytes every entry has: a point, then what is sealed.
-pub const EPOCH_ENTRY: usize = PUBLIC_KEY + NONCE + HELD + TAG;
+/// How many bytes stand at the beginning of an entry by which its holder finds it.
+const MARK: usize = 8;
+
+/// How many bytes every entry has: a mark, a point, then what is sealed.
+pub const EPOCH_ENTRY: usize = MARK + PUBLIC_KEY + NONCE + HELD + TAG;
+
+/// What the marks of a line's entries are made with, so that whoever knows it finds their own entry without trying all. Only the sealed
+/// people record that names the line says it: to everybody else the marks are random bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryMarks(pub [u8; 32]);
+
+impl EntryMarks {
+    /// New ones, for one line.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn draw() -> Result<Self, Error> {
+        random::bytes().map(Self)
+    }
+
+    fn of(&self, holder: &ReceivingPublicKey) -> [u8; MARK] {
+        let made = derive_key(&self.0, &[b"claudia 1 mark of an epoch entry\0", &holder.0]);
+        let mut mark = [0; MARK];
+        mark.copy_from_slice(&made[..MARK]);
+        mark
+    }
+}
 
 /// Unused entries bring their number up to a multiple of this.
 const ENTRIES_TOGETHER: usize = 8;
 
-/// The entries by which `holders` get keys of the epoch whose keys have `hashes`, each the keys given beside them. All look alike: they
-/// have one length and begin with a point of the curve; unused ones bring their number up to a multiple of 8, and their
+/// The entries by which `holders` get keys of the epoch whose keys have `hashes`, each the keys given beside them, those by a public
+/// key marked with `marks`. All look alike: they
+/// have one length and, after a mark, a point of the curve; unused ones bring their number up to a multiple of 8, and their
 /// order says nothing. A holder whose public key is none gets an entry nobody opens, so that they hold up no one else.
 ///
 /// # Errors
 ///
 /// When the system gives no random numbers.
-pub fn epoch_entries(hashes: &EpochKeyHashes, holders: &[(KeyHolder<'_>, &EpochKeys)]) -> Result<Vec<Vec<u8>>, Error> {
+pub fn epoch_entries(
+    hashes: &EpochKeyHashes,
+    holders: &[(KeyHolder<'_>, &EpochKeys)],
+    marks: &EntryMarks,
+) -> Result<Vec<Vec<u8>>, Error> {
     let epoch = &hashes.fingerprint();
     let mut entries = Vec::with_capacity(holders.len().next_multiple_of(ENTRIES_TOGETHER));
     for (holder, keys) in holders {
@@ -321,7 +352,7 @@ pub fn epoch_entries(hashes: &EpochKeyHashes, holders: &[(KeyHolder<'_>, &EpochK
             KeyHolder::Receiving(key) if is_key(key) => {
                 // As long as an own entry, which has a nonce.
                 let padded = Zeroizing::new([&held(keys)[..], &[0; NONCE]].concat());
-                hpke::seal(key, ENTRY, epoch, &padded)?
+                [&marks.of(key)[..], &hpke::seal(key, ENTRY, epoch, &padded)?].concat()
             }
             KeyHolder::Receiving(_) => unused_entry()?,
         });
@@ -338,8 +369,9 @@ pub fn epoch_entries(hashes: &EpochKeyHashes, holders: &[(KeyHolder<'_>, &EpochK
 pub enum EntryKey<'a> {
     /// The secret in the holder's own key slot. Trying it costs next to nothing.
     Own(&'a Secret),
-    /// The private half of the holder's key pair. Trying it takes about 0.3 ms for each entry.
-    Receiving(&'a ReceivingKeyPair),
+    /// The private half of the holder's key pair, and what the entries are marked with. Trying it takes about 0.3 ms, so only
+    /// entries with the holder's mark are tried.
+    Receiving(&'a ReceivingKeyPair, &'a EntryMarks),
 }
 
 /// The keys of the epoch whose keys have `hashes` that one of `entries` holds for whoever has `key`; `None` when none does.
@@ -348,13 +380,19 @@ pub enum EntryKey<'a> {
 #[must_use]
 pub fn open_epoch_entry(entries: &[impl AsRef<[u8]>], hashes: &EpochKeyHashes, key: EntryKey<'_>) -> Option<EpochKeys> {
     let epoch = &hashes.fingerprint();
-    let entries = entries.iter().map(AsRef::as_ref);
-    let opened = entries
+    let own_mark = match key {
+        EntryKey::Own(_) => None,
+        EntryKey::Receiving(pair, marks) => Some(marks.of(&pair.public().ok()?)),
+    };
+    let entries = (entries.iter().map(AsRef::as_ref))
         .filter(|entry| entry.len() == EPOCH_ENTRY)
-        .filter_map(|entry| match key {
-            EntryKey::Own(own) => open_own_entry(epoch, own, entry),
-            EntryKey::Receiving(pair) => hpke::open(pair, ENTRY, epoch, entry),
-        });
+        .filter_map(|entry| entry.split_first_chunk::<MARK>())
+        .filter(|(mark, _)| own_mark.is_none_or(|own| own == **mark));
+    let most = own_mark.map_or(usize::MAX, |_| ENTRIES_TRIED);
+    let opened = entries.take(most).filter_map(|(_, entry)| match key {
+        EntryKey::Own(own) => open_own_entry(epoch, own, entry),
+        EntryKey::Receiving(pair, _) => hpke::open(pair, ENTRY, epoch, entry),
+    });
     let mut viewers = None;
     for keys in opened.filter_map(|held| keys_of(&held)).filter(|keys| keys.fit(hashes)) {
         if keys.steps_and_chat.is_some() {
@@ -365,6 +403,10 @@ pub fn open_epoch_entry(entries: &[impl AsRef<[u8]>], hashes: &EpochKeyHashes, k
     viewers
 }
 
+/// How many entries with one mark are tried: honestly there is one, but whoever knows what the marks are made with can put the same on
+/// all of them.
+const ENTRIES_TRIED: usize = 4;
+
 /// What HPKE seals an entry for.
 const ENTRY: &[u8] = b"claudia 1 epoch entry";
 
@@ -373,7 +415,7 @@ const ENTRY: &[u8] = b"claudia 1 epoch entry";
 fn own_entry(epoch: &[u8; 32], secret: &Secret, keys: &EpochKeys) -> Result<Vec<u8>, Error> {
     let point = ReceivingKeyPair::draw()?.public()?;
     let sealed = own_entry_key(secret, &point.0).seal(epoch, &held(keys)[..])?;
-    Ok([&point.0[..], &sealed].concat())
+    Ok([&random::bytes::<MARK>()?[..], &point.0, &sealed].concat())
 }
 
 fn open_own_entry(epoch: &[u8; 32], secret: &Secret, entry: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
@@ -388,8 +430,8 @@ fn own_entry_key(secret: &Secret, point: &[u8; PUBLIC_KEY]) -> ObjectKey {
 /// An entry nobody opens.
 fn unused_entry() -> Result<Vec<u8>, Error> {
     let point = ReceivingKeyPair::draw()?.public()?;
-    let rest: [u8; EPOCH_ENTRY - PUBLIC_KEY] = random::bytes()?;
-    Ok([&point.0[..], &rest].concat())
+    let rest: [u8; EPOCH_ENTRY - MARK - PUBLIC_KEY] = random::bytes()?;
+    Ok([&random::bytes::<MARK>()?[..], &point.0, &rest].concat())
 }
 
 /// `keys` as an entry holds them.

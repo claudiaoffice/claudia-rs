@@ -1,7 +1,9 @@
 //! One of each sealed object, made by a second program (`vectors/make.py`), which knows the decisions and nothing of this code. What
 //! both agree on is what another version of claudia will have to read.
 
-use claudia_encrypt::{AccessKey, EntryKey, EpochKeyHashes, ObjectKey, PRIVATE_KEY, ReceivingKeyPair, Secret};
+use claudia_encrypt::{
+    AccessKey, EntryKey, EntryMarks, EpochKeyHashes, ObjectKey, PRIVATE_KEY, ReceivingKeyPair, Secret,
+};
 
 use super::*;
 
@@ -34,7 +36,10 @@ fn the_line_of_an_epochs_keys_reads_as_another_program_wrote_it() {
     assert_eq!(line.to_bytes(), bytes);
     let keys = keys();
     let ben = ReceivingKeyPair::of_private(&private(0xbe11)).unwrap();
-    assert_eq!(line.open(EntryKey::Receiving(&ben)), Some(keys.clone()));
+    assert_eq!(
+        line.open(EntryKey::Receiving(&ben, &EntryMarks([12; 32]))),
+        Some(keys.clone())
+    );
     let older: Vec<(&EpochKeyHashes, EpochKeys)> = line.open_older(&keys).collect();
     assert!(matches!(&older[..], [(hashes, older)] if older.fit(hashes)));
     let laptop = ReceivingKeyPair::of_private(&private(0x1a97)).unwrap();
@@ -70,7 +75,11 @@ fn what_ben_did_reads_as_another_program_wrote_it() {
     };
     let step = vector("step");
     let entry = check_entry(Stream::Steps, &step, &place, &clear.key).unwrap();
-    assert_eq!((entry.previous, entry.epoch), (hash_of(&record), None));
+    assert_eq!((entry.previous, entry.epoch), (sha256(&record), None));
+    assert_eq!(
+        hash_of(Stream::Steps, &step).unwrap().to_vec(),
+        vector("hash of the step")
+    );
     let opened = open_step(&step, &place, &keys, opened.record.user).unwrap();
     let expected = Step {
         id: own(1),
@@ -90,7 +99,7 @@ fn what_ben_did_reads_as_another_program_wrote_it() {
 
     let claim = vector("claim");
     let entry = check_entry(Stream::Locks, &claim, &place, &clear.key).unwrap();
-    assert_eq!((entry.previous, entry.epoch), (hash_of(&record), Some(MADE_IN)));
+    assert_eq!((entry.previous, entry.epoch), (sha256(&record), Some(MADE_IN)));
     let opened = open_lock(&claim, &place, &keys, BEN).unwrap().entry;
     let holds = vec![DotRange {
         opening: kernel_opening(clear.id),
@@ -125,11 +134,12 @@ fn what_ben_did_reads_as_another_program_wrote_it() {
 #[test]
 fn people_records_and_unfinished_typing_read_as_another_program_wrote_them() {
     let keys = keys();
+    let ana = SigningKeyPair::of_private(&private(0xa11a)).unwrap().public();
     let keys_of = |epoch| (epoch == MADE_IN).then_some(&keys);
     for (name, said) in [("people record", "Ben accepts"), ("founding record", "Ana founded it")] {
         let opened = open_people_record(thesis(), &vector(name), keys_of, [&keys]);
         assert!(
-            matches!(opened, OpenedRecord::Record(record) if *record == said.as_bytes()),
+            matches!(opened, OpenedRecord::Record(record) if *record.signed == said.as_bytes() && record.is_sealed_by(&ana)),
             "{name}"
         );
     }

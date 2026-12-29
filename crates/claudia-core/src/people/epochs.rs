@@ -199,6 +199,17 @@ impl Epochs {
     /// Those of the document of `people`, by the `records` they were worked out from; `None` when these are others.
     #[must_use]
     pub fn of(people: &People, records: &BTreeMap<PeopleRecordId, PeopleRecord>) -> Option<Self> {
+        Self::without_links(people, records, &BTreeMap::new())
+    }
+
+    /// As [`of`](Self::of), where `unopened` are the epochs whose keys, as this device tried, don't open those of the epochs beside them that
+    /// they say to follow: a changed claudia began them. They follow these no more, so whoever counts gets the keys of both.
+    #[must_use]
+    pub fn without_links(
+        people: &People,
+        records: &BTreeMap<PeopleRecordId, PeopleRecord>,
+        unopened: &BTreeMap<PeopleRecordId, BTreeSet<PeopleRecordId>>,
+    ) -> Option<Self> {
         let first = people.first_record();
         let records = &Known::from(first, records.get(&first)?, records).records;
         let owner = &people.user(people.founder())?.keys;
@@ -233,7 +244,8 @@ impl Epochs {
                 let followed = records.get(*followed);
                 followed.is_some_and(|followed| followed.knew.is_subset(&past.owners))
             };
-            links.insert(id, follows.iter().filter(known_then).copied().collect());
+            let opens = |followed: &&PeopleRecordId| !unopened.get(&id).is_some_and(|not| not.contains(*followed));
+            links.insert(id, follows.iter().filter(known_then).filter(opens).copied().collect());
             let epoch = Epoch {
                 follows: follows.clone(),
                 key_hashes: *key_hashes,
@@ -291,12 +303,13 @@ impl Epochs {
     /// may not, or nobody confirmed them yet and somebody who is out can have the keys of every epoch here, or a record is
     /// still missing here that says somebody's keys.
     ///
-    /// Only an epoch whose keys fit [`Epoch::key_hashes`], and open those of the epochs it follows, is to be among `held`:
-    /// somebody with a changed claudia can begin one that holds something else.
+    /// Only an epoch whose keys fit [`Epoch::key_hashes`] is to be among `held`, and only once the device tried whether they open those
+    /// of the epochs it follows ([`without_links`](Self::without_links)): a changed claudia can begin one that holds something else.
     #[must_use]
     pub fn for_writing(&self, writer: AuthorId, held: &BTreeSet<PeopleRecordId>) -> Option<EpochForWriting> {
         let may_begin = *self.writers.get(&writer)?;
-        if self.now.lacks_somebody {
+        // Without the keys of any epoch there is, one begun now would follow none, and who gets its keys could not read what was before.
+        if self.now.lacks_somebody || (held.is_empty() && !self.begun.is_empty()) {
             return None;
         }
         let usable = held.iter().copied().filter(|&id| {

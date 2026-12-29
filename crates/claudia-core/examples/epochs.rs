@@ -65,6 +65,7 @@ fn document_of(users: u32) -> BTreeMap<PeopleRecordId, PeopleRecord> {
             PeopleChange::EpochShared {
                 epoch,
                 keys: EpochKeysHash([0; 32]),
+                marks: [0; 32],
             },
         );
         let accepted = PeopleChange::Accepted {
@@ -110,6 +111,7 @@ fn begun(follows: Option<PeopleRecordId>) -> PeopleChange {
         key_hashes: [[0; 32]; 4],
         access_key_hash: [0; 32],
         keys: EpochKeysHash([0; 32]),
+        marks: [0; 32],
     }
 }
 

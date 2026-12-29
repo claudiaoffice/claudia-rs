@@ -21,8 +21,8 @@ mod tls;
 
 pub use device::{AccessKey, ConnectionEnd, ConnectionSecret, DeviceId, DeviceKey, DocumentTag, SEALED_ACCESS_KEY};
 pub use epoch::{
-    EPOCH_ENTRY, EntryKey, EpochKeyHashes, EpochKeys, KeyHolder, OLDER_EPOCH_KEYS, ObjectKey, SEALED_KEY, SealedKind,
-    epoch_entries, open_epoch_entry,
+    EPOCH_ENTRY, EntryKey, EntryMarks, EpochKeyHashes, EpochKeys, KeyHolder, OLDER_EPOCH_KEYS, ObjectKey, SEALED_KEY,
+    SealedKind, epoch_entries, open_epoch_entry,
 };
 pub use error::Error;
 pub use hash::sha256;

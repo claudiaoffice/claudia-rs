@@ -110,6 +110,10 @@ impl Bens {
     }
 }
 
+fn hash_of_step(bytes: &[u8]) -> [u8; 32] {
+    hash_of(Stream::Steps, bytes).unwrap()
+}
+
 /// Must not break: E18.9. The key risk of a signed step: words count as Ben's that he didn't write there.
 #[test]
 fn must_not_break_a_step_counts_only_as_its_opening_made_it_and_where_it_belongs() {
@@ -172,13 +176,13 @@ fn a_claim_and_its_release_open_as_they_were_made_and_never_as_a_step() {
         None,
         &place,
         (Some(EPOCH), &bens.keys),
-        hash_of(&claim),
+        hash_of(Stream::Locks, &claim).unwrap(),
         &bens.opening,
     );
     let sealed = sealed.unwrap().unwrap();
     let entry = check_entry(Stream::Locks, &sealed, &place, &key).unwrap();
     assert_eq!((entry.counter, entry.dots, entry.epoch), (2, 1, Some(EPOCH)));
-    assert_eq!(entry.previous, hash_of(&claim));
+    assert_eq!(Some(entry.previous), hash_of(Stream::Locks, &claim));
     let open = |bytes: &[u8]| open_lock(bytes, &place, &bens.keys, BEN).map(|opened| opened.entry);
     assert_eq!((open(&claim), open(&sealed)), (Some(bens.claim()), Some(release)));
     assert_eq!(check_entry(Stream::Steps, &sealed, &place, &key), None);
@@ -191,15 +195,15 @@ fn the_next_entry_tells_every_change_in_the_one_before() {
     let bens = Bens::new();
     let step = bens.step(1, "a");
     let first = bens.sealed(&step, [0; 32]);
-    let next = bens.sealed(&bens.step(2, "b"), hash_of(&first));
+    let next = bens.sealed(&bens.step(2, "b"), hash_of_step(&first));
     let previous = read_entry(Stream::Steps, &next).unwrap().previous;
-    assert_eq!(previous, hash_of(&first));
+    assert_eq!(previous, hash_of_step(&first));
     for at in 0..first.len() {
         let mut changed = first.clone();
         changed[at] ^= 1;
-        assert_ne!(previous, hash_of(&changed), "changed at {at}");
+        assert_ne!(Some(previous), hash_of(Stream::Steps, &changed), "changed at {at}");
     }
-    assert_ne!(previous, hash_of(&bens.sealed(&step, [0; 32])), "sealed once more");
+    assert_ne!(previous, hash_of_step(&bens.sealed(&step, [0; 32])), "sealed once more");
 }
 
 /// What its author's changed claudia says of it is not believed.
@@ -215,11 +219,17 @@ fn a_step_that_takes_other_dots_than_it_says_is_none() {
     let step = bens.step(1, "ab");
     let honest = bens.sealed(&step, [0; 32]);
     assert_eq!(read_entry(Stream::Steps, &honest), Some(entry));
-    let clear = honest.len();
     let seal = |entry: &Entry| {
         let (past, command) = (vec![0; 40], vec![0; 40]);
         entry::tests::sealed(entry, &[past, command], &bens.place(), &bens.keys, &bens.opening)
     };
+    let true_step = |dots| {
+        let says = Entry { dots, ..entry };
+        let (past, command) = entry::tests::contents(&step);
+        let sealed = entry::tests::sealed(&says, &[past, command], &bens.place(), &bens.keys, &bens.opening);
+        open_step(&sealed, &bens.place(), &bens.keys, BEN).is_some()
+    };
+    assert_eq!([1, 2, 3].map(true_step), [false, true, false]);
     assert!(
         open_step(&seal(&entry), &bens.place(), &bens.keys, BEN).is_none(),
         "zeros are no step"
@@ -228,11 +238,6 @@ fn a_step_that_takes_other_dots_than_it_says_is_none() {
         (entry.counter, entry.dots) = (counter, dots);
         assert_eq!(read_entry(Stream::Steps, &seal(&entry)), None, "{counter} {dots}");
     }
-    let mut more = honest;
-    // The number of dots stands after the version and the counter.
-    more[12] = 3;
-    assert_eq!(more.len(), clear);
-    assert_eq!(open_step(&more, &bens.place(), &bens.keys, BEN), None);
 }
 
 /// Must not break: E18.9. The key risk of an opening record: somebody opens a replica in Ben's name.
@@ -370,7 +375,8 @@ proptest! {
         prop_assert_eq!(open_lock(&bytes, &place, &bens.keys, BEN), None);
         prop_assert_eq!(check_opening(thesis(), &bytes), None);
         prop_assert_eq!(open_opening(&bytes, &bens.keys), None);
-        prop_assert_eq!(open_people_record(thesis(), &bytes, |_| Some(&bens.keys), [&bens.keys]) == OpenedRecord::LacksKey, read_people_record(&bytes).is_some_and(|clear| clear.epochs.is_empty()));
+        let opened = open_people_record(thesis(), &bytes, |_| Some(&bens.keys), [&bens.keys]);
+        prop_assert!(!matches!(opened, OpenedRecord::Record(_)));
         if let Some(line) = EpochKeysLine::of_bytes(&bytes) {
             prop_assert_eq!(line.to_bytes(), bytes);
         }

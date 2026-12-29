@@ -271,6 +271,11 @@ it happens once. 5 changes no bytes in the file. 1 can start now. 2 is best done
 - *Whoever has the file* sees how many openings, steps and people records there are, how large they are and in which order they came.
 - *What was in memory* can be in the computer's swap file. claudia wipes its keys, not the text.
 
+## Changed as part 1 was built
+
+A review of the code found that three things here were not enough; D3274 to D3277 say what holds now. The hash a step names is made from the hashes of its pieces, so that a command can be taken out later. A people record's signer also
+signs for whom it is sealed. And entries have a mark by which their holder finds them, instead of trying all of a line. A code gets an entry for the secret in its slot.
+
 ## Second opinion
 
 Fable read the draft against the code and the decisions and found 16 points, two of them grave: a record sealed a second time would have got a second id, and

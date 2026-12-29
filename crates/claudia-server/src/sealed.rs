@@ -20,7 +20,7 @@ pub use entry::{
 };
 pub use epoch_keys::{EpochKeysLine, NewEpoch, hash_of_line};
 pub use opening::{OpenedOpening, OpeningClear, OpeningRecord, check_opening, open_opening, seal_opening};
-pub use people::{OpenedRecord, PeopleClear, open_people_record, read_people_record, seal_people_record};
+pub use people::{OpenedRecord, PeopleClear, SealedRecord, open_people_record, read_people_record, seal_people_record};
 pub use places::{SealedPlace, SharedPlace, check_place, open_place, seal_place};
 
 /// The version all of it is written in: the methods of D3192 and the layouts here.
