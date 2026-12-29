@@ -79,3 +79,5 @@ gone are the folder of files, one per step, lock entry and blob, their frame and
 crate, its place above the kernel, and that every write is durable before the store returns. Supersedes D3067 in part:
 gone is the plain-file store's `locks/`, `lock-floor` and `session`. Agreed with the owner on 2026-12-18 (Taiga #1098).
 Amended 2026-12-18 with the owner's agreement (Taiga #1098).
+
+Changed in part by D3278 (2026-12-29): the file is format 4, and its opening ids have 32 digits.

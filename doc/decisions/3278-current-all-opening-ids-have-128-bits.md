@@ -1,7 +1,7 @@
 ---
 id: D3278
 title: "An opening's id has 128 bits, and so a document's id has 32 digits before the `-`"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 2 (Taiga #994)"
@@ -32,4 +32,4 @@ taken doesn't count (D3205).
 
 **Notes.** *Example.* The address of "Thesis" gets 16 characters longer. Nobody types it: people open a document by its name. *Size:* each id inside a step
 takes 16 bytes where it mostly took 10. *Rejected:* base32 for a shorter address, for the reasons in D3110: the id is searched for in files and logs, where it is written the same
-way. Changes in part: D3074, D3087, D3110, D3272. Design agreed with the owner on 2026-12-29 (`doc/notes/e18-9-sealed-file.md`).
+way. Changes in part: D3074, D3087, D3110, D3272. Agreed with the owner on 2026-12-29 (`doc/notes/e18-9-sealed-file.md`).

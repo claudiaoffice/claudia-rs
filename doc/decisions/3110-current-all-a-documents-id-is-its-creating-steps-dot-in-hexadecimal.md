@@ -37,3 +37,5 @@ window then asks peers for a document none has (Q6 of the design skeleton), whic
 digit was added; adding one later changes every id, folders included.
 
 Extended, 2026-12-23, by D3220: a document's id is read from the first step of its claudia file, not from a folder's name.
+
+Changed in part by D3278 (2026-12-29): the opening is written with 32 digits, and what has 16 is no document's id any more.
