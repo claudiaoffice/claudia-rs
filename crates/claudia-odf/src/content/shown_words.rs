@@ -6,18 +6,19 @@ use std::sync::Arc;
 
 use super::field::{FieldDisplay, FieldWords};
 use super::paragraph::{Paragraph, ParagraphItem};
-use super::tracked::ChangeMark;
+use super::tracked::{ChangeMark, DeletedRanges};
 
 /// Finds the words that a person sees among the items of paragraphs. It takes the paragraphs of a text in order, and of each
 /// every item from the outside in: first a span, then what is in the span. For each paragraph:
 /// [`ShownWords::begin_paragraph`], [`ShownWords::of`] for every item, [`ShownWords::end_paragraph`].
 ///
-/// A note, a comment, a text box and what stands in another drawing is a text of its own, and needs a
-/// [`ShownWords::for_text_within`].
+/// A note, a comment, a text box, what stands in another drawing and a cell under a larger one is a text of its own, and needs
+/// a [`ShownWords::for_text_within`]. A deletion counts only when it ends in the text it began in, so that none takes out more
+/// than its own words.
 #[derive(Debug, Clone, Default)]
 pub struct ShownWords {
-    /// The deletions whose words stand in the text.
-    deleted_ranges: Arc<BTreeSet<String>>,
+    /// Where deletions begin whose words stand in the text.
+    deleted_ranges: Arc<DeletedRanges>,
     /// Those that began and did not end.
     open_deletions: BTreeSet<String>,
     /// Whether this is a text within something that was taken out.
@@ -61,7 +62,7 @@ pub enum Shown<'i> {
 }
 
 impl ShownWords {
-    pub(crate) fn new(deleted_ranges: Arc<BTreeSet<String>>) -> Self {
+    pub(crate) fn new(deleted_ranges: Arc<DeletedRanges>) -> Self {
         Self {
             deleted_ranges,
             ..Self::default()
@@ -103,7 +104,11 @@ impl ShownWords {
 
     /// Takes a mark of a tracked change that stands between two paragraphs.
     pub fn begin_change(&mut self, mark: &ChangeMark) {
-        let Some(id) = mark.change.as_ref().filter(|id| self.deleted_ranges.contains(*id)) else {
+        let Some(id) = mark
+            .change
+            .as_ref()
+            .filter(|_| mark.begins_one_of(&self.deleted_ranges))
+        else {
             return;
         };
         if self.open_deletions.is_empty() {

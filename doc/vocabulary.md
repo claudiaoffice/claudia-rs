@@ -887,7 +887,7 @@ An OpenDocument file saved as a single XML file, and not as a package (`OpenErro
 Macros, signatures and earlier versions of an OpenDocument file: counted, never read (`BesideTheContent`, D3280).
 
 **Deleted range**
-Words that stand in an OpenDocument text between two marks of a tracked deletion (D3281).
+Words that stand in an OpenDocument text between two marks of a tracked deletion, both in the same text (`DeletedRanges`, D3281).
 
 **Frame form**
 One of several things in a frame that show the same, such as a chart and the picture of it (`FrameItem`, D3281).

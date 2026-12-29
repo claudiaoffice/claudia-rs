@@ -16,8 +16,10 @@ As for Word (D3251), the values of `claudia-odf` say what the file says, and hel
 - **Deleted words are a kind of their own.** `text:tracked-changes` is a block like a paragraph or a table (`Block::TrackedChanges`), wherever it
   stands, so nobody can take the paragraphs in it for text. The number of its regions is the number of changes.
 - **Words between two marks of a deletion are out too.** The standard has such marks for insertions only, but LibreOffice takes these words
-  for deleted, and joins the paragraphs around them. A deletion that begins and never ends takes nothing out: it would swallow the
-  rest of the text. To know that, the part is gone through once before it is read.
+  for deleted, and joins the paragraphs around them. **Only when the second mark is reached in the same text as the first:** one that
+  ends in a note, a comment, a box, another header or something unknown, or never, takes nothing out, as it would swallow the rest of the text.
+  Each beginning counts for itself, by its place in the file, also when a name is there twice. To know that, the part is gone through
+  once before it is read.
 - **Several blanks are one,** across spans and marks that nobody sees, and none at the start of a paragraph. After a tab, the end of a line, a
   note, a drawing or a field a blank counts anew. **One space at the end of a paragraph stays,** though the standard drops it, since LibreOffice
   writes it as it is; the end of a line in the file at that place does not.
