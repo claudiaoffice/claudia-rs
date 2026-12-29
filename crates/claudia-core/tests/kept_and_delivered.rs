@@ -191,6 +191,8 @@ fn a_step_is_kept_before_what_it_follows_is_here_and_its_bytes_stay_as_they_came
     assert_eq!(reader.store().step(his.id), Ok(Some(sealed)));
     assert!(reader.keeper().steps().contains(his.id));
     assert!(!reader.history().version_vector().contains(his.id));
+    assert!(reader.history().is_undelivered(his.id));
+    assert!(!reader.history().is_undelivered(hers.id), "it is not here");
     let received = take_in(&mut reader, &Came::Step(hers.clone()));
     assert_eq!(
         (received.kept, received.delivered),
