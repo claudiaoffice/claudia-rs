@@ -8,7 +8,7 @@ use claudia_office::{LossEffect, LossKind, ReadError};
 
 use super::parts::FileContext;
 use crate::let_go::{LetGo, let_go};
-use crate::open_fields::{FieldMeaning, OpenFields};
+use crate::open_fields::OpenFields;
 use crate::text_draft::TextDraft;
 use crate::words_look::WordsLook;
 
@@ -22,6 +22,8 @@ pub(super) struct OdtText<'c, 'r, 'b> {
     pub(super) draft: TextDraft,
     pub(super) words: ShownWords,
     pub(super) fields: OpenFields,
+    /// How many fields are open around the index or the like at hand, itself among them. No mark in it ends one of these.
+    pub(super) fields_around: usize,
     /// How many links are open around the words at hand.
     pub(super) links: usize,
     /// Whether nothing of the running text came yet. Its first paragraph may name the kind of page it stands on anyway.
@@ -52,6 +54,7 @@ impl<'c, 'r, 'b> OdtText<'c, 'r, 'b> {
             draft: TextDraft::default(),
             words,
             fields: OpenFields::default(),
+            fields_around: 0,
             links: 0,
             is_at_start: false,
             is_note: false,
@@ -176,13 +179,13 @@ impl<'c, 'r, 'b> OdtText<'c, 'r, 'b> {
                 // No list reads something unknown as one of these.
                 let IndexContent { style, body, unread } = index.into_content().unwrap_or_default();
                 let_go(LetGo::ReportedWithTheWhole, style);
-                self.begin_field(FieldMeaning::WorkedOut);
-                self.beside(LetGo::ReportedWithTheWhole, unread)?;
-                let Blocks { items, unread } = body.unwrap_or_default();
-                self.all_unread(unread)?;
-                self.blocks(items)?;
-                self.end_field();
-                Ok(())
+                let body = body.unwrap_or_default();
+                self.within_field(|text| {
+                    text.beside(LetGo::ReportedWithTheWhole, unread)?;
+                    let Blocks { items, unread } = body;
+                    text.all_unread(unread)?;
+                    text.blocks(items)
+                })
             }
             Block::Table(table) => self.table(table),
             Block::Annotation(annotation) => {
@@ -234,9 +237,9 @@ impl<'c, 'r, 'b> OdtText<'c, 'r, 'b> {
             font: rules.font_of(&paragraph).map(str::to_owned),
             may_have_another_font: false,
         };
-        let begins_page = !is_at_start && rules.begins_page(&paragraph);
+        let breaks_page = (!is_at_start && rules.begins_page(&paragraph)) || rules.ends_page(&paragraph);
         self.words.begin_paragraph(&paragraph);
-        if begins_page {
+        if breaks_page {
             self.lose(LossKind::PageLayout, LossEffect::Changed);
         }
         let around = std::mem::replace(&mut self.look, look);
@@ -309,17 +312,17 @@ impl<'c, 'r, 'b> OdtText<'c, 'r, 'b> {
         let_go(LetGo::AskedForTheLook, style);
         let_go(LetGo::NobodySeesIt, (name, display, condition, was_hidden));
         self.beside(LetGo::NobodySeesIt, unread)?;
-        let is_of_another_file = source.is_some();
+        let read = |text: &mut Self| text.hidden_if(is_hidden, |text| text.blocks(items));
+        // Its words are those of another file, as they were when a program last looked.
         if let Some(SectionSource { href, unread }) = source {
             let_go(LetGo::ReportedWithTheWhole, href);
-            self.begin_field(FieldMeaning::WorkedOut);
-            self.beside(LetGo::ReportedWithTheWhole, unread)?;
+            self.within_field(|text| {
+                text.beside(LetGo::ReportedWithTheWhole, unread)?;
+                read(text)
+            })
+        } else {
+            read(self)
         }
-        self.hidden_if(is_hidden, |text| text.blocks(items))?;
-        if is_of_another_file {
-            self.end_field();
-        }
-        Ok(())
     }
 
     /// A comment. It is gone with all that is in it.

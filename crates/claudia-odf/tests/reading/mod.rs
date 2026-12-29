@@ -197,7 +197,8 @@ impl<'r, 'f> Text<'r, 'f> {
 
     fn paragraph(&mut self, paragraph: Paragraph) -> Result<(), Error> {
         self.read.looks += usize::from(self.rules.has_look(&paragraph));
-        self.read.page_breaks += usize::from(self.rules.begins_page(&paragraph));
+        let breaks = [self.rules.begins_page(&paragraph), self.rules.ends_page(&paragraph)];
+        self.read.page_breaks += usize::from(breaks.contains(&true));
         let outside = self.is_hidden;
         self.is_hidden |= self.rules.hides(&paragraph);
         self.words.begin_paragraph(&paragraph);

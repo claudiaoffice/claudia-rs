@@ -169,11 +169,18 @@ impl OdtText<'_, '_, '_> {
         Ok(())
     }
 
-    /// Puts `text` after the paragraph at hand, if there is anything in it.
-    fn add_box(&mut self, mut text: TextDraft) {
-        text.drop_blank_since(0);
+    /// As [`OdtText::put_after`], and tells of a text box if there are words.
+    fn add_box(&mut self, text: TextDraft) {
         if text.has_words() {
             self.lose(LossKind::TextBox, LossEffect::Changed);
+        }
+        self.put_after(text);
+    }
+
+    /// Puts `text` after the paragraph at hand, if there is anything in it.
+    fn put_after(&mut self, mut text: TextDraft) {
+        text.drop_blank_since(0);
+        if text.has_words() {
             self.fields.show_words();
         }
         if text.has_words() || text.has_lost_a_thing() {
@@ -203,16 +210,14 @@ impl OdtText<'_, '_, '_> {
                     let mut text = OdtText::new(self.words.for_text_within(), self.context);
                     text.show_other_words(&words);
                     let text = text.into_draft()?;
-                    self.fields.show_words();
-                    self.draft.add_box(text);
+                    self.put_after(text);
                 }
                 LossEffect::Changed
             }
             ReadInControl::Paragraphs(paragraphs) => {
                 let blocks = paragraphs.into_iter().map(Block::Paragraph).collect();
                 let text = self.text_within(blocks)?;
-                self.fields.show_words();
-                self.draft.add_box(text);
+                self.put_after(text);
                 LossEffect::Changed
             }
         };

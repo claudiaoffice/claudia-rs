@@ -64,6 +64,12 @@ fn a_note_begins_with_its_own_sign_or_its_words() {
         note("footnote", &p("<text:s/> <text:tab/>words  here"))
     ));
     assert_eq!(lines_of(&numbered), ["a", "words here"]);
+    let later = p(&note("footnote", &p("words<text:span> here</text:span>")));
+    assert_eq!(
+        lines_of(&later),
+        ["", "words here"],
+        "only the first blanks follow the number"
+    );
     let signed = |label: &str| {
         let note = note("footnote", &(p("words") + &p("more")));
         let note = note.replace(
@@ -198,6 +204,29 @@ fn must_not_break_rows_that_stand_for_many_come_as_often_and_empty_ones_end_at_o
     };
     assert_eq!(read_text::<OdtFormat>(&endless, limits), Err(ReadError::Stopped));
     assert_eq!(asked.load(Ordering::Relaxed), 1_002);
+}
+
+/// The styles are read long before the headers: whoever waits can stop it there too.
+#[test]
+fn reading_very_many_headers_can_be_stopped() {
+    let margins = "<style:header><text:p>a</text:p></style:header>";
+    let page = |number| format!("</style:master-page><style:master-page style:name='P{number}'>{margins}");
+    let pages: String = (0..500).map(page).collect();
+    let file = MadeFile::of_text(&p("a")).pages(">", &pages).bytes();
+    let asked = |stops_after: usize| {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&asked);
+        let limits = ReadLimits {
+            stop: StopSignal::new(move || counted.fetch_add(1, Ordering::Relaxed) >= stops_after),
+            ..ReadLimits::default()
+        };
+        let read = read_text::<OdtFormat>(&file, limits);
+        (read.map(|_| ()), asked.load(Ordering::Relaxed))
+    };
+    let (read, times) = asked(usize::MAX);
+    assert_eq!(read, Ok(()));
+    assert!(times >= 500, "asked {times} times");
+    assert_eq!(asked(times - 100), (Err(ReadError::Stopped), times - 99));
 }
 
 /// Must not break: E18.10. The key risk of an untrusted file: it nests as deep as the limits allow, and the import runs out of

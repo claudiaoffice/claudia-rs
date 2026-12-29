@@ -61,6 +61,11 @@ impl OpenFields {
         self.0.iter_mut().for_each(|field| field.shows_words = true);
     }
 
+    /// How many are open.
+    pub(crate) fn count(&self) -> usize {
+        self.0.len()
+    }
+
     pub(crate) fn is_any_open(&self) -> bool {
         !self.0.is_empty()
     }

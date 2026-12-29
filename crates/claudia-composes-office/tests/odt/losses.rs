@@ -135,6 +135,30 @@ fn inside_something_that_is_told_of_nothing_is_counted_again() {
     assert_eq!(told_of(&of_another_file), [(Changed, LossKind::UpdatingField, 1)]);
 }
 
+/// Must not break: E18.10. The key risk of fields: one that a file forgot to end takes in all that follows, and nobody is told of it.
+#[test]
+fn must_not_break_a_field_without_an_end_ends_with_what_it_stands_in() {
+    let link = p("<text:a xlink:href='x'>b</text:a>");
+    let begun = p(&format!("a{}", begin("PAGEREF", "")));
+    let around = [
+        format!("<text:table-of-content><text:index-body>{begun}</text:index-body></text:table-of-content>"),
+        format!("<text:section><text:section-source/>{begun}</text:section>"),
+        p(&format!("<text:meta-field>a{}</text:meta-field>", begin("PAGEREF", ""))),
+    ];
+    let both = [(Changed, LossKind::Link, 1), (Changed, LossKind::UpdatingField, 1)];
+    for around in around {
+        assert_eq!(told_of(&(around.clone() + &link)), both, "{around}");
+        // An end without a beginning ends nothing.
+        let ended = around.replace(&begin("PAGEREF", ""), END);
+        assert_eq!(told_of(&(ended.clone() + &link)), both, "{ended}");
+    }
+    let stray = format!(
+        "<text:table-of-content><text:index-body>{}{link}</text:index-body></text:table-of-content>",
+        p(END)
+    );
+    assert_eq!(told_of(&stray), [(Changed, LossKind::UpdatingField, 1)]);
+}
+
 #[test]
 fn words_have_a_look_when_they_say_so_and_only_words_do() {
     let bold = "<style:text-properties fo:font-weight='bold'/>";
@@ -221,6 +245,17 @@ fn page_breaks_and_columns_are_the_layout_but_the_first_page_is_no_break() {
         assert_eq!(told(&styled(first, "a")), [], "{first}");
         assert_eq!(told(&(p("a") + &styled(first, "b"))), [LAYOUT], "{first}");
     }
+    // A page that ends after the first paragraph is a break all the same.
+    let after = style(
+        "paragraph",
+        "A",
+        "",
+        "<style:paragraph-properties fo:break-after='page'/>",
+    ) + &style("table", "A", "", "<style:table-properties fo:break-after='page'/>");
+    let ends = |text: &str| MadeFile::of_text(text).automatic(&after).told();
+    assert_eq!(ends(&styled("A", "a")), [LAYOUT]);
+    let ending = table(&row(&[&p("x")])).replace("table:name='T'", "table:style-name='A'");
+    assert_eq!(ends(&ending), [LAYOUT, (Changed, LossKind::Table, 1)]);
     let with_break = table(&row(&[&p("x")])).replace("table:name='T'", "table:style-name='T'");
     let a_table = (Changed, LossKind::Table, 1);
     assert_eq!(told(&with_break), [a_table]);
@@ -384,6 +419,12 @@ fn what_somebody_put_into_a_form_comes_in() {
             "☐",
         ),
         ("<form:radio form:label='No'/>", "☐ No"),
+        ("<form:radio form:label='Yes' form:current-selected='true'/>", "☒ Yes"),
+        ("<form:radio form:label='Yes' form:selected='true'/>", "☒ Yes"),
+        (
+            "<form:radio form:label='No' form:selected='true' form:current-selected='false'/>",
+            "☐ No",
+        ),
         (
             "<form:listbox ><form:option form:label='S' form:selected='true'/><form:option form:label='M'/></form:listbox>",
             "S",

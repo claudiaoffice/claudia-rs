@@ -145,7 +145,7 @@ fn a_page_begins_with_a_break_or_another_kind_of_page() {
     let rules = styles("<p 'Chapter'><P fo:break-before='page'/></>", automatic).rules();
     let begins = ["before", "after", "auto", "both", "kind", "none", "inherits", "not"];
     let begins = begins.map(|name| rules.begins_page(&paragraph(name)));
-    assert_eq!(begins, [true, true, false, true, true, false, true, false]);
+    assert_eq!(begins, [true, false, false, true, true, false, true, false]);
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn a_page_can_begin_with_a_table() {
             ..Table::default()
         })
     });
-    assert_eq!(begins, [true, true, true, false, false]);
+    assert_eq!(begins, [true, false, true, false, false]);
     assert!(!rules.table_begins_page(&Table::default()));
 }
 
@@ -326,4 +326,23 @@ fn a_picture_behind_the_pages_is_there_only_if_the_file_names_one() {
     );
     let here = "<style:background-image><office:binary-data>AA==</office:binary-data></style:background-image>";
     assert_eq!(is_there(here), Some(true));
+}
+
+#[test]
+fn a_page_that_ends_after_a_paragraph_or_a_table_is_known_apart() {
+    let automatic = "<p 'before'><P fo:break-before='page'/></><p 'after'><P fo:break-after='page'/></>\
+        <p 'kind' style:master-page-name='First'/>\
+        <style:style style:name='t' style:family='table'><style:table-properties fo:break-after='page'/></style:style>\
+        <style:style style:name='u' style:family='table'><style:table-properties fo:break-before='page'/></style:style>";
+    let rules = styles("", automatic).rules();
+    let ends = ["before", "after", "kind"].map(|name| rules.ends_page(&paragraph(name)));
+    assert_eq!(ends, [false, true, false]);
+    let table = |name: &str| Table {
+        style: Some(name.to_owned()),
+        ..Table::default()
+    };
+    let ends = ["t", "u", "gone"].map(|name| rules.table_ends_page(&table(name)));
+    assert_eq!(ends, [true, false, false]);
+    let begins = ["t", "u"].map(|name| rules.table_begins_page(&table(name)));
+    assert_eq!(begins, [false, true]);
 }

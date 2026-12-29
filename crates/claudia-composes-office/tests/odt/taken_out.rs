@@ -192,6 +192,28 @@ fn what_somebody_wrote_about_a_change_is_a_comment() {
     assert_eq!(told_of(&changes(&[region(empty)])), [changed]);
 }
 
+/// It stands beside the text, so its words would be a paragraph of their own.
+#[test]
+fn a_form_field_that_was_taken_out_with_its_paragraph_leaves_no_line() {
+    let control = |attributes: &str, inside: &str| {
+        format!(
+            "<office:forms><form:form><form:textarea form:id='c' {attributes}>{inside}</form:textarea></form:form></office:forms>"
+        )
+    };
+    for forms in [control("form:current-value='Secret'", ""), control("", &p("Secret"))] {
+        let out = p("<draw:control draw:control='c'/>");
+        let text = [
+            deletion(),
+            forms,
+            p("a"),
+            mark("change-start", "d"),
+            out,
+            mark("change-end", "d"),
+        ];
+        assert_eq!(lines_of(&text.concat()), ["a"]);
+    }
+}
+
 /// A comment in a deletion is gone with it, but a mark in there does not end the deletion around it.
 #[test]
 fn a_mark_in_a_text_of_its_own_ends_nothing_outside() {

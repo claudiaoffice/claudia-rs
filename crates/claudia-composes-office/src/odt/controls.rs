@@ -56,7 +56,14 @@ fn read_in(control: &FormControl) -> ReadInControl {
         },
         FormControl::ListBox(content) => words(Some(chosen(content))),
         FormControl::Label(content) | FormControl::Frame(content) => words(content.label.clone()),
-        FormControl::CheckBox(content) | FormControl::RadioButton(content) => words(Some(ticked(content))),
+        FormControl::CheckBox(content) => {
+            let state = content.current_state.as_deref().or(content.state.as_deref());
+            words(Some(box_to_tick(state == Some("checked"), content)))
+        }
+        FormControl::RadioButton(content) => {
+            let is_chosen = content.is_chosen.or(content.is_chosen_at_first);
+            words(Some(box_to_tick(is_chosen == Some(true), content)))
+        }
         FormControl::Hidden(content) => {
             let_go(LetGo::NobodySeesIt, content);
             ReadInControl::Unseen
@@ -105,9 +112,8 @@ fn chosen(content: &ControlContent) -> String {
 }
 
 /// A box to tick, with the words beside it.
-fn ticked(content: &ControlContent) -> String {
-    let state = content.current_state.as_deref().or(content.state.as_deref());
-    let sign = if state == Some("checked") { "☒" } else { "☐" };
+fn box_to_tick(is_ticked: bool, content: &ControlContent) -> String {
+    let sign = if is_ticked { "☒" } else { "☐" };
     let label = content.label.as_deref().unwrap_or_default();
     format!("{sign} {label}").trim_end().to_owned()
 }

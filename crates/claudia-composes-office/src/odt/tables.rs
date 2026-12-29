@@ -15,14 +15,15 @@ impl OdtText<'_, '_, '_> {
     /// or not.
     pub(super) fn table(&mut self, table: Table) -> Result<(), ReadError> {
         let is_at_start = std::mem::take(&mut self.is_at_start);
-        let begins_page = !is_at_start && self.context.rules.table_begins_page(&table);
+        let rules = &self.context.rules;
+        let breaks_page = (!is_at_start && rules.table_begins_page(&table)) || rules.table_ends_page(&table);
         let Table { style, items, unread } = table;
         let_go(LetGo::ReportedWithTheWhole, style);
         let was_out = self.words.is_taken_out();
         if !was_out {
             // Nothing before a table goes on in it.
             self.draft.end_open_paragraph()?;
-            if begins_page {
+            if breaks_page {
                 self.draft.lose(LossKind::PageLayout, LossEffect::Changed);
             }
         }

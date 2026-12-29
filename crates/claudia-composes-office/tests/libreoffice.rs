@@ -75,7 +75,10 @@ fn lines(imported: &ImportedText) -> Vec<&str> {
     paragraphs.map(ExchangeParagraph::text).collect()
 }
 
-fn told(imported: &ImportedText) -> Vec<(LossEffect, LossKind, u32)> {
+/// A line of a report.
+type Line = (LossEffect, LossKind, u32);
+
+fn told(imported: &ImportedText) -> Vec<Line> {
     let line = |loss: &Loss| (loss.effect(), loss.kind(), loss.count().get());
     imported.report.losses().map(line).collect()
 }
@@ -232,7 +235,7 @@ fn repository(path: &str) -> PathBuf {
 fn must_not_break_a_text_saved_in_both_formats_says_the_same() {
     use LossEffect::{Changed, Gone};
     let folder = folder("both");
-    let texts: &[(&str, &[(LossEffect, LossKind, u32)])] = &[
+    let texts: &[(&str, &[Line])] = &[
         ("letter", &[]),
         ("letter-of-libreoffice", &[]),
         ("look", &[(Changed, LossKind::TextLook, 1)]),

@@ -84,7 +84,7 @@ impl OdtText<'_, '_, '_> {
             }
             ParagraphItem::FieldMarkSeparator(sign) => self.sign_beside(LetGo::ReportedWithTheWhole, sign),
             ParagraphItem::FieldMarkEnd(sign) => {
-                self.end_field();
+                self.end_field_of_word();
                 self.sign_beside(LetGo::ReportedWithTheWhole, sign)
             }
             ParagraphItem::ContentControl(control) => self.content_control(control),

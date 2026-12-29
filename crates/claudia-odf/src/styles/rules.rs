@@ -23,8 +23,7 @@ pub struct StyleRules {
     words: BTreeMap<String, Rule>,
     /// The sections whose text has several columns.
     with_columns: BTreeSet<String>,
-    /// The tables that begin a page, or after which one ends.
-    tables_with_breaks: BTreeSet<String>,
+    tables: BTreeMap<String, Rule>,
     /// What holds for a paragraph without a style.
     plain: Rule,
 }
@@ -37,7 +36,14 @@ struct Rule {
     has_own_look: bool,
     font: Option<Arc<str>>,
     hides: Option<bool>,
-    begins_page: bool,
+    breaks: Breaks,
+}
+
+/// Whether a page or a column ends before something, and after it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Breaks {
+    before: bool,
+    after: bool,
 }
 
 /// How a paragraph looks when nobody chose anything, by the name of each property.
@@ -53,13 +59,11 @@ impl StyleRules {
         let sections = family(StyleFamily::Section).said();
         let with_columns = sections.into_iter().filter(|(_, said)| said.columns == Some(true));
         let paragraphs_rules = paragraphs.rules(&plain_look, &fonts);
-        let tables = family(StyleFamily::Table).said();
-        let with_breaks = tables.into_iter().filter(|(_, said)| said.begins_page());
         let plain = paragraphs.plain().and_then(|name| paragraphs_rules.get(name));
         Self {
             plain: plain.cloned().unwrap_or_default(),
             with_columns: with_columns.map(|(name, _)| name.to_owned()).collect(),
-            tables_with_breaks: with_breaks.map(|(name, _)| name.to_owned()).collect(),
+            tables: family(StyleFamily::Table).rules(&plain_look, &fonts),
             words: family(StyleFamily::Text).rules(&plain_look, &fonts),
             paragraphs: paragraphs_rules,
         }
@@ -110,18 +114,29 @@ impl StyleRules {
         self.of_words(span.style.as_ref())?.hides
     }
 
-    /// Whether a page or a column ends before or after the paragraph, or another kind of page begins with it. The first
-    /// paragraph of a text may say so of the page it begins on anyway.
+    /// Whether a page or a column ends before the paragraph, or another kind of page begins with it. The first paragraph of a
+    /// text may say so of the page it begins on anyway.
     #[must_use]
     pub fn begins_page(&self, paragraph: &Paragraph) -> bool {
-        self.of_paragraph(paragraph).begins_page
+        self.of_paragraph(paragraph).breaks.before
     }
 
-    /// Whether a page or a column ends before or after the table, or another kind of page begins with it.
+    /// Whether a page or a column ends after the paragraph.
+    #[must_use]
+    pub fn ends_page(&self, paragraph: &Paragraph) -> bool {
+        self.of_paragraph(paragraph).breaks.after
+    }
+
+    /// As [`StyleRules::begins_page`], for a table.
     #[must_use]
     pub fn table_begins_page(&self, table: &Table) -> bool {
-        let style = table.style.as_ref();
-        style.is_some_and(|name| self.tables_with_breaks.contains(name))
+        self.of_table(table).is_some_and(|rule| rule.breaks.before)
+    }
+
+    /// As [`StyleRules::ends_page`], for a table.
+    #[must_use]
+    pub fn table_ends_page(&self, table: &Table) -> bool {
+        self.of_table(table).is_some_and(|rule| rule.breaks.after)
     }
 
     /// Whether the text of the section has several columns.
@@ -136,6 +151,10 @@ impl StyleRules {
     fn of_paragraph(&self, paragraph: &Paragraph) -> &Rule {
         let named = paragraph.style.as_ref().and_then(|name| self.paragraphs.get(name));
         named.unwrap_or(&self.plain)
+    }
+
+    fn of_table(&self, table: &Table) -> Option<&Rule> {
+        self.tables.get(table.style.as_ref()?)
     }
 
     fn of_words(&self, name: Option<&String>) -> Option<&Rule> {
@@ -235,7 +254,10 @@ impl<'s> StylesOfFamily<'s> {
                 has_own_look,
                 font: said.font.map(|font| fonts.family(&font)),
                 hides: said.hides,
-                begins_page: said.begins_page(),
+                breaks: Breaks {
+                    before: [said.master_page, said.break_before].contains(&Some(true)),
+                    after: said.break_after == Some(true),
+                },
             };
             (name.to_owned(), rule)
         });
@@ -332,10 +354,6 @@ impl<'s> Said<'s> {
             break_after: of_break(break_after.or_else(|| table?.break_after.as_ref())),
             columns: columns.map(Columns::are_several),
         }
-    }
-
-    fn begins_page(&self) -> bool {
-        [self.master_page, self.break_before, self.break_after].contains(&Some(true))
     }
 
     fn or(self, parent: Self) -> Self {

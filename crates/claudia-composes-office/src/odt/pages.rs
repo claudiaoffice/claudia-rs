@@ -1,5 +1,7 @@
 //! How the pages are, and their headers and footers. claudia has pages of its own, so only what somebody chose for them is a loss.
 
+use std::sync::Arc;
+
 use claudia_odf::{
     BackgroundImage, DocumentStyles, HeaderOrFooter, LineNumbers, MasterPage, MasterPageItem, MasterStyles,
     PageLayoutProperties, SectionProperties, ShownWords, Styles, TextFile, TextStyles,
@@ -21,10 +23,10 @@ pub(super) fn read_styles(
     text: &mut TextDraft,
 ) -> Result<(), ReadError> {
     let TextStyles { styles, shown_words } = styles;
-    if has_special_pages(&styles) {
+    if has_special_pages(&styles, stop)? {
         text.lose_beside(LossKind::PageLayout, LossEffect::Changed, 1);
     }
-    let rules = styles.rules();
+    let rules = Arc::new(styles.rules());
     let DocumentStyles {
         version,
         fonts,
@@ -40,6 +42,7 @@ pub(super) fn read_styles(
     let MasterStyles { pages, unread } = master.unwrap_or_default();
     all_beside(&unread, text);
     for page in pages {
+        stop.check()?;
         let MasterPage {
             name,
             layout,
@@ -59,7 +62,7 @@ pub(super) fn read_styles(
                 | MasterPageItem::FooterFirst(margin)
                 | MasterPageItem::FooterFirstBefore(margin) => {
                     // Each has the styles of this part, and changes and deletions of its own.
-                    let mut context = FileContext::new(file, rules.clone(), stop.clone());
+                    let mut context = FileContext::new(file, Arc::clone(&rules), stop.clone());
                     if shows_something(margin, shown_words.clone(), &mut context)? {
                         text.lose_beside(LossKind::HeaderOrFooter, LossEffect::Gone, 1);
                     }
@@ -88,15 +91,21 @@ fn shows_something(
     Ok(display != Some(false) && (draft.has_words() || draft.has_lost_a_thing()))
 }
 
-fn has_special_pages(styles: &DocumentStyles) -> bool {
-    let pages = styles.master.iter().flat_map(|master| &master.pages);
-    let mut layouts = pages.filter_map(|page| styles.layout_of(page)?.properties.as_ref());
+fn has_special_pages(styles: &DocumentStyles, stop: &StopSignal) -> Result<bool, ReadError> {
+    for page in styles.master.iter().flat_map(|master| &master.pages) {
+        // A made file can have very many of both, and each page has to find its layout.
+        stop.check()?;
+        let layout = styles.layout_of(page).and_then(|layout| layout.properties.as_ref());
+        if layout.is_some_and(is_special) {
+            return Ok(true);
+        }
+    }
     let has_line_numbers = |styles: &Styles| {
         let numbers: Option<&LineNumbers> = styles.line_numbers.as_ref();
         // The standard has them where a file says nothing, but no program shows them then.
         numbers.is_some_and(|numbers| numbers.are_shown == Some(true))
     };
-    layouts.any(is_special) || styles.named.as_ref().is_some_and(has_line_numbers)
+    Ok(styles.named.as_ref().is_some_and(has_line_numbers))
 }
 
 /// Whether the pages are wider than high, or have columns, borders or a background.

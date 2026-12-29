@@ -1,6 +1,7 @@
 //! The parts of an `OpenDocument` text, put together into one text: what stands in it, and after it the words of its notes.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use claudia_composes::ExchangeText;
 use claudia_odf::{BesideTheContent, Blocks, BodyEnd, OdfKind, OpenError, Scripts, ShownWords, StyleRules, TextFile};
@@ -28,7 +29,7 @@ pub(super) struct NoteToPlace {
 #[derive(Debug)]
 pub(super) struct FileContext<'r, 'b> {
     pub(super) file: &'r TextFile<'b>,
-    pub(super) rules: StyleRules,
+    pub(super) rules: Arc<StyleRules>,
     pub(super) stop: StopSignal,
     pub(super) controls: Controls,
     pub(super) changes: ChangesToTell,
@@ -39,7 +40,7 @@ pub(super) struct FileContext<'r, 'b> {
 }
 
 impl<'r, 'b> FileContext<'r, 'b> {
-    pub(super) fn new(file: &'r TextFile<'b>, rules: StyleRules, stop: StopSignal) -> Self {
+    pub(super) fn new(file: &'r TextFile<'b>, rules: Arc<StyleRules>, stop: StopSignal) -> Self {
         Self {
             file,
             rules,
@@ -58,7 +59,8 @@ pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, Lo
     let file = TextFile::open(bytes, limits).map_err(why_not)?;
     let styles = file.styles()?;
     let mut body = file.read_body_to_keep()?;
-    let mut context = FileContext::new(&file, body.style_rules(&styles.styles), stop.clone());
+    let rules = Arc::new(body.style_rules(&styles.styles));
+    let mut context = FileContext::new(&file, rules, stop.clone());
     let mut text = OdtText::of_file(body.shown_words(), &mut context);
     while let Some(block) = body.next_block()? {
         text.block(block)?;

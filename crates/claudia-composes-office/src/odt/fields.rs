@@ -24,11 +24,10 @@ impl OdtText<'_, '_, '_> {
     pub(super) fn meta_field(&mut self, field: Span) -> Result<(), ReadError> {
         let Span { style, items, unread } = field;
         let_go(LetGo::ReportedWithTheWhole, style);
-        self.begin_field(FieldMeaning::WorkedOut);
-        self.beside(LetGo::ReportedWithTheWhole, unread)?;
-        self.items(items)?;
-        self.end_field();
-        Ok(())
+        self.within_field(|text| {
+            text.beside(LetGo::ReportedWithTheWhole, unread)?;
+            text.items(items)
+        })
     }
 
     pub(super) fn drop_down(&mut self, list: DropDown) -> Result<(), ReadError> {
@@ -146,14 +145,33 @@ impl OdtText<'_, '_, '_> {
         self.beside(LetGo::ReportedWithTheWhole, unread)
     }
 
-    /// A field begins, unless a tracked change took it out.
-    pub(super) fn begin_field(&mut self, meaning: FieldMeaning) {
+    /// Reads what a program worked out and what has paragraphs or words of its own. Fields that begin in it end with it, though
+    /// the file forgot their ends.
+    pub(super) fn within_field(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<(), ReadError>,
+    ) -> Result<(), ReadError> {
         let meaning = if self.words.is_taken_out() {
             FieldMeaning::Harmless
         } else {
-            meaning
+            FieldMeaning::WorkedOut
         };
+        let before = self.fields.count();
         self.fields.begin_known(meaning, self.draft.here());
+        let around = std::mem::replace(&mut self.fields_around, before + 1);
+        read(self)?;
+        self.fields_around = around;
+        while self.fields.count() > before {
+            self.end_field();
+        }
+        Ok(())
+    }
+
+    /// The mark at the end of a field of Word's. One without a beginning ends nothing.
+    pub(super) fn end_field_of_word(&mut self) {
+        if self.fields.count() > self.fields_around {
+            self.end_field();
+        }
     }
 
     /// Tells of a field that begins and ends here.
@@ -165,7 +183,7 @@ impl OdtText<'_, '_, '_> {
         }
     }
 
-    pub(super) fn end_field(&mut self) {
+    fn end_field(&mut self) {
         if let Some(words) = self.fields.words_in_code() {
             self.show_other_words(&words);
         }
