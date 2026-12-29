@@ -82,7 +82,10 @@ brings the owner only the points that the story touches. Rules:
   the break. (#1236)
 - **Fields that ask for words are "text that updates itself" in Word files** (`FILLIN`, `ASK`), and form fields in OpenDocument texts (D3285).
   *Matters when* the Word mapping is next touched. (#1236)
-- **A new OpenDocument text was never opened in Word** (D3282). *Matters when* the export to OpenDocument is offered to a person. (#1235)
+- **A new OpenDocument text was never opened in Word** (D3282). The export dialog offers OpenDocument now. The owner opens a few files in Word, with those
+  for Word, before the export is offered to others. *Matters when* that happens. (#1235)
+- **Most words of the import and the export dialog are missing in the test language** (`xx.json`), so a text that isn't translatable doesn't
+  stand out there. *Matters when* somebody next checks the web UI in it. (#1233)
 - **Rows and cells that stand for many.** `claudia-odf` says how many (`Row::times`), and an empty sheet has a row that stands for a million.
   Whoever reads ods files has to stop at the last one with something in it. *Matters when* E18.6 or a later story reads ods files.
 - **Settings of a Word file are not read,** so nobody learns that it was protected against changes or was a mail merge (D3252).
