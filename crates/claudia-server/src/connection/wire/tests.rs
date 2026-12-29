@@ -35,8 +35,8 @@ fn read(bytes: &[u8]) -> Result<Option<Received>, WireError> {
 #[test]
 fn the_preamble_is_claudia_a_zero_byte_this_builds_version_and_random_bytes() {
     let sent = preamble(&RANDOM);
-    assert_eq!(sent, [&b"claudia\0\x00\x00\x00\x02"[..], &[7; 32]].concat());
-    assert_eq!((MAJOR, MINOR), (0, 2));
+    assert_eq!(sent, [&b"claudia\0\x00\x00\x00\x03"[..], &[7; 32]].concat());
+    assert_eq!((MAJOR, MINOR), (0, 3));
 }
 
 /// D3163's numbers, and D3165's for the hello.
@@ -221,8 +221,9 @@ fn a_frame_is_read_once_all_of_it_came() {
 fn a_preamble_of_another_version_is_refused_and_one_that_is_not_claudia_is_malformed() {
     for (sent, refused) in [
         (&b"claudia\0\x00\x00\x00\x01"[..], WireError::Version),
-        (b"claudia\0\x00\x00\x00\x03", WireError::Version),
-        (b"claudia\0\x00\x01\x00\x02", WireError::Version),
+        (b"claudia\0\x00\x00\x00\x02", WireError::Version),
+        (b"claudia\0\x00\x00\x00\x04", WireError::Version),
+        (b"claudia\0\x00\x01\x00\x03", WireError::Version),
         (b"GET / HTTP/1.1\r\n", WireError::Malformed),
     ] {
         let mut reader = FrameReader::default();

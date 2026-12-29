@@ -125,6 +125,11 @@ impl Undelivered {
         self.places.contains_key(&id)
     }
 
+    /// The ids of what is.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = Dot> + '_ {
+        self.places.keys().copied()
+    }
+
     /// How many are.
     pub(crate) fn len(&self) -> usize {
         self.places.len()

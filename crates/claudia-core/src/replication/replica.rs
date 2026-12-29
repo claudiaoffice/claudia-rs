@@ -341,7 +341,8 @@ impl<S: Store> Replica<S> {
     /// Takes in `step` from another replica, which came as `sealed`: keeps it as it came, once the step before it in its opening
     /// is kept, then delivers every step whose parents are delivered, of several the first that was kept, and applies those
     /// `rights` allows (D3265). A step of this opening is passed over unless it can be delivered at once: nobody else makes
-    /// any, and one that is kept and waits would take the id of the next step made here.
+    /// any, and one that is kept and waits would take the id of the next step made here. So is one that follows a step of this
+    /// opening that is not made yet.
     ///
     /// # Errors
     ///
@@ -352,7 +353,10 @@ impl<S: Store> Replica<S> {
         sealed: SealedStep,
         rights: &impl Rights<Primitives>,
     ) -> Result<Received, ReceiveError<S::Error>> {
-        if step.id.opening == self.replicated.history().opening() && !self.replicated.can_deliver(&step) {
+        let of_this_opening = step.id.opening == self.replicated.history().opening();
+        if of_this_opening && !self.replicated.can_deliver(&step)
+            || self.replicated.names_what_is_not_made(&step.parents)
+        {
             return Ok(Received::default());
         }
         let kept = self.keeper.keep_step(StepEnvelope::of(&step), sealed);

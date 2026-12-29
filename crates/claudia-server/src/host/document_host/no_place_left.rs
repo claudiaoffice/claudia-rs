@@ -53,6 +53,7 @@ where
     /// The claims without a release that were made on other devices.
     fn claims_of_others(&self) -> impl Iterator<Item = Dot> + '_ {
         let claims = self.replica.unreleased_claims().into_iter();
+        let claims = claims.chain(self.replica.undelivered_locks());
         claims.filter(|claim| !self.folder.made_here(claim.opening))
     }
 
@@ -60,7 +61,9 @@ where
     /// whose releases don't count yet (D3209) stays on their branch while others' claims are to be let go: on main, what they
     /// wrote would be hidden behind them.
     pub(super) fn go_on_alone(&mut self, output: &mut HostOutput, now: HostNow) {
-        if !self.is_alone() || !self.is_apart() || !self.met.to_let_go.is_empty() {
+        let waiting: BTreeSet<Dot> = self.replica.undelivered_locks().collect();
+        let is_let_go = self.met.to_let_go.iter().all(|claim| waiting.contains(claim));
+        if !self.is_alone() || !self.is_apart() || !is_let_go {
             return;
         }
         let ended = self

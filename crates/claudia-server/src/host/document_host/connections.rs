@@ -51,8 +51,9 @@ where
         let output = self.end_live_before_meeting(now);
         let have = self.have();
         let connection = self.connections.attach(to, have.clone());
-        // Whoever is new may have what is missing.
-        self.asking.follow(0, self.not_delivered(), now);
+        if self.not_delivered() > 0 {
+            self.asking.begin(now);
+        }
         if !self.met.has_met {
             let alone = self.is_alone();
             let typed_unseen = alone && self.user().is_none() && self.folder.has_unfinished_typing();
@@ -256,7 +257,6 @@ where
             self.keep_the_meeting_of(step.id);
         }
         let waited = self.replica.keeper().is_waiting(step.id);
-        let waiting = self.not_delivered();
         let counts = Counts::of(self.signed_in.as_ref());
         let received = self.replica.receive_as_it_came(step, sealed.clone(), &counts);
         let Received {
@@ -269,7 +269,7 @@ where
             self.write_failed = true;
             received
         });
-        self.asking.follow(waiting, self.not_delivered(), now);
+        self.ask_for_what_waits(kept.iter().any(|&id| self.replica.history().is_undelivered(id)), now);
         self.keep_who_also_wrote(delivered.len());
         self.keep_who_also_wrote_apart(delivered.len());
         let bringers: Vec<Vec<ConnectionKey>> = kept
@@ -303,9 +303,26 @@ where
         };
         if !locks_delivered.is_empty() {
             self.release_dead_claims(&mut output, now);
+            self.settle_what_waited(&mut output, now);
         }
         let output = self.finish(output, now, ShownTextChange::Any { cause: None });
         Ok(output)
+    }
+
+    /// Follows, at `now`, whether anything kept waits for what it follows, and whether some of it is `new`.
+    pub(super) fn ask_for_what_waits(&mut self, new: bool, now: HostNow) {
+        if self.not_delivered() == 0 {
+            self.asking.end();
+        } else if new {
+            self.asking.begin(now);
+        }
+    }
+
+    /// Lets go of the claims that waited for a step as the first meeting left them to be let go, once they are delivered.
+    pub(super) fn settle_what_waited(&mut self, output: &mut HostOutput, now: HostNow) {
+        if !self.met.to_let_go.is_empty() {
+            self.settle_what_was_met(output, now);
+        }
     }
 
     /// How many steps and lock entries are kept and wait for what they follow.

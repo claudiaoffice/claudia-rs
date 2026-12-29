@@ -108,7 +108,10 @@ impl<S: Store> Replica<S> {
         sealed: SealedLock,
         rights: &impl Rights<Primitives>,
     ) -> Result<Received, ReceiveError<S::Error>> {
-        if entry.id.opening == self.replicated.history().opening() && !self.replicated.can_deliver_lock(&entry) {
+        let of_this_opening = entry.id.opening == self.replicated.history().opening();
+        let names_what_is_not_made = self.replicated.names_what_is_not_made(&entry.parents)
+            || matches!(entry.kind, LockKind::Release { claim } if self.replicated.is_claim_not_made(claim));
+        if of_this_opening && !self.replicated.can_deliver_lock(&entry) || names_what_is_not_made {
             return Ok(Received::default());
         }
         let kept = self.keeper.keep_lock(sealed);
@@ -182,6 +185,11 @@ impl<S: Store> Replica<S> {
             .prune_locks(&prune.entries, &seal(&self.replicated.locks().floor()))?;
         self.replicated.prune(&prune.claims);
         Ok(prune.claims)
+    }
+
+    /// The ids of the lock entries that are kept and wait for what they follow.
+    pub fn undelivered_locks(&self) -> impl Iterator<Item = Dot> + '_ {
+        self.replicated.locks().undelivered()
     }
 
     /// How many lock entries are kept and wait for what they follow.

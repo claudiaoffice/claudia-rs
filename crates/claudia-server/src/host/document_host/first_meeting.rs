@@ -136,11 +136,13 @@ where
 
     /// The claims the document's file held when it came from elsewhere, as a connection is the first to catch up
     /// since (D3228): those of other openings with no release that were here before any connection attached, so not
-    /// what one of them brought, also one that is gone, and whose opening is not present.
+    /// what one of them brought, also one that is gone, and whose opening is not present. Also those that wait for a step, among
+    /// which releases may be, which nobody can let go.
     pub(super) fn claims_that_came_with_the_file(&self) -> Vec<Dot> {
         self.replica
             .unreleased_claims()
             .into_iter()
+            .chain(self.replica.undelivered_locks())
             .filter(|claim| claim.opening != self.folder.opening() && !self.is_present(claim.opening))
             .filter(|&claim| self.connections.was_here_before_any(claim))
             .collect()
@@ -150,11 +152,13 @@ where
     /// the branch somebody wrote on in a copy of it. A crash before it is kept as done releases nothing twice.
     pub(super) fn settle_what_was_met(&mut self, output: &mut HostOutput, now: HostNow) {
         let met = self.met.clone();
-        let is_settled = met.to_let_go.is_empty() && met.also_wrote.is_none() && met.came_together.is_none();
+        let waiting: BTreeSet<Dot> = self.replica.undelivered_locks().collect();
+        let (later, to_let_go): (Vec<Dot>, Vec<Dot>) = met.to_let_go.iter().partition(|claim| waiting.contains(claim));
+        let is_settled = to_let_go.is_empty() && met.also_wrote.is_none() && met.came_together.is_none();
         if is_settled || !self.counts_everywhere() {
             return;
         }
-        self.release_claims(met.to_let_go.clone(), output, now);
+        self.release_claims(to_let_go, output, now);
         if let Some(wrote) = met.also_wrote
             && let Some(place) = self.place()
             && !place.others.iter().any(|noted| noted.branch == wrote.0)
@@ -171,7 +175,7 @@ where
         }
         if !self.write_failed {
             self.keep_met_or_close(Met {
-                to_let_go: Vec::new(),
+                to_let_go: later,
                 also_wrote: None,
                 came_together: None,
                 ..met

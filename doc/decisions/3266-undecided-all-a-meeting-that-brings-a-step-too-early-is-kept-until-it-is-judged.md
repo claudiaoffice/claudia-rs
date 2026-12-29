@@ -19,12 +19,15 @@ So `met.toml` gets a list, `unjudged`. Before a step is kept that can't be deliv
 | Field | What |
 | --- | --- |
 | `kept_before` | How many steps the file held as the meeting began |
-| `theirs` | The last step of each opening the other device had |
+| `theirs` | The last step the other device had of each opening it brought something of, and of each made here |
 | `first` | Whether the document had met no other device before |
 | `alone`, `typed_unseen` | How it stood then (D3218) |
 
 A meeting going on is asked first, then this list. It is emptied once every step is delivered and no connection is attached. It holds 32
-meetings at most, the oldest going first, as a dishonest device could bring such steps at every connection.
+meetings at most, the oldest going first, as a dishonest device could bring such steps at every connection. A meeting with more than
+1,024 such openings is not kept.
+
+**Not covered:** somebody was apart and is back on main when the rest of such a step comes. As before, they are not told of it.
 
 **Notes.** *Example.* Ben wrote in a copy of Ana's file. Carol's device has only the end of what he wrote, and passes it on. Later his own
 brings the beginning. Without the list, Ana would never be told of his text. Adds to D3206, D3226 and D3228. A locked document will need the

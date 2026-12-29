@@ -307,6 +307,11 @@ impl Locks {
         self.lamport
     }
 
+    /// The ids of the entries that wait for what they follow.
+    pub(crate) fn undelivered(&self) -> impl Iterator<Item = Dot> + '_ {
+        self.undelivered.ids()
+    }
+
     /// How many entries wait for what they follow.
     pub(crate) fn buffered(&self) -> usize {
         self.undelivered.len()

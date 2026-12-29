@@ -416,6 +416,12 @@ impl<P: Payload> History<P> {
         self.undelivered.len()
     }
 
+    /// Whether the step `id` is here and waits for what it follows.
+    #[must_use]
+    pub fn is_undelivered(&self, id: Dot) -> bool {
+        self.undelivered.has(id)
+    }
+
     /// Whether `step` can be delivered now: it is the next step of its opening, and its parents are here. A step
     /// after nothing is ready only as the creating step of an empty history (D3055): two documents never mix, and
     /// which step is the creating step never depends on the order steps arrived in.

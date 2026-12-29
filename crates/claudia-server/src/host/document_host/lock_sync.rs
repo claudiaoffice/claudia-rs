@@ -66,9 +66,9 @@ where
                 (sealed.id, sealed.bytes.len(), waited)
             })
             .collect();
-        let waiting = self.not_delivered();
         let (kept, delivered) = self.receive_lock_entries(entries.into_iter().zip(&locks.entries));
-        self.asking.follow(waiting, self.not_delivered(), now);
+        let new = self.replica.undelivered_locks().any(|id| kept.contains(&id));
+        self.ask_for_what_waits(new, now);
         self.buffer_shares.kept(kept.iter().copied().map(Waiting::Lock));
         let asked_anew = self.keep_locks_waiting(from, &came, now);
         let (brought, had_waited): (Vec<Dot>, Vec<Dot>) =
@@ -85,6 +85,7 @@ where
         };
         if !delivered.is_empty() {
             self.release_dead_claims(&mut output, now);
+            self.settle_what_waited(&mut output, now);
         }
         Ok(self.finish(output, now, ShownTextChange::Any { cause: None }))
     }

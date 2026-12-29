@@ -263,3 +263,29 @@ fn a_step_after_steps_that_never_come_waits_for_good_and_holds_up_only_its_own_o
     assert_eq!(reader.history().buffered(), 1);
     assert_eq!(opened_again(&reader).history().buffered(), 1);
 }
+
+#[test]
+fn what_follows_a_step_or_claim_not_made_yet_here_is_passed_over() {
+    let (_, his) = hers_then_his();
+    let mut ana = document::replica(opening(0));
+    let next = Dot {
+        opening: opening(0),
+        counter: 1,
+    };
+    let claim = LockEntry {
+        parents: vec![next],
+        ..ben_claims(&his)
+    };
+    let release = LockEntry {
+        parents: ana.main().heads().iter().copied().collect(),
+        kind: LockKind::Release { claim: next },
+        ..ben_claims(&his)
+    };
+    assert_eq!(his.parents, [next]);
+    for came in [Came::Step(his.clone()), Came::Lock(claim), Came::Lock(release)] {
+        assert_eq!(take_in(&mut ana, &came), Received::default(), "{came:?}");
+    }
+    let made = ana.make(AuthorId(1), 0, typing("a"), &AllowAll).unwrap().id;
+    assert_eq!(made, next);
+    assert_eq!(take_in(&mut ana, &Came::Step(his.clone())).delivered, [his.id]);
+}

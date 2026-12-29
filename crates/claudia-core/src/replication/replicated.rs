@@ -392,6 +392,19 @@ impl Replicated {
         (Delivered { steps, locks }, failed.map_or(Ok(()), Err))
     }
 
+    /// Whether one of `steps` is of this opening and not made yet. Nobody who follows the rules names one: this opening made
+    /// what it names after what follows it, and a store would give another order than the one lived through.
+    pub(crate) fn names_what_is_not_made(&self, steps: &[Dot]) -> bool {
+        let own = |step: &&Dot| step.opening == self.history.opening();
+        let mut own = steps.iter().filter(own);
+        own.any(|&step| !self.history.version_vector().contains(step))
+    }
+
+    /// Whether the lock entry `claim` is of this opening and not made yet.
+    pub(crate) fn is_claim_not_made(&self, claim: Dot) -> bool {
+        claim.opening == self.history.opening() && !self.locks.floor().version_vector.contains(claim)
+    }
+
     /// Whether `step` can be delivered now.
     pub(crate) fn can_deliver(&self, step: &Step<Primitives>) -> bool {
         self.history.readiness(step) == Readiness::Ready

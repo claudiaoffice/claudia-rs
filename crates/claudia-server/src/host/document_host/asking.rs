@@ -32,13 +32,19 @@ impl Next {
 }
 
 impl Asking {
-    /// `before` kept ones waited, and `after` do at `now`: with more of them it begins anew, and with none it ends.
-    pub(super) fn follow(&mut self, before: usize, after: usize, now: HostNow) {
-        if after == 0 {
-            self.next = None;
-        } else if after > before {
-            self.next = Some(Next::after(ASK_ANEW_AFTER, now));
+    /// Something new waits at `now`, or somebody new is connected who may have it: it begins anew, but not later than it was
+    /// due, as more may come all the time.
+    pub(super) fn begin(&mut self, now: HostNow) {
+        let mut next = Next::after(ASK_ANEW_AFTER, now);
+        if let Some(due) = self.next {
+            next.at = next.at.min(due.at);
         }
+        self.next = Some(next);
+    }
+
+    /// Nothing waits any more.
+    pub(super) fn end(&mut self) {
+        self.next = None;
     }
 
     /// Whether everybody is to be asked at `now`; then the next time is twice as long away.
@@ -68,25 +74,24 @@ mod tests {
     #[test]
     fn everybody_is_asked_five_times_each_after_twice_as_long() {
         let mut asking = Asking::default();
-        asking.follow(0, 1, at(100));
+        asking.begin(at(100));
         let asked: Vec<u64> = (100..1000).filter(|&now| asking.is_due(at(now))).collect();
         assert_eq!(asked, [103, 108, 117, 134, 167]);
         assert_eq!(asking.deadline(), None);
     }
 
     #[test]
-    fn it_begins_anew_only_when_more_waits_and_ends_when_nothing_does() {
+    fn more_that_waits_begins_it_anew_and_never_puts_it_off() {
         let mut asking = Asking::default();
-        asking.follow(0, 2, at(0));
-        assert_eq!(asking.deadline(), Some(3));
-        asking.follow(2, 2, at(1));
-        asking.follow(2, 1, at(1));
-        assert_eq!(asking.deadline(), Some(3), "neither the same nor less");
-        asking.follow(1, 2, at(2));
-        assert_eq!(asking.deadline(), Some(5));
-        asking.follow(2, 0, at(3));
-        assert_eq!(asking.deadline(), None);
-        asking.follow(0, 0, at(3));
+        let mut asked = Vec::new();
+        for now in 0..12 {
+            asking.begin(at(now));
+            if asking.is_due(at(now)) {
+                asked.push(now);
+            }
+        }
+        assert_eq!(asked, [3, 7, 11]);
+        asking.end();
         assert_eq!(asking.deadline(), None);
     }
 }

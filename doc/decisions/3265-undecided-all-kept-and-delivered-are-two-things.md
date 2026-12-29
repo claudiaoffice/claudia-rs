@@ -24,9 +24,9 @@ A locked document can't see what a step follows (D3188). So storing no longer wa
 - **Buffer shares** (D3163) count only what waits for the one before it in its opening. A kept step that waits has its bytes in the file and
   its id in memory. It stays when the connection that brought it goes.
 - **Asking anew.** While kept steps or entries wait, every connection caught up is asked anew after 2, 4, 8, 16 and 32 seconds, and then no
-  more until something else waits or somebody connects. A device could name parents that never existed.
+  more until something else waits or somebody connects. That begins it anew, but never puts it off. A device could name parents that never existed.
 - **One's own opening.** A step or entry of this device's own opening that comes from outside is passed over if it can't be delivered at once.
-  It would take the id of the next one made here.
+  It would take the id of the next one made here. So is one that follows a step or claim of this opening that is not made yet.
 
 The protocol between devices becomes 0.3, as catch-up no longer promises that each step comes after what it follows. An older claudia may
 call a file with such a step damaged. The format stays 3, as E18.9 raises it anyway.
