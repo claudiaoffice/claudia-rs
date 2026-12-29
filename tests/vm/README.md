@@ -114,7 +114,7 @@ the two is closed (D3161), so each meeting also leaves `ended=Closed(Twice)` in 
 between 192.168.56.11 and 192.168.56.12:8766 (or the other way round) in either VM:
 
 ```bash
-cd tests/vm && vagrant ssh a -c "ss -tn '( sport = :8766 or dport = :8766 )'"
+cd tests/vm && vagrant ssh vm-a -c "ss -tn '( sport = :8766 or dport = :8766 )'"
 ```
 
 ## #1106's check
@@ -144,6 +144,9 @@ it in one browser, with its windows shown.
   `showvminfo` of a VM that is not A or B: VirtualBox lists a VM whose files are gone or unreadable as
   `<inaccessible>` (`VBoxManage list vms` shows it), and Vagrant stops at it. Bring its files back, or, if it is gone
   for good, remove it from VirtualBox's list (VirtualBox Manager, Remove, or `VBoxManage unregistervm <uuid>`).
+- **VMs made before 2026-12-29** are `a` and `b` for Vagrant, which `vms.sh` no longer knows: it calls them `vm-a` and
+  `vm-b`, because Vagrant took a name of one letter for the start of a machine's ID, and could mix the two up. Remove the old
+  ones in VirtualBox Manager, then run `up`.
 - **A window stays on a text console**: the build is still running, or failed; `up` printed why. A VM's first boot
   also waits about two minutes for its second network adapter (`systemd-networkd-wait-online`) before Vagrant reaches
   it.

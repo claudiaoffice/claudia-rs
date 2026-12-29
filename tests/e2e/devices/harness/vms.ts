@@ -13,7 +13,7 @@ import { sendAndAccept } from './sending.js'
 const run = promisify(execFile)
 
 /** The VM's own address on the private network, as `tests/vm/Vagrantfile` gives it. */
-const ADDRESS = { a: '192.168.56.11', b: '192.168.56.12' } as const
+const ADDRESS = { 'vm-a': '192.168.56.11', 'vm-b': '192.168.56.12' } as const
 /** The script in each VM that cuts and mends, read from the checkout the VM shares read only. */
 const NETWORK_SCRIPT = '/claudia-checkout/tests/vm/provision/network.sh'
 /** How long a tunnel may take to reach its claudia, and one read of its page through it. */
@@ -25,7 +25,7 @@ type VmName = keyof typeof ADDRESS
 /** One VM's claudia, as the windows of a test reach it from the host. */
 export class VmDevice {
   constructor(
-    /** The VM, as Vagrant and `vms.sh` name it. */
+    /** The VM, as Vagrant names it. */
     readonly vm: VmName,
     /** Whose device it is, for the test's own words. */
     readonly author: string,
@@ -35,7 +35,7 @@ export class VmDevice {
 
   /** The name a failing test gives the device. */
   get name(): string {
-    return `vm ${this.vm}`
+    return this.vm
   }
 
   /** The address of its page, at the host's end of the tunnel. */
@@ -46,11 +46,11 @@ export class VmDevice {
 
 /** The two VMs: Ana's claudia in A and Ben's in B, each through a tunnel, and the network between them. */
 export class Vms {
-  readonly ana = new VmDevice('a', 'Ana', 8765)
-  readonly ben = new VmDevice('b', 'Ben', 8775)
+  readonly ana = new VmDevice('vm-a', 'Ana', 8765)
+  readonly ben = new VmDevice('vm-b', 'Ben', 8775)
   private readonly tunnels: Tunnel[] = []
 
-  /** The VMs as the SSH settings in the file `sshConfig` reach them, which `vagrant ssh-config a b` wrote. */
+  /** The VMs as the SSH settings in the file `sshConfig` reach them, which `vagrant ssh-config vm-a vm-b` wrote. */
   constructor(private readonly sshConfig: string) {}
 
   /** The VMs named by `$CLAUDIA_VMS_SSH_CONFIG`, which `vms.sh check` sets. */
@@ -79,17 +79,17 @@ export class Vms {
   /** Ana sends the document `doc` from A to B, whose person accepts (E18.14): B has it then. */
   async send(doc: string): Promise<void> {
     if (this.tunnels.length === 0) throw new Error('the tunnels were never opened')
-    await sendAndAccept(this.ana, this.ben, ADDRESS.b, doc)
+    await sendAndAccept(this.ana, this.ben, ADDRESS['vm-b'], doc)
   }
 
   /** Drops all traffic between the two VMs, in both at once; returns once both drop it. */
   async cut(): Promise<void> {
-    await Promise.all([this.inVm('a', `sudo bash ${NETWORK_SCRIPT} cut ${ADDRESS.b}`), this.inVm('b', `sudo bash ${NETWORK_SCRIPT} cut ${ADDRESS.a}`)])
+    await Promise.all([this.inVm('vm-a', `sudo bash ${NETWORK_SCRIPT} cut ${ADDRESS['vm-b']}`), this.inVm('vm-b', `sudo bash ${NETWORK_SCRIPT} cut ${ADDRESS['vm-a']}`)])
   }
 
   /** Lets the traffic between the two VMs through again, in both at once. */
   async mend(): Promise<void> {
-    await Promise.all([this.inVm('a', `sudo bash ${NETWORK_SCRIPT} mend`), this.inVm('b', `sudo bash ${NETWORK_SCRIPT} mend`)])
+    await Promise.all([this.inVm('vm-a', `sudo bash ${NETWORK_SCRIPT} mend`), this.inVm('vm-b', `sudo bash ${NETWORK_SCRIPT} mend`)])
   }
 
   private async inVm(vm: VmName, command: string): Promise<void> {
