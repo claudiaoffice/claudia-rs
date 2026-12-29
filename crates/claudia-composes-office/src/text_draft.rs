@@ -23,6 +23,8 @@ pub(crate) struct TextDraft {
     page_ended: bool,
     /// The text boxes of the paragraph at hand, which follow it.
     boxes: Vec<TextDraft>,
+    /// How many bytes of words were added so far, whatever became of them.
+    said: usize,
     /// Whether the last words were hidden in the file.
     was_hidden: bool,
     losses: BTreeMap<(LossEffect, LossKind), Tally>,
@@ -62,6 +64,12 @@ impl TextDraft {
             line.push('\n');
         }
         line.push_str(words);
+        self.said += words.len();
+    }
+
+    /// Grows with all words that are added, but for those of boxes.
+    pub(crate) fn said(&self) -> usize {
+        self.said
     }
 
     /// A page or a column ends here.

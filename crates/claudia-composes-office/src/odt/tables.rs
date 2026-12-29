@@ -27,11 +27,11 @@ impl OdtText<'_, '_, '_> {
                 self.draft.lose(LossKind::PageLayout, LossEffect::Changed);
             }
         }
-        let start = self.draft.here();
+        let (start, said) = (self.draft.here(), self.draft.said());
         self.beside(LetGo::ReportedWithTheWhole, unread)?;
         self.rows(items)?;
         // One that was taken out whole is a tracked change, and no table.
-        let is_left_in_part = !self.words.is_taken_out() && self.draft.here() > start;
+        let is_left_in_part = self.draft.said() > said;
         if !was_out || is_left_in_part {
             self.draft.lose_at(start, LossKind::Table, LossEffect::Changed);
         }
