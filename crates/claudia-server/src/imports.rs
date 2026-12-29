@@ -1,8 +1,7 @@
-//! Importing files (D3254, D3255): which formats this build imports (`formats`), how one file is read within limits
+//! Importing files (D3254, D3255): how one file is read within limits
 //! (`reading`), and what was read until a document is made of it or nobody waits for it any more (`held`). Nothing here
 //! touches the disk. What a file is called, its words and what it lost reach no log (coding standards §6).
 
-mod formats;
 mod held;
 mod reading;
 
@@ -12,9 +11,8 @@ use std::time::Duration;
 use claudia_office::ReadLimits;
 use tokio::sync::Semaphore;
 
-pub(crate) use formats::ImportFormat;
-#[cfg(test)]
-pub(crate) use formats::ImportedPiece;
+use crate::office_files::{OFFICE_FILE_FORMATS, OfficeFileFormat};
+
 pub(crate) use held::{HeldImport, HeldImports};
 #[cfg(test)]
 pub(crate) use reading::is_picture;
@@ -62,7 +60,7 @@ impl Default for ImportLimits {
 #[derive(Debug)]
 pub(crate) struct Imports {
     pub(crate) limits: ImportLimits,
-    formats: &'static [ImportFormat],
+    formats: &'static [OfficeFileFormat],
     pub(crate) held: Arc<HeldImports>,
     /// A permit for each file that is received or read.
     pub(crate) at_a_time: Arc<Semaphore>,
@@ -70,13 +68,13 @@ pub(crate) struct Imports {
 
 impl Default for Imports {
     fn default() -> Self {
-        Self::new(ImportLimits::default(), formats::IMPORT_FORMATS)
+        Self::new(ImportLimits::default(), OFFICE_FILE_FORMATS)
     }
 }
 
 impl Imports {
     /// The imports of files of `formats` within `limits`.
-    pub(crate) fn new(limits: ImportLimits, formats: &'static [ImportFormat]) -> Self {
+    pub(crate) fn new(limits: ImportLimits, formats: &'static [OfficeFileFormat]) -> Self {
         Self {
             held: Arc::new(HeldImports::of_at_most(limits.held)),
             at_a_time: Arc::new(Semaphore::new(limits.at_a_time)),

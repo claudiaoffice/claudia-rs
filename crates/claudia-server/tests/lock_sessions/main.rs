@@ -10,6 +10,7 @@ mod failing_store;
 mod signed_in;
 
 mod device;
+mod exports;
 mod failing;
 mod history;
 mod lost_and_apart;

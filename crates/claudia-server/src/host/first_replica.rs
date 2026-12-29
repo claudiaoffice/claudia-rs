@@ -254,6 +254,7 @@ impl Awaiting {
             | WindowRequest::Overview { .. }
             | WindowRequest::CheckFile { .. }
             | WindowRequest::LeaveFile { .. }
+            | WindowRequest::TextToExport { .. }
             | WindowRequest::DebugFingerprint { .. } => {}
         }
     }

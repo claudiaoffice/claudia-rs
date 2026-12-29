@@ -88,9 +88,21 @@ _not_: held words (`held` of protocol 4), which somebody types in.
 The window's request that sends a picked file, kept until the document is there: letting go of it is Cancel (`ImportRequest`, D3254).
 _not_: held import, which is what the device has of it.
 
-**Import format**
-A file format that this build imports, and into which app's documents (`ImportFormat`, D3255).
+**Office file format**
+A file format that this build reads and writes, and of which app's documents: an entry of the one list for import and export
+(`OfficeFileFormat`, D3255, D3256).
 _not_: file format (`FileFormat`), which is one that claudia has a name for.
+
+**App piece**
+What the formats of an app read a file into and write one from, such as a text or a row (`AppPiece`): it says what a document made of
+such pieces starts with, and how a document is cut into them.
+
+**Document to export**
+A document as one window shows it, as plain values, one kind for each app (`DocumentToExport`, D3258).
+
+**Held export**
+A file made for a window, until the window gives it up or closes, and the token that gives it out (`HeldExport`, D3256).
+_not_: held words (`held` of protocol 4), which somebody types in.
 
 **Import record**
 What an import leaves in its document for everyone on it: the file's name, its file format and the losses, as registers of

@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{Branch, Dot, DotRange, OpeningId};
+use claudia_core::replication::{Branch, Dot, DotRange, OpeningId, Primitives, Step};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
@@ -238,7 +238,8 @@ where
     }
 
     /// The previews of other devices the device's windows are to show: only on main, where claims are made (D3061),
-    /// and only once every character a preview names is here, as it often comes before its claim's steps (D3162).
+    /// and only once every character a preview names is here, as it often comes before its claim's steps (D3162). One whose
+    /// lock session has its result here is shown no more, though the release is still on its way: the words would be there twice.
     pub(super) fn peer_previews(&self) -> Vec<TypingPreview> {
         if *self.branch() != Branch::Main {
             return Vec::new();
@@ -248,6 +249,9 @@ where
             .iter()
             .filter_map(|(&claim, preview)| {
                 let read = preview.read.as_ref().filter(|read| self.places_here(read))?;
+                if self.result_is_here(claim) {
+                    return None;
+                }
                 Some(TypingPreview {
                     id: PreviewId::Claim(claim),
                     typist: Typist::OtherDevice(self.peer_name_of(claim.opening)),
@@ -336,6 +340,22 @@ where
             .into_iter()
             .flatten()
             .all(|dot| here.contains(dot))
+    }
+
+    /// Whether the result of the lock session that made `claim` is here: a step of its opening made after the claim, as a device
+    /// makes no other while it types in a lock session. Not known, so false, while the claim is not here.
+    fn result_is_here(&self, claim: Dot) -> bool {
+        let claims = self.replica.claims(&Branch::Main);
+        let claimed = claims.into_iter().find(|entry| entry.id == claim);
+        let history = self.replica.history();
+        if history.version_vector().last(claim.opening) == 0 {
+            return false;
+        }
+        let of_its_opening = |step: &&Step<Primitives>| step.id.opening == claim.opening;
+        let last = history.steps().iter().rev().find(of_its_opening);
+        claimed
+            .zip(last)
+            .is_some_and(|(claimed, last)| last.lamport > claimed.lamport)
     }
 
     /// Whether `opening` is present: its latest presence is kept.

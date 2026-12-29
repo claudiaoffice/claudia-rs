@@ -100,6 +100,12 @@ async fn reads(window: &AttachedWindow, wanted: &str) {
     assert!(read.is_ok(), "{:?}, not {wanted:?}", text(window).await);
 }
 
+/// `window` exports `wanted` (E18.10): whoever can read a text can export it.
+async fn exports(window: &AttachedWindow, wanted: &str) {
+    let text = window.text_to_export().await.unwrap();
+    assert_eq!(text.paragraphs()[0].text(), wanted);
+}
+
 /// Completes once the Share window over `window` lists Ana, then `others`.
 async fn lists(window: &AttachedWindow, others: &[ListedPerson]) {
     let ana = person("Ana", Role::Owner, None);
@@ -275,6 +281,7 @@ async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_
     for (window, own) in [(&mut bens, "From Ben. "), (&mut strangers, "From a stranger. ")] {
         assert_eq!(told_out(window).await, WhyOut::UsedTwice);
         assert_eq!(text(window).await, own, "to be copied");
+        exports(window, own).await;
         assert_eq!(types(window, "More").await, Err(EditRefusal::NotAllowed));
     }
     // With his password he still gets at his text, and is told why.
@@ -348,6 +355,7 @@ async fn ben_may_only_look() {
     assert_eq!(types(&bens, "No").await, Err(EditRefusal::NotAllowed));
     types(&anas, "Oh. ").await.unwrap();
     reads(&bens, "Oh. Hello world").await;
+    exports(&bens, "Oh. Hello world").await;
     while let Some(event) = bens.event_now() {
         assert!(!matches!(event, WindowEvent::StepsListed { .. }), "no history");
     }

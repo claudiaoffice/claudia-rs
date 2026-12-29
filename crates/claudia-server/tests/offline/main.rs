@@ -8,6 +8,7 @@ mod common;
 mod signed_in;
 
 mod copied_while_typing;
+mod exports;
 mod going_apart;
 mod locked;
 mod meeting;

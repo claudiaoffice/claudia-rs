@@ -1,77 +1,31 @@
 //! What was read of files, until a document is made of it or nobody waits for it any more (D3254).
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use claudia_core::replication::Primitives;
-use claudia_protocol::imports::ImportEnd;
-use tokio::sync::oneshot;
 
 use crate::Error;
-use crate::program::random;
+use crate::held_by_token::{HeldByToken, Hold, HoldEnd};
 
-/// What was read of files and is waited for, the oldest first.
+/// What was read of files and is waited for.
 #[derive(Debug)]
-pub(crate) struct HeldImports {
-    at_most: usize,
-    held: Mutex<VecDeque<Entry>>,
-}
-
-struct Entry {
-    token: String,
-    start: Arc<HeldStart>,
-    /// Told when it is not held any more, with why.
-    ended: oneshot::Sender<ImportEnd>,
-}
+pub(crate) struct HeldImports(Arc<HeldByToken<HeldStart>>);
 
 /// What a document made of a file starts with.
-struct HeldStart {
+pub(crate) struct HeldStart {
     start: Primitives,
     /// Whether a document was made of it. Held locked while one is being made, so that two windows that name one file make
     /// one document, and the second has its chance if the first failed.
     used: tokio::sync::Mutex<bool>,
 }
 
-impl std::fmt::Debug for Entry {
-    /// Leaves everything out, so that neither a person's words nor what gives them out reach a log (coding standards §6).
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Entry").finish_non_exhaustive()
-    }
-}
-
 /// Holds what was read of a file for as long as it lives: whoever waits for the document keeps it.
-pub(crate) struct HeldImport {
-    token: String,
-    held: Arc<HeldImports>,
-    ended: oneshot::Receiver<ImportEnd>,
-}
-
-impl HeldImport {
-    /// What names it in the hello that makes the document.
-    pub(crate) fn token(&self) -> &str {
-        &self.token
-    }
-
-    /// Completes once it is not held any more though this lives, with why.
-    pub(crate) async fn ended(&mut self) -> ImportEnd {
-        // The sender goes only as this is dropped, or after it said why.
-        (&mut self.ended).await.unwrap_or(ImportEnd::Replaced)
-    }
-}
-
-impl Drop for HeldImport {
-    fn drop(&mut self) {
-        self.held.take_out(&self.token);
-    }
-}
+pub(crate) type HeldImport = Hold<HeldStart>;
 
 impl HeldImports {
     /// Holds nothing yet, and never more than `at_most`.
     pub(super) fn of_at_most(at_most: usize) -> Self {
-        Self {
-            at_most,
-            held: Mutex::default(),
-        }
+        Self(Arc::new(HeldByToken::of_at_most(at_most)))
     }
 
     /// Holds `start`, what a document starts with, as long as what this returns lives. The oldest goes when there are too many.
@@ -79,36 +33,9 @@ impl HeldImports {
     /// # Errors
     ///
     /// When the system gives no random numbers for its token.
-    pub(crate) fn hold(self: &Arc<Self>, start: Primitives) -> Result<HeldImport, Error> {
-        // Nobody can guess it, and one of before a restart names nothing.
-        let token = format!("{:016x}{:016x}", random::draw()?, random::draw()?);
-        let (ended, when_ended) = oneshot::channel();
-        let entry = Entry {
-            token: token.clone(),
-            start: Arc::new(HeldStart {
-                start,
-                used: tokio::sync::Mutex::new(false),
-            }),
-            ended,
-        };
-        let replaced = {
-            let mut held = self.held();
-            held.push_back(entry);
-            if held.len() > self.at_most {
-                held.pop_front()
-            } else {
-                None
-            }
-        };
-        if let Some(replaced) = replaced {
-            // Whoever waited may be gone just now.
-            let _ = replaced.ended.send(ImportEnd::Replaced);
-        }
-        Ok(HeldImport {
-            token,
-            held: Arc::clone(self),
-            ended: when_ended,
-        })
+    pub(crate) fn hold(&self, start: Primitives) -> Result<HeldImport, Error> {
+        let used = tokio::sync::Mutex::new(false);
+        self.0.hold(HeldStart { start, used })
     }
 
     /// Makes a document with `make` of what `token` names. It is used up only when that succeeds, so that a mistyped password
@@ -122,44 +49,28 @@ impl HeldImports {
         token: &str,
         make: impl AsyncFnOnce(Primitives) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let found = self
-            .held()
-            .iter()
-            .find(|entry| entry.token == token)
-            .map(|entry| Arc::clone(&entry.start));
-        let held = found.ok_or(Error::ImportGone)?;
+        let held = self.0.find(token).ok_or(Error::ImportGone)?;
         let mut used = held.used.lock().await;
         if *used {
             return Err(Error::ImportGone);
         }
         let document = make(held.start.clone()).await?;
         *used = true;
-        if let Some(entry) = self.take_out(token) {
-            let _ = entry.ended.send(ImportEnd::Used);
-        }
+        self.0.end(token, HoldEnd::Used);
         Ok(document)
-    }
-
-    fn take_out(&self, token: &str) -> Option<Entry> {
-        let mut held = self.held();
-        let place = held.iter().position(|entry| entry.token == token)?;
-        held.remove(place)
-    }
-
-    /// What is held, also after a thread panicked holding it: each change to it is whole.
-    fn held(&self) -> MutexGuard<'_, VecDeque<Entry>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// How many are held.
     #[cfg(test)]
     pub(crate) fn count(&self) -> usize {
-        self.held().len()
+        self.0.count()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use tokio::sync::oneshot;
+
     use super::*;
 
     /// Ana presses Import in two windows, or twice: one document is made. When the first fails, the second has its chance.
@@ -187,7 +98,7 @@ mod tests {
                 assert!(matches!(first, Err(Error::WeakPassword)), "{first:?}");
                 assert_eq!(second.unwrap(), "second");
             }
-            assert_eq!(held.ended().await, ImportEnd::Used);
+            assert_eq!(held.ended().await, HoldEnd::Used);
             assert_eq!(imports.count(), 0);
         }
     }

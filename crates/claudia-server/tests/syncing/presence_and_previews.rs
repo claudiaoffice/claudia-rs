@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use claudia_composes::TextAnchor;
 use claudia_server::host::{
-    AttachedWindow, PlaceWindow, PreviewId, RequestToken, TextEdit, Typist, WindowEvent, WindowPlace,
+    AttachedWindow, PlaceWindow, PreviewId, RequestToken, TextEdit, Typist, WindowCharId, WindowEvent, WindowPlace,
 };
 
 use crate::devices::{Device, creating_step};
@@ -102,6 +102,33 @@ async fn what_someone_types_on_one_device_is_previewed_on_the_other_under_their_
     assert_eq!((preview.text.as_str(), preview.caret), ("red", 3));
 }
 
+/// "Cem is typing in the same text" (E18.10): what somebody types on another device is in the file as the window shows it, and
+/// they go on typing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn what_someone_is_typing_on_another_device_is_exported_as_the_window_shows_it() {
+    let (a, b) = two_devices().await;
+    let (anas, cems) = (a.window().await, b.window().await);
+    let typed = |after, text: &str| TextEdit {
+        after,
+        remove: None,
+        text: text.to_owned(),
+    };
+    let done = cems
+        .replace_text(RequestToken("1".to_owned()), typed(None, "Hurry!"))
+        .await
+        .unwrap();
+    let shown = async {
+        while anas.text_to_export().await.unwrap().paragraphs()[0].text() != "Hurry!" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(SEEN_WITHIN, shown).await.unwrap();
+    // His lock session lives: he types on at a place that only it knows.
+    assert!(matches!(done.caret, Some(WindowCharId::Provisional(_))));
+    let on = cems.replace_text(RequestToken("2".to_owned()), typed(done.caret, " Now."));
+    assert!(on.await.is_ok());
+}
+
 /// The next `joined` or `left` event of `window`; fails after [`SEEN_WITHIN`].
 async fn next_join_or_leave(window: &mut AttachedWindow) -> WindowEvent {
     let waiting = async {
@@ -127,8 +154,19 @@ async fn someones_window_on_another_device_is_listed_under_their_name_until_thei
         panic!("Ana's window joins first");
     };
     assert_eq!(ana.name, "Ana");
-    let later = b.window().await;
-    assert_eq!(later.welcome().peers, std::slice::from_ref(&ana));
+    // Each device dials the other, and the second connection may take the first one's place meanwhile: then she leaves and
+    // joins again, by another number.
+    let welcomed = async {
+        loop {
+            if let [ana] = b.window().await.welcome().peers.as_slice() {
+                return ana.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let ana = tokio::time::timeout(SEEN_WITHIN, welcomed).await.unwrap();
+    assert_eq!(ana.name, "Ana");
     a.disconnect();
-    assert_eq!(next_join_or_leave(&mut bens).await, WindowEvent::Left(ana));
+    let left = WindowEvent::Left(ana);
+    while next_join_or_leave(&mut bens).await != left {}
 }

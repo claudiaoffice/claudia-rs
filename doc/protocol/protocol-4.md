@@ -380,7 +380,7 @@ Two methods that protocol 3 flags as positional by their description are not: `a
 | `export_choices` | composes | read | kept | — |  |
 | `export_claudia` | all | read | kept | — |  |
 | `export_content` | all | read | kept | — |  |
-| `export_office` | all | read | changed | D3009 |  |
+| `export_office` | all | read | changed | D3256 | typed with M2; `cancel_export` is new |
 | `report_output` | all | read | kept | — |  |
 
 The 63 HTTP routes of protocol 3 are not part of protocol 4: the 44 `/api/admin/*` routes belong to the administration of a shared server (M11), the others to the documents' list and files, which M2 and M9 take up with the peer-to-peer design.
@@ -482,7 +482,7 @@ for its password can be sent again; `import_gone` says that it is not held any m
 type FileToImport = {                                    // 200, the first line; the file is held while the answer is open
   import: string; name: string; format: 'docx' | 'odt'; app: 'composes' | 'computes' | 'creates'; size: number
   suggested_name: string
-  losses: { kind: ImportLossKind; effect: 'gone' | 'changed'; count: number; details: string[] }[]   // the codes of D3252
+  losses: Loss[]
 }
 type ImportEnded = { ended: 'used' | 'expired' | 'replaced' | 'stopping' }   // the last line, unless the page went first
 type ImportRefused = {                                   // 400, 413 or 422, the whole answer
@@ -490,6 +490,20 @@ type ImportRefused = {                                   // 400, 413 or 422, the
        | 'file_too_large' | 'took_too_long'
   named_as?: 'docx' | 'odt'; looks_like?: 'picture'; most_bytes?: number
 }
+```
+
+An export (D3256) is asked for on the window's socket and answered once the file is made, later than requests that came after it. The
+file is then fetched over HTTP, for as long as the window holds it.
+
+```ts
+// Methods
+export_office({ format: 'docx' | 'odt' }): FileToSave    // read; takes the document as the window shows it now (D3258)
+cancel_export({}): {}                                    // private; stops what is made, forgets what is held
+type FileToSave = { export: string; format: 'docx' | 'odt'; size: number; losses: Loss[] }
+type Loss = { kind: LossKind; effect: 'gone' | 'changed'; count: number; details: string[] }   // the codes of D3252
+
+// POST /api/exports: 200 with the file, as often as asked for; 404 once it isn't held any more
+type FetchFile = { export: string }
 ```
 
 An answer that failed carries an error (D3005): the codes of protocol 3 stay, but `stale` (D3012), and
@@ -508,6 +522,7 @@ type ErrorCode =
   | 'name_taken'                     // to `add_user`: somebody is called so, or invited
   | 'made_by_older_version'
   | 'import_gone'                    // to a hello with import (D3255)
+  | 'export_failed' | 'export_cancelled'                     // to `export_office` (D3256)
 type ProtocolError = {
   code: ErrorCode; message: string
   held_by?: User                     // with locked: who holds it, the author's name for their own other window;

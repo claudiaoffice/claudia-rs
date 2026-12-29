@@ -8,11 +8,13 @@ pub mod command_event;
 pub mod composes;
 pub mod empty;
 pub mod errors;
+pub mod exports;
 pub mod handshake;
 pub mod ids;
 pub mod imports;
 pub mod later;
 pub mod nullable;
+pub mod office_files;
 pub mod presence_events;
 pub mod previews;
 pub mod region;
@@ -28,6 +30,7 @@ pub mod text_methods;
 use schemars::generate::SchemaSettings;
 
 use crate::errors::ProtocolError;
+use crate::exports::FetchFile;
 use crate::handshake::{Hello, Welcome};
 use crate::imports::{FileToImport, ImportEnded, ImportRefused};
 use schemars::{Schema, json_schema};
@@ -36,7 +39,8 @@ use schemars::{Schema, json_schema};
 pub const SCHEMA_PATH: &str = "doc/protocol/protocol-4.schema.json";
 
 /// The JSON Schema of protocol 4 (draft-07, D3015): the handshake, every method and every event typed so far, the
-/// error of an answer that failed, the lines of the answer to a file sent for import, and the types they use as named definitions.
+/// error of an answer that failed, the lines of the answer to a file sent for import, what fetches an exported file, and
+/// the types they use as named definitions.
 #[must_use]
 pub fn schema() -> Schema {
     let mut generator = SchemaSettings::draft07().into_generator();
@@ -48,6 +52,7 @@ pub fn schema() -> Schema {
     let file_to_import = generator.subschema_for::<FileToImport>();
     let import_refused = generator.subschema_for::<ImportRefused>();
     let import_ended = generator.subschema_for::<ImportEnded>();
+    let fetch_file = generator.subschema_for::<FetchFile>();
     let mut definitions = generator.take_definitions(true);
     definitions.insert("Methods".to_owned(), methods.to_value());
     definitions.insert("Events".to_owned(), events.to_value());
@@ -65,8 +70,9 @@ pub fn schema() -> Schema {
             "file_to_import": file_to_import,
             "import_refused": import_refused,
             "import_ended": import_ended,
+            "fetch_file": fetch_file,
         },
-        "required": ["hello", "welcome", "methods", "events", "error", "file_to_import", "import_refused", "import_ended"],
+        "required": ["hello", "welcome", "methods", "events", "error", "file_to_import", "import_refused", "import_ended", "fetch_file"],
         "additionalProperties": false,
         "definitions": definitions,
     })
