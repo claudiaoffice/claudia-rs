@@ -225,7 +225,7 @@ where
         let here = |step: Dot| {
             let by_another = !self.folder.made_here(step.opening);
             by_another
-                .then(|| self.connections.here_as_met(step).cloned())
+                .then(|| self.as_met(step).map(|first| first.ours.steps))
                 .flatten()
         };
         let main = self.replica.history().creating_step();

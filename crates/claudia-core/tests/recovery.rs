@@ -343,3 +343,17 @@ fn a_result_that_left_out_a_hidden_character_is_recovered_once_after_the_release
     );
     assert_eq!(words(&opened), "hello worldyx", "made once");
 }
+
+/// Unfinished typing that does not belong to the document's file is left out (D3227): nothing of it comes back.
+#[test]
+fn a_saved_session_forgotten_is_not_recovered() {
+    let mut ana = flaky(ANA);
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    ana.save_session(&session).unwrap();
+    ana.forget_saved_session().unwrap();
+    let mut opened = reopened(SECOND, ana.store());
+    assert_eq!(opened.recover(&[ANA], 3, &AllowAll).unwrap().step, None);
+    assert_eq!(words(&opened), "hello");
+}

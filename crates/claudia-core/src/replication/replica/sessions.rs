@@ -119,7 +119,7 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails; the saved session saved before stays.
     pub fn save_session(&mut self, session: &Session) -> Result<(), S::Error> {
-        self.store.save_session(&seal_in(SESSION_FORMAT, session))
+        self.keeper.store_mut().save_session(&seal_in(SESSION_FORMAT, session))
     }
 
     /// From now on the saved session is that of `author`, who signed in (D3188).
@@ -128,7 +128,7 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails.
     pub fn use_session_of(&mut self, author: AuthorId) -> Result<(), S::Error> {
-        self.store.use_session_of(author)
+        self.keeper.store_mut().use_session_of(author)
     }
 
     /// Forgets the device's saved session without ending it: it does not belong to the document's file (D3227).
@@ -137,7 +137,7 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails; the saved session stays.
     pub fn forget_saved_session(&mut self) -> Result<(), S::Error> {
-        self.store.clear_session()
+        self.keeper.store_mut().clear_session()
     }
 
     /// Ends `session` (D3028): makes its result, if it changed anything, as one step on its branch, after the branch's
@@ -170,7 +170,7 @@ impl<S: Store> Replica<S> {
                 return Err(EndError::Store(error));
             }
         }
-        self.store.clear_session().map_err(EndError::Store)?;
+        self.keeper.store_mut().clear_session().map_err(EndError::Store)?;
         Ok(Some(ended))
     }
 
@@ -305,7 +305,7 @@ impl<S: Store> Replica<S> {
     ) -> Result<Recovered, RecoverError<S::Error>> {
         // The first lock entry this call makes; every one it makes comes after it.
         let mark = self.lock_mark();
-        let step = match self.store.session().map_err(RecoverError::Store)? {
+        let step = match self.keeper.store().session().map_err(RecoverError::Store)? {
             Some(bytes) => {
                 let mut session: Session = unseal_in(SESSION_FORMAT, &bytes).map_err(RecoverError::Unseal)?;
                 self.end_session(&mut session, time, rights)

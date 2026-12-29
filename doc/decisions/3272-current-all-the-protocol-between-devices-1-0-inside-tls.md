@@ -20,6 +20,9 @@ superseded-by: []
   (D3186, D3213). One that has to make room before TLS is done is closed without a reason, as there is nothing to say it on.
 - Whether a connection is quiet (D3164) is judged by the bytes on the network, under TLS.
 
+Version 0.3 (D3265) came into `main` first; 1.0 has what it changed: catch-up doesn't promise that a step comes after what it follows, and
+*have* counts what is kept.
+
 **The same version only.** Until the first stable release, two ends talk only if both the major and the minor version are the same, as D3202 had
 it for 0.x. The next steps of E18.9 change the messages again.
 

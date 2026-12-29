@@ -3,7 +3,7 @@
 //! every other connection subscribed (P2P design, decision 7). What "connected" or "apart" means is not decided here
 //! (Taiga #1063): the core keeps each connection's two first haves and whether the other said caught up.
 
-use claudia_core::replication::{Dot, ReceiveError};
+use claudia_core::replication::{Dot, ReceiveError, Received};
 use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
 
 #[cfg(doc)]
@@ -25,12 +25,13 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// What this end has stored and delivered (D3050): its steps, and its lock entries, pruned ones included.
+    /// What this end keeps (D3265), delivered or not: its steps, and its lock entries, pruned ones included.
     #[must_use]
     pub fn have(&self) -> Have {
+        let keeper = self.replica.keeper();
         Have {
-            steps: self.replica.history().version_vector().clone(),
-            locks: self.replica.acknowledged().locks,
+            steps: keeper.steps().clone(),
+            locks: keeper.locks().clone(),
         }
     }
 
@@ -50,6 +51,9 @@ where
         let output = self.end_live_before_meeting(now);
         let have = self.have();
         let connection = self.connections.attach(to, have.clone());
+        if self.not_delivered() > 0 {
+            self.asking.begin(now);
+        }
         if !self.met.has_met {
             let alone = self.is_alone();
             let typed_unseen = alone && self.user().is_none() && self.folder.has_unfinished_typing();
@@ -125,10 +129,10 @@ where
             .is_some_and(|attached| attached.caught_up_received)
     }
 
-    /// How many steps wait in the causal buffer.
+    /// How many steps wait, for the one before them in their opening or, kept, for others they follow.
     #[cfg(test)]
     pub(crate) fn waiting_steps(&self) -> usize {
-        self.replica.history().buffered()
+        self.replica.keeper().waiting() + self.replica.history().buffered()
     }
 
     /// How many connections are attached.
@@ -144,6 +148,7 @@ where
     pub fn detach_connection(&mut self, connection: ConnectionKey) -> HostOutput {
         let was_connected = self.connected();
         self.connections.detach(connection);
+        self.forget_meetings_judged();
         let mut output = HostOutput {
             connections: self.drop_buffer_share(connection),
             ..HostOutput::default()
@@ -161,17 +166,22 @@ where
         if taken.steps.is_empty() && taken.locks.is_empty() {
             return Vec::new();
         }
-        self.replica.drop_waiting(&taken.steps);
-        self.replica.drop_waiting_locks(&taken.locks);
+        let keeper = self.replica.keeper_mut();
+        keeper.drop_waiting(&taken.steps);
+        keeper.drop_waiting_locks(&taken.locks);
         self.ask_anew(taken.ask_anew)
     }
 
     /// A have for each connection whose steps or lock entries have waited [`ASK_ANEW_AFTER`] by `now`, or as long again
     /// since it was asked, and for each that brought one of them again: a step lost on a connection that stays up is
-    /// sent again so (D3162, Taiga #1201). Only to those whose other end said caught up: before, a have follows each
+    /// sent again so (D3162, Taiga #1201). When what is kept waits for something not here, every connection is asked, a few times
+    /// (D3265). Only those whose other end said caught up: before, a have follows each
     /// frame of catch-up anyway, and one more would start a second round of parts.
     pub(super) fn ask_anew_for_waiting(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        let due = self.buffer_shares.ask_anew_due(now.wall_seconds);
+        let mut due = self.buffer_shares.ask_anew_due(now.wall_seconds);
+        if self.asking.is_due(now) {
+            due.extend(self.connections.caught_up());
+        }
         let caught_up = due
             .into_iter()
             .filter(|&connection| self.has_caught_up_received(connection));
@@ -214,14 +224,14 @@ where
 
     /// Takes in a sealed step from another device, or from no connection when `from` is `None`, unsealed here, as a
     /// connection never unseals (D3160), at `now`, and says in one output what goes to which window and connection
-    /// (D3094): the steps the kernel delivered, and so stored, only (D3050), as each window's text event, and to every
-    /// connection subscribed but the one that brought each. It settles too: a live session whose claim lost to one
+    /// (D3094): the steps kept now go to every connection subscribed but those that brought each, as they came; those
+    /// delivered now, as each window's text event (D3265). It settles too: a live session whose claim lost to one
     /// these steps delivered ends (D3102), its window told `named` and `waiting`, its result in `made` and to every
-    /// connection subscribed, after the steps passed on. When the store fails part way, the steps delivered before
+    /// connection subscribed, after the steps passed on. When the store fails part way, the steps kept before
     /// still go out, the opening no longer closes cleanly, and the document closes (D3093).
     ///
-    /// A step that waits in the causal buffer counts in the buffer share of the connection that brought it first; one
-    /// from no connection counts in none. When a connection's buffer share is full, what it brought that waits is
+    /// A step that waits for the one before it in its opening counts in the buffer share of the connection that brought it
+    /// first; one from no connection counts in none. When a connection's buffer share is full, what it brought that waits is
     /// dropped and it is asked anew (D3163), as are the connections that brought one of those steps again.
     ///
     /// # Errors
@@ -243,20 +253,26 @@ where
             tracing::warn!("a step from another device has more parents than the limit and is refused");
             return Err(StepRefusal::Limit);
         }
-        let waited = self.replica.is_waiting(step.id);
-        let locks_before = self.replica.acknowledged().locks;
-        let delivered = match self.replica.receive(step, &Counts::of(self.signed_in.as_ref())) {
-            Ok(delivered) => delivered,
-            Err(ReceiveError { delivered, .. }) => {
-                // Neither the error nor the document is logged: the error names the document's file (§6).
-                tracing::warn!("a step from another device could not be stored; the document closes");
-                self.write_failed = true;
-                delivered
-            }
-        };
+        if !self.replica.can_deliver(&step) {
+            self.keep_the_meeting_of(step.id);
+        }
+        let waited = self.replica.keeper().is_waiting(step.id);
+        let counts = Counts::of(self.signed_in.as_ref());
+        let received = self.replica.receive_as_it_came(step, sealed.clone(), &counts);
+        let Received {
+            kept,
+            delivered,
+            locks_delivered,
+        } = received.unwrap_or_else(|ReceiveError { received, .. }| {
+            // Neither the error nor the document is logged: the error names the document's file (§6).
+            tracing::warn!("a step from another device could not be stored; the document closes");
+            self.write_failed = true;
+            received
+        });
+        self.ask_for_what_waits(kept.iter().any(|&id| self.replica.history().is_undelivered(id)), now);
         self.keep_who_also_wrote(delivered.len());
         self.keep_who_also_wrote_apart(delivered.len());
-        let bringers: Vec<Vec<ConnectionKey>> = delivered
+        let bringers: Vec<Vec<ConnectionKey>> = kept
             .iter()
             .map(|&id| {
                 let mut bringers = self.buffer_shares.bringers(Waiting::Step(id));
@@ -266,24 +282,18 @@ where
                 bringers
             })
             .collect();
-        self.buffer_shares
-            .delivered(delivered.iter().copied().map(Waiting::Step));
+        self.buffer_shares.kept(kept.iter().copied().map(Waiting::Step));
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
-            Some(from) if self.is_attached(from) && self.replica.is_waiting(sealed.id) => {
+            Some(from) if self.is_attached(from) && self.replica.keeper().is_waiting(sealed.id) => {
                 self.keep_waiting(from, Waiting::Step(sealed.id), sealed.bytes.len(), waited, now)
             }
             _ => Vec::new(),
         };
-        let steps = self.sealed_as_stored(&delivered, &bringers, sealed);
-        // What the step delivered goes on to the other connections; then the finishing step (D3094).
+        let steps = self.sealed_as_stored(&kept, &bringers, sealed);
+        // What was kept goes on to the other connections; then the finishing step (D3094).
         let mut connections = self.to_connections_brought(&steps);
         connections.extend(asked_anew);
-        // Lock entries that waited for these steps are delivered with them, and go on too (Taiga #1060).
-        let locks_delivered = self.locks_delivered_since(&locks_before);
-        self.buffer_shares
-            .delivered(locks_delivered.iter().copied().map(Waiting::Lock));
-        connections.extend(self.locks_to_subscribed(None, &locks_delivered));
         if self.delivered_a_release(&locks_delivered) && self.acknowledgements.release_taken_in(now) {
             connections.extend(self.send_own_acknowledgement(now));
         }
@@ -293,13 +303,35 @@ where
         };
         if !locks_delivered.is_empty() {
             self.release_dead_claims(&mut output, now);
+            self.settle_what_waited(&mut output, now);
         }
         let output = self.finish(output, now, ShownTextChange::Any { cause: None });
         Ok(output)
     }
 
-    /// Keeps that `from` brought the step or lock entry `id` of `bytes` sealed bytes, which waits in the causal buffer
-    /// or the lock stream's since `now`, and was waiting already if `waited`; drops `from`'s buffer share once it is
+    /// Follows, at `now`, whether anything kept waits for what it follows, and whether some of it is `new`.
+    pub(super) fn ask_for_what_waits(&mut self, new: bool, now: HostNow) {
+        if self.not_delivered() == 0 {
+            self.asking.end();
+        } else if new {
+            self.asking.begin(now);
+        }
+    }
+
+    /// Lets go of the claims that waited for a step as the first meeting left them to be let go, once they are delivered.
+    pub(super) fn settle_what_waited(&mut self, output: &mut HostOutput, now: HostNow) {
+        if !self.met.to_let_go.is_empty() {
+            self.settle_what_was_met(output, now);
+        }
+    }
+
+    /// How many steps and lock entries are kept and wait for what they follow.
+    pub(super) fn not_delivered(&self) -> usize {
+        self.replica.history().buffered() + self.replica.locks_buffered()
+    }
+
+    /// Keeps that `from` brought the step or lock entry `id` of `bytes` sealed bytes, which waits for the one before it in its
+    /// opening since `now`, and was waiting already if `waited`; drops `from`'s buffer share once it is
     /// full, and says which connections are asked anew. Steps and lock entries count in the same share (D3163, Taiga
     /// #1060).
     pub(super) fn keep_waiting(
@@ -319,9 +351,7 @@ where
         }
         // Not the connection's address: said at info, as an honest peer fills its share only when what its steps
         // follow is slow to come over another connection.
-        tracing::info!(
-            "a connection's share of the causal buffer is full: its steps that wait are dropped and asked for again"
-        );
+        tracing::info!("a connection's buffer share is full: its steps that wait are dropped and asked for again");
         let mut asked = self.drop_buffer_share(from);
         asked.extend(self.ask_anew([from]));
         asked
@@ -389,21 +419,20 @@ where
             .collect()
     }
 
-    /// The steps `delivered`, sealed as the store keeps them (D3160), each with the connections that brought it, at
-    /// its place in `bringers`: `received` itself when it alone was delivered, else each read from the store, as steps
-    /// that waited in the causal buffer came in other frames. One the store cannot give is said and left out: the
+    /// The steps `kept`, sealed as the store keeps them (D3160), each with the connections that brought it, at
+    /// its place in `bringers`: `received` itself when it alone was kept, else each read from the store, as steps
+    /// that waited came in other frames. One the store cannot give is said and left out: the
     /// other end catches it up when it next connects.
     fn sealed_as_stored(
         &self,
-        delivered: &[Dot],
+        kept: &[Dot],
         bringers: &[Vec<ConnectionKey>],
         received: &SealedStep,
     ) -> Vec<(SealedStep, Vec<ConnectionKey>)> {
-        if delivered == [received.id] {
+        if kept == [received.id] {
             return vec![(received.clone(), bringers[0].clone())];
         }
-        delivered
-            .iter()
+        kept.iter()
             .zip(bringers)
             .filter_map(|(&id, bringers)| Some((self.stored(id)?, bringers.clone())))
             .collect()

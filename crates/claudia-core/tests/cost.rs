@@ -74,6 +74,11 @@ impl Store for Counting {
         self.inner.locks()
     }
 
+    fn lock(&self, id: Dot) -> Result<Option<SealedLock>, Infallible> {
+        self.reads.set(self.reads.get() + 1);
+        self.inner.lock(id)
+    }
+
     fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Infallible> {
         self.inner.prune_locks(pruned, floor)
     }

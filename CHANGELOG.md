@@ -14,6 +14,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   log of the newer one says that the device needs this version too. Both devices have to be updated.
 - "A different device answers" at a place's address now rests on the proved key (D3273).
 - The log no longer warns that what is sent between devices isn't encrypted.
+- In protocol 1.0 a step or lock entry may come before one it follows, if only the one before it in its opening came. *Have* counts what a
+  device keeps, delivered or not (D3265, which calls this 0.3).
+- Document file: a step or lock entry may stand before one it follows (D3265). An older claudia may call such a file damaged. The format stays 3.
+- `met.toml` beside a document may have the list `unjudged` (D3266). An older claudia refuses a `met.toml` that has it.
 
 ### Import (E18.10)
 

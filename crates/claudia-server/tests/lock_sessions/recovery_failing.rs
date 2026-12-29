@@ -66,6 +66,10 @@ impl Store for SharedStore {
     fn locks(&self) -> Result<Vec<SealedLock>, Failed> {
         Ok(kept(self.inner().0.locks()))
     }
+
+    fn lock(&self, id: Dot) -> Result<Option<SealedLock>, Failed> {
+        Ok(kept(self.inner().0.lock(id)))
+    }
     fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), Failed> {
         kept(self.inner().0.prune_locks(pruned, floor));
         Ok(())

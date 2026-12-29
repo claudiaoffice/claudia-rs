@@ -9,20 +9,21 @@ pub use locking::LockMark;
 pub use sessions::{EndedSession, RecoverError, Recovered};
 
 use super::locks::{LockFloor, Locks};
-use super::replicated::{Replicated, StoreFirst};
+use super::replicated::Replicated;
+use super::undelivered::Source;
 use super::undo::Reversal;
 use super::{
     AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
-    ReplayError, Rights, Stacks, Step, Undone, VersionVector,
+    Rights, Stacks, Step, Undone, VersionVector,
 };
 use crate::storage::{
-    BlobAddress, KeySlotHash, MemoryStore, OverLimit, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
-    unseal,
+    BlobAddress, KeepError, Keeper, KeySlotHash, MemoryStore, OverLimit, SealedKeySlot, SealedPeopleRecord, SealedStep,
+    StepEnvelope, Store, unseal,
 };
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
-/// the content their applied steps make, and the store it keeps its steps in. Every step is stored before it is
-/// delivered, and is applied to the branches it joins when it is delivered; applying always succeeds and gives the
+/// the content their applied steps make, and the keeper of the store it keeps its steps in. Every step is kept before it is
+/// delivered, which it is once the steps it follows are (D3265), and is applied to the branches it joins when it is delivered; applying always succeeds and gives the
 /// same result on every replica (D3023).
 ///
 /// Which branch each person is on is the host's to keep, not the replica's: switching makes no step (D3036), and a
@@ -33,7 +34,7 @@ use crate::storage::{
 #[derive(Debug, Clone)]
 pub struct Replica<S = MemoryStore> {
     replicated: Replicated,
-    store: S,
+    keeper: Keeper<S>,
 }
 
 impl Replica {
@@ -43,20 +44,20 @@ impl Replica {
     pub fn new(opening: OpeningId) -> Self {
         Self {
             replicated: Replicated::new(opening),
-            store: MemoryStore::default(),
+            keeper: Keeper::default(),
         }
     }
 }
 
 impl<S: Store> Replica<S> {
-    /// The replica opened as `opening` (D3074) that the steps in `store` make, replayed in the order they were stored,
+    /// The replica opened as `opening` (D3074) that the steps in `store` make, delivered in the order they were live,
     /// each checked by `rights` as when it was first delivered (D3042), with the lock stream it stored after its pruned
     /// entries (D3032). An empty store gives an empty replica. Opening reads every step and lock entry once (core.md:
     /// opening is linear).
     ///
     /// # Errors
     ///
-    /// When the store fails, or a step or lock entry cannot be unsealed or replayed; the error names it.
+    /// When the store fails, or a step or lock entry cannot be unsealed, or is out of place in its opening; the error names it.
     pub fn open(opening: OpeningId, store: S, rights: &impl Rights<Primitives>) -> Result<Self, OpenError<S::Error>> {
         let sealed = store
             .missing_from(&VersionVector::default())
@@ -68,33 +69,43 @@ impl<S: Store> Replica<S> {
                 .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
             steps.push(step);
         }
-        let history = History::replay(opening, steps, rights).map_err(OpenError::Replay)?;
-        let locks = Self::open_locks(&store, &history, rights)?;
+        let order = steps.iter().map(StepEnvelope::of).collect();
+        let mut history = History::replay(opening, steps, rights).map_err(OpenError::Replay)?;
+        history.hold_none();
+        let (locks, kept_locks) = Self::open_locks(&store, &history, rights)?;
         Ok(Self {
             replicated: Replicated::open(history, locks),
-            store,
+            keeper: Keeper::new(store, order, kept_locks),
         })
     }
 
-    /// The lock stream kept in `store`, after `history`'s steps, counting its pruned entries as delivered.
+    /// The lock stream kept in `store`, after `history`'s steps, counting its pruned entries as delivered, and how far the store
+    /// has it.
     fn open_locks(
         store: &S,
         history: &History<Primitives>,
         rights: &impl Rights<Primitives>,
-    ) -> Result<Locks, OpenError<S::Error>> {
-        let mut locks = Locks::default();
+    ) -> Result<(Locks, VersionVector), OpenError<S::Error>> {
+        let mut entries = Vec::new();
         for sealed in store.locks().map_err(OpenError::Store)? {
             let entry = sealed
                 .unseal()
                 .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
-            if !locks.replay(entry, history, rights) {
-                return Err(OpenError::Replay(ReplayError { step: sealed.id }));
-            }
+            entries.push(entry);
         }
-        if let Some(bytes) = store.lock_floor().map_err(OpenError::Store)? {
-            locks.raise_to(&unseal::<LockFloor>(&bytes).map_err(OpenError::Floor)?);
+        let floor = match store.lock_floor().map_err(OpenError::Store)? {
+            Some(bytes) => Some(unseal::<LockFloor>(&bytes).map_err(OpenError::Floor)?),
+            None => None,
+        };
+        let mut kept = VersionVector::default();
+        for entry in &entries {
+            kept.advance_to(entry.id);
         }
-        Ok(locks)
+        if let Some(floor) = &floor {
+            kept.join(&floor.version_vector);
+        }
+        let locks = Locks::replay(entries, floor.as_ref(), history, rights).map_err(OpenError::Replay)?;
+        Ok((locks, kept))
     }
 
     /// Creates the document (D3055): makes its creating step of `primitives`, after nothing, named by its own id,
@@ -104,7 +115,7 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// [`MakeError::HasDocument`] when a step is here already, delivered or waiting in the causal buffer; when the
+    /// [`MakeError::HasDocument`] when a step is here already, delivered or waiting; when the
     /// store fails. Then no step is made.
     pub fn create(
         &mut self,
@@ -113,6 +124,9 @@ impl<S: Store> Replica<S> {
         primitives: Primitives,
         rights: &impl Rights<Primitives>,
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
+        if self.keeper.waiting() > 0 {
+            return Err(MakeError::HasDocument);
+        }
         let step = self.replicated.creating_step(author, time, primitives)?;
         self.store_and_deliver(step, rights)
     }
@@ -303,26 +317,87 @@ impl<S: Store> Replica<S> {
     ) -> Result<&Step<Primitives>, MakeError<S::Error>> {
         let sealed = SealedStep::seal(&step);
         OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
-        self.store.append(sealed).map_err(MakeError::Store)?;
+        self.keeper
+            .keep_made(StepEnvelope::of(&step), sealed)
+            .map_err(MakeError::Store)?;
         Ok(self.replicated.deliver_made(step, rights))
     }
 
-    /// Takes in a step from another replica as [`History::receive`] does, stores every step it delivers before
-    /// delivering it, and applies those `rights` allows, in the order delivered. Returns the ids of the steps
-    /// delivered.
+    /// Takes in a step from another replica, as [`Replica::receive_as_it_came`] does. Returns the ids of the steps delivered.
     ///
     /// # Errors
     ///
-    /// When the store fails: the step it failed on and those after it are not delivered and wait in the causal
-    /// buffer; the steps delivered before it are delivered and applied, and named in the error.
+    /// When the store fails: see [`ReceiveError`].
     pub fn receive(
         &mut self,
         step: Step<Primitives>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Vec<Dot>, ReceiveError<S::Error>> {
-        self.replicated
-            .receive(step, rights, &mut self.store)
-            .map_err(|(delivered, error)| ReceiveError { delivered, error })
+        let sealed = SealedStep::seal(&step);
+        self.receive_as_it_came(step, sealed, rights)
+            .map(|received| received.delivered)
+    }
+
+    /// Takes in `step` from another replica, which came as `sealed`: keeps it as it came, once the step before it in its opening
+    /// is kept, then delivers every step whose parents are delivered, of several the first that was kept, and applies those
+    /// `rights` allows (D3265). A step of this opening is passed over unless it can be delivered at once: nobody else makes
+    /// any, and one that is kept and waits would take the id of the next step made here. So is one that follows a step of this
+    /// opening that is not made yet.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails: see [`ReceiveError`].
+    pub fn receive_as_it_came(
+        &mut self,
+        step: Step<Primitives>,
+        sealed: SealedStep,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Received, ReceiveError<S::Error>> {
+        let of_this_opening = step.id.opening == self.replicated.history().opening();
+        if of_this_opening && !self.replicated.can_deliver(&step)
+            || self.replicated.names_what_is_not_made(&step.parents)
+        {
+            return Ok(Received::default());
+        }
+        let kept = self.keeper.keep_step(StepEnvelope::of(&step), sealed);
+        self.deliver_kept(kept, Came::Step(step), rights)
+    }
+
+    /// Delivers what can be, once `came` came and `kept` is what that kept.
+    fn deliver_kept(
+        &mut self,
+        kept: Result<Vec<Dot>, KeepError<S::Error>>,
+        came: Came,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Received, ReceiveError<S::Error>> {
+        let (kept, not_kept) = match kept {
+            Ok(kept) => (kept, None),
+            Err(KeepError { kept, error }) => (kept, Some(error)),
+        };
+        let (steps, locks): (&[Dot], &[Dot]) = match came {
+            Came::Step(_) => (&kept, &[]),
+            Came::Lock(_) => (&[], &kept),
+        };
+        let mut source = Kept {
+            store: self.keeper.store(),
+            came: Some(came),
+        };
+        let (delivered, read) = self.replicated.receive_kept(steps, locks, rights, &mut source);
+        let received = Received {
+            kept,
+            delivered: delivered.steps,
+            locks_delivered: delivered.locks,
+        };
+        match not_kept.or(read.err()) {
+            Some(error) => Err(ReceiveError { received, error }),
+            None => Ok(received),
+        }
+    }
+
+    /// Whether `step` would be delivered at once if it came now.
+    #[must_use]
+    pub fn can_deliver(&self, step: &Step<Primitives>) -> bool {
+        self.replicated.can_deliver(step)
     }
 
     /// Judges every step, claim and release here again by `rights`, as when somebody of the document was confirmed or is out
@@ -333,18 +408,15 @@ impl<S: Store> Replica<S> {
         self.replicated.judge_again(rights)
     }
 
-    /// Whether the step whose id is `id` waits in the causal buffer for what it follows.
+    /// The keeper of the replica's store: what is kept, also when it is not delivered yet.
     #[must_use]
-    pub fn is_waiting(&self, id: Dot) -> bool {
-        self.replicated.history().is_waiting(id)
+    pub fn keeper(&self) -> &Keeper<S> {
+        &self.keeper
     }
 
-    /// Drops the steps named by `ids` that wait in the causal buffer (D3163), and says how many there were: the
-    /// document host drops what one connection brought when its share of the buffer is full or it closes. Nothing
-    /// dropped was stored or delivered, so the version vector still lacks it, and another device's catch-up offers it
-    /// again; a step delivered or not here is passed over.
-    pub fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
-        self.replicated.drop_waiting(ids)
+    /// The keeper, to drop what waits in it.
+    pub fn keeper_mut(&mut self) -> &mut Keeper<S> {
+        &mut self.keeper
     }
 
     /// Keeps `bytes`, such as a picture, as a blob at `address`, the hash of its sealed bytes.
@@ -353,7 +425,7 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails.
     pub fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), S::Error> {
-        self.store.put_blob(address, bytes)
+        self.keeper.store_mut().put_blob(address, bytes)
     }
 
     /// The history of the replica.
@@ -410,7 +482,7 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails.
     pub fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, S::Error> {
-        self.store.add_people_record(record)
+        self.keeper.store_mut().add_people_record(record)
     }
 
     /// Keeps a key slot in the replica's store, and says whether it is new: not one that was dropped (D3203).
@@ -419,7 +491,7 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails.
     pub fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, S::Error> {
-        self.store.add_key_slot(slot)
+        self.keeper.store_mut().add_key_slot(slot)
     }
 
     /// Drops key slots from the replica's store, for good (D3203).
@@ -428,25 +500,59 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails.
     pub fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), S::Error> {
-        self.store.drop_key_slots(dropped)
+        self.keeper.store_mut().drop_key_slots(dropped)
     }
 
     /// The store the replica keeps its steps in, to read what another replica is missing, or a blob.
     #[must_use]
     pub fn store(&self) -> &S {
-        &self.store
+        self.keeper.store()
     }
 }
 
-/// The replica's store, as [`Replicated`] stores what it delivers: sealed, before it is delivered (D3050).
-impl<S: Store> StoreFirst for S {
+/// What taking in one step or lock entry did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Received {
+    /// The ids of the steps, or of the lock entries when one was taken in, that are kept now and were not before, in order.
+    pub kept: Vec<Dot>,
+    /// The ids of the steps delivered, in order: steps kept long before may be among them.
+    pub delivered: Vec<Dot>,
+    /// The ids of the lock entries delivered, in order.
+    pub locks_delivered: Vec<Dot>,
+}
+
+/// What was taken in.
+enum Came {
+    Step(Step<Primitives>),
+    Lock(LockEntry),
+}
+
+/// What a store has, unsealed when it is delivered; what just came is not read again.
+struct Kept<'a, S> {
+    store: &'a S,
+    came: Option<Came>,
+}
+
+impl<S: Store> Source<Step<Primitives>> for Kept<'_, S> {
     type Error = S::Error;
 
-    fn step(&mut self, step: &Step<Primitives>) -> Result<(), S::Error> {
-        self.append(SealedStep::seal(step))
+    fn take(&mut self, id: Dot) -> Result<Option<Step<Primitives>>, S::Error> {
+        let just_came = |came: &mut Came| matches!(came, Came::Step(step) if step.id == id);
+        if let Some(Came::Step(step)) = self.came.take_if(just_came) {
+            return Ok(Some(step));
+        }
+        Ok(self.store.step(id)?.and_then(|sealed| sealed.unseal().ok()))
     }
+}
 
-    fn lock(&mut self, entry: &LockEntry) -> Result<(), S::Error> {
-        self.append_lock(SealedLock::seal(entry))
+impl<S: Store> Source<LockEntry> for Kept<'_, S> {
+    type Error = S::Error;
+
+    fn take(&mut self, id: Dot) -> Result<Option<LockEntry>, S::Error> {
+        let just_came = |came: &mut Came| matches!(came, Came::Lock(entry) if entry.id == id);
+        if let Some(Came::Lock(entry)) = self.came.take_if(just_came) {
+            return Ok(Some(entry));
+        }
+        Ok(self.store.lock(id)?.and_then(|sealed| sealed.unseal().ok()))
     }
 }

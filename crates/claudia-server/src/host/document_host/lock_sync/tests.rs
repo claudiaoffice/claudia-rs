@@ -125,26 +125,22 @@ fn must_not_break_a_claim_from_another_device_holds_here_and_passes_on_to_the_ot
 
 /// An entry that comes before the steps it follows waits, and goes on once they come.
 #[test]
-fn an_entry_waits_for_its_steps_and_goes_on_when_it_is_delivered() {
+fn an_entry_goes_on_at_once_and_is_delivered_with_its_step() {
     let scratch = Scratch::new("waits");
     let peer = peer();
     let (mut host, keys) = scratch.host(&[], 2);
     let output = host
         .receive_locks(Some(keys[0]), &entries(&[&peer.claim]), NOW)
         .unwrap();
-    assert_eq!(locks_to(&output.connections, keys[1]), []);
-    assert!(!host.have().locks.contains(peer.claim.id));
+    assert_eq!(locks_to(&output.connections, keys[1]), [peer.claim.id]);
+    assert_eq!(locks_to(&output.connections, keys[0]), []);
+    assert!(host.have().locks.contains(peer.claim.id), "kept");
+    assert_eq!(host.replica.lock_entries().len(), 0, "not delivered");
     let step = host.receive(Some(keys[0]), &peer.steps[0], NOW).unwrap();
-    assert_eq!(
-        locks_to(&step.connections, keys[1]),
-        [peer.claim.id],
-        "delivered with its step"
-    );
-    assert_eq!(
-        locks_to(&step.connections, keys[0]),
-        [peer.claim.id],
-        "to every connection, as which brought it is not kept"
-    );
+    assert_eq!(host.replica.lock_entries().len(), 1, "delivered with its step");
+    for key in &keys {
+        assert_eq!(locks_to(&step.connections, *key), [], "passed on once");
+    }
     let release = host
         .receive_locks(Some(keys[0]), &entries(&[&peer.release]), NOW)
         .unwrap();
@@ -292,44 +288,45 @@ fn peer_entries(count: usize) -> (SealedStep, Vec<SealedLock>) {
 #[test]
 fn lock_entries_that_wait_fill_the_buffer_share_and_are_dropped_and_asked_anew() {
     let scratch = Scratch::new("share");
-    let (_, sealed) = peer_entries(crate::host::BUFFER_SHARE_STEPS);
+    let (_, sealed) = peer_entries(crate::host::BUFFER_SHARE_STEPS + 1);
     let (mut host, keys) = scratch.host(&[], 2);
-    let (last, waiting) = sealed.split_last().unwrap();
+    // The first does not come: the others wait for it.
+    let (last, waiting) = sealed[1..].split_last().unwrap();
     for entry in waiting {
         let output = host.receive_locks(Some(keys[0]), &entries(&[entry]), NOW).unwrap();
         assert_eq!(output.connections, []);
     }
     assert_eq!(host.buffer_shares.share_of(keys[0]).0, waiting.len());
-    assert_eq!(host.replica.locks_buffered(), waiting.len());
+    assert_eq!(host.replica.keeper().locks_waiting(), waiting.len());
     let output = host.receive_locks(Some(keys[0]), &entries(&[last]), NOW).unwrap();
     assert!(
         matches!(output.connections.as_slice(), [(key, ConnectionEvent::AskAnew(_))] if *key == keys[0]),
         "{:?}",
         output.connections
     );
-    assert_eq!(host.replica.locks_buffered(), 0, "dropped");
+    assert_eq!(host.replica.keeper().locks_waiting(), 0, "dropped");
     assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0));
 }
 
 /// Entries that waited and are delivered by their step count no more in the share; one brought again by another
 /// connection is asked of it anew when the share is dropped.
 #[test]
-fn lock_entries_delivered_by_their_step_leave_the_share_and_one_brought_again_is_asked_anew() {
+fn lock_entries_kept_leave_the_share_and_one_brought_again_counts_once() {
     let scratch = Scratch::new("share-delivered");
-    let (creating, sealed) = peer_entries(2);
+    let (_, sealed) = peer_entries(3);
     let (mut host, keys) = scratch.host(&[], 2);
-    host.receive_locks(Some(keys[0]), &entries(&[&sealed[0], &sealed[1]]), NOW)
+    host.receive_locks(Some(keys[0]), &entries(&[&sealed[1], &sealed[2]]), NOW)
         .unwrap();
-    host.receive_locks(Some(keys[1]), &entries(&[&sealed[0]]), NOW).unwrap();
+    host.receive_locks(Some(keys[1]), &entries(&[&sealed[1]]), NOW).unwrap();
     assert_eq!(host.buffer_shares.share_of(keys[0]).0, 2);
     assert_eq!(host.buffer_shares.share_of(keys[1]).0, 0, "brought again: counted once");
     assert_eq!(
-        host.buffer_shares.bringers(Waiting::Lock(sealed[0].id)),
+        host.buffer_shares.bringers(Waiting::Lock(sealed[1].id)),
         [keys[0], keys[1]]
     );
-    host.receive(Some(keys[1]), &creating, NOW).unwrap();
-    assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0), "delivered");
-    assert_eq!(host.replica.locks_buffered(), 0);
+    host.receive_locks(Some(keys[1]), &entries(&[&sealed[0]]), NOW).unwrap();
+    assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0), "kept");
+    assert_eq!(host.replica.keeper().locks_waiting(), 0);
 }
 
 /// Steps and lock entries are numbered apart, so one of each can have the same dot: each counts in its own bringer's
@@ -352,16 +349,19 @@ fn a_waiting_step_and_a_waiting_entry_of_the_same_dot_are_kept_apart() {
     assert_eq!(release.id, second.id, "the same dot");
     let (mut host, keys) = scratch.host(&[], 2);
     let (claim, release) = (SealedLock::seal(&claim), SealedLock::seal(&release));
-    host.receive_locks(Some(keys[0]), &entries(&[&claim, &release]), NOW)
-        .unwrap();
+    host.receive_locks(Some(keys[0]), &entries(&[&release]), NOW).unwrap();
     host.receive(Some(keys[1]), &SealedStep::seal(&second), NOW).unwrap();
-    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 2);
+    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 1);
     assert_eq!(host.buffer_shares.share_of(keys[1]).0, 1);
     host.detach_connection(keys[1]);
-    assert_eq!(host.replica.locks_buffered(), 2, "the entries wait still");
-    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 2);
+    assert!(
+        host.replica.keeper().is_lock_waiting(release.id),
+        "the entry waits still"
+    );
+    assert_eq!(host.replica.keeper().waiting(), 0, "the step does not");
+    assert_eq!(host.buffer_shares.share_of(keys[0]).0, 1);
     host.receive(Some(keys[0]), &SealedStep::seal(&creating), NOW).unwrap();
-    host.receive(Some(keys[0]), &SealedStep::seal(&second), NOW).unwrap();
+    host.receive_locks(Some(keys[0]), &entries(&[&claim]), NOW).unwrap();
     assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0), "nothing left counted");
 }
 
@@ -369,12 +369,12 @@ fn a_waiting_step_and_a_waiting_entry_of_the_same_dot_are_kept_apart() {
 #[test]
 fn an_entry_twice_in_one_frame_counts_once() {
     let scratch = Scratch::new("share-twice");
-    let (creating, sealed) = peer_entries(1);
+    let (_, sealed) = peer_entries(2);
     let (mut host, keys) = scratch.host(&[], 1);
-    host.receive_locks(Some(keys[0]), &entries(&[&sealed[0], &sealed[0]]), NOW)
+    host.receive_locks(Some(keys[0]), &entries(&[&sealed[1], &sealed[1]]), NOW)
         .unwrap();
     assert_eq!(host.buffer_shares.share_of(keys[0]).0, 1);
-    host.receive(Some(keys[0]), &creating, NOW).unwrap();
+    host.receive_locks(Some(keys[0]), &entries(&[&sealed[0]]), NOW).unwrap();
     assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0));
 }
 

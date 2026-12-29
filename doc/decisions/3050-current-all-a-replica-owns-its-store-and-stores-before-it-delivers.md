@@ -36,3 +36,6 @@ store passed to each call (one could make a step without storing it, or into ano
 a stored one (an unstored path in the public interface). Second opinion (Fable) proposed the replica owning its store.
 Amended 2026-12-17 with the owner, notes only: the note on `redact` no longer says it departs from D3035 and needs the
 owner's agreement (E18.1, Taiga #1083).
+
+Changed in part by D3265 (2026-12-29): a received step is stored once the one before it in its opening is, and delivered later if what it
+follows is not here.

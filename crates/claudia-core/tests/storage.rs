@@ -6,8 +6,8 @@ mod document;
 mod flaky;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, MakeError, OpenError, OpeningId, Primitives, ReceiveError, Replica, Rights, Step,
-    UndoError,
+    AllowAll, AuthorId, Branch, MakeError, OpenError, OpeningId, Primitives, ReceiveError, Received, Replica, Rights,
+    Step, UndoError,
 };
 use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store, UnsealError};
 use flaky::{Failed, Flaky, dot, flaky, typing, words};
@@ -130,13 +130,18 @@ fn a_received_step_whose_store_failed_waits_and_those_before_it_stay() {
     assert_eq!(
         error,
         ReceiveError {
-            delivered: vec![dot(ANA, 1)],
+            received: Received {
+                kept: vec![dot(ANA, 1)],
+                delivered: vec![dot(ANA, 1)],
+                locks_delivered: Vec::new(),
+            },
             error: Failed
         }
     );
     assert!(error.to_string().contains("the disk is full"));
     assert_eq!(words(&ben), "a");
-    assert_eq!(ben.history().buffered(), 2);
+    assert_eq!(ben.keeper().waiting(), 2);
+    assert_eq!(ben.history().buffered(), 0, "neither is kept");
     // Once the store works again, the next step received, here "b" a second time, frees them.
     ben.store().work();
     assert_eq!(ben.receive(b, &AllowAll), Ok(vec![dot(ANA, 2), dot(ANA, 3)]));
@@ -211,18 +216,41 @@ fn an_undo_whose_store_fails_did_not_happen() {
 }
 
 #[test]
-fn opening_names_the_lock_entry_that_follows_a_step_not_stored() {
+fn a_lock_entry_stored_before_a_step_it_follows_waits_for_it_when_opened() {
+    let mut ana = document::replica(ANA);
+    let typed = ana.make(AUTHOR, 0, typing(None, "hi"), &AllowAll).unwrap().clone();
+    let holds = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
+    let claim = ana.claim(AUTHOR, 0, &Branch::Main, holds).unwrap().clone();
+    let mut store = MemoryStore::default();
+    let Ok(()) = store.append(SealedStep::seal(&document::creating_step()));
+    let Ok(()) = store.append_lock(SealedLock::seal(&claim));
+    let mut opened = Replica::open(BEN, store, &AllowAll).unwrap();
+    assert_eq!(opened.lock_entries().len(), 0);
+    assert_eq!(opened.receive(typed.clone(), &AllowAll), Ok(vec![typed.id]));
+    assert_eq!(opened.lock_entries(), [&claim]);
+}
+
+#[test]
+fn opening_names_the_lock_entry_that_comes_before_the_one_before_it() {
     let mut ana = document::replica(ANA);
     ana.make(AUTHOR, 0, typing(None, "hi"), &AllowAll).unwrap();
     let holds = vec![claudia_core::replication::DotRange::of(dot(ANA, 1))];
     let claim = ana.claim(AUTHOR, 0, &Branch::Main, holds).unwrap().clone();
-    let mut store = MemoryStore::default();
-    let Ok(()) = store.append_lock(SealedLock::seal(&claim));
-    let error = Replica::open(ANA, store, &AllowAll).unwrap_err();
-    assert_eq!(
-        error,
-        OpenError::Replay(claudia_core::replication::ReplayError { step: claim.id })
-    );
+    let release = ana.release(AUTHOR, 0, claim.id).unwrap().clone();
+    for (entries, wrong) in [([&release, &claim], release.id), ([&claim, &claim], claim.id)] {
+        let mut store = MemoryStore::default();
+        for step in ana.history().steps() {
+            let Ok(()) = store.append(SealedStep::seal(step));
+        }
+        for entry in entries {
+            let Ok(()) = store.append_lock(SealedLock::seal(entry));
+        }
+        let error = Replica::open(BEN, store, &AllowAll).unwrap_err();
+        assert_eq!(
+            error,
+            OpenError::Replay(claudia_core::replication::ReplayError { step: wrong })
+        );
+    }
 }
 
 #[test]

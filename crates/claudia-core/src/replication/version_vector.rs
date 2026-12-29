@@ -37,6 +37,11 @@ impl VersionVector {
         self.0.values().copied().map(u128::from).sum()
     }
 
+    /// The last thing that is here of each opening.
+    pub fn lasts(&self) -> impl Iterator<Item = Dot> + '_ {
+        self.0.iter().map(|(&opening, &counter)| Dot { opening, counter })
+    }
+
     /// Takes in that everything `other` has is here too.
     pub(crate) fn join(&mut self, other: &Self) {
         for (&opening, &last) in &other.0 {
@@ -51,10 +56,32 @@ impl VersionVector {
     }
 }
 
+impl FromIterator<Dot> for VersionVector {
+    /// That of who has everything up to each of `lasts`; of two of one opening, the later one counts.
+    fn from_iter<T: IntoIterator<Item = Dot>>(lasts: T) -> Self {
+        let mut vector = Self::default();
+        for last in lasts {
+            vector.advance_to(last);
+        }
+        vector
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::VersionVector;
     use crate::replication::{Dot, OpeningId};
+
+    #[test]
+    fn a_vector_is_made_again_of_the_last_of_each_opening() {
+        let last = |opening, counter| Dot {
+            opening: OpeningId::from_random(opening),
+            counter,
+        };
+        let vector: VersionVector = [last(1, 2), last(2, 3), last(1, 5)].into_iter().collect();
+        assert_eq!(vector.lasts().collect::<Vec<_>>(), [last(1, 5), last(2, 3)]);
+        assert_eq!(vector.lasts().collect::<VersionVector>(), vector);
+    }
 
     #[test]
     fn the_total_adds_up_every_openings_last_counter_and_does_not_overflow() {

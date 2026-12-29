@@ -263,6 +263,14 @@ impl JsonLinesStore {
             _ => None,
         })
     }
+
+    /// The lock entry whose line is at `place`.
+    fn read_lock(&self, place: Place) -> Result<SealedLock, Error> {
+        self.read(place, |record| match record {
+            Record::Lock(entry) => Some(entry),
+            _ => None,
+        })
+    }
 }
 
 impl Store for JsonLinesStore {
@@ -318,13 +326,13 @@ impl Store for JsonLinesStore {
         self.index
             .locks
             .iter()
-            .map(|&(_, place)| {
-                self.read(place, |record| match record {
-                    Record::Lock(entry) => Some(entry),
-                    _ => None,
-                })
-            })
+            .map(|&(_, place)| self.read_lock(place))
             .collect()
+    }
+
+    fn lock(&self, id: Dot) -> Result<Option<SealedLock>, Error> {
+        let kept = self.index.locks.iter().rev().find(|(kept, _)| *kept == id);
+        kept.map(|&(_, place)| self.read_lock(place)).transpose()
     }
 
     /// One line names the entries pruned, of those here, and holds the floor: it is written whole or not at all.

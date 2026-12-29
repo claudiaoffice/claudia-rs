@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
 
-use super::{Replicated, StoreFirst};
+use super::{Delivered, Replicated};
 use crate::replication::branch::Steps;
+use crate::replication::undelivered::Source;
 use crate::replication::{
     AllowAll, AuthorId, Branch, BranchView, Dot, DotRange, Key, LockEntry, OpeningId, Pending, Primitive, Primitives,
     Replica, Sequence, Step, Value,
@@ -40,9 +41,8 @@ fn replica(opening: OpeningId) -> Replica {
 /// Nothing delivered, opened as `opening`, but the creating step.
 fn replicated(opening: OpeningId) -> Replicated {
     let mut replicated = Replicated::new(opening);
-    replicated
-        .receive(creating_step(), &AllowAll, &mut Recording::default())
-        .expect("the recording stores everything");
+    let (_, read) = receive(&mut replicated, &creating_step(), &mut Held::default());
+    assert_eq!(read, Ok(()));
     replicated
 }
 
@@ -54,27 +54,49 @@ fn rows() -> Key {
     Key::of_document("rows")
 }
 
-/// Records what it is asked to store, in order, and fails lock entries when told to.
-#[derive(Default)]
-struct Recording {
-    stored: Vec<Dot>,
+/// What came, held in memory, as a store would keep it; its lock entries cannot be read while `refuse_locks` is set.
+#[derive(Debug, Default)]
+struct Held {
+    steps: BTreeMap<Dot, Step<Primitives>>,
+    locks: BTreeMap<Dot, LockEntry>,
     refuse_locks: bool,
 }
 
-impl StoreFirst for Recording {
+impl Source<Step<Primitives>> for Held {
     type Error = &'static str;
 
-    fn step(&mut self, step: &Step<Primitives>) -> Result<(), Self::Error> {
-        self.stored.push(step.id);
-        Ok(())
+    fn take(&mut self, id: Dot) -> Result<Option<Step<Primitives>>, Self::Error> {
+        Ok(self.steps.get(&id).cloned())
     }
+}
 
-    fn lock(&mut self, entry: &LockEntry) -> Result<(), Self::Error> {
+impl Source<LockEntry> for Held {
+    type Error = &'static str;
+
+    fn take(&mut self, id: Dot) -> Result<Option<LockEntry>, Self::Error> {
         if self.refuse_locks {
             return Err("full");
         }
-        self.stored.push(entry.id);
-        Ok(())
+        Ok(self.locks.get(&id).cloned())
+    }
+}
+
+/// `step` comes to `to`: what was delivered, and whether reading failed.
+fn receive(to: &mut Replicated, step: &Step<Primitives>, held: &mut Held) -> (Delivered, Result<(), &'static str>) {
+    held.steps.insert(step.id, step.clone());
+    to.receive_kept(&[step.id], &[], &AllowAll, held)
+}
+
+/// The lock entry `entry` comes to `to`: what was delivered, and whether reading failed.
+fn receive_lock(to: &mut Replicated, entry: &LockEntry, held: &mut Held) -> (Delivered, Result<(), &'static str>) {
+    held.locks.insert(entry.id, entry.clone());
+    to.receive_kept(&[], &[entry.id], &AllowAll, held)
+}
+
+fn delivered(steps: &[Dot], locks: &[Dot]) -> Delivered {
+    Delivered {
+        steps: steps.to_vec(),
+        locks: locks.to_vec(),
     }
 }
 
@@ -311,13 +333,13 @@ fn scenario() -> impl Strategy<Value = (Replica, Replica, Option<Branch>, Vec<Ar
 }
 
 fn take_in(replicated: &mut Replicated, arrivals: &[Arrival]) {
-    let mut store = Recording::default();
+    let mut store = Held::default();
     for arrival in arrivals {
-        let delivered = match arrival {
-            Arrival::Step(step) => replicated.receive(step.clone(), &AllowAll, &mut store),
-            Arrival::Lock(entry) => replicated.receive_lock(Some(entry.clone()), &AllowAll, &mut store),
+        let (_, read) = match arrival {
+            Arrival::Step(step) => receive(replicated, step, &mut store),
+            Arrival::Lock(entry) => receive_lock(replicated, entry, &mut store),
         };
-        assert!(delivered.is_ok(), "the store takes everything");
+        assert_eq!(read, Ok(()), "everything can be read");
     }
 }
 
@@ -379,43 +401,40 @@ fn hello_and_her_claim() -> (Step<Primitives>, LockEntry) {
 }
 
 #[test]
-fn a_step_and_the_lock_entry_that_waited_for_it_are_stored_in_the_order_delivered() {
+fn a_lock_entry_that_waited_for_a_step_is_delivered_with_it() {
     let (typed, claim) = hello_and_her_claim();
     let mut ben = replicated(BEN);
-    let mut store = Recording::default();
+    let mut held = Held::default();
     assert_eq!(
-        ben.receive_lock(Some(claim.clone()), &AllowAll, &mut store),
-        Ok(Vec::new()),
+        receive_lock(&mut ben, &claim, &mut held),
+        (delivered(&[], &[]), Ok(())),
         "it waits for the step"
     );
-    assert_eq!(ben.receive(typed.clone(), &AllowAll, &mut store), Ok(vec![typed.id]));
-    assert_eq!(store.stored, [typed.id, claim.id]);
-    let held: Vec<Dot> = ben.locks().claims(&Branch::Main).map(|claim| claim.id).collect();
-    assert_eq!(held, [claim.id]);
+    assert_eq!(
+        receive(&mut ben, &typed, &mut held),
+        (delivered(&[typed.id], &[claim.id]), Ok(()))
+    );
+    let holding: Vec<Dot> = ben.locks().claims(&Branch::Main).map(|claim| claim.id).collect();
+    assert_eq!(holding, [claim.id]);
 }
 
 #[test]
-fn a_lock_entry_that_cannot_be_stored_waits_and_the_error_names_the_steps_delivered() {
+fn a_lock_entry_that_cannot_be_read_waits_and_the_steps_delivered_come_with_the_error() {
     let (typed, claim) = hello_and_her_claim();
     let mut ben = replicated(BEN);
-    let mut store = Recording {
-        refuse_locks: true,
-        ..Recording::default()
-    };
+    let mut held = Held::default();
+    let _ = receive_lock(&mut ben, &claim, &mut held);
+    held.refuse_locks = true;
     assert_eq!(
-        ben.receive_lock(Some(claim.clone()), &AllowAll, &mut store),
-        Ok(Vec::new())
-    );
-    assert_eq!(
-        ben.receive(typed.clone(), &AllowAll, &mut store),
-        Err((vec![typed.id], "full"))
+        receive(&mut ben, &typed, &mut held),
+        (delivered(&[typed.id], &[]), Err("full"))
     );
     assert_eq!(ben.locks().claims(&Branch::Main).count(), 0);
-    store.refuse_locks = false;
+    held.refuse_locks = false;
     assert_eq!(
-        ben.receive_lock(None, &AllowAll, &mut store),
-        Ok(vec![claim.id]),
-        "it is delivered once stored"
+        ben.receive_kept(&[], &[], &AllowAll, &mut held),
+        (delivered(&[], &[claim.id]), Ok(())),
+        "it is delivered once it can be read"
     );
 }
 
@@ -467,17 +486,20 @@ fn an_authors_view_is_made_apart_only_while_they_have_a_hidden_step() {
     let inside = typing(&mut ben, &Branch::Main, 0);
     let his = ben.make(HIM, 0, inside, &AllowAll).expect("he knows no claim").clone();
     let mut cem = replicated(CEM);
-    let mut store = Recording::default();
-    cem.receive(typed, &AllowAll, &mut store).expect("stored");
-    cem.receive_lock(Some(hers.clone()), &AllowAll, &mut store)
-        .expect("stored");
-    cem.receive(his, &AllowAll, &mut store).expect("stored");
+    let mut store = Held::default();
+    for came in [
+        receive(&mut cem, &typed, &mut store),
+        receive_lock(&mut cem, &hers, &mut store),
+    ] {
+        assert_eq!(came.1, Ok(()));
+    }
+    assert_eq!(receive(&mut cem, &his, &mut store).1, Ok(()));
     assert!(shows_hidden_of(&cem, HIM), "his step is hidden behind her claim");
     assert!(
         !shows_hidden_of(&cem, HER),
         "a step hidden on main is not hers to see when he made it"
     );
     let released = ana.release(HER, 0, hers.id).expect("she holds it").clone();
-    cem.receive_lock(Some(released), &AllowAll, &mut store).expect("stored");
+    assert_eq!(receive_lock(&mut cem, &released, &mut store).1, Ok(()));
     assert!(!shows_hidden_of(&cem, HIM), "once she lets go nothing of his waits");
 }
