@@ -9,8 +9,8 @@ use libfuzzer_sys::fuzz_target;
 
 fn reader() -> FrameReader {
     let mut reader = FrameReader::default();
-    reader.push(&preamble(&[7; 32]));
-    assert!(matches!(reader.preamble(), Ok(Some(_))));
+    reader.push(&preamble());
+    assert!(matches!(reader.preamble(), Ok(true)));
     reader
 }
 

@@ -7,11 +7,11 @@ import { Refusal, ScriptedWindow, type WindowOwner } from './scripted-window.js'
 /** How long a person and their code may take to be known on every device. */
 const KNOWN_MS = 30_000
 
-/** Ana's device invites `person`, who may edit, to `doc`: their one-time code. */
-export async function inviteTo(ana: WindowOwner, doc: string, person: string): Promise<string> {
+/** Ana's device invites `person` to `doc`, who may edit unless `role` says otherwise: their one-time code. */
+export async function inviteTo(ana: WindowOwner, doc: string, person: string, role: 'editor' | 'viewer' = 'editor'): Promise<string> {
   const window = await ScriptedWindow.open(ana, doc, `${ana.author}'s window, inviting`)
   try {
-    return ((await window.request('add_user', { user: person, role: 'editor' })) as { code: string }).code
+    return ((await window.request('add_user', { user: person, role })) as { code: string }).code
   } finally {
     window.close()
   }

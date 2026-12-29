@@ -1,14 +1,20 @@
 // A link between two devices that loses, holds back and reorders the peer protocol's messages (Taiga #1064): a relay on
 // 127.0.0.1 that the dialling device dials instead of the other, and that reads the bytes it passes as the protocol's
-// frames (`frames.ts`). It reads no message itself but the dialling device's hello, whose port it hides, so that all the two
-// say goes over the link.
+// frames (`frames.ts`). The devices speak TLS (Taiga #1229), so the program `readable_link` stands on both sides of it: it has
+// the keys of both, and hands the link the frames in the clear. The link reads no message itself but the dialling device's
+// hello, whose port it hides, so that all the two say goes over the link.
 //
 // Each way of the link has rules a test sets while the devices run: frames of a kind dropped, held back until the test
 // lets them go while the others pass, or each delayed. Cut, the link is a pulled cable, as `network.ts` makes it: what
 // was sent goes nowhere, a new dial is refused, and once it is back the connections that went quiet are closed, so that
 // the devices dial again.
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { ROOT } from './devices.js'
 import { behindARouter, Frames, type Piece } from './frames.js'
 
 /** The kinds of the peer protocol's messages, by the byte that names each (D3165, D3202). */
@@ -95,6 +101,23 @@ function kindName(kind: number): KindName {
   return name
 }
 
+/** A device at an end of a link: its data folder has its key. */
+export interface LinkedDevice {
+  readonly name: string
+  readonly data: string
+  readonly peerAddress: string | null
+}
+
+/** The program that takes TLS off for a link: `$CLAUDIA_READABLE_LINK`, else the workspace's debug build. */
+function readableLink(): string {
+  const program = process.platform === 'win32' ? 'readable_link.exe' : 'readable_link'
+  const binary = process.env.CLAUDIA_READABLE_LINK ?? join(ROOT, 'target', 'debug', 'examples', program)
+  if (!existsSync(binary)) {
+    throw new Error(`no program at ${binary}: run \`cargo build --example readable_link\`, or set $CLAUDIA_READABLE_LINK`)
+  }
+  return binary
+}
+
 /** A connection the link passes on: the dialling device's end, and its own to the device dialled. */
 interface Passed {
   from: Socket
@@ -112,14 +135,18 @@ export class FaultyLink {
   private port: number | null = null
   private readonly passing = new Set<Passed>()
   private readonly quiet = new Set<Passed>()
+  private secure: { program: ChildProcess; dialled: string; passesOnTo: string } | null = null
 
-  /** A link to the device that listens at `target` (`127.0.0.1:<port>`), not yet listening itself. */
-  constructor(private readonly target: string) {}
+  /** A link from the device `dialling` to `dialled`, which listens already; not yet listening itself. */
+  constructor(
+    private readonly dialling: LinkedDevice,
+    private readonly dialled: LinkedDevice,
+  ) {}
 
   /** The address the dialling device sends to, once the link listens. */
   get address(): string {
-    if (this.port === null) throw new Error('the link was never brought up')
-    return `127.0.0.1:${String(this.port)}`
+    if (!this.secure) throw new Error('the link was never brought up')
+    return this.secure.dialled
   }
 
   /** How many connections the link passes now. */
@@ -144,6 +171,20 @@ export class FaultyLink {
     if (address === null || typeof address === 'string') throw new Error('the link listens on no port')
     this.port = address.port
     this.server = server
+    this.secure ??= await this.takeTlsOff(`127.0.0.1:${String(address.port)}`)
+  }
+
+  /** Starts the program that has both devices' keys, and hands their frames to the link at `link`. */
+  private async takeTlsOff(link: string): Promise<NonNullable<FaultyLink['secure']>> {
+    if (!this.dialled.peerAddress) throw new Error(`${this.dialled.name} was never started`)
+    const ends = [this.dialling.data, this.dialled.data, this.dialled.peerAddress, link]
+    const program = spawn(readableLink(), ends, { stdio: ['pipe', 'pipe', 'inherit'] })
+    const [line] = (await Promise.race([
+      once(createInterface(program.stdout), 'line'),
+      once(program, 'exit').then(() => { throw new Error('readable_link ended before it said where it listens') }),
+    ])) as [string]
+    const [dialled = '', passesOnTo = ''] = line.split(' ')
+    return { program, dialled, passesOnTo }
   }
 
   /** Cuts the link: new dials are refused, and the connections open now pass nothing more either way. */
@@ -172,6 +213,8 @@ export class FaultyLink {
     for (const passed of [...this.passing, ...this.quiet]) destroy(passed)
     this.passing.clear()
     this.quiet.clear()
+    this.secure?.program.stdin?.end()
+    this.secure = null
     if (server) {
       const closed = once(server, 'close')
       server.close()
@@ -180,7 +223,7 @@ export class FaultyLink {
   }
 
   private pass(from: Socket): void {
-    const [host, port] = this.target.split(':')
+    const [host, port] = (this.secure?.passesOnTo ?? '').split(':')
     const to = createConnection({ host, port: Number(port) })
     const passed = { from, to }
     this.taken += 1

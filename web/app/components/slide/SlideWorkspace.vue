@@ -546,7 +546,7 @@ const SHORTCUT_NOTES = computed<[string, string][]>(() => [
     app="creates"
     :session="session"
     :menus="menus"
-    :export-formats="EXPORT_FORMATS"
+    :server-formats="EXPORT_FORMATS"
     :extra-shortcuts="extraShortcuts"
     :shortcut-notes="SHORTCUT_NOTES"
     :scrapbook-host="scrapbookHost"

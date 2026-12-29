@@ -671,7 +671,13 @@ How two devices talk over a connection: the preamble, then frames, each holding 
 protocol 4 and from the step format (D3160).
 
 **Preamble**
-What each end sends first, before any frame: `claudia`, the version, and random bytes drawn for the connection (D3160, D3202).
+What each end sends first inside TLS, before any frame: `claudia` and the version (D3160, D3272).
+
+**Connection secret**
+What TLS gives the two ends of one connection, and nobody else: document tags are made with it (`ConnectionSecret`, D3187).
+
+**Proved id**
+A device's id as worked out from the key it showed and proved to have in TLS (D3187). No message says an id.
 
 **Document tag**
 What names a document on one connection to whoever has it too, and tells others nothing (`DocumentTag`, D3187, D3202). Each end

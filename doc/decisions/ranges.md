@@ -23,3 +23,4 @@ Python predecessor and are only used by decisions imported from it (`README.md`)
 | D3220–D3239 | E18.13 A document is a single file on a device | 2026-12-23 | open |
 | D3240–D3259 | E18.10 Import, export, printing | 2026-12-27 | open |
 | D3260–D3279 | E18.9 M9 Cryptography, people and peers | 2026-12-27 | open |
+| D3280–D3299 | E18.10 Import, export, printing | 2026-12-29 | open |

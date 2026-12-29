@@ -26,11 +26,10 @@ export interface ExportLoss {
   count: number
 }
 
-/** What an export is asked for with beside its format: tracked changes and descriptions as comments (composes), and the
+/** What an export is asked for with beside its format: tracked changes (composes), and the
  * pictures of charts a format has no chart for, `{object id: base64 PNG}` (computes, D1942). */
 export interface ExportOptions {
   trackedChanges?: boolean
-  descriptionComments?: boolean
   chartPictures?: Record<string, string>
 }
 

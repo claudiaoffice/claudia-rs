@@ -21,7 +21,8 @@ import { useNoticeSaid } from '~/lib/notice-said'
 import type { ScrapbookHost, ScrapbookPin } from '~/lib/scrapbook'
 import { panels } from '~/lib/floating-panels'
 import { scrapbookOf } from '~/lib/scrapbook-store'
-import type { ExportFormatOption } from '~/components/dialogs/ExportFormatDialog.vue'
+import type { ServerExportFormat } from '~/components/dialogs/ExportFormatDialog.vue'
+import type { ExportFormat } from '~/lib/export-formats'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
@@ -31,7 +32,10 @@ const props = withDefaults(
     session: DocumentWindowSession
     app: 'computes' | 'composes' | 'creates'
     menus: AssembledMenus
-    exportFormats: ExportFormatOption[]
+    /** What File ▸ Export… offers. */
+    exportFormats?: ExportFormat[]
+    /** The same of an app that is still on protocol 3 (#1138), with a dialog of its own. */
+    serverFormats?: ServerExportFormat[]
     /** This app's own shortcuts, with rules of their own (only while typing, say), on top of the menus' (D122). */
     extraShortcuts?: ShortcutDef[]
     /** Preferences ▸ Shortcuts: what is not a single key chord (the mouse, typing), as [keys, what it does]. */
@@ -40,7 +44,7 @@ const props = withDefaults(
      * none yet (E16.7). */
     scrapbookHost?: ScrapbookHost | null
   }>(),
-  { extraShortcuts: () => [], shortcutNotes: () => [], scrapbookHost: null },
+  { exportFormats: () => [], serverFormats: undefined, extraShortcuts: () => [], shortcutNotes: () => [], scrapbookHost: null },
 )
 const emit = defineEmits<{ leave: [opts?: LeaveOptions]; saved: []; editStyle: [style: string] }>()
 
@@ -102,10 +106,10 @@ async function checkpoint(label: string | null) {
   emit('saved')
 }
 
-/** Open one of the window's own dialogs. An export reads the document as it stands this instant, so whatever is
- * still being typed is sent first. */
+/** Open one of the window's own dialogs. A download has the document as it stands this instant, so whatever is still being
+ * typed is sent first; the export sends it when Export is pressed. */
 async function openDialog(name: FrameDialog) {
-  if (name === 'download' || name === 'export-format') await props.session.flush()
+  if (name === 'download') await props.session.flush()
   if (name === 'redact') return pickToRedact()
   if (name === 'send') await countUsers()
   dialog.value = name
@@ -345,7 +349,8 @@ const bar = computed(() => state.bar ?? (state.status === 'reconnecting' ? t('Th
     />
     <LeaveDocumentDialog v-if="dialog === 'leave'" :session="session" @close="dialog = null" @left="((dialog = null), emit('leave'))" />
     <DownloadDialog v-if="dialog === 'download'" :session="session" @close="dialog = null" />
-    <ExportFormatDialog v-if="dialog === 'export-format'" :session="session" :formats="exportFormats" @close="dialog = null" />
+    <ExportFormatDialog v-if="dialog === 'export-format' && serverFormats" :session="session" :formats="serverFormats" @close="dialog = null" />
+    <ExportDialog v-else-if="dialog === 'export-format'" :session="session" :app="app" :formats="exportFormats" @close="dialog = null" />
     <RedactionDialog v-if="redaction" :session="session" :picked="redaction" @close="redaction = null" @done="redacted" />
     <ShortcutsDialog v-if="dialog === 'shortcuts'" :groups="listing" :others="otherKeys" :extra="shortcutNotes" @close="dialog = null" />
     <AboutDialog v-if="dialog === 'about'" :app="app" @close="dialog = null" />

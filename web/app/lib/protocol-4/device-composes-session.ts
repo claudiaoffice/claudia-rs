@@ -15,6 +15,7 @@ import { ParagraphPlaces } from './paragraph-places'
 import { emptyOtherDevices, OtherDevices, type OtherDevicesState } from './other-devices'
 import { emptyPeople, People, type PeopleState } from './people'
 import { DeviceLink, type DeviceLinkOptions, type DeviceLinkState } from './device-link'
+import { DeviceOfficeFiles } from './office-files'
 import { emptyHistoryLog, HistoryLog, type HistoryLogState } from './history-log'
 import { emptyTextView, TextView, type TextViewState } from './text-view'
 import { Invitations, noInvitations, type DevicePeople, type InvitationsState } from './invitations'
@@ -83,6 +84,11 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
   readonly fonts = null // the text is drawn with the page's own fonts
   readonly account: AccountActions
   readonly invitations: DevicePeople
+  readonly officeFiles = new DeviceOfficeFiles({
+    socket: () => this.needOpenSocket(),
+    allSent: () => this.text.allSent(),
+    origin: () => `${location.protocol}//${this.state.host || location.host}`,
+  })
   readonly lostFile: LostFileActions = {
     text: () => this.text.allDrawn().map((p) => p.characters.map((c) => c.ch).join('')).join('\n'),
     openNew: () => {
@@ -175,9 +181,9 @@ export class DeviceComposesSession extends NotBuiltSession implements ComposesWi
   }
 
   // ---------------------------------------------------------------------------- the text
-  /** Every key is on its way as soon as it is typed: nothing waits here. */
-  flush(): Promise<void> {
-    return Promise.resolve()
+  /** Edits go out one at a time: this waits for the last of them, but not for a device that is lost. */
+  async flush(): Promise<void> {
+    await this.text.allSent()
   }
 
   setSelection(anchor: Pos, focus: Pos = anchor): void {

@@ -1,4 +1,4 @@
-//! The kinds that came with version 0.2 (D3202): their bytes, pinned, their limits, and that they come back as they went.
+//! The kinds of place connections and of people (D3202, D3272): their bytes, pinned, their limits, and that they come back as they went.
 
 use claudia_core::storage::{KeySlotHash, PeopleRecordId};
 use claudia_encrypt::AccessKey;
@@ -6,6 +6,7 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 use super::*;
+use crate::connection::testing::{PlayedEnd, device_key};
 
 const OFFER: OfferId = OfferId([0x0f; 16]);
 
@@ -19,11 +20,7 @@ fn offer(name: String) -> Offer {
 }
 
 fn device_hello(name: String) -> DeviceHello {
-    DeviceHello {
-        device: DeviceId([0xd1; 32]),
-        name,
-        port: 8766,
-    }
+    DeviceHello { name, port: 8766 }
 }
 
 /// Each kind, with its byte and its body written by hand from `postcard`'s specification: numbers are varints, a list and a
@@ -33,7 +30,7 @@ fn each_kind() -> [(Message, u8, Vec<u8>); 8] {
         (
             Message::DeviceHello(device_hello("Ben".to_owned())),
             11,
-            [&[0xd1; 32][..], &[3], b"Ben", &[0xbe, 0x44]].concat(),
+            [&[3][..], b"Ben", &[0xbe, 0x44]].concat(),
         ),
         (
             Message::Tags(vec![DocumentTag([1; 32]), DocumentTag([2; 32])]),
@@ -150,12 +147,17 @@ fn a_message_shown_leaves_out_names_and_keys() {
     assert!(shown.contains("8766") && shown.contains("240000"), "{shown}");
 }
 
-#[test]
-fn both_ends_know_each_others_tags_and_say_different_ones() {
+#[tokio::test]
+async fn both_ends_know_each_others_tags_and_say_different_ones() {
     let (thesis, diary) = (dot(1, 1), dot(2, 1));
     let [thesis, diary] = [thesis, diary].map(crate::program::DocumentId::of_creating_step);
-    let dialler = DocumentNaming::new(ConnectionEnd::Dialler, &[1; 32], &[2; 32]);
-    let listener = DocumentNaming::new(ConnectionEnd::Listener, &[2; 32], &[1; 32]);
+    let (one, other) = tokio::io::duplex(1 << 16);
+    let (ana, ben) = (device_key(1), device_key(2));
+    let (dialler, listener) = tokio::join!(
+        PlayedEnd::secure(one, ConnectionEnd::Dialler, &ana),
+        PlayedEnd::secure(other, ConnectionEnd::Listener, &ben)
+    );
+    let (dialler, listener) = (dialler.naming, listener.naming);
     assert_eq!(dialler.ours(thesis), listener.theirs(thesis));
     assert_eq!(listener.ours(thesis), dialler.theirs(thesis));
     assert_ne!(dialler.ours(thesis), listener.ours(thesis));
@@ -164,7 +166,7 @@ fn both_ends_know_each_others_tags_and_say_different_ones() {
 
 proptest! {
     #[test]
-    fn messages_of_version_0_2_come_back_as_they_went(
+    fn messages_of_places_and_people_come_back_as_they_went(
         name in vec(any::<char>(), 0..=200),
         (port, size, app) in (any::<u16>(), any::<u64>(), any::<u8>()),
         hashes in vec(any::<[u8; 32]>(), 0..8),
@@ -189,7 +191,7 @@ proptest! {
     }
 
     #[test]
-    fn random_bodies_of_version_0_2_are_read_or_refused(kind in 11_u8..=18, body in vec(any::<u8>(), 0..200)) {
+    fn random_bodies_of_places_and_people_are_read_or_refused(kind in 11_u8..=18, body in vec(any::<u8>(), 0..200)) {
         let length = u32::try_from(body.len() + 1).unwrap();
         let frame = [&length.to_be_bytes()[..], &[kind], &body].concat();
         prop_assert!(!matches!(read(&frame), Ok(None | Some(Received::Unknown(_)))));

@@ -45,17 +45,17 @@ struct DeviceFile {
 }
 
 impl ThisDevice {
-    /// The device whose data folder is `data`: its key drawn, and its name taken from the computer's, at the first start.
+    /// The device whose data folder is `data`, and its key: drawn, and its name taken from the computer's, at the first start.
     ///
     /// # Errors
     ///
     /// When the file cannot be read or written, is of a newer format, or holds no key: a new one is never drawn in its
     /// place, as every other device knows this one by it. When the system gives no random numbers.
-    pub(crate) fn load(data: &Path) -> Result<Self, Error> {
+    pub(crate) fn load(data: &Path) -> Result<(Self, DeviceKey), Error> {
         Self::load_named(data, computers_name)
     }
 
-    fn load_named(data: &Path, name: impl FnOnce() -> String) -> Result<Self, Error> {
+    fn load_named(data: &Path, name: impl FnOnce() -> String) -> Result<(Self, DeviceKey), Error> {
         let path = data.join(FILE);
         if let Some(kept) = versioned::read::<DeviceFile>(&path)? {
             // One copied or restored with other rights is closed again.
@@ -65,10 +65,11 @@ impl ThisDevice {
                 path,
                 reason: "it holds no key of a device".into(),
             })?;
-            return Ok(Self {
+            let this = Self {
                 id: key.id(),
                 name: shown_name(&kept.name),
-            });
+            };
+            return Ok((this, key));
         }
         let key = DeviceKey::draw().map_err(Error::Cryptography)?;
         let name = name();
@@ -78,7 +79,7 @@ impl ThisDevice {
             name: name.clone(),
         };
         versioned::write_private(&path, &kept)?;
-        Ok(Self { id: key.id(), name })
+        Ok((Self { id: key.id(), name }, key))
     }
 
     /// Calls the device `name` from now on, also after a restart: its file, in the data folder `data`, keeps its key.
@@ -162,8 +163,8 @@ mod tests {
         let first = ThisDevice::load_named(&data, || "Ana's laptop".into()).unwrap();
         let again = ThisDevice::load_named(&data, || "renamed meanwhile".into()).unwrap();
         std::fs::remove_dir_all(&data).unwrap();
-        assert_eq!(again, first);
-        assert_eq!(first.name, "Ana's laptop");
+        assert_eq!((&again.0, again.1.id()), (&first.0, first.0.id));
+        assert_eq!(first.0.name, "Ana's laptop");
     }
 
     #[test]

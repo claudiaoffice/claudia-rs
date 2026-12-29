@@ -682,7 +682,8 @@ function keepsCaretInText(event: KeyboardEvent): boolean {
   if (!onEdgeLine(edge.id, up ? 'first' : 'last', sel.focus.offset, edge.text.length + unsent)) return false
   event.preventDefault()
   void (async () => {
-    await props.session.flush() // words typed just now are in the paragraph before its end is worked out
+    // words held back until they are sent are in the paragraph before its end is worked out; a device's text has them already
+    if (unsent) await props.session.flush()
     const length = state.paragraphs.find((b) => b.id === edge.id)?.text.length ?? 0
     const to = { paragraph: edge.id, offset: up ? 0 : length }
     props.session.setSelection(event.shiftKey ? (state.selection?.anchor ?? to) : to, to)

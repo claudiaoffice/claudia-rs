@@ -330,14 +330,13 @@ async fn what_ben_writes_counts_once_anas_laptop_has_confirmed_him() {
     let b = Device::start("b", &[], &[a.address()]).await;
     let c = Device::start("c", &[], &[a.address(), b.address()]).await;
     let carols = comes_in_as("Carol", &c, &carols_code).await.unwrap();
-    lists(
-        &anas,
-        &[
-            person("Carol", Role::Editor, None),
-            person("Ben", Role::Editor, Some(InvitationState::Open)),
-        ],
-    )
-    .await;
+    let carol_is_in = [
+        person("Carol", Role::Editor, None),
+        person("Ben", Role::Editor, Some(InvitationState::Open)),
+    ];
+    lists(&anas, &carol_is_in).await;
+    // Ana's laptop stops next: only from it does Carol's learn that she is confirmed.
+    lists(&carols, &carol_is_in).await;
     drop(anas);
     let anas_data = a.stopped().await;
     let bens = comes_in(&b, &code).await.unwrap();

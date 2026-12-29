@@ -7,23 +7,29 @@ use std::time::Duration;
 
 use claudia_core::storage::Store;
 use tokio::io::AsyncRead;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
 use super::caps::InHello;
-use super::exchange::{HELLO_WITHIN, ThisEnd, send};
+use super::exchange::{HELLO_WITHIN, send};
 use super::link::{Ended, Incoming};
+use super::this_end::ThisEnd;
 use super::wire::{
-    ClosingReason, DeviceHello, DocumentNaming, DocumentTag, FRAME_LIMIT, HELLO_FRAME_LIMIT, Message, Received, encode,
+    ClosingReason, DeviceHello, DeviceId, DocumentNaming, DocumentTag, FRAME_LIMIT, HELLO_FRAME_LIMIT, Message,
+    Received, encode,
 };
 use crate::places::{Met, PlaceLink, Reached, ToSay};
 use crate::program::DocumentId;
 
-/// How often this device's documents are looked at, beside each time one opens.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How often this device's documents are looked at, beside each time one opens, comes or goes.
+pub(super) const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// What a place connection begins with: the other's hello, and what the first frames settled.
 pub(super) struct Opened {
+    /// The device the other end proved to be.
+    pub(super) device: DeviceId,
+    /// Where it is.
+    pub(super) address: SocketAddr,
     pub(super) hello: DeviceHello,
     pub(super) reached: Reached,
     pub(super) naming: DocumentNaming,
@@ -33,19 +39,16 @@ pub(super) struct Opened {
 
 /// What this device says of itself.
 pub(super) fn own_hello<S>(this: &ThisEnd<S>) -> Message {
-    let device = this.places.this_device();
     Message::DeviceHello(DeviceHello {
-        device: device.id,
-        name: device.name,
+        name: this.places.this_device().name,
         port: this.port,
     })
 }
 
-/// Runs the place connection to the device at `address` until it ends, and says how.
+/// Runs the place connection until it ends, and says how.
 pub(super) async fn run<R, S>(
     incoming: Incoming<R>,
     queue: &mpsc::Sender<Vec<u8>>,
-    address: SocketAddr,
     this: &ThisEnd<S>,
     opened: Opened,
 ) -> Ended
@@ -55,6 +58,8 @@ where
     S::Error: Send + Sync + 'static,
 {
     let Opened {
+        device,
+        address,
         hello,
         reached,
         naming,
@@ -62,6 +67,7 @@ where
     } = opened;
     let was_dialled = matches!(reached, Reached::ItDialled);
     let met = this.places.met(Met {
+        device,
         hello,
         address,
         reached,
@@ -109,7 +115,8 @@ where
 {
     async fn run<R: AsyncRead + Unpin>(mut self, mut incoming: Incoming<R>, mut in_hello: Option<InHello>) -> Ended {
         let mut opened = self.this.documents.starts();
-        let next_look = || Instant::now() + LOOK_EVERY;
+        let mut came_or_went = self.this.documents.here_changes();
+        let next_look = || Instant::now() + self.this.look_every;
         let mut look_at = next_look();
         // When a connection that nothing holds is closed.
         let mut idle_until = Instant::now() + HELLO_WITHIN;
@@ -129,7 +136,7 @@ where
                 () = has_to_go(&mut in_hello) => Err(Ended::Closed(ClosingReason::Limit)),
                 () = sleep_until(idle_until), if !has_a_reason => Err(Ended::Closed(ClosingReason::NoPlace)),
                 received = incoming.next_within(limit) => received.and_then(|received| self.take(received)),
-                _ = opened.changed() => self.look_at_documents().await,
+                () = either_changed(&mut opened, &mut came_or_went) => self.look_at_documents().await,
                 () = sleep_until(look_at) => {
                     look_at = next_look();
                     self.look_at_documents().await
@@ -213,6 +220,14 @@ where
     fn common(&self) -> BTreeSet<DocumentId> {
         let both = |document: &&DocumentId| self.theirs.contains(&self.naming.theirs(**document));
         self.ours.iter().filter(both).copied().collect()
+    }
+}
+
+/// Completes at the next change of either. Their senders are in the documents, which outlive the connection.
+async fn either_changed<A, B>(one: &mut watch::Receiver<A>, other: &mut watch::Receiver<B>) {
+    tokio::select! {
+        _ = one.changed() => {}
+        _ = other.changed() => {}
     }
 }
 

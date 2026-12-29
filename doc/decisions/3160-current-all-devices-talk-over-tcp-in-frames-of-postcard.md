@@ -90,3 +90,5 @@ version; the cut aims for its shape to last, not its bytes.
 
 Proposed to be superseded in part, 2026-12-27, by D3212, not yet agreed: gone is that the listener binds to `127.0.0.1` by
 default, and that addresses to dial come from the command line. What stands: everything else.
+
+Superseded in part by D3272, agreed with the owner on 2026-12-29: the preamble is said inside TLS, and the major version is 1 before the first stable release; ends of different minor versions close too. What stands: everything else.

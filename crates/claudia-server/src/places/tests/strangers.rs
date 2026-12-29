@@ -6,8 +6,8 @@ use super::*;
 pub(super) fn stranger(ben: &Side, number: u8, ip: [u8; 4]) -> PlaceLink {
     ben.places
         .met(Met {
+            device: DeviceId([number; 32]),
             hello: DeviceHello {
-                device: DeviceId([number; 32]),
                 name: String::new(),
                 port: 0,
             },
@@ -98,18 +98,14 @@ fn must_not_break_nobody_becomes_a_place_by_saying_so() {
 }
 
 #[test]
-fn a_stranger_says_who_it_is_once() {
+fn a_stranger_may_say_another_name_later() {
     let ben = Side::new("Ben's laptop", 2);
     let link = stranger(&ben, 1, [10, 0, 0, 9]);
-    let hello = |device| {
-        Message::DeviceHello(DeviceHello {
-            device: DeviceId([device; 32]),
-            name: "Renamed".into(),
-            port: 9000,
-        })
-    };
-    assert_eq!(link.came(hello(1)), Ok(()));
-    assert_eq!(link.came(hello(2)), Err(ClosingReason::Malformed));
+    let hello = Message::DeviceHello(DeviceHello {
+        name: "Renamed".into(),
+        port: 9000,
+    });
+    assert_eq!(link.came(hello), Ok(()));
     assert_eq!(link.came(Message::CaughtUp), Err(ClosingReason::Malformed));
     link.came(offer(1)).unwrap();
     assert_eq!(ben.places.shown().borrow().received[0].from, "Renamed");

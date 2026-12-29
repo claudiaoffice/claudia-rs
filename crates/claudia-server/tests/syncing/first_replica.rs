@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::Error;
-use claudia_server::connection::wire::{ClosingReason, ConnectionEnd, DeviceHello, DeviceId, Message};
+use claudia_server::connection::wire::{ClosingReason, ConnectionEnd, DeviceHello, Message};
 use claudia_server::documents::{Documents, FetchEnded};
 use claudia_server::host::Have;
 use claudia_server::program::{DataFolder, DocumentId};
@@ -306,7 +306,6 @@ async fn a_scripted_device_passes_over_a_place_connection_when_it_waits_for_a_do
     let dials = async {
         let mut place = Scripted::meet(TcpStream::connect(address).await.unwrap(), ConnectionEnd::Dialler).await;
         let hello = DeviceHello {
-            device: DeviceId([4; 32]),
             name: "Ben's laptop".to_owned(),
             port: 0,
         };
