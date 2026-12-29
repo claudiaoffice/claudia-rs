@@ -1,5 +1,7 @@
 use claudia_core::replication::{Dot, OpeningId};
 
+use claudia_core::storage::SealedOpening;
+
 use super::*;
 
 mod of_places_and_people;
@@ -89,6 +91,27 @@ fn the_bytes_of_every_kind_are_pinned() {
     for (message, bytes) in frames {
         assert_eq!(encode(&message), bytes, "{message:?}");
         assert_eq!(read(bytes), Ok(Some(Received::Message(message))));
+    }
+}
+
+/// The records of openings (D3274): an id and its bytes each, and their limits.
+#[test]
+fn the_records_of_openings_are_pinned_and_within_their_limits() {
+    let record = |length: usize| SealedOpening {
+        id: OpeningId::from_random(0x0a7a),
+        bytes: vec![7; length],
+    };
+    let two = Message::Openings(vec![record(2), record(0)]);
+    let id = OpeningId::from_random(0x0a7a).to_bytes();
+    let frame = [&[0, 0, 0, 38, 19, 2], &id[..], &[2, 7, 7], &id[..], &[0]].concat();
+    assert_eq!(encode(&two), frame);
+    assert_eq!(read(&frame), Ok(Some(Received::Message(two))));
+    let most = Message::Openings(vec![record(16); OPENINGS_LIMIT]);
+    assert_eq!(read(&encode(&most)), Ok(Some(Received::Message(most))));
+    let largest = Message::Openings(vec![record(OPENING_LIMIT)]);
+    assert_eq!(read(&encode(&largest)), Ok(Some(Received::Message(largest))));
+    for over in [vec![record(1); OPENINGS_LIMIT + 1], vec![record(OPENING_LIMIT + 1)]] {
+        assert_eq!(read(&encode(&Message::Openings(over))), Err(WireError::Limit));
     }
 }
 

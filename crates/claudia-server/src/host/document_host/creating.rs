@@ -83,10 +83,15 @@ pub(super) fn name_in<S: Store>(replica: &Replica<S>) -> Option<&str> {
 /// Whether the document `keeper` keeps is the one `folder` names, by its first step: a folder copied or named anew must not serve one
 /// document under another's id, which peers ask for it by (D3110, D3161); and a create that did not finish must not
 /// be served as a document (D3112). One with no step otherwise, as a first replica's, or a folder opened by no id, passes. That
-/// the first step is a creating step is known once it is read.
-pub(super) fn check_named_by_its_folder<S: Store>(folder: &DocumentFolder, keeper: &Keeper<S>) -> Result<(), Error> {
+/// the first step is a creating step is known once it is read. Of a sealed document the file's first line says which it is, as its
+/// creating step may have been taken back.
+pub(super) fn check_named_by_its_folder<S: Store>(
+    folder: &DocumentFolder,
+    keeper: &Keeper<S>,
+    is_sealed: bool,
+) -> Result<(), Error> {
     match (folder.id(), keeper.first_step()) {
-        (Some(id), Some(step)) if id.creating_step() != step => Err(Error::OtherDocument),
+        (Some(id), Some(step)) if !is_sealed && id.creating_step() != step => Err(Error::OtherDocument),
         (Some(id), None) if create_not_finished(folder, id) => {
             // Not the id, which names the document (coding standards §6).
             tracing::warn!("a document whose create did not finish is refused until its folder is removed");

@@ -115,6 +115,12 @@ pub struct DocumentHost<S> {
     /// The meetings going on that are kept to be judged (D3266), each by the connection that judges it, and whether it is a first
     /// one: not to be looked for again with each step.
     meetings_kept: BTreeSet<(ConnectionKey, bool)>,
+    /// How the document is sealed; `None` where everything is in the clear.
+    sealing: Option<Sealing>,
+    /// What devices brought of new openings while nobody was signed in.
+    new_openings: openings::NewOpenings,
+    /// Whether the document came empty and nobody signed in to it yet.
+    is_first_copy: bool,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
     /// How the store says how the document's file stands (D3225).
@@ -137,18 +143,37 @@ where
     ///
     /// When that cannot be written, or the store cannot be opened, is damaged or holds another document.
     pub fn open(
+        folder: DocumentFolder,
+        settings: &Settings,
+        open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
+    ) -> Result<Self, Error> {
+        Self::open_sealed(folder, settings, None, open_store)
+    }
+
+    /// As [`open`](Self::open), of a document sealed as `sealing` says. What of its file was changed is read as not here, and taken back, so that
+    /// other devices send it again (D3274); the file is copied aside first.
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open).
+    pub fn open_sealed(
         mut folder: DocumentFolder,
         settings: &Settings,
+        sealing: Option<Sealing>,
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<Self, Error> {
         folder.opens()?;
         let opened = folder.met().and_then(|met| {
             let store = open_store(&folder)?;
-            let keeper = Keeper::open(store).map_err(|error| Error::Document(Box::new(error)))?;
-            creating::check_named_by_its_folder(&folder, &keeper)?;
-            Ok((met, keeper))
+            let opened = match &sealing {
+                None => Keeper::open(store).map(|keeper| (keeper, Vec::new())),
+                Some(sealing) => Keeper::open_checked(store, sealing.checks()),
+            };
+            let (keeper, taken_back) = opened.map_err(|error| Error::Document(Box::new(error)))?;
+            creating::check_named_by_its_folder(&folder, &keeper, sealing.is_some())?;
+            Ok((met, keeper, taken_back))
         });
-        let (met, keeper) = match opened {
+        let (met, keeper, taken_back) = match opened {
             Ok(opened) => opened,
             Err(error) => {
                 if folder.did_not_open().is_err() {
@@ -159,6 +184,9 @@ where
         };
         let mut host = Self {
             folder,
+            sealing,
+            new_openings: openings::NewOpenings::default(),
+            is_first_copy: keeper.number_kept() == 0,
             document: Document::Locked(keeper),
             windows: BTreeSet::new(),
             next_window: 0,
@@ -181,7 +209,14 @@ where
             file_state: |_| FileState::AsItWas,
             file_at: |_, _| None,
         };
-        host.fit_to_the_file()?;
+        host.fit_to_the_file(!taken_back.is_empty())?;
+        if !taken_back.is_empty() {
+            tracing::warn!("a document's file was changed: what doesn't fit is asked of other devices again");
+            // Last: a crash before finds it again.
+            host.keeper_mut()
+                .take_back(&taken_back)
+                .map_err(|error| Error::Document(Box::new(error)))?;
+        }
         host.keep_last_entries();
         Ok(host)
     }
@@ -498,6 +533,7 @@ mod file_in_time;
 mod first_meeting;
 mod lock_sync;
 mod no_place_left;
+mod openings;
 mod overview;
 mod people;
 mod recovery;
@@ -513,6 +549,7 @@ pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
 pub use came_in::{Invitee, MadeInvitation};
 pub use connections::AttachedConnections;
 pub(super) use creating::name_given_in;
+pub use openings::Sealing;
 pub use overview::DocumentOverview;
 pub(crate) use overview::read_overview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};

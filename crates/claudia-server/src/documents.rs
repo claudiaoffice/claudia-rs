@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use claudia_core::storage::{KeptPeople, SealedStep, Store};
+use claudia_core::replication::OpeningId;
+use claudia_core::storage::{KeptPeople, SealedOpening, SealedStep, Store};
 use claudia_document_file::{FileAt, FileState, JsonLinesStore};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -684,7 +685,7 @@ impl ConnectionSender {
         self.send(ConnectionRequest::FirstHave { connection, theirs }).await
     }
 
-    /// The next part of catch-up for `theirs`, after the first `sent` steps it lacks; `None` when the document host
+    /// The next part of catch-up for `theirs`, after the `sent` steps sent in this pass; `None` when the document host
     /// has ended or cannot read its store.
     pub(crate) async fn catch_up(&self, connection: ConnectionKey, theirs: Have, sent: usize) -> Option<CatchUpPart> {
         let (answer, answered) = oneshot::channel();
@@ -730,6 +731,20 @@ impl ConnectionSender {
         })
         .await?;
         answered.await.ok()
+    }
+
+    /// The records of `openings`, to be sent before the first thing each made; `None` when the document host has ended or cannot read
+    /// its store.
+    pub(crate) async fn opening_records(&self, openings: Vec<OpeningId>) -> Option<Vec<SealedOpening>> {
+        let (answer, answered) = oneshot::channel();
+        self.send(ConnectionRequest::OpeningRecords { openings, answer })
+            .await?;
+        answered.await.ok()
+    }
+
+    /// Hands the document host records of openings that came on `connection`; `None` when it has ended.
+    pub(crate) async fn take_openings(&self, connection: ConnectionKey, records: Vec<SealedOpening>) -> Option<()> {
+        self.send(ConnectionRequest::Openings { connection, records }).await
     }
 
     /// Catch-up's lock entries and acknowledgements for `theirs`, asked for after the last part of steps; `None` when

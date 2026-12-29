@@ -1,0 +1,266 @@
+//! The document host's core, for who opened what (D3196, D3274): the records of openings between devices, this device's own opening as
+//! somebody signs in, and what can be read once it is known who made it.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use claudia_core::people::{People, Writers};
+use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
+use claudia_core::storage::{Checks, SealedOpening, Seals, Store};
+use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair};
+
+use super::document::Document;
+use super::signing_in::SignedIn;
+use super::unjudged::Meetings;
+use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
+use crate::Error;
+use crate::host::connections::{ConnectionEvent, ConnectionKey};
+use crate::sealed::{DocumentBytes, DocumentChecks, DocumentSeals, Openers, OwnOpening};
+
+/// The most new openings that a locked document takes from one device until somebody signs in: a device that only has the access key could
+/// fill the disk with more (D3274).
+const NEW_OPENINGS: usize = 4096;
+
+/// The most sealed bytes of what they made that it takes from one device.
+const NEW_OPENINGS_BYTES: usize = 256 * 1024 * 1024;
+
+/// How a document is sealed. A document host without it keeps everything in the clear, as in tests of what it does.
+#[derive(Debug, Clone)]
+pub struct Sealing {
+    document: Dot,
+    device: DeviceId,
+    /// The key of the opening that creates the document, whose id names it; taken as its founder signs in.
+    creating: Option<Arc<OpeningKey>>,
+}
+
+impl Sealing {
+    /// Of the document whose creating step is `document`, on the device `device`.
+    #[must_use]
+    pub fn new(document: Dot, device: DeviceId) -> Self {
+        Self {
+            document,
+            device,
+            creating: None,
+        }
+    }
+
+    /// Of the new document that the opening with `key` creates.
+    #[must_use]
+    pub fn of_new(key: OpeningKey, device: DeviceId) -> Self {
+        let opening = OpeningId::from_bytes(key.id());
+        Self {
+            creating: Some(Arc::new(key)),
+            ..Self::new(Dot { opening, counter: 1 }, device)
+        }
+    }
+
+    /// What checks its steps without reading them.
+    #[must_use]
+    pub fn checks(&self) -> Arc<dyn Checks> {
+        Arc::new(DocumentChecks::new(self.document))
+    }
+
+    /// The keys everything is sealed with until the document has epochs (Taiga #1226, part 4): no secret at all.
+    fn keys(&self) -> EpochKeys {
+        EpochKeys::known_to_everybody(DocumentBytes::of(self.document).as_bytes())
+    }
+
+    /// What opens a document nobody is signed in to, whose openings have `records`: everybody taken at their word.
+    #[must_use]
+    pub fn to_read(&self, records: &[SealedOpening]) -> DocumentSeals {
+        let mut openers = Openers::default();
+        openers.believe(records, &self.keys());
+        let no_epoch = claudia_core::storage::PeopleRecordId([0; 32]);
+        DocumentSeals::new(self.document, (no_epoch, self.keys()), openers, None)
+    }
+}
+
+/// Who is signed in to a sealed document, and what they can read of it.
+#[derive(Debug)]
+pub(super) struct Reading {
+    sealing: Sealing,
+    own: OwnOpening,
+    openers: Openers,
+}
+
+impl Reading {
+    /// The opening that begins as somebody signs in with `signing`, one of `people`, to a document whose openings have `records`; its key
+    /// drawn now, or that of the new document they found.
+    pub(super) fn begin(
+        sealing: &mut Sealing,
+        signing: Arc<SigningKeyPair>,
+        user: claudia_core::replication::AuthorId,
+        people: &People,
+        records: &[SealedOpening],
+    ) -> Result<Self, Error> {
+        let drawn = || OpeningKey::draw().map(Arc::new).map_err(Error::Cryptography);
+        let key = sealing.creating.take().map_or_else(drawn, Ok)?;
+        let mut openers = Openers::default();
+        openers.judge(records, &sealing.keys(), people);
+        Ok(Self {
+            own: OwnOpening {
+                key,
+                user,
+                signing,
+                device: sealing.device,
+                knew: people.owners_heads().clone(),
+            },
+            sealing: sealing.clone(),
+            openers,
+        })
+    }
+
+    /// The opening's id.
+    pub(super) fn opening(&self) -> OpeningId {
+        OpeningId::from_bytes(self.own.key.id())
+    }
+
+    /// What opens and seals for them now.
+    pub(super) fn seals(&self, people: &People) -> Arc<dyn Seals> {
+        let epoch = (people.first_record(), self.sealing.keys());
+        let own = Some(self.own.clone());
+        Arc::new(DocumentSeals::new(
+            self.sealing.document,
+            epoch,
+            self.openers.clone(),
+            own,
+        ))
+    }
+}
+
+/// What came since somebody last signed in of openings that were not here then, by the device that brought them.
+#[derive(Debug, Default)]
+pub(super) struct NewOpenings {
+    openings: BTreeMap<OpeningId, DeviceId>,
+    brought: BTreeMap<DeviceId, (usize, usize)>,
+    /// Whether something was passed over: it is asked for as somebody signs in.
+    passed_over: bool,
+}
+
+impl NewOpenings {
+    /// Whether `opening`, not here yet, is taken from `device`.
+    fn takes(&mut self, opening: OpeningId, device: DeviceId) -> bool {
+        let (openings, _) = self.brought.entry(device).or_default();
+        let takes = *openings < NEW_OPENINGS;
+        if takes {
+            *openings += 1;
+            self.openings.insert(opening, device);
+        }
+        self.passed_over |= !takes;
+        takes
+    }
+
+    /// Whether `bytes` sealed bytes more of what `opening` made are taken.
+    pub(super) fn takes_of(&mut self, opening: OpeningId, bytes: usize) -> bool {
+        let Some(device) = self.openings.get(&opening) else {
+            return true;
+        };
+        let (_, brought) = self.brought.entry(*device).or_default();
+        let takes = *brought + bytes <= NEW_OPENINGS_BYTES;
+        if takes {
+            *brought += bytes;
+        }
+        self.passed_over |= !takes;
+        takes
+    }
+}
+
+impl<S: Store> DocumentHost<S>
+where
+    S::Error: Send + Sync + 'static,
+{
+    /// Takes in the records of openings `records` that `from` brought, at `now`: those whose opening signed them are kept. When somebody is
+    /// signed in, what waited to be known by whom it is, is read.
+    pub fn take_openings(&mut self, from: ConnectionKey, records: Vec<SealedOpening>, now: HostNow) -> HostOutput {
+        let is_limited = self.is_limited();
+        let mut any = false;
+        for record in records {
+            if self.keeper().knows_opening(record.id) {
+                continue;
+            }
+            let device = self.connections.device(from);
+            if is_limited && device.is_some_and(|device| !self.new_openings.takes(record.id, device)) {
+                continue;
+            }
+            let Ok(is_new) = self.keeper_mut().keep_opening(record) else {
+                // Neither the error nor the document is logged: the error names the document's file (§6).
+                tracing::warn!("the record of an opening could not be stored; the document closes");
+                self.write_failed = true;
+                break;
+            };
+            any |= is_new;
+        }
+        if any {
+            self.read_what_can_be(now)
+        } else {
+            HostOutput::default()
+        }
+    }
+
+    /// Whether a device can bring only so much: nobody is signed in who could tell what it is, and this is not a first copy, whose user
+    /// accepted it from that device and can't sign in before it is whole.
+    pub(super) fn is_limited(&self) -> bool {
+        self.signed_in().is_none() && !self.is_first_copy
+    }
+
+    /// Somebody signed in: what devices bring from now on is judged as it comes. Every connection is asked anew, if something was passed over.
+    pub(super) fn no_new_openings(&mut self) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let passed_over = std::mem::take(&mut self.new_openings).passed_over;
+        self.is_first_copy = false;
+        let caught_up: Vec<ConnectionKey> = self.connections.caught_up().filter(|_| passed_over).collect();
+        self.ask_anew(caught_up)
+    }
+
+    /// Judges the records of openings that could not be judged yet, by the people as they are now, and reads what waited for that.
+    pub(super) fn read_what_can_be(&mut self, now: HostNow) -> HostOutput {
+        let Ok(records) = self.keeper().openings() else {
+            // Its next write fails too, and closes the document.
+            return HostOutput::default();
+        };
+        let Document::Unlocked(signed_in) = &mut self.document else {
+            return HostOutput::default();
+        };
+        let SignedIn {
+            replica,
+            people,
+            user,
+            reading: Some(reading),
+            ..
+        } = &mut **signed_in
+        else {
+            return HostOutput::default();
+        };
+        if !reading.openers.judge(&records, &reading.sealing.keys(), people) {
+            return HostOutput::default();
+        }
+        let received = replica.read_with(reading.seals(people), &Writers::new(people, Some(*user)));
+        let received = received.unwrap_or_else(|ReceiveError { received, .. }| {
+            tracing::warn!("a document's store could not be read; the document closes");
+            self.write_failed = true;
+            received
+        });
+        let mut output = HostOutput::default();
+        self.keep_who_also_wrote_as_delivered(&received);
+        self.follow_a_delivery(&received, &mut output, now);
+        self.finish(output, now, ShownTextChange::Any { cause: None })
+    }
+
+    /// Keeps who wrote beside us, by what `received` delivered.
+    pub(super) fn keep_who_also_wrote_as_delivered(&mut self, received: &Received) {
+        let delivered = received.delivered.len();
+        self.keep_who_also_wrote(delivered, Meetings::as_steps_come(true, self));
+        self.keep_who_also_wrote_apart(delivered);
+    }
+
+    /// Does what follows from what `received` delivered, at `now`: an acknowledgement after a release, and claims that are let go now.
+    pub(super) fn follow_a_delivery(&mut self, received: &Received, output: &mut HostOutput, now: HostNow) {
+        self.ask_for_what_waits(false, now);
+        if self.delivered_a_release(&received.locks_delivered) && self.acknowledgements.release_taken_in(now) {
+            output.connections.extend(self.send_own_acknowledgement(now));
+        }
+        if !received.locks_delivered.is_empty() {
+            self.release_dead_claims(output, now);
+            self.settle_what_waited(output, now);
+        }
+    }
+}

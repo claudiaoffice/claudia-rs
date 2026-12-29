@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use claudia_core::replication::{AllowAll, OpeningId, Replica};
-use claudia_core::storage::Store;
+use claudia_core::storage::{Keeper, Seals, Store};
 
-use super::DocumentHost;
 use super::creating::name_in;
+use super::{DocumentHost, Sealing};
 use crate::Error;
 use crate::host::{Have, MainFingerprint};
 use crate::program::DocumentId;
@@ -78,8 +78,22 @@ where
 
     /// The locked document, read as it is, everybody's steps counting, to be dropped again.
     fn to_read(&self) -> Result<Replica, Error> {
-        Replica::to_read(self.keeper(), None, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
+        read(self.keeper(), self.sealing.as_ref())
     }
+}
+
+/// What `keeper` keeps, sealed as `sealing` says, to be read and dropped again, everybody's steps counting.
+fn read<S: Store>(keeper: &Keeper<S>, sealing: Option<&Sealing>) -> Result<Replica, Error>
+where
+    S::Error: Send + Sync + 'static,
+{
+    let failed = |error| Error::Document(Box::new(error));
+    let seals = match sealing {
+        None => None,
+        Some(sealing) => Some(sealing.to_read(&keeper.openings().map_err(failed)?)),
+    };
+    let seals = seals.as_ref().map(|seals| seals as &dyn Seals);
+    Replica::to_read(keeper, seals, &AllowAll).map_err(|error| Error::Document(Box::new(error)))
 }
 
 /// The document in `replica` as the list of documents shows it, with no window on it.

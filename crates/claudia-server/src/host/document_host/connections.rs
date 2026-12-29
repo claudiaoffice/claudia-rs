@@ -6,14 +6,13 @@
 use std::collections::BTreeSet;
 
 use claudia_core::people::Writers;
-use claudia_core::replication::{Dot, ReceiveError, Received, Replica};
-use claudia_core::storage::{KeepError, SealedStep, Store};
+use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received, Replica};
+use claudia_core::storage::{KeepError, SealedOpening, SealedStep, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
 use super::buffer_shares::Waiting;
 use super::document::Document;
-use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
@@ -99,8 +98,11 @@ where
             return HostOutput::default();
         }
         self.connections.caught_up_received(connection);
+        let was_dropped = self.connections.take_dropped(connection);
+        let mut asked = self.ask_anew(was_dropped.then_some(connection));
+        asked.extend(self.send_own_acknowledgement(now));
         let mut output = HostOutput {
-            connections: self.send_own_acknowledgement(now),
+            connections: asked,
             ..HostOutput::default()
         };
         let met = self.met(connection, was_connected, now);
@@ -184,17 +186,20 @@ where
     /// frame of catch-up anyway, and one more would start a second round of parts.
     pub(super) fn ask_anew_for_waiting(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let mut due = self.buffer_shares.ask_anew_due(now.wall_seconds);
+        due.retain(|&connection| {
+            self.has_caught_up_received(connection) && self.connections.is_worth_asking(connection)
+        });
         if self.asking.is_due(now) {
             due.extend(self.connections.caught_up());
         }
-        let caught_up = due
-            .into_iter()
-            .filter(|&connection| self.has_caught_up_received(connection));
-        self.ask_anew(caught_up)
+        self.ask_anew(due)
     }
 
     /// A have for each of `connections` that is attached, to send.
-    fn ask_anew(&self, connections: impl IntoIterator<Item = ConnectionKey>) -> Vec<(ConnectionKey, ConnectionEvent)> {
+    pub(super) fn ask_anew(
+        &self,
+        connections: impl IntoIterator<Item = ConnectionKey>,
+    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         connections
             .into_iter()
             .filter(|connection| self.connections.attached.contains_key(connection))
@@ -202,29 +207,51 @@ where
             .collect()
     }
 
-    /// The next part of catch-up for the other end of `connection` (D3162): the steps `theirs` lacks, in the order
-    /// the store keeps them, after the first `sent` of them. When the rest fits one part, the connection is subscribed
-    /// with it, so that it is sent every step delivered from now on. Reading pages through what the store gives.
+    /// The next part of catch-up for the other end of `connection` (D3162): the steps `theirs` lacks, in the order they were kept, in one
+    /// pass that begins when `sent` is 0 and goes on after what was sent. It never goes back: the other end may pass over what it
+    /// was sent, and would be sent the same for ever (D3274). When the rest fits one part, the connection is subscribed
+    /// with it, so that it is sent every step kept from now on.
     ///
     /// # Errors
     ///
     /// When the store cannot be read.
     pub fn catch_up(&mut self, connection: ConnectionKey, theirs: &Have, sent: usize) -> Result<CatchUpPart, S::Error> {
-        let lacking = self.store().missing_from(&theirs.steps)?;
-        let mut rest = lacking.into_iter().skip(sent).peekable();
-        let mut part: Vec<SealedStep> = Vec::new();
-        let mut bytes = 0;
-        while let Some(step) =
-            rest.next_if(|step| part.is_empty() || (part.len() < PART_STEPS && bytes + step.bytes.len() <= PART_BYTES))
-        {
-            bytes += step.bytes.len();
-            part.push(step);
+        let attached = self.connections.attached.get(&connection);
+        let from = attached.filter(|_| sent > 0).map_or(0, |attached| attached.offered);
+        let (mut part, mut bytes, mut offered) = (Vec::new(), 0, from);
+        let mut is_last = true;
+        for id in self.keeper().kept_from(from) {
+            if !theirs.steps.contains(id)
+                && let Some(step) = self.store().step(id)?
+            {
+                if !part.is_empty() && (part.len() >= PART_STEPS || bytes + step.bytes.len() > PART_BYTES) {
+                    is_last = false;
+                    break;
+                }
+                bytes += step.bytes.len();
+                part.push(step);
+            }
+            offered += 1;
         }
-        if rest.peek().is_some() {
+        if let Some(attached) = self.connections.attached.get_mut(&connection) {
+            attached.offered = offered;
+        }
+        if !is_last {
             return Ok(CatchUpPart::Steps(part));
         }
         self.connections.subscribe(connection);
         Ok(CatchUpPart::LastSteps(part))
+    }
+
+    /// The records of `openings`, which go before the first thing each made; none of one that needs no record.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    pub fn opening_records(&self, openings: &[OpeningId]) -> Result<Vec<SealedOpening>, S::Error> {
+        let mut records = self.keeper().openings()?;
+        records.retain(|record| openings.contains(&record.id));
+        Ok(records)
     }
 
     /// Takes in a sealed step from another device, or from no connection when `from` is `None`, unsealed here, as a
@@ -252,15 +279,11 @@ where
         now: HostNow,
     ) -> Result<HostOutput, StepRefusal> {
         let waited = self.keeper().is_waiting(sealed.id);
-        let Received {
-            kept,
-            delivered,
-            locks_delivered,
-        } = self.take_in(sealed)?;
+        let received = self.take_in(sealed)?;
+        let kept = &received.kept;
         let waits = |replica: &Replica<S>| kept.iter().any(|&id| replica.history().is_undelivered(id));
         self.ask_for_what_waits(self.replica().is_some_and(waits), now);
-        self.keep_who_also_wrote(delivered.len(), Meetings::as_steps_come(true, self));
-        self.keep_who_also_wrote_apart(delivered.len());
+        self.keep_who_also_wrote_as_delivered(&received);
         let bringers: Vec<Vec<ConnectionKey>> = kept
             .iter()
             .map(|&id| {
@@ -271,6 +294,9 @@ where
                 bringers
             })
             .collect();
+        for &bringer in bringers.iter().flatten() {
+            self.connections.brought_something(bringer);
+        }
         self.buffer_shares.kept(kept.iter().copied().map(Waiting::Step));
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
@@ -279,21 +305,15 @@ where
             }
             _ => Vec::new(),
         };
-        let steps = self.sealed_as_stored(&kept, &bringers, sealed);
+        let steps = self.sealed_as_stored(kept, &bringers, sealed);
         // What was kept goes on to the other connections; then the finishing step (D3094).
         let mut connections = self.to_connections_brought(&steps);
         connections.extend(asked_anew);
-        if self.delivered_a_release(&locks_delivered) && self.acknowledgements.release_taken_in(now) {
-            connections.extend(self.send_own_acknowledgement(now));
-        }
         let mut output = HostOutput {
             connections,
             ..HostOutput::default()
         };
-        if !locks_delivered.is_empty() {
-            self.release_dead_claims(&mut output, now);
-            self.settle_what_waited(&mut output, now);
-        }
+        self.follow_a_delivery(&received, &mut output, now);
         let output = self.finish(output, now, ShownTextChange::Any { cause: None });
         Ok(output)
     }
@@ -309,27 +329,30 @@ where
             tracing::debug!("a step that came before the document's creating step is passed over: it is offered again");
             return Ok(Received::default());
         }
-        let received = if let Some(replica) = self.replica() {
-            let step = sealed.unseal().map_err(malformed)?;
-            if !replica.can_deliver(&step) {
-                self.keep_the_meeting_of(step.id);
-            }
-            if self.write_failed {
+        let envelope = match self.keeper().read_step(sealed) {
+            Ok(envelope) => envelope,
+            Err(error) if self.sealing.is_none() => return Err(malformed(error)),
+            Err(_) => {
+                // An honest device can have it from a file that somebody changed (D3274).
+                tracing::warn!("a step from another device is none, and is passed over");
                 return Ok(Received::default());
             }
-            let Document::Unlocked(signed_in) = &mut self.document else {
-                return Ok(Received::default());
-            };
+        };
+        if self.is_limited() && !self.new_openings.takes_of(envelope.id.opening, sealed.bytes.len()) {
+            return Ok(Received::default());
+        }
+        if self.replica().is_none_or(|replica| !replica.can_deliver_sealed(sealed)) {
+            self.keep_the_meeting_of(envelope.id);
+        }
+        if self.write_failed {
+            // Nothing would say who brought it.
+            return Ok(Received::default());
+        }
+        let received = if let Document::Unlocked(signed_in) = &mut self.document {
             let counts = Writers::new(&signed_in.people, Some(signed_in.user));
-            let received = signed_in.replica.receive_as_it_came(step, sealed.clone(), &counts);
+            let received = signed_in.replica.receive_sealed(sealed.clone(), &counts);
             received.map_err(|ReceiveError { received, .. }| received)
         } else {
-            let envelope = self.keeper().read_step(sealed).map_err(malformed)?;
-            self.keep_the_meeting_of(envelope.id);
-            if self.write_failed {
-                // Nothing would say who brought it.
-                return Ok(Received::default());
-            }
             only_kept(self.keeper_mut().keep_step(envelope, sealed.clone()))
         };
         Ok(received.unwrap_or_else(|received| {
@@ -392,7 +415,9 @@ where
         // follow is slow to come over another connection.
         tracing::info!("a connection's buffer share is full: its steps that wait are dropped and asked for again");
         let mut asked = self.drop_buffer_share(from);
-        asked.extend(self.ask_anew([from]));
+        if self.connections.asks_after_a_drop(from) {
+            asked.extend(self.ask_anew([from]));
+        }
         asked
     }
 

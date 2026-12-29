@@ -332,6 +332,11 @@ impl<S: Store> Keeper<S> {
         self.order.len()
     }
 
+    /// The ids of the steps kept, in the order kept, after the first `number` of them.
+    pub fn kept_from(&self, number: usize) -> impl Iterator<Item = Dot> + '_ {
+        self.order.iter().skip(number).map(|envelope| envelope.id)
+    }
+
     /// How many steps were kept when it had the steps `steps`, which it once did.
     #[must_use]
     pub fn number_kept_at(&self, steps: &VersionVector) -> usize {

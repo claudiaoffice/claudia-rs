@@ -73,7 +73,10 @@ where
         if self.people() != before.as_ref() {
             let answered = self.answer_the_people();
             output.connections.extend(answered);
-            return Ok(self.follow_the_people(before.as_ref(), output, now));
+            let mut output = self.follow_the_people(before.as_ref(), output, now);
+            // It may be known now who opened what.
+            output.extend(self.read_what_can_be(now));
+            return Ok(output);
         }
         Ok(output)
     }

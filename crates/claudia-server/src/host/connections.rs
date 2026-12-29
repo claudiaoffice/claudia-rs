@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use claudia_core::replication::{Dot, VersionVector};
-use claudia_core::storage::{SealedLock, SealedStep, Store};
+use claudia_core::replication::{Dot, OpeningId, VersionVector};
+use claudia_core::storage::{SealedLock, SealedOpening, SealedStep, Store};
 use claudia_encrypt::DeviceId;
 use tokio::sync::{mpsc, oneshot};
 
@@ -163,13 +163,14 @@ pub(crate) enum ConnectionRequest {
         /// The other's first have.
         theirs: Have,
     },
-    /// The next part of catch-up for `theirs`, after the first `sent` steps of what it lacks, sent before.
+    /// The next part of catch-up for `theirs`: one pass through what is here, from its start when `sent` is 0. It goes on where it was,
+    /// whatever the other kept of what it was sent, as it may pass some over for good.
     CatchUp {
         /// The connection.
         connection: ConnectionKey,
         /// What the other has.
         theirs: Have,
-        /// How many of the steps it lacks were sent since that have.
+        /// How many steps were sent in this pass.
         sent: usize,
         /// Where the part goes; dropped when the store cannot be read.
         answer: oneshot::Sender<CatchUpPart>,
@@ -192,6 +193,20 @@ pub(crate) enum ConnectionRequest {
         locks: LockEntries,
         /// Where the answer goes.
         answer: oneshot::Sender<Result<Have, StepRefusal>>,
+    },
+    /// The records of `openings`, whose first step or first lock entry is about to be sent (D3274).
+    OpeningRecords {
+        /// The openings.
+        openings: Vec<OpeningId>,
+        /// Where the records go, none for one without; dropped when the store cannot be read.
+        answer: oneshot::Sender<Vec<SealedOpening>>,
+    },
+    /// Take in records of openings from the other end.
+    Openings {
+        /// The connection.
+        connection: ConnectionKey,
+        /// The records, as they came.
+        records: Vec<SealedOpening>,
     },
     /// Which people records and key slots are here (D3203).
     PeopleHere {
@@ -355,6 +370,14 @@ impl ConnectionChannels {
                 let _ = answer.send(answer_with);
                 return self.send(host, output);
             }
+            ConnectionRequest::OpeningRecords { openings, answer } => {
+                // As above.
+                let _ = host.opening_records(&openings).map(|records| answer.send(records));
+            }
+            ConnectionRequest::Openings { connection, records } if self.events.contains_key(&connection) => {
+                let output = host.take_openings(connection, records, self.clock.now());
+                return self.send(host, output);
+            }
             // When the store cannot be read, the answer is dropped, which closes the connection.
             ConnectionRequest::PeopleHere { answer } => {
                 let _ = host.people_have().map(|here| answer.send(here));
@@ -386,7 +409,7 @@ impl ConnectionChannels {
                 return self.send(host, output);
             }
             // From a connection the document host let go: dropped, which closes it.
-            ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } => {}
+            ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } | ConnectionRequest::Openings { .. } => {}
             ConnectionRequest::LockCatchUp { theirs, answer } => {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));

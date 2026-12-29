@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudia_core::replication::Dot;
-use claudia_core::storage::{KeptPeople, SealedStep};
+use claudia_core::storage::{KeptPeople, SealedOpening, SealedStep};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
@@ -135,8 +135,13 @@ pub(super) struct Awaiting {
     /// The people records and key slots that came, which come before the steps (D3203), at most [`PEOPLE_KEPT`] bytes:
     /// stored before the creating step.
     people: Vec<(ConnectionKey, PeopleBytes)>,
+    /// The records of openings that came, at most [`OPENINGS_KEPT`]: kept before the creating step, which needs its own.
+    openings: Vec<(ConnectionKey, SealedOpening)>,
     windows: WaitingWindows,
 }
+
+/// The most records of openings a first replica keeps in memory before its document came: only that of the first step is needed then.
+const OPENINGS_KEPT: usize = 1024;
 
 /// The most bytes of people records and key slots a first replica keeps in memory before its document came: 16 MiB, as of
 /// steps that wait (D3163).
@@ -205,6 +210,7 @@ async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut H
         connections: BTreeMap::new(),
         places: Vec::new(),
         people: Vec::new(),
+        openings: Vec::new(),
         windows: WaitingWindows::new(within),
     };
     loop {
@@ -322,6 +328,11 @@ impl Awaiting {
             ConnectionRequest::Locks { answer, .. } => {
                 let _ = answer.send(Ok(super::Have::default()));
             }
+            // It sends no step, before which a record would go.
+            ConnectionRequest::OpeningRecords { answer, .. } => {
+                let _ = answer.send(Vec::new());
+            }
+            ConnectionRequest::Openings { connection, records } => self.openings_came(connection, records),
             // Nothing is here yet. A connection that stopped waiting has closed: its `Closed` follows.
             ConnectionRequest::PeopleHere { answer } => {
                 let _ = answer.send(PeopleHave::default());
@@ -372,12 +383,22 @@ impl Awaiting {
         Ok(())
     }
 
+    /// Keeps the records of openings that came on `connection` until the document came: those over the limit come again with it.
+    fn openings_came(&mut self, connection: ConnectionKey, records: Vec<SealedOpening>) {
+        if self.connections.contains_key(&connection) {
+            let room = OPENINGS_KEPT.saturating_sub(self.openings.len());
+            let kept = records.into_iter().take(room);
+            self.openings.extend(kept.map(|record| (connection, record)));
+        }
+    }
+
     /// Forgets `connection`, and the presence, previews, people records and key slots it brought.
     fn detach(&mut self, connection: ConnectionKey) {
         self.attached.detach(connection);
         self.connections.remove(&connection);
         self.places.retain(|(from, _)| *from != connection);
         self.people.retain(|(from, _)| *from != connection);
+        self.openings.retain(|(from, _)| *from != connection);
     }
 
     /// `steps` from `connection` as the first frame, when they begin with the document's creating step; refused as
@@ -431,6 +452,10 @@ impl Awaiting {
                 people,
                 answer,
             });
+        }
+        for (connection, record) in self.openings {
+            let records = vec![record];
+            task.serve_connection(ConnectionRequest::Openings { connection, records });
         }
         // A caught up that came before the document is told now, as if it came at the hand-over: this device
         // acknowledges, is connected, and counts the document met (Taiga #1063).

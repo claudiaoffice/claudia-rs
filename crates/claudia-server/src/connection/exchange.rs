@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::{SealedStep, Store};
 use tokio::io::{AsyncRead, AsyncWrite, split};
 use tokio::sync::mpsc;
@@ -19,7 +20,7 @@ use super::link::{Ended, Incoming, QUIET_AFTER, quiet, write_queued};
 use super::network_bytes::NetworkBytes;
 use super::place_connection;
 use super::this_end::ThisEnd;
-use super::wire::{ClosingReason, DeviceId, Message, Received, encode};
+use super::wire::{ClosingReason, DeviceId, Message, OPENINGS_LIMIT, Received, encode};
 use crate::documents::ConnectionSender;
 use crate::host::{
     BODY_LIMIT, CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace,
@@ -195,6 +196,8 @@ struct Exchange<R> {
     outbox: Arc<PresenceOutbox>,
     /// Whether the other's first have came.
     first_have_came: bool,
+    /// How many steps were sent of what the other lacked as it first said what it has.
+    sent: usize,
 }
 
 impl<R> Drop for Exchange<R> {
@@ -226,6 +229,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             caught_up_received: false,
             outbox: Arc::clone(&outbox),
             first_have_came: false,
+            sent: 0,
         };
         // Presence is served before the connection's requests, so the outbox is filled before the first have is
         // taken in. A document host that ended is noticed at the next request.
@@ -289,6 +293,10 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             Received::Message(Message::Closing(reason)) => Err(Ended::ClosedByOther(reason)),
             Received::Message(Message::PeopleHave(theirs)) => self.send_lacking_people(theirs).await,
             Received::Message(Message::People(people)) => self.take_people(people).await,
+            Received::Message(Message::Openings(records)) => {
+                let taken = self.host.take_openings(self.connection, records).await;
+                taken.ok_or_else(|| self.host_gone())
+            }
             // A second hello, or what belongs on a place connection.
             Received::Message(
                 Message::Hello(_)
@@ -332,7 +340,8 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         // On the first have, the presence and previews known go before catch-up (D3162).
         self.first_have_came = true;
         self.send_places().await?;
-        let mut sent = 0;
+        // Forward only: the other may have passed over all it was sent, and would be sent the same for ever.
+        let mut sent = if self.sent_caught_up { 0 } else { self.sent };
         loop {
             let part = self.host.catch_up(self.connection, theirs.clone(), sent).await;
             match part.ok_or_else(|| self.host_gone())? {
@@ -340,6 +349,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
                     sent += steps.len();
                     self.send_steps(steps).await?;
                     if !self.sent_caught_up {
+                        self.sent = sent;
                         return Ok(());
                     }
                 }
@@ -362,7 +372,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         let caught_up = self.host.lock_catch_up(theirs).await;
         let (parts, acknowledgements) = caught_up.ok_or_else(|| self.host_gone())?;
         for locks in parts {
-            send(&self.queue, encode(&Message::Locks(locks))).await?;
+            self.send_locks(locks).await?;
         }
         for acknowledgement in acknowledgements {
             send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await?;
@@ -400,7 +410,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             // a part more, whose steps are here already or wait again.
             Some(ConnectionEvent::AskAnew(have)) => send(&self.queue, encode(&Message::Have(have))).await,
             Some(ConnectionEvent::People(people)) => send(&self.queue, encode(&Message::People(people))).await,
-            Some(ConnectionEvent::Locks(locks)) => send(&self.queue, encode(&Message::Locks(locks))).await,
+            Some(ConnectionEvent::Locks(locks)) => self.send_locks(locks).await,
             Some(ConnectionEvent::Acknowledgement(acknowledgement)) => {
                 send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await
             }
@@ -438,7 +448,28 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     async fn send_steps(&mut self, steps: Vec<SealedStep>) -> Result<(), Ended> {
         for frame in frames_of(steps) {
             self.send_places().await?;
+            self.send_records_before(frame.iter().map(|step| step.id)).await?;
             send(&self.queue, encode(&Message::Steps(frame))).await?;
+        }
+        Ok(())
+    }
+
+    async fn send_locks(&mut self, locks: LockEntries) -> Result<(), Ended> {
+        self.send_records_before(locks.entries.iter().map(|entry| entry.id))
+            .await?;
+        send(&self.queue, encode(&Message::Locks(locks))).await
+    }
+
+    /// Sends the records of the openings whose first step, or first lock entry, is among `ids`, which goes next (D3274): whoever has
+    /// that has the record, so nothing has to be known of what the other has.
+    async fn send_records_before(&mut self, ids: impl Iterator<Item = Dot>) -> Result<(), Ended> {
+        let openings: Vec<OpeningId> = ids.filter(|id| id.counter == 1).map(|id| id.opening).collect();
+        if openings.is_empty() {
+            return Ok(());
+        }
+        let records = self.host.opening_records(openings).await;
+        for records in records.ok_or_else(|| self.host_gone())?.chunks(OPENINGS_LIMIT) {
+            send(&self.queue, encode(&Message::Openings(records.to_vec()))).await?;
         }
         Ok(())
     }

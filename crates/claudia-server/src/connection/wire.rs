@@ -3,7 +3,7 @@
 //! as they come and gives back whole frames, so that it knows no socket and counts every byte that came (D3164).
 
 use claudia_core::replication::{Dot, OpeningId, VersionVector};
-use claudia_core::storage::{SealedLock, SealedStep};
+use claudia_core::storage::{SealedLock, SealedOpening, SealedStep};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,12 @@ pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;
 
 /// The most bytes of one sealed step or lock entry (D3163): the kernel's, which refuses to make a larger one.
 pub const SEALED_LIMIT: usize = claudia_core::storage::SEALED_LIMIT;
+
+/// The most bytes of one opening's record.
+pub const OPENING_LIMIT: usize = 8 * 1024;
+
+/// The most records of openings in one frame.
+pub const OPENINGS_LIMIT: usize = 256;
 
 /// The longest frame before the hello came: a hello is far shorter, so that an end that is no device cannot make the
 /// other keep a frame of [`FRAME_LIMIT`] before it said what it is (D3165).
@@ -92,6 +98,8 @@ pub enum Kind {
     PeopleHave = 17,
     /// [`Message::People`].
     People = 18,
+    /// [`Message::Openings`].
+    Openings = 19,
 }
 
 /// Why an end closes a connection (D3162), each with its byte (D3165).
@@ -122,7 +130,7 @@ pub enum ClosingReason {
 }
 
 impl Kind {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::Hello,
         Self::Have,
         Self::Steps,
@@ -141,6 +149,7 @@ impl Kind {
         Self::OfferedDocument,
         Self::PeopleHave,
         Self::People,
+        Self::Openings,
     ];
 
     /// The kind `byte` names, if this version knows it.
@@ -236,6 +245,9 @@ pub enum Message {
     /// People records and key slots, as their store keeps them: what the other lacks, before any step, and then each new
     /// one.
     People(PeopleBytes),
+    /// The records of openings, as their store keeps them, each before the first step and before the first lock entry of its opening
+    /// (D3274).
+    Openings(Vec<SealedOpening>),
 }
 
 /// What a frame read holds.
@@ -370,6 +382,10 @@ pub fn encode(message: &Message) -> Vec<u8> {
         Message::OfferedDocument(offered) => (Kind::OfferedDocument, offered.to_body()),
         Message::PeopleHave(have) => (Kind::PeopleHave, to_body(have)),
         Message::People(people) => (Kind::People, to_body(people)),
+        Message::Openings(records) => {
+            let records = records.iter().map(|record| (record.id, &record.bytes));
+            (Kind::Openings, to_body(&records.collect::<Vec<_>>()))
+        }
     };
     #[expect(
         clippy::expect_used,
@@ -415,6 +431,7 @@ fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
         Kind::OfferedDocument => Message::OfferedDocument(OfferedDocument::of_body(body)?),
         Kind::PeopleHave => Message::PeopleHave(from_body(body)?),
         Kind::People => Message::People(from_body(body)?),
+        Kind::Openings => Message::Openings(openings(body)?),
         Kind::Hello => Message::Hello(from_body(body)?),
         Kind::Have => {
             let have: WireHave = from_body(body)?;
@@ -471,6 +488,16 @@ fn steps(body: &[u8]) -> Result<Vec<SealedStep>, WireError> {
             bytes: step.bytes,
         })
         .collect())
+}
+
+/// The records of openings a frame holds: few and small, as each names one user and a few people records.
+fn openings(body: &[u8]) -> Result<Vec<SealedOpening>, WireError> {
+    let records: Vec<(OpeningId, Vec<u8>)> = from_body(body)?;
+    if records.len() > OPENINGS_LIMIT || records.iter().any(|(_, bytes)| bytes.len() > OPENING_LIMIT) {
+        return Err(WireError::Limit);
+    }
+    let records = records.into_iter().map(|(id, bytes)| SealedOpening { id, bytes });
+    Ok(records.collect())
 }
 
 /// The lock entries a frame holds: each at most as large as a sealed step may be (D3163).

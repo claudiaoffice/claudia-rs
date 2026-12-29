@@ -10,6 +10,7 @@ use claudia_core::storage::{PeopleRecordId, Store};
 use claudia_encrypt::SigningKeyPair;
 
 use super::document::Document;
+use super::openings::Reading;
 use super::sessions::{LiveText, Sessions};
 use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, HostParts, ShownTextChange};
@@ -84,6 +85,8 @@ pub(super) struct SignedIn<S> {
     pub(super) sessions: Sessions,
     /// Where they work, as the document's folder keeps it (Taiga #1063).
     pub(super) place: AuthorPlace,
+    /// Their opening and who opened what, of a sealed document.
+    pub(super) reading: Option<Reading>,
 }
 
 impl<S: Store> DocumentHost<S>
@@ -174,8 +177,10 @@ where
         if self.not_delivered() > 0 {
             self.asking.begin(now);
         }
+        let mut connections = self.no_new_openings();
+        connections.extend(self.answer_the_people());
         let mut output = HostOutput {
-            connections: self.answer_the_people(),
+            connections,
             ..HostOutput::default()
         };
         self.judge_again();
@@ -201,9 +206,23 @@ where
         if self.user().is_some() {
             return Err(Error::SignedInAsAnother(UserName(self.user_name().to_owned())));
         }
-        let opening = self.folder.next_opening()?;
+        let reading = match &mut self.sealing {
+            None => None,
+            Some(sealing) => {
+                let records = self.document.keeper().openings();
+                let records = records.map_err(|error| Error::Document(Box::new(error)))?;
+                // Whoever signs in has the key they sign with.
+                let signing = signing.clone().ok_or(Error::WrongNameOrPassword)?;
+                Some(Reading::begin(sealing, signing, user, &people, &records)?)
+            }
+        };
+        let opening = match &reading {
+            None => self.folder.next_opening()?,
+            Some(reading) => self.folder.next_opening_is(reading.opening()),
+        };
+        let seals = reading.as_ref().map(|reading| reading.seals(&people));
         let keeper = self.document.take().into_keeper();
-        let read = Replica::unlock(opening, keeper, &Writers::new(&people, Some(user)));
+        let read = Replica::unlock_sealed(opening, keeper, seals, &Writers::new(&people, Some(user)));
         let mut replica = match read {
             Ok(replica) => replica,
             Err(not_unlocked) => {
@@ -219,6 +238,7 @@ where
             signing,
             sessions: Sessions::new(user, claudia_composes::body_key(), self.radius),
             place: AuthorPlace::default(),
+            reading,
         }));
         Ok(())
     }

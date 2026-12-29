@@ -345,3 +345,26 @@ fn connections_taken_over_keep_their_keys_and_no_key_given_before_is_given_again
 }
 
 mod kept_and_delivered;
+
+/// The other end passes over all it is sent, as with an opening it doesn't take: each part comes once, and catch-up ends.
+#[test]
+fn must_not_break_catch_up_ends_when_the_other_end_keeps_nothing() {
+    let scratch = Scratch::new("keeps-nothing");
+    let steps = sealed(&steps_of_a_peer(&vec!["a"; 2 * PART_STEPS + 50]));
+    let mut host = host_with(&scratch, &steps);
+    let (connection, ..) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
+    let nothing = Have::default();
+    let (mut sent, mut parts) = (Vec::new(), 0);
+    loop {
+        parts += 1;
+        assert!(parts < 10, "it repeats itself");
+        match host.catch_up(connection, &nothing, sent.len()).unwrap() {
+            CatchUpPart::Steps(part) => sent.extend(part),
+            CatchUpPart::LastSteps(part) => {
+                sent.extend(part);
+                break;
+            }
+        }
+    }
+    assert_eq!((parts, sent), (3, steps));
+}

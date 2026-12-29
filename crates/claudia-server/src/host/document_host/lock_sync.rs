@@ -37,16 +37,11 @@ where
         locks: &LockEntries,
         now: HostNow,
     ) -> Result<HostOutput, StepRefusal> {
-        let Ok(entries) = locks
-            .entries
-            .iter()
-            .map(SealedLock::unseal)
-            .collect::<Result<Vec<LockEntry>, _>>()
-        else {
+        if self.sealing.is_none() && locks.entries.iter().any(|sealed| sealed.unseal().is_err()) {
             // Untrusted input (coding standards §6): said without its bytes.
             tracing::warn!("a lock entry from another device could not be unsealed and is refused");
             return Err(StepRefusal::Malformed);
-        };
+        }
         if locks.floor.is_some() {
             tracing::warn!("a lock floor from another device is passed over: no device prunes in this version");
         }
@@ -61,7 +56,7 @@ where
                 (sealed.id, sealed.bytes.len(), waited)
             })
             .collect();
-        let (kept, delivered) = self.receive_lock_entries(entries.into_iter().zip(&locks.entries));
+        let (kept, delivered) = self.receive_lock_entries(&locks.entries);
         let new = self.undelivered_locks().iter().any(|id| kept.contains(id));
         self.ask_for_what_waits(new, now);
         self.buffer_shares.kept(kept.iter().copied().map(Waiting::Lock));
@@ -131,26 +126,26 @@ where
         self.to_subscribed(from, &ConnectionEvent::Locks(LockEntries { entries, floor: None }))
     }
 
-    /// Takes in `entries`, each with how it came, in their order, and returns the ids of the entries kept and of those delivered.
+    /// Takes in `entries` in their order, and returns the ids of the entries kept and of those delivered.
     /// When the store fails, those before still count, the rest are passed over, and the document closes (D3093).
-    fn receive_lock_entries<'a>(
-        &mut self,
-        entries: impl Iterator<Item = (LockEntry, &'a SealedLock)>,
-    ) -> (Vec<Dot>, Vec<Dot>) {
+    fn receive_lock_entries(&mut self, entries: &[SealedLock]) -> (Vec<Dot>, Vec<Dot>) {
         let (mut kept, mut delivered) = (Vec::new(), Vec::new());
-        for (entry, sealed) in entries {
+        let is_limited = self.is_limited();
+        for sealed in entries {
+            let Ok(envelope) = self.keeper().read_lock(sealed) else {
+                // An honest device can have it from a file that somebody changed (D3274).
+                tracing::warn!("a lock entry from another device is none, and is passed over");
+                continue;
+            };
+            if is_limited && !self.new_openings.takes_of(envelope.id.opening, sealed.bytes.len()) {
+                continue;
+            }
             let result = if let Document::Unlocked(signed_in) = &mut self.document {
                 let counts = Writers::new(&signed_in.people, Some(signed_in.user));
-                let result = signed_in
-                    .replica
-                    .receive_lock_as_it_came(entry, sealed.clone(), &counts);
+                let result = signed_in.replica.receive_sealed_lock(sealed.clone(), &counts);
                 result.map_err(|error| error.received)
             } else {
-                match self.keeper().read_lock(sealed) {
-                    Ok(envelope) => only_kept(self.keeper_mut().keep_lock(envelope, sealed.clone())),
-                    // Each was read before.
-                    Err(_) => continue,
-                }
+                only_kept(self.keeper_mut().keep_lock(envelope, sealed.clone()))
             };
             let failed = result.is_err();
             let received = result.unwrap_or_else(|received| received);

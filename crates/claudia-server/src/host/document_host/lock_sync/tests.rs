@@ -294,6 +294,7 @@ fn lock_entries_that_wait_fill_the_buffer_share_and_are_dropped_and_asked_anew()
     let scratch = Scratch::new("share");
     let (_, sealed) = peer_entries(crate::host::BUFFER_SHARE_STEPS + 1);
     let (mut host, keys) = scratch.host(&[], 2);
+    host.connections.caught_up_received(keys[0]);
     // The first does not come: the others wait for it.
     let (last, waiting) = sealed[1..].split_last().unwrap();
     for entry in waiting {

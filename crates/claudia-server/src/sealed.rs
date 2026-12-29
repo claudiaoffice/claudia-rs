@@ -33,6 +33,12 @@ const VERSION: u8 = 1;
 pub struct DocumentBytes([u8; OPENING_ID + 8]);
 
 impl DocumentBytes {
+    /// Its bytes.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
     /// The document whose creating step is `document`.
     #[must_use]
     pub fn of(document: Dot) -> Self {

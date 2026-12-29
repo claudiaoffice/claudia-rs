@@ -210,6 +210,12 @@ impl DocumentFolder {
         Ok(self.opening)
     }
 
+    /// The opening that begins as somebody signs in is `opening`, made from a key drawn for it: no other has it.
+    pub(crate) fn next_opening_is(&mut self, opening: OpeningId) -> OpeningId {
+        self.opening = opening;
+        opening
+    }
+
     /// Takes notice of the openings that crashed before this one: each waits until its user signs in, who recovers it.
     ///
     /// # Errors

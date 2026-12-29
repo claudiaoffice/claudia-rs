@@ -37,7 +37,7 @@ impl<S: Store> Document<S> {
         }
     }
 
-    fn keeper(&self) -> &Keeper<S> {
+    pub(super) fn keeper(&self) -> &Keeper<S> {
         match self {
             Self::Locked(keeper) => keeper,
             Self::Unlocked(signed_in) => signed_in.replica.keeper(),
