@@ -78,10 +78,8 @@ impl OdtText<'_, '_, '_> {
                 self.beside(LetGo::ReportedWithTheWhole, unread)?;
                 self.text_box(items, things)
             }
-            Shape::Unread(unread) => {
-                things.told += 1;
-                self.unread(unread)
-            }
+            // No list reads something unknown as a drawing.
+            Shape::Unread(unread) => self.unread(unread),
         }
     }
 

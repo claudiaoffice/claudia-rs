@@ -104,6 +104,11 @@ fn a_deletion_can_end_within_a_table() {
         told_of(&text),
         [(Changed, LossKind::TrackedChange, 1), (Changed, LossKind::Table, 1)]
     );
+    // Where nothing is left of the table, there is none to tell of.
+    let cells = row(&[&p("x"), &p(&format!("y{end}"))]);
+    let text = [deletion(), p(&format!("a{start}")), table(&cells), p("b")].concat();
+    assert_eq!(lines_of(&text), ["a", "b"]);
+    assert_eq!(told_of(&text), [(Changed, LossKind::TrackedChange, 1)]);
     // It begins in a cell, and that cell ends all the same.
     let cells = row(&[&p(&format!("x{start}")), &p(&format!("y{end}z"))]);
     let text = [deletion(), table(&cells), p("b")].concat();

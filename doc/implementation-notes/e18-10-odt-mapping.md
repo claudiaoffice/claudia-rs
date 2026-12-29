@@ -96,6 +96,12 @@ switched on. Tracked changes agree in the files at hand; both join those of one 
 - The mapping of Word files: code moved out of it, nothing it does. The 303 files of the local corpus give as many reports of each kind as before.
 - Test files: `text-box.odt`, `page-number.odt`, `tracked-changes-in-words.odt`.
 
+## Mutants
+
+`cargo mutants` on the changed code of the three crates: 424 mutants, 31 of which do not build. None survives: six did at first, five of them have a
+test now and one showed a count that was never reached and is gone. Three run into the time limit, loops that never end, which is how the tests notice
+them. No build was killed (no `SIGKILL` in the logs, cap 24 GB).
+
 ## Dependencies
 
 None new. No code comes from the Python core.

@@ -385,6 +385,21 @@ fn each_drawing_is_told_of_once_for_what_it_shows() {
     }
 }
 
+#[test]
+fn a_chart_is_no_file_of_another_program() {
+    let object = |kind: &str| {
+        let content = format!(
+            "<office:document-content xmlns:office='urn:oasis:names:tc:opendocument:xmlns:office:1.0'><office:body><office:{kind}/>\
+             </office:body></office:document-content>"
+        );
+        MadeFile::of_text(&p(&frame("<draw:object xlink:href='./Object 1'/>")))
+            .part("Object 1/content.xml", content)
+            .told()
+    };
+    assert_eq!(object("chart"), [(Gone, LossKind::Chart, 1)]);
+    assert_eq!(object("spreadsheet"), [(Gone, LossKind::EmbeddedFile, 1)]);
+}
+
 /// Shapes that stand on a page and in no line come before all paragraphs, and the words in them after the first.
 #[test]
 fn the_words_of_a_box_follow_the_paragraph() {
@@ -459,7 +474,8 @@ fn what_somebody_put_into_a_form_comes_in() {
         (vec![], vec!["a".to_owned()])
     );
     // One that stands beside the text does not stand among its words.
-    let beside = forms("<form:text form:id='c' form:value='x'/>") + &p("<draw:control draw:control='c'/>a");
+    let beside = forms("<form:text form:id='c' form:value='x'/>")
+        + &p("<draw:control text:anchor-type='paragraph' draw:control='c'/>a");
     assert_eq!(lines_of(&beside), ["a", "x"]);
     let lines = "<form:textarea form:id='c'><text:p>one</text:p><text:p>two</text:p></form:textarea>";
     assert_eq!(
