@@ -1,7 +1,7 @@
 ---
 id: D3275
 title: "A people record has a key of its own, sealed for each epoch that opens it, and names the line with an epoch's keys"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 1 (Taiga #994)"

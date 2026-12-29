@@ -1,7 +1,7 @@
 ---
 id: D3277
 title: "A document's cover and the devices of its users are people records"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 1 (Taiga #994)"
