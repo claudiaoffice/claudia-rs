@@ -1,6 +1,7 @@
-//! File formats and losses as protocol 4 names them, for import and export alike.
+//! File formats, kinds of files and losses as protocol 4 names them, for import and export alike.
 
-use claudia_office::{FileFormat, Loss, LossEffect, LossKind, LossReport};
+use claudia_office::{FileFormat, Loss, LossEffect, LossKind, LossReport, OfficeFileKind};
+use claudia_protocol::imports::OtherFileKind;
 use claudia_protocol::office_files as wire;
 
 /// `format` as protocol 4 names it.
@@ -8,6 +9,15 @@ pub(crate) fn file_format(format: FileFormat) -> wire::FileFormat {
     match format {
         FileFormat::Docx => wire::FileFormat::Docx,
         FileFormat::Odt => wire::FileFormat::Odt,
+    }
+}
+
+/// What a file of `kind` is, for somebody whose file is not imported; `None` when there is nothing to say.
+pub(crate) fn other_file_kind(kind: OfficeFileKind) -> Option<OtherFileKind> {
+    match kind {
+        OfficeFileKind::Spreadsheet => Some(OtherFileKind::Spreadsheet),
+        OfficeFileKind::Presentation => Some(OtherFileKind::Presentation),
+        OfficeFileKind::Text | OfficeFileKind::Other => None,
     }
 }
 

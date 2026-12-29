@@ -1,6 +1,6 @@
-//! A Word file from a page becomes a document on this device (Taiga #1233, #1237): the scenarios of
-//! `doc/specs/e18-10/word-import.feature` as far as the program answers for them, over real connections. What a file
-//! loses is tested in `claudia-composes-office`, limits and time in `web/imports/tests.rs`.
+//! A file of another program from a page becomes a document on this device (Taiga #1233, #1234, #1237): the scenarios of
+//! `word-import.feature` and `opendocument.feature` in `doc/specs/e18-10` as far as the program answers for them, over real
+//! connections. What a file loses is tested in `claudia-composes-office`, limits and time in `web/imports/tests.rs`.
 
 #![expect(
     clippy::unwrap_used,
@@ -31,9 +31,13 @@ use window_client::{Client, serve, serve_once_free};
 /// How long a test waits before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-fn word_file(name: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/office/docx");
-    folder.join(format!("{name}.docx"))
+/// The formats that texts are imported from, by their codes, which their files' names end in.
+const TEXT_FORMATS: [FileFormat; 2] = FileFormat::ALL;
+
+/// The file `name` of the tests, in the folder of its ending.
+fn office_file(name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/office");
+    folder.join(name.rsplit_once('.').unwrap().1).join(name)
 }
 
 /// The answer to a file sent for import, which stays open until this is dropped.
@@ -62,10 +66,10 @@ impl Page {
         Self { connection, status }
     }
 
-    /// Picks the Word file `file` of the tests under its own name.
+    /// Picks the file `file` of the tests under its own name.
     async fn picks(address: &str, file: &str) -> (Self, Value) {
-        let bytes = std::fs::read(word_file(file)).unwrap();
-        let mut page = Self::sends(address, &format!("{file}.docx"), &bytes, "").await;
+        let bytes = std::fs::read(office_file(file)).unwrap();
+        let mut page = Self::sends(address, file, &bytes, "").await;
         let told = page.told().await;
         (page, told)
     }
@@ -138,10 +142,17 @@ async fn paragraphs(window: &mut Client) -> Vec<String> {
 /// is not the one she was told of. "A report with two footnotes", and "The Word file stays as it is".
 #[tokio::test]
 async fn must_not_break_a_report_with_two_footnotes_is_told_of_and_then_made() {
-    let scratch = Scratch::new("import-report");
-    let before = std::fs::read(word_file("report")).unwrap();
+    for format in TEXT_FORMATS {
+        is_told_of_and_then_made(format.code()).await;
+    }
+}
+
+async fn is_told_of_and_then_made(format: &str) {
+    let scratch = Scratch::new(&format!("import-report-{format}"));
+    let report = format!("report.{format}");
+    let before = std::fs::read(office_file(&report)).unwrap();
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut picked, told) = Page::picks(&address, "report").await;
+    let (mut picked, told) = Page::picks(&address, &report).await;
     assert_eq!(picked.status, 200);
     let footnotes = json!([{"kind": "footnote", "effect": "changed", "count": 2, "details": []}]);
     assert_eq!(
@@ -179,15 +190,22 @@ async fn must_not_break_a_report_with_two_footnotes_is_told_of_and_then_made() {
     // It was used up.
     let again = asks_for(&address, &told["import"], json!({})).await;
     assert_eq!(refusal(again).await, (json!("import_gone"), 4400));
-    assert_eq!(std::fs::read(word_file("report")).unwrap(), before);
+    assert_eq!(std::fs::read(office_file(&report)).unwrap(), before);
 }
 
 /// The import's record is in the document's own file, as any device reads it that gets the document (D3247).
 #[tokio::test]
 async fn what_an_import_leaves_is_read_from_the_documents_file() {
-    let scratch = Scratch::new("import-record");
+    for format in TEXT_FORMATS {
+        is_read_from_the_documents_file(format).await;
+    }
+}
+
+async fn is_read_from_the_documents_file(format: FileFormat) {
+    let scratch = Scratch::new(&format!("import-record-{}", format.code()));
+    let report = format!("report.{}", format.code());
     let (address, stop) = serve(scratch.path()).await;
-    let (page, told) = Page::picks(&address, "report").await;
+    let (page, told) = Page::picks(&address, &report).await;
     let mut window = asks_for(&address, &told["import"], json!({})).await;
     let welcome = window.frame().await["result"].clone();
     let read = paragraphs(&mut window).await;
@@ -212,7 +230,7 @@ async fn what_an_import_leaves_is_read_from_the_documents_file() {
     let imported = RecordedImport::of(&creating.payload).unwrap();
     assert_eq!(
         (imported.file_name.as_str(), imported.file_format),
-        ("report.docx", Some(FileFormat::Docx))
+        (report.as_str(), Some(format))
     );
     let told_of = imported.losses.unwrap();
     assert_eq!(
@@ -233,7 +251,7 @@ async fn what_an_import_leaves_is_read_from_the_documents_file() {
 async fn what_is_given_up_leaves_no_document() {
     let scratch = Scratch::new("import-cancel");
     let (address, _stop) = serve(scratch.path()).await;
-    let (page, told) = Page::picks(&address, "report").await;
+    let (page, told) = Page::picks(&address, "report.docx").await;
     drop(page);
     let gone = async {
         loop {
@@ -258,14 +276,14 @@ async fn a_file_that_cant_be_imported_says_why_and_makes_nothing() {
         ("damaged", "damaged"),
         ("Holiday", "not_this_format"),
     ] {
-        let bytes = std::fs::read(word_file(file)).unwrap();
+        let bytes = std::fs::read(office_file(&format!("{file}.docx"))).unwrap();
         let mut page = Page::sends(&address, "a.docx", &bytes, "Connection: close\r\n").await;
         let mut answer = String::new();
         page.connection.read_to_string(&mut answer).await.unwrap();
         let body: Value = serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!((page.status, &body["error"]), (422, &json!(error)), "{file}");
     }
-    let (page, _) = Page::picks(&address, "letter").await;
+    let (page, _) = Page::picks(&address, "letter.docx").await;
     assert_eq!(page.status, 200);
     assert_eq!(documents_in(scratch.path()), [""; 0]);
 }
@@ -289,7 +307,7 @@ async fn a_second_report_gets_a_file_of_its_own() {
     let mut first = Client::open(&address, "new").await;
     first.hello(json!({"create": true, "name": "Report"})).await;
     assert_eq!(first.frame().await["ok"], true);
-    let (_page, told) = Page::picks(&address, "report").await;
+    let (_page, told) = Page::picks(&address, "report.docx").await;
     let mut window = asks_for(&address, &told["import"], json!({})).await;
     assert_eq!(window.frame().await["ok"], true);
     assert_eq!(documents_in(scratch.path()).len(), 2);
@@ -301,7 +319,7 @@ async fn a_second_report_gets_a_file_of_its_own() {
 async fn the_program_stops_while_a_file_is_held() {
     let scratch = Scratch::new("import-stops");
     let (address, stop) = serve(scratch.path()).await;
-    let (mut page, _) = Page::picks(&address, "letter").await;
+    let (mut page, _) = Page::picks(&address, "letter.docx").await;
     drop(stop);
     assert_eq!(page.told().await, json!({"ended": "stopping"}));
     drop(serve_once_free(scratch.path()).await);
@@ -312,7 +330,7 @@ async fn the_program_stops_while_a_file_is_held() {
 async fn a_hello_that_creates_nothing_names_no_import() {
     let scratch = Scratch::new("import-no-create");
     let (address, _stop) = serve(scratch.path()).await;
-    let (_page, told) = Page::picks(&address, "letter").await;
+    let (_page, told) = Page::picks(&address, "letter.docx").await;
     let asked = asks_for(&address, &told["import"], json!({"create": false})).await;
     assert_eq!(refusal(asked).await, (json!("bad_request"), 4400));
 }

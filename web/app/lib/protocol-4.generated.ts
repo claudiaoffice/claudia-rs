@@ -552,6 +552,7 @@ export type ImportRefusal =
   | 'bad_request'
   | 'not_this_format'
   | 'unknown_kind'
+  | 'single_xml_file'
   | 'password_protected'
   | 'damaged'
   | 'too_large'
@@ -563,7 +564,7 @@ export type ImportRefusal =
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "OtherFileKind".
  */
-export type OtherFileKind = 'picture'
+export type OtherFileKind = 'picture' | 'spreadsheet' | 'presentation'
 /**
  * Why what was read of a file is forgotten.
  *
@@ -2966,6 +2967,10 @@ export interface ImportRefused {
    * With `not_this_format` and `unknown_kind`: what it is instead, if the device can tell.
    */
   looks_like?: OtherFileKind | null
+  /**
+   * With `single_xml_file`, always: the format to save it in, so that the device imports it.
+   */
+  save_as?: FileFormat | null
   /**
    * With `file_too_large`: the most bytes a file may have.
    */

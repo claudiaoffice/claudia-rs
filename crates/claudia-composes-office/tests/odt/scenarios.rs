@@ -96,17 +96,25 @@ fn a_file_that_cant_be_imported() {
     }
 }
 
-/// Each format says of the other's files that they are none of its own, so that either can be asked first.
+/// Each format says of the other's files that they are none of its own, so that either can be asked first. Of half a file,
+/// and of one beyond the limits for any file, both say the same.
 #[test]
 fn a_file_is_what_is_in_it_whatever_it_is_called() {
-    let letter = office_file("letter.odt");
-    assert_eq!(
-        read_text::<WordFormat>(&letter, ReadLimits::default()),
-        Err(ReadError::NotThisFormat)
-    );
-    for name in ["letter", "password"] {
-        let word = std::fs::read(crate::folder("tests/office/docx").join(format!("{name}.docx"))).unwrap();
-        assert_eq!(import(&word), Err(ReadError::NotThisFormat), "{name}");
+    let as_word: fn(&[u8]) -> _ = |file| read_text::<WordFormat>(file, ReadLimits::default());
+    for (folder, read_by_the_other) in [("odt", as_word), ("docx", import)] {
+        let files = std::fs::read_dir(crate::folder("tests/office").join(folder)).unwrap();
+        for file in files.map(|file| file.unwrap().path()) {
+            let answer = match file.file_stem().unwrap().to_str().unwrap() {
+                "damaged" => ReadError::Damaged,
+                "unpacks-to-very-much" => ReadError::TooLarge,
+                _ => ReadError::NotThisFormat,
+            };
+            assert_eq!(
+                read_by_the_other(&std::fs::read(&file).unwrap()),
+                Err(answer),
+                "{file:?}"
+            );
+        }
     }
 }
 

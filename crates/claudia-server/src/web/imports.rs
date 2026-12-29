@@ -204,6 +204,7 @@ fn refused(refused: Refused, most_bytes: Option<u64>) -> Response {
         error: refused.why,
         named_as: refused.named_as.map(file_format),
         looks_like: refused.looks_like,
+        save_as: refused.save_as.map(file_format),
         most_bytes,
     };
     json(status, &answer)

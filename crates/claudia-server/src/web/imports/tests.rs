@@ -1,9 +1,9 @@
 //! The route without a connection: what is answered, how long something is held, and how much is done at a time. A made-up
-//! format of slides stands beside Word's, as one that a later story brings.
+//! format of slides stands beside those of texts, as one that a later story brings.
 
 use std::time::Duration;
 
-use claudia_composes_office::WordFormat;
+use claudia_composes_office::{OdtFormat, WordFormat};
 use claudia_core::replication::{AllowAll, OpeningId, Primitive, Replica};
 use claudia_encrypt::PasswordCost;
 use claudia_office::ReadLimits;
@@ -22,22 +22,38 @@ use crate::program::DataFolder;
 /// What a later story adds: one entry.
 const WITH_SLIDES: &[OfficeFileFormat] = &[
     OfficeFileFormat::of::<WordFormat>(),
+    OfficeFileFormat::of::<OdtFormat>(),
     OfficeFileFormat::of::<SlidesFormat>(),
+];
+/// The same, asked the other way round.
+const SLIDES_FIRST: &[OfficeFileFormat] = &[
+    OfficeFileFormat::of::<SlidesFormat>(),
+    OfficeFileFormat::of::<OdtFormat>(),
+    OfficeFileFormat::of::<WordFormat>(),
 ];
 
 /// The route within `limits`, and what stops the program.
 fn importing(limits: ImportLimits) -> (Importing, watch::Sender<bool>) {
+    importing_of(WITH_SLIDES, limits)
+}
+
+fn importing_of(formats: &'static [OfficeFileFormat], limits: ImportLimits) -> (Importing, watch::Sender<bool>) {
     let (stop, stopping) = watch::channel(false);
-    let imports = Arc::new(Imports::new(limits, WITH_SLIDES));
+    let imports = Arc::new(Imports::new(limits, formats));
     (Importing { imports, stopping }, stop)
 }
 
 /// The route within the limits of the program, but that a computer busy with other tests may take its time to read.
 fn as_the_program() -> (Importing, watch::Sender<bool>) {
-    importing(ImportLimits {
+    as_the_program_with(WITH_SLIDES)
+}
+
+fn as_the_program_with(formats: &'static [OfficeFileFormat]) -> (Importing, watch::Sender<bool>) {
+    let limits = ImportLimits {
         read_for: Duration::from_hours(1),
         ..ImportLimits::default()
-    })
+    };
+    importing_of(formats, limits)
 }
 
 fn request(name: Option<&str>, body: impl Into<Body>) -> Request {
@@ -53,8 +69,13 @@ async fn sent(importing: &Importing, name: &str, body: impl Into<Body>) -> Respo
 }
 
 fn word_file(name: &str) -> Vec<u8> {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/office/docx");
-    std::fs::read(folder.join(format!("{name}.docx"))).unwrap()
+    office_file(&format!("docx/{name}.docx"))
+}
+
+/// The file `path` of `tests/office`.
+fn office_file(path: &str) -> Vec<u8> {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/office");
+    std::fs::read(folder.join(path)).unwrap()
 }
 
 /// The next line of an answer; `None` once it ended.
@@ -157,6 +178,102 @@ async fn each_reason_is_told_apart() {
     }
     assert_eq!(importing.imports.held.count(), 0);
     let (_, _rest) = held(sent(&importing, "Holiday.png", word_file("letter")).await).await;
+}
+
+/// Must not break: E18.10. "claudia knows a file by what is in it": the key risk of more than one format is that a file is refused
+/// with the reason of a format it is not of, or by its name. Whichever format is asked first, the answer is the same.
+#[tokio::test]
+async fn must_not_break_a_refusal_is_the_one_of_the_format_the_file_is_of() {
+    let table = json!({"error": "unknown_kind", "looks_like": "spreadsheet"});
+    let presentation = json!({"error": "unknown_kind", "looks_like": "presentation"});
+    let refused = [
+        ("odt/password.odt", "Letter.odt", json!({"error": "password_protected"})),
+        (
+            "odt/password-of-each-part.odt",
+            "Letter.docx",
+            json!({"error": "password_protected"}),
+        ),
+        (
+            "docx/password.docx",
+            "Letter.odt",
+            json!({"error": "password_protected"}),
+        ),
+        ("odt/damaged.odt", "Report.odt", json!({"error": "damaged"})),
+        ("odt/damaged.odt", "Report.docx", json!({"error": "damaged"})),
+        ("docx/damaged.docx", "Report.odt", json!({"error": "damaged"})),
+        (
+            "odt/unpacks-to-very-much.odt",
+            "Archive.odt",
+            json!({"error": "too_large"}),
+        ),
+        ("odt/too-much-text.odt", "Archive.docx", json!({"error": "too_large"})),
+        (
+            "odt/Holiday.odt",
+            "Holiday.odt",
+            json!({"error": "not_this_format", "named_as": "odt", "looks_like": "picture"}),
+        ),
+        ("odt/table.ods", "Prices.ods", table.clone()),
+        ("odt/table.ods", "Letter.odt", table.clone()),
+        ("odt/table.ods", "Letter.docx", table),
+        ("odt/presentation.odp", "Talk.odp", presentation),
+        (
+            "odt/flat-letter.fodt",
+            "Letter.fodt",
+            json!({"error": "single_xml_file", "save_as": "odt"}),
+        ),
+        (
+            "odt/flat-letter.fodt",
+            "Letter.docx",
+            json!({"error": "single_xml_file", "save_as": "odt"}),
+        ),
+    ];
+    for formats in [WITH_SLIDES, SLIDES_FIRST] {
+        let (importing, _stop) = as_the_program_with(formats);
+        for (file, name, answer) in &refused {
+            let told = why(sent(&importing, name, office_file(file)).await).await;
+            assert_eq!(told, (422, answer.clone()), "{file} as {name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_text_with_the_ending_of_another_format_is_imported_like_any_other() {
+    for formats in [WITH_SLIDES, SLIDES_FIRST] {
+        let (importing, _stop) = as_the_program_with(formats);
+        for (file, name, format, suggested) in [
+            ("odt/letter.odt", "Letter.odt", "odt", "Letter"),
+            ("odt/letter.odt", "Letter.docx", "odt", "Letter"),
+            ("docx/letter.docx", "Letter.odt", "docx", "Letter"),
+            ("odt/Letterhead.ott", "Letterhead.ott", "odt", "Letterhead"),
+        ] {
+            let (told, _rest) = held(sent(&importing, name, office_file(file)).await).await;
+            assert_eq!(
+                (&told["format"], &told["app"], &told["suggested_name"], &told["losses"]),
+                (&json!(format), &json!("composes"), &json!(suggested), &json!([])),
+                "{file} as {name}"
+            );
+        }
+    }
+}
+
+/// Must not break: E18.10. The key risk of the refusals to come: they need another shape once another app imports files. A
+/// presentation in a single XML file helps nobody saved in another way, until slides are an entry of the list.
+#[tokio::test]
+async fn must_not_break_another_app_changes_a_refusal_by_its_entry_only() {
+    let flat = r#"<?xml version="1.0"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+        office:mimetype="application/vnd.oasis.opendocument.presentation"/>"#;
+    let (texts_only, _stop) = as_the_program_with(crate::office_files::OFFICE_FILE_FORMATS);
+    let told = why(sent(&texts_only, "Talk.fodp", flat).await).await;
+    assert_eq!(
+        told,
+        (422, json!({"error": "unknown_kind", "looks_like": "presentation"}))
+    );
+    for formats in [WITH_SLIDES, SLIDES_FIRST] {
+        let (importing, _stop) = as_the_program_with(formats);
+        let told = why(sent(&importing, "Talk.fodp", flat).await).await;
+        // The code that the slides borrow.
+        assert_eq!(told, (422, json!({"error": "single_xml_file", "save_as": "odt"})));
+    }
 }
 
 #[test]
