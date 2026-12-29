@@ -14,6 +14,8 @@ pub(crate) struct WordsLook {
     pub(crate) is_hidden: bool,
     /// The font that they name themselves.
     pub(crate) font: Option<String>,
+    /// Whether they may have a font that nobody knows here, as a style gives it to them.
+    pub(crate) may_have_another_font: bool,
 }
 
 impl WordsLook {
@@ -23,7 +25,7 @@ impl WordsLook {
         let has_sign_font = font.is_some_and(is_sign_font);
         // Without a font of its own, such a number is a sign only where a style may give it one. In a plain text it is a
         // character that somebody has typed.
-        let has_unknown_font = font.is_none() && self.is_special;
+        let has_unknown_font = font.is_none() && self.may_have_another_font;
         let is_sign = |character| has_sign_font || (has_unknown_font && is_sign_number(character));
         let words: String = words
             .chars()

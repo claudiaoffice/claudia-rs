@@ -13,6 +13,8 @@ struct OpenField {
     /// What it is, if that was known when it began; otherwise its code says it.
     known: Option<FieldMeaning>,
     code: String,
+    /// Whether `code` is all of it, whatever else stands where a code does.
+    has_whole_code: bool,
     /// The index of the paragraph it begins in.
     paragraph: usize,
     shows_words: bool,
@@ -24,18 +26,24 @@ pub(crate) type LostField = (usize, LossKind, LossEffect);
 impl OpenFields {
     /// A field of Word's begins, whose code comes next.
     pub(crate) fn begin(&mut self, paragraph: usize) {
-        self.push(None, paragraph);
+        self.push(None, None, paragraph);
     }
 
     /// A field begins that is known for what it is.
     pub(crate) fn begin_known(&mut self, meaning: FieldMeaning, paragraph: usize) {
-        self.push(Some(meaning), paragraph);
+        self.push(Some(meaning), None, paragraph);
     }
 
-    fn push(&mut self, known: Option<FieldMeaning>, paragraph: usize) {
+    /// A field of Word's begins, all of whose code is known.
+    pub(crate) fn begin_with_code(&mut self, code: &str, paragraph: usize) {
+        self.push(None, Some(code), paragraph);
+    }
+
+    fn push(&mut self, known: Option<FieldMeaning>, code: Option<&str>, paragraph: usize) {
         self.0.push(OpenField {
             known,
-            code: String::new(),
+            code: code.unwrap_or_default().to_owned(),
+            has_whole_code: code.is_some(),
             paragraph,
             shows_words: false,
         });
@@ -43,7 +51,7 @@ impl OpenFields {
 
     /// Adds a piece of code to the innermost field.
     pub(crate) fn add_code(&mut self, code: &str) {
-        if let Some(field) = self.0.last_mut() {
+        if let Some(field) = self.0.last_mut().filter(|field| !field.has_whole_code) {
             field.code.push_str(code);
         }
     }
@@ -71,16 +79,22 @@ impl OpenFields {
     /// is not told of.
     pub(crate) fn end(&mut self) -> Option<LostField> {
         let field = self.0.pop()?;
+        let meaning = field.known.unwrap_or_else(|| meaning_of(&field.code));
+        self.lost_here(meaning, field.shows_words)
+            .map(|(kind, effect)| (field.paragraph, kind, effect))
+    }
+
+    /// What a field loses that begins and ends at this place; `None` if it stands in another.
+    pub(crate) fn lost_here(&self, meaning: FieldMeaning, shows_words: bool) -> Option<(LossKind, LossEffect)> {
         if self.is_any_open() {
             return None;
         }
-        let (kind, is_gone) = match field.known.unwrap_or_else(|| meaning_of(&field.code)) {
-            FieldMeaning::Harmless => return None,
-            FieldMeaning::WorkedOut => (LossKind::UpdatingField, !field.shows_words),
-            FieldMeaning::Known(kind) => (kind, false),
-        };
-        let effect = if is_gone { LossEffect::Gone } else { LossEffect::Changed };
-        Some((field.paragraph, kind, effect))
+        match meaning {
+            FieldMeaning::Harmless => None,
+            FieldMeaning::WorkedOut if !shows_words => Some((LossKind::UpdatingField, LossEffect::Gone)),
+            FieldMeaning::WorkedOut => Some((LossKind::UpdatingField, LossEffect::Changed)),
+            FieldMeaning::Known(kind) => Some((kind, LossEffect::Changed)),
+        }
     }
 }
 

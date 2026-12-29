@@ -180,6 +180,11 @@ impl TextDraft {
         self.losses.keys().any(|(_, kind)| !is_all_one(*kind)) || self.boxes.iter().any(Self::has_lost_a_thing)
     }
 
+    /// Whether something of `kind` was lost.
+    pub(crate) fn has_lost_one(&self, kind: LossKind) -> bool {
+        self.losses.keys().any(|(_, lost)| *lost == kind)
+    }
+
     /// The text and the report.
     pub(crate) fn finish(mut self) -> Result<(ExchangeText, LossReport), ReadError> {
         self.end_open_paragraph()?;

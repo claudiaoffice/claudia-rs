@@ -138,7 +138,7 @@ impl WordText<'_> {
         let mut look = WordsLook {
             is_special: self.context.rules.run_has_look(&run),
             is_hidden: self.context.rules.hides(self.paragraph.properties.as_deref(), &run),
-            font: None,
+            ..WordsLook::default()
         };
         let Run {
             properties,
@@ -277,8 +277,10 @@ impl WordText<'_> {
 
     /// How words at hand look: as their run and their paragraph say.
     fn look(&self) -> WordsLook {
+        let is_special = self.run.is_special || self.paragraph.is_special;
         WordsLook {
-            is_special: self.run.is_special || self.paragraph.is_special,
+            is_special,
+            may_have_another_font: is_special,
             ..self.run.clone()
         }
     }
