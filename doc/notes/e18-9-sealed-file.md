@@ -276,6 +276,16 @@ it happens once. 5 changes no bytes in the file. 1 can start now. 2 is best done
 A review of the code found that three things here were not enough; D3274 to D3277 say what holds now. The hash a step names is made from the hashes of its pieces, so that a command can be taken out later. A people record's signer also
 signs for whom it is sealed. And entries have a mark by which their holder finds them, instead of trying all of a line. A code gets an entry for the secret in its slot.
 
+## For part 4, from E18.15
+
+Texts, tables and slides are to be created, listed and sent (Taiga #1253; #1254 waits for this part). Passed on by the session that refined E18.6 on 2026-12-29 as the owner's choice; the change of D3277 still
+needs the owner's word here.
+
+- The first cover is written as a document is created, with its kind.
+- A cover keeps a kind this version doesn't know as its number, as `OfferedApp` does. Whoever writes a new cover over it writes the same number again.
+- Unchanged: only the owner's cover says the kind, and a document without a cover counts as a text.
+- Once part 4 is merged, or if the plan for the cover changes, that session (`local_e2d7ed90-96f9-4a70-948e-bead8e7471ba`) wants to be told.
+
 ## Second opinion
 
 Fable read the draft against the code and the decisions and found 16 points, two of them grave: a record sealed a second time would have got a second id, and
