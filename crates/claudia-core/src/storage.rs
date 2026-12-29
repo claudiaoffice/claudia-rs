@@ -7,11 +7,13 @@
 //! saved lock session (D3028).
 //! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
+mod keeper;
 mod limits;
 mod memory;
 mod people;
 mod sealed;
 
+pub use keeper::{KeepError, Keeper, StepEnvelope};
 pub use limits::{OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
 pub use people::{KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
@@ -21,8 +23,8 @@ pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 use crate::replication::{AuthorId, Dot, VersionVector};
 
 /// Where a replica keeps its document. A step is appended before anyone is told of it: when `append` returns, the
-/// step is durable. Steps come back in the order they were appended, which is an order in which each step follows its
-/// parents, so that a history can be replayed from them.
+/// step is durable. Steps come back in the order they were appended, in which each follows the one before it in its opening,
+/// but not always every step it was made after (D3265).
 pub trait Store {
     /// Why the store failed.
     type Error: std::error::Error;
@@ -82,6 +84,13 @@ pub trait Store {
     ///
     /// When the store could not be read.
     fn locks(&self) -> Result<Vec<SealedLock>, Self::Error>;
+
+    /// The lock entry whose id is `id`, if it is here and not pruned.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn lock(&self, id: Dot) -> Result<Option<SealedLock>, Self::Error>;
 
     /// Forgets the lock entries `pruned` and keeps `floor`, sealed bytes of how far the lock stream went, in place of
     /// the floor kept before (D3032). Either both happen or neither does.

@@ -58,11 +58,11 @@ every other step comes after it (D3055).
 For each opening, the greatest counter seen from it: what a replica has, in one small value.
 
 **Causal buffer**
-Where a received step waits until every step it came after has arrived.
+Where a step waits until every step it came after is delivered: kept already, so only its id is in memory (D3265).
 _not_: pending step (glossary), a step held back by a lock.
 
 **Buffer share**
-The steps one connection brought that wait in the causal buffer, counted for the connection that brought each first
+The steps one connection brought that wait for the one before them in their opening, counted for the connection that brought each first
 (`BufferShares`, D3163, D3166). At 1,000 steps or 16 MiB of sealed bytes they are dropped and the connection is asked
 anew.
 _not_: share, alone.
@@ -115,10 +115,14 @@ the branch of the device's author shows the step.
 **Concurrent**
 Said of two steps when neither came after the other: made at once, each without knowing the other.
 
+**Keeper**
+What keeps a document's steps and lock entries in its store as they came, without reading them (D3265).
+_not_: replica (glossary), which reads and applies them.
+
 **Replicated**
 What a replica keeps of its document as delivered: the history with its causal buffer, the lock stream, the footprint
-index and the branch views, kept in step with each other. Storing them is the replica's: each is stored before it is
-delivered (D3050).
+index and the branch views, kept in step with each other. Storing them is the keeper's: each is kept before it is
+delivered (D3050, D3265).
 _not_: replica (glossary), which is the whole of one document as one device keeps it, its store included.
 
 ## Content

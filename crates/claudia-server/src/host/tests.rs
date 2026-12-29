@@ -326,6 +326,10 @@ impl Store for LocksFail {
     fn locks(&self) -> Result<Vec<SealedLock>, LockFailed> {
         Ok(kept(self.0.locks()))
     }
+
+    fn lock(&self, id: Dot) -> Result<Option<SealedLock>, LockFailed> {
+        Ok(kept(self.0.lock(id)))
+    }
     fn prune_locks(&mut self, pruned: &[Dot], floor: &[u8]) -> Result<(), LockFailed> {
         kept(self.0.prune_locks(pruned, floor));
         Ok(())

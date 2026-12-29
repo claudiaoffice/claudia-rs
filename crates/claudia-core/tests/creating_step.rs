@@ -167,7 +167,7 @@ fn steps_that_arrive_before_the_creating_step_wait_for_it() {
     let mut ben = Replica::new(BEN);
     let Ok(delivered) = ben.receive(typed.clone(), &AllowAll);
     assert_eq!(delivered, []);
-    assert_eq!(ben.history().buffered(), 1);
+    assert_eq!(ben.keeper().waiting(), 1);
     let receiving = ben.create(HIM, 0, first_break(), &AllowAll).map(|_| ());
     assert_eq!(receiving, Err(MakeError::HasDocument), "a document is arriving");
     let Ok(delivered) = ben.receive(creating, &AllowAll);

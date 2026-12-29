@@ -111,13 +111,11 @@ impl AttachedConnections {
         Some(first.map_or(own, |(_, first)| first.clone()))
     }
 
-    /// The steps that were here as the meeting began with a device that had `step`, which was not here; `None` for a step no
+    /// The first haves of the meeting going on with a device that had `step`, which was not here; `None` for a step no
     /// device had as its meeting began.
-    pub(in crate::host::document_host) fn here_as_met(&self, step: Dot) -> Option<&VersionVector> {
+    pub(in crate::host::document_host) fn first_haves_as_met(&self, step: Dot) -> Option<&FirstHaves> {
         let mut meetings = self.meetings.values();
-        meetings
-            .find(|(_, first)| first.brought(step))
-            .map(|(_, first)| &first.ours.steps)
+        meetings.find(|(_, first)| first.brought(step)).map(|(_, first)| first)
     }
 
     /// The meetings going on are decided: what comes over the connections attached now belongs to none of them.

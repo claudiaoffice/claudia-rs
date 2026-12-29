@@ -125,7 +125,7 @@ pub enum ConnectionEvent {
     /// Steps delivered here, and so stored (D3050), in the order delivered, sealed as stored: made here or received
     /// from any other connection (P2P design, decision 7).
     Steps(Vec<SealedStep>),
-    /// Send this have, as steps the connection brought were dropped from the causal buffer, or steps it brought again
+    /// Send this have, as steps the connection brought that waited were dropped, or steps it brought again
     /// while another connection's copy waited (D3163): the other end's catch-up offers them again, as only what was
     /// delivered is in the version vectors.
     AskAnew(Have),

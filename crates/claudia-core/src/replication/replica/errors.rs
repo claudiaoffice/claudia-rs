@@ -1,5 +1,6 @@
 //! Why a replica could not make, undo, receive or open.
 
+use super::Received;
 use crate::replication::{Dot, PassedOver, ReplayError};
 use crate::storage::{OverLimit, UnsealError};
 
@@ -153,7 +154,7 @@ pub enum OpenError<E> {
     },
     /// The stored floor of the lock stream could not be unsealed.
     Floor(UnsealError),
-    /// A stored step or lock entry comes before what it follows, or twice.
+    /// A stored step or lock entry comes before the one before it in its opening, or twice.
     Replay(ReplayError),
 }
 
@@ -170,11 +171,12 @@ impl<E: std::fmt::Display> std::fmt::Display for OpenError<E> {
 
 impl<E: std::error::Error> std::error::Error for OpenError<E> {}
 
-/// The store failed while a received step was delivered. The steps delivered before the failure stay delivered.
+/// The store failed while a step or lock entry was taken in. What was kept and delivered before stays so; the rest waits, and is
+/// tried again as the next one comes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceiveError<E> {
-    /// The ids of the steps delivered before the store failed, in order.
-    pub delivered: Vec<Dot>,
+    /// What was kept and delivered before the store failed.
+    pub received: Received,
     /// Why the store failed.
     pub error: E,
 }

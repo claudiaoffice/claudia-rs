@@ -341,3 +341,5 @@ fn connections_taken_over_keep_their_keys_and_no_key_given_before_is_given_again
     let (next, _, _) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
     assert_eq!(next, ConnectionKey(3));
 }
+
+mod kept_and_delivered;

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use claudia_core::replication::{AuthorId, Dot};
+use claudia_core::replication::{AuthorId, Dot, VersionVector};
 use serde::{Deserialize, Serialize};
 
 use super::{DocumentId, DotText, versioned};
@@ -32,6 +32,23 @@ pub struct Met {
     /// Who else wrote on main meanwhile, when the author here did too (D3218), from when it came until who is signed in is told
     /// that both texts are together.
     pub came_together: Option<AuthorId>,
+    /// The meetings that brought a step before what it follows, which is judged once it is delivered (D3266).
+    pub unjudged: Vec<UnjudgedMeeting>,
+}
+
+/// How a meeting with another device began that brought a step which waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnjudgedMeeting {
+    /// How many steps were kept here, as they stand in the document's file.
+    pub kept_before: usize,
+    /// Whether the document had met no other device before.
+    pub first: bool,
+    /// Whether the last place that has the document had been removed (D3218).
+    pub alone: bool,
+    /// Whether a crash had left typing unfinished that the first have says nothing of.
+    pub typed_unseen: bool,
+    /// The steps the other device had.
+    pub theirs: VersionVector,
 }
 
 /// The file, its dots as D3110 writes them.
@@ -49,6 +66,19 @@ struct MetFile {
     alone: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     came_together: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unjudged: Vec<UnjudgedMeetingFile>,
+}
+
+/// A meeting still to be judged, the last step of each opening the other device had as a dot.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnjudgedMeetingFile {
+    kept_before: usize,
+    first: bool,
+    alone: bool,
+    typed_unseen: bool,
+    theirs: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -96,6 +126,17 @@ impl Met {
                 .came_together
                 .map(|author| versioned::hex(&path, &author).map(AuthorId))
                 .transpose()?,
+            unjudged: (file.unjudged.iter())
+                .map(|meeting| {
+                    Ok(UnjudgedMeeting {
+                        kept_before: meeting.kept_before,
+                        first: meeting.first,
+                        alone: meeting.alone,
+                        typed_unseen: meeting.typed_unseen,
+                        theirs: meeting.theirs.iter().map(|text| dot(text)).collect::<Result<_, _>>()?,
+                    })
+                })
+                .collect::<Result<_, Error>>()?,
         })
     }
 
@@ -110,6 +151,15 @@ impl Met {
             came_together: self
                 .came_together
                 .map(|author| versioned::hex_of(author.0.to_be_bytes())),
+            unjudged: (self.unjudged.iter())
+                .map(|meeting| UnjudgedMeetingFile {
+                    kept_before: meeting.kept_before,
+                    first: meeting.first,
+                    alone: meeting.alone,
+                    typed_unseen: meeting.typed_unseen,
+                    theirs: meeting.theirs.lasts().map(|dot| DotText(dot).to_string()).collect(),
+                })
+                .collect(),
         };
         versioned::write(&folder.join(MET), &file)
     }
@@ -137,6 +187,13 @@ mod tests {
             also_wrote: Some((dot(2), AuthorId(0xcd))),
             alone: true,
             came_together: Some(AuthorId(0xef)),
+            unjudged: vec![UnjudgedMeeting {
+                kept_before: 3,
+                first: true,
+                alone: false,
+                typed_unseen: true,
+                theirs: [dot(4)].into_iter().collect(),
+            }],
         };
         met.write(&folder).unwrap();
         let again = Met::read(&folder).unwrap();

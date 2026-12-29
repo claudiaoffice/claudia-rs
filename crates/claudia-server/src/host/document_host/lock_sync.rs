@@ -1,11 +1,11 @@
 //! Lock entries and acknowledgements between devices (Taiga #1060, D3162, D3167): the lock entries another device
-//! sent, taken in through the kernel's `receive_lock` and passed on once delivered; the ones this device makes, sent
+//! sent, taken in through the kernel and passed on once kept; the ones this device makes, sent
 //! to every connection; catch-up's lock entries and acknowledgements; and this device's own acknowledgement, sent
 //! after taking in another's catch-up and after a release, at most every five seconds. Nothing is pruned (Q9).
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{Dot, LockEntry, LockKind, VersionVector};
+use claudia_core::replication::{Dot, LockEntry, LockKind};
 use claudia_core::storage::{OverLimit, SealedLock, Store};
 
 use super::buffer_shares::Waiting;
@@ -20,8 +20,8 @@ where
     S::Error: Send + Sync + 'static,
 {
     /// Takes in lock entries from another device, or from no connection when `from` is `None`, unsealed here, as a
-    /// connection never unseals (D3160), at `now`. What the kernel delivered, and so stored, goes on to every
-    /// connection subscribed but `from`; a release delivered makes this device's acknowledgement due. It settles as
+    /// connection never unseals (D3160), at `now`. What is kept now goes on to every
+    /// connection subscribed but `from`, as it came; a release delivered makes this device's acknowledgement due. It settles as
     /// receiving a step does: a live session whose claim lost to one delivered ends (D3062, D3102). A floor is not
     /// taken in: the cut prunes nothing between devices (Taiga #1060, Q9), so no device sends one.
     ///
@@ -58,21 +58,21 @@ where
         // Each entry's id, its sealed bytes as they came, and whether it was waiting already: before this frame, or as
         // an earlier copy in it.
         let mut seen = BTreeSet::new();
-        let came: Vec<(Dot, usize, bool)> = entries
+        let came: Vec<(Dot, usize, bool)> = locks
+            .entries
             .iter()
-            .zip(&locks.entries)
-            .map(|(entry, sealed)| {
-                let waited = self.replica.is_lock_waiting(entry.id) || !seen.insert(entry.id);
-                (entry.id, sealed.bytes.len(), waited)
+            .map(|sealed| {
+                let waited = self.replica.keeper().is_lock_waiting(sealed.id) || !seen.insert(sealed.id);
+                (sealed.id, sealed.bytes.len(), waited)
             })
             .collect();
-        let delivered = self.receive_lock_entries(entries);
-        self.buffer_shares
-            .delivered(delivered.iter().copied().map(Waiting::Lock));
+        let (kept, delivered) = self.receive_lock_entries(entries.into_iter().zip(&locks.entries));
+        let new = self.replica.undelivered_locks().any(|id| kept.contains(&id));
+        self.ask_for_what_waits(new, now);
+        self.buffer_shares.kept(kept.iter().copied().map(Waiting::Lock));
         let asked_anew = self.keep_locks_waiting(from, &came, now);
-        let (brought, had_waited): (Vec<Dot>, Vec<Dot>) = delivered
-            .iter()
-            .partition(|id| came.iter().any(|(came, ..)| came == *id));
+        let (brought, had_waited): (Vec<Dot>, Vec<Dot>) =
+            kept.iter().partition(|id| came.iter().any(|(came, ..)| came == *id));
         let mut connections = self.locks_to_subscribed(from, &brought);
         connections.extend(self.locks_to_subscribed(None, &had_waited));
         connections.extend(asked_anew);
@@ -85,6 +85,7 @@ where
         };
         if !delivered.is_empty() {
             self.release_dead_claims(&mut output, now);
+            self.settle_what_waited(&mut output, now);
         }
         Ok(self.finish(output, now, ShownTextChange::Any { cause: None }))
     }
@@ -103,7 +104,7 @@ where
         };
         let mut asked_anew = Vec::new();
         for &(id, bytes, waited) in came {
-            if self.replica.is_lock_waiting(id) {
+            if self.replica.keeper().is_lock_waiting(id) {
                 asked_anew.extend(self.keep_waiting(from, Waiting::Lock(id), bytes, waited, now));
             }
         }
@@ -135,34 +136,28 @@ where
         self.to_subscribed(from, &ConnectionEvent::Locks(LockEntries { entries, floor: None }))
     }
 
-    /// The lock entries delivered since the lock version vector was `before`, in the order kept: those a step
-    /// delivered, as they waited for it.
-    pub(super) fn locks_delivered_since(&self, before: &VersionVector) -> Vec<Dot> {
-        self.replica
-            .lock_entries()
-            .into_iter()
-            .map(|entry| entry.id)
-            .filter(|&id| !before.contains(id))
-            .collect()
-    }
-
-    /// Takes in `entries` in their order, and returns the ids of the entries delivered. When the store fails, those
-    /// delivered before still count, the rest are passed over, and the document closes (D3093).
-    fn receive_lock_entries(&mut self, entries: Vec<LockEntry>) -> Vec<Dot> {
-        let mut delivered = Vec::new();
-        for entry in entries {
-            match self.replica.receive_lock(entry, &Counts::of(self.signed_in.as_ref())) {
-                Ok(ids) => delivered.extend(ids),
-                Err(error) => {
-                    delivered.extend(error.delivered);
-                    // Neither the error nor the document is logged: the error names the document's file (§6).
-                    tracing::warn!("a lock entry from another device could not be stored; the document closes");
-                    self.write_failed = true;
-                    break;
-                }
+    /// Takes in `entries`, each with how it came, in their order, and returns the ids of the entries kept and of those delivered.
+    /// When the store fails, those before still count, the rest are passed over, and the document closes (D3093).
+    fn receive_lock_entries<'a>(
+        &mut self,
+        entries: impl Iterator<Item = (LockEntry, &'a SealedLock)>,
+    ) -> (Vec<Dot>, Vec<Dot>) {
+        let (mut kept, mut delivered) = (Vec::new(), Vec::new());
+        for (entry, sealed) in entries {
+            let counts = Counts::of(self.signed_in.as_ref());
+            let result = self.replica.receive_lock_as_it_came(entry, sealed.clone(), &counts);
+            let failed = result.is_err();
+            let received = result.unwrap_or_else(|error| error.received);
+            kept.extend(received.kept);
+            delivered.extend(received.locks_delivered);
+            if failed {
+                // Neither the error nor the document is logged: the error names the document's file (§6).
+                tracing::warn!("a lock entry from another device could not be stored; the document closes");
+                self.write_failed = true;
+                break;
             }
         }
-        delivered
+        (kept, delivered)
     }
 
     /// Whether one of the entries `delivered` is a release.
@@ -173,13 +168,10 @@ where
             .any(|entry| delivered.contains(&entry.id) && matches!(entry.kind, LockKind::Release { .. }))
     }
 
-    /// The lock entries `ids`, sealed as stored, in the order given; one pruned meanwhile is left out.
+    /// The lock entries `ids`, as the store keeps them, in the order given; one it cannot give is left out.
     pub(super) fn sealed_locks(&self, ids: &[Dot]) -> Vec<SealedLock> {
-        let entries = self.replica.lock_entries();
-        ids.iter()
-            .filter_map(|id| entries.iter().find(|entry| entry.id == *id))
-            .map(|entry| SealedLock::seal(entry))
-            .collect()
+        let store = self.replica.store();
+        ids.iter().filter_map(|&id| store.lock(id).ok().flatten()).collect()
     }
 
     /// `event` for every connection subscribed but `from`, in the order they attached.

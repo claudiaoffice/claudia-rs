@@ -44,11 +44,11 @@ fn a_step_delivered_counts_no_more_and_an_emptied_share_is_forgotten() {
     let mut shares = BufferShares::default();
     shares.brought(ANA, step(1), 10, 0);
     shares.brought(ANA, step(2), 20, 0);
-    shares.delivered([step(1), step(9)]);
+    shares.kept([step(1), step(9)]);
     assert_eq!(shares.share_of(ANA), (1, 20));
     assert_eq!(shares.bringers(step(1)), []);
     assert_eq!(shares.bringers(step(2)), [ANA]);
-    shares.delivered([step(2)]);
+    shares.kept([step(2)]);
     assert!(shares.shares.is_empty());
 }
 
@@ -108,7 +108,7 @@ fn a_connection_is_asked_anew_once_what_it_brought_waited_and_again_while_it_wai
         "again while it still waits"
     );
 
-    shares.delivered([step(1), step(2), step(3)]);
+    shares.kept([step(1), step(2), step(3)]);
     shares.brought(ANA, step(4), 10, 110);
     assert_eq!(
         shares.ask_anew_due(112),

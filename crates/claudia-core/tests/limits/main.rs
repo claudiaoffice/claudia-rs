@@ -1,5 +1,5 @@
 //! Limits on what other devices send (D3163): waiting steps and lock entries dropped by id, so that the document host
-//! can drop one connection's share of the causal buffer (`waiting.rs`); the parents of a step or lock entry refused on
+//! can drop one connection's buffer share (`waiting.rs`); the parents of a step or lock entry refused on
 //! unsealing (`unsealing.rs`); and a step or lock entry over a limit never made (`making.rs`).
 
 #[path = "../document/mod.rs"]

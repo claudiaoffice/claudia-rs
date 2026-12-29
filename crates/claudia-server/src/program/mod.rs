@@ -32,7 +32,7 @@ pub use document_folder::DocumentFolder;
 pub(crate) use document_folder::LastEntries;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
-pub use met::Met;
+pub use met::{Met, UnjudgedMeeting};
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 pub use settings::Settings;
 pub(crate) use working_folder::{FileInFolder, FileNow, FileOfDocument, LastHost, NotToOpen, SET_ASIDE};
