@@ -10,7 +10,7 @@ boards A to G. The decision is D3257, agreed by the owner on 2026-12-27, as are 
 | `lib/import-loss-words.ts` | The words for each of the 21 kinds of losses, in one `Record<ImportLossKind, …>` |
 | `lib/import-refusals.ts` | The words for each reason why a file can't be imported |
 | `lib/import-formats.ts` | What depends on the app or the file format: the lead sentence, the kind of file, what the file picker offers |
-| `components/start/ImportDialog.vue`, `ImportForm`, `ImportReport`, `ImportRefusal` | The dialog and its parts |
+| `components/start/ImportDialog.vue`, `ImportForm`, `ImportRefusal`; `components/ui/LossReport.vue` | The dialog and its parts; the list of losses, which the export shows too |
 | `lib/document-form.ts` | `importDocument`: the hello that creates the document, with the file's token |
 
 ## Trying it

@@ -181,7 +181,6 @@ single key takes 0.26 s anyway (`e18-10-device.md`).
 ## Not done
 
 - Two windows were tried by hand in the running program: typed in one, exported from the other, on 2026-12-28, in Chromium only.
-- The dialog, its words, and the file's name (slice H).
 - Nobody has opened an exported file in Word (`doc/open-points.md`).
 
 ## Mutants
