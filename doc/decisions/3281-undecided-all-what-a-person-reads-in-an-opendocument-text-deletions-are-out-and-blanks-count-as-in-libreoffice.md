@@ -21,8 +21,8 @@ As for Word (D3251), the values of `claudia-odf` say what the file says, and hel
 - **Several blanks are one,** across spans and marks that nobody sees, and none at the start of a paragraph. After a tab, the end of a line, a
   note, a drawing or a field a blank counts anew. **One space at the end of a paragraph stays,** though the standard drops it, since LibreOffice
   writes it as it is; the end of a line in the file at that place does not.
-- **A frame shows one thing.** It has a chart and a picture of it, or a picture twice: the first form counts, and all their parts are
-  answered for (`TextFile::shown_in`). A formula is read as a line, as for Word.
+- **A frame shows one thing.** It has a chart and a picture of it, or a picture twice: the first form counts, or one with
+  paragraphs if there is any, so that no words are lost. All their parts are answered for (`TextFile::shown_in`). A formula is read as a line, as for Word.
 - **A look is what differs from a paragraph for which nobody chose anything.** LibreOffice gives plain paragraphs styles that repeat what
   is so anyway; these are none. A style with a name is one, but for `Standard` and `Normal`.
 - **Hidden is what the file says was hidden** when it was saved. Conditions are not worked out.
