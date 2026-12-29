@@ -1,7 +1,7 @@
 ---
 id: D3267
 title: "A locked document is only kept, and an opening begins as somebody signs in"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: the keeper (Taiga #994)"
@@ -41,4 +41,5 @@ devices met while her document was locked, she isn't told of his branch.
 **Notes.** *Why no device refuses a step for its parents:* a dishonest device could give a locked one such a step. Every honest device it is
 passed on to would then close the connection, again and again. *What a person notices:* nothing, but that a long document is read as they
 sign in instead of before. 10,000 steps take less than 0.2 s. Changes D3074 and D3090 (when an opening begins and is listed), D3163 (the limit on parents)
-and D3266 (which meetings are kept). The design is `doc/notes/e18-9-keeper.md`, agreed with the owner on 2026-12-29. Second opinion on it: Fable.
+and D3266 (which meetings are kept). The design is `doc/notes/e18-9-keeper.md`, agreed with the owner on 2026-12-29. Second opinion on it: Fable. Agreed with the
+owner on 2026-12-29.
