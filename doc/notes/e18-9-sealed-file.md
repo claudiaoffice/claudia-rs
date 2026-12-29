@@ -278,8 +278,8 @@ signs for whom it is sealed. And entries have a mark by which their holder finds
 
 ## For part 4, from E18.15
 
-Texts, tables and slides are to be created, listed and sent (Taiga #1253; #1254 waits for this part). Passed on by the session that refined E18.6 on 2026-12-29 as the owner's choice; the change of D3277 still
-needs the owner's word here.
+Texts, tables and slides are to be created, listed and sent (Taiga #1253; #1254 waits for this part). Agreed by the owner on 2026-12-29; the second point is in D3277. Not built
+yet: `DocumentApp` still knows three kinds only.
 
 - The first cover is written as a document is created, with its kind.
 - A cover keeps a kind this version doesn't know as its number, as `OfferedApp` does. Whoever writes a new cover over it writes the same number again.
