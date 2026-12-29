@@ -1,4 +1,5 @@
-//! A device that says it is another, for tests only: the feature `testing`, which no program has.
+//! A device that says it is another, for tests only: behind the feature `testing`, which only dev-dependencies turn on. No
+//! program calls it.
 
 use std::io;
 use std::sync::Arc;

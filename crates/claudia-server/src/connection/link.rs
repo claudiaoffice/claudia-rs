@@ -109,20 +109,10 @@ impl<R: AsyncRead + Unpin> Incoming<R> {
     /// Reads what came, or waits for it until no byte came for [`QUIET_AFTER`]. Bytes already waiting are read
     /// first, also past that time, as when this end was busy and not reading.
     async fn fill(&mut self) -> Result<(), Ended> {
-        let read = {
-            let mut reading = pin!(self.reader.read(&mut self.bytes));
-            loop {
-                let quiet_at = self.seen.came() + QUIET_AFTER;
-                tokio::select! {
-                    biased;
-                    read = &mut reading => break read,
-                    () = sleep_until(quiet_at) => {}
-                }
-                // Bytes that are not a whole record yet came meanwhile, or none.
-                if self.seen.came() + QUIET_AFTER <= quiet_at {
-                    return Err(Ended::Closed(ClosingReason::Quiet));
-                }
-            }
+        let read = tokio::select! {
+            biased;
+            read = self.reader.read(&mut self.bytes) => read,
+            () = quiet(&self.seen) => return Err(Ended::Closed(ClosingReason::Quiet)),
         };
         match read {
             Ok(0) | Err(_) => Err(Ended::Broken),
@@ -130,6 +120,17 @@ impl<R: AsyncRead + Unpin> Incoming<R> {
                 self.frames.push(&self.bytes[..count]);
                 Ok(())
             }
+        }
+    }
+}
+
+/// Completes once no byte came for [`QUIET_AFTER`], also none of a record of TLS that is not whole yet.
+pub(super) async fn quiet(seen: &SeenBytes) {
+    loop {
+        let quiet_at = seen.came() + QUIET_AFTER;
+        sleep_until(quiet_at).await;
+        if seen.came() + QUIET_AFTER <= quiet_at {
+            return;
         }
     }
 }

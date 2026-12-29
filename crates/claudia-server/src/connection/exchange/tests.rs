@@ -572,12 +572,30 @@ async fn an_end_of_another_version_is_closed_without_a_frame() {
     assert_eq!(played.incoming.next().await, Err(Ended::Broken));
 }
 
-/// The 5 s are for TLS too: an end that never begins it is let go as well (D3163).
+/// An end that says nothing during TLS is quiet as at any other time (D3164). A dialler dials it again at once: it may only
+/// have slept.
 #[tokio::test(start_paused = true)]
-async fn an_end_that_never_begins_tls_is_let_go_after_5_seconds() {
+async fn an_end_that_never_begins_tls_is_quiet_after_3_seconds() {
     let scratch = Scratch::new("no-tls");
     let started = Instant::now();
     let (_other, ended) = listening(scratch.documents(&[]));
+    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Quiet));
+    assert_eq!(started.elapsed(), QUIET_AFTER);
+}
+
+/// The 5 s are for TLS too: an end that says a byte now and then is let go all the same (D3163).
+#[tokio::test(start_paused = true)]
+async fn an_end_that_takes_too_long_for_tls_is_let_go_after_5_seconds() {
+    let scratch = Scratch::new("slow-tls");
+    let started = Instant::now();
+    let (mut other, ended) = listening(scratch.documents(&[]));
+    let mut stream = other.stream.take().unwrap();
+    // The start of a long record of TLS.
+    for byte in [0x16, 3, 1, 1] {
+        stream.write_u8(byte).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    stream.write_u8(0).await.unwrap();
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Limit));
     assert_eq!(started.elapsed(), HELLO_WITHIN);
 }
@@ -588,8 +606,10 @@ async fn the_time_that_tls_takes_is_taken_from_the_hellos() {
     let scratch = Scratch::new("late-tls");
     let started = Instant::now();
     let (mut other, ended) = listening(scratch.documents(&[]));
-    tokio::time::sleep(HELLO_WITHIN.checked_sub(Duration::from_secs(1)).unwrap()).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     other.preambles(ConnectionEnd::Dialler).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    other.write(&Message::Ping).await;
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Limit));
     assert_eq!(started.elapsed(), HELLO_WITHIN);
 }

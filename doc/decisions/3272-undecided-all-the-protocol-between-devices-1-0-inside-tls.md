@@ -15,7 +15,8 @@ superseded-by: []
 
 - The preamble is `claudia`, a zero byte and the version, 12 bytes. The 32 random bytes are gone: a tag is made with TLS's exported secret.
 - The hello has no `device` any more, and neither has the device hello. Each end knows the other's id from the key it proved.
-- The 5 seconds of D3163 are for TLS, the preamble and the hello together, and a connection counts as in its hello from its first moment
+- The 5 seconds of D3163 are for TLS, the preamble and the hello together. Silence during TLS is quiet as at any time (D3164).
+  A connection counts as in its hello from its first moment
   (D3186, D3213). One that has to make room before TLS is done is closed without a reason, as there is nothing to say it on.
 - Whether a connection is quiet (D3164) is judged by the bytes on the network, under TLS.
 

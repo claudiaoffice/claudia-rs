@@ -1,5 +1,5 @@
-// The peer protocol's frames as a relay between two devices reads them, once `readable_link` took TLS off (D3160, D3165): the preamble, then each frame a `u32`
-// length, big-endian, that counts the byte naming its kind and the message after it.
+// The peer protocol's frames as a relay between two devices reads them, once `readable_link` took TLS off (D3160, D3165):
+// the preamble, then each frame a `u32` length, big-endian, that counts the byte naming its kind and the message after it.
 
 /** The bytes each end sends first (D3160): `claudia`, a zero byte, the major and the minor version. */
 const PREAMBLE_BYTES = 12

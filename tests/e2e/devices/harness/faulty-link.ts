@@ -1,8 +1,8 @@
 // A link between two devices that loses, holds back and reorders the peer protocol's messages (Taiga #1064): a relay on
 // 127.0.0.1 that the dialling device dials instead of the other, and that reads the bytes it passes as the protocol's
 // frames (`frames.ts`). The devices speak TLS (Taiga #1229), so the program `readable_link` stands on both sides of it: it has
-// the keys of both, and hands the link the frames in the clear. It reads no message itself but the dialling device's hello, whose port it hides, so that all the two
-// say goes over the link.
+// the keys of both, and hands the link the frames in the clear. The link reads no message itself but the dialling device's
+// hello, whose port it hides, so that all the two say goes over the link.
 //
 // Each way of the link has rules a test sets while the devices run: frames of a kind dropped, held back until the test
 // lets them go while the others pass, or each delayed. Cut, the link is a pulled cable, as `network.ts` makes it: what
@@ -112,7 +112,9 @@ export interface LinkedDevice {
 function readableLink(): string {
   const program = process.platform === 'win32' ? 'readable_link.exe' : 'readable_link'
   const binary = process.env.CLAUDIA_READABLE_LINK ?? join(ROOT, 'target', 'debug', 'examples', program)
-  if (!existsSync(binary)) throw new Error(`no program at ${binary}: run \`cargo build -p claudia-server --example readable_link\`, or set $CLAUDIA_READABLE_LINK`)
+  if (!existsSync(binary)) {
+    throw new Error(`no program at ${binary}: run \`cargo build --example readable_link\`, or set $CLAUDIA_READABLE_LINK`)
+  }
   return binary
 }
 
@@ -175,7 +177,8 @@ export class FaultyLink {
   /** Starts the program that has both devices' keys, and hands their frames to the link at `link`. */
   private async takeTlsOff(link: string): Promise<NonNullable<FaultyLink['secure']>> {
     if (!this.dialled.peerAddress) throw new Error(`${this.dialled.name} was never started`)
-    const program = spawn(readableLink(), [this.dialling.data, this.dialled.data, this.dialled.peerAddress, link], { stdio: ['pipe', 'pipe', 'inherit'] })
+    const ends = [this.dialling.data, this.dialled.data, this.dialled.peerAddress, link]
+    const program = spawn(readableLink(), ends, { stdio: ['pipe', 'pipe', 'inherit'] })
     const [line] = (await Promise.race([
       once(createInterface(program.stdout), 'line'),
       once(program, 'exit').then(() => { throw new Error('readable_link ended before it said where it listens') }),

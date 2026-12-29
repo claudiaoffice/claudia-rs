@@ -15,7 +15,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 
 use super::caps::InHello;
 use super::kept::Keeping;
-use super::link::{Ended, Incoming, QUIET_AFTER, write_queued};
+use super::link::{Ended, Incoming, QUIET_AFTER, quiet, write_queued};
 use super::network_bytes::NetworkBytes;
 use super::place_connection;
 use super::this_end::ThisEnd;
@@ -71,7 +71,12 @@ where
     let hello_until = Instant::now() + HELLO_WITHIN;
     let bytes = NetworkBytes::new(stream);
     let seen = bytes.seen();
-    let secured = match timeout_at(hello_until, secured(bytes, address, this, &mut side)).await {
+    let secured = tokio::select! {
+        biased;
+        secured = timeout_at(hello_until, secured(bytes, address, this, &mut side)) => secured,
+        () = quiet(&seen) => return Ended::Closed(ClosingReason::Quiet),
+    };
+    let secured = match secured {
         Ok(Ok(secured)) => secured,
         Ok(Err(ended)) => return ended,
         Err(_) => return Ended::Closed(ClosingReason::Limit),
