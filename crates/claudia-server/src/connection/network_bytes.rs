@@ -106,10 +106,8 @@ impl<S: AsyncRead + Unpin> AsyncRead for NetworkBytes<S> {
         if !came.is_empty() {
             now(&self.seen.came);
             let lacking = MAGIC.len() - self.first.len();
-            if lacking > 0 {
-                self.first.extend(came.iter().take(lacking));
-                self.seen.in_the_clear.store(self.first == MAGIC, Ordering::Relaxed);
-            }
+            self.first.extend(came.iter().take(lacking));
+            self.seen.in_the_clear.store(self.first == MAGIC, Ordering::Relaxed);
         }
         Poll::Ready(Ok(()))
     }
