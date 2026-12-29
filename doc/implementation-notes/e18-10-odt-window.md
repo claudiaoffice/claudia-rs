@@ -76,8 +76,22 @@ The same dialogs, with other words. No deviation is known. Nobody has tried a re
   format's first ending. The same was true of `Holiday.dotx`.
 - In claudia's words a spreadsheet is a "table", as in "claudia makes a table of it"; the glossary avoids the other word.
 
+## Changed in other slices
+
+- J: `a_file_is_what_is_in_it_whatever_it_is_called` reads every test file of each format with the reader of the other, not three. No code.
+- E and G: the tests over real connections (`import_files.rs`, `export_files.rs`) run the scenarios about a file's content once for each format.
+- F and H: what the browser tests of the dialogs begin with moved to `harness/office-tests.ts`, which both formats use.
+
 ## Not done
 
 - Nobody has opened an exported OpenDocument text in Word (`doc/open-points.md`).
 - An Excel or PowerPoint file called `.docx` "is not a Word file"; what it is, is not said, as nothing reads such files yet.
 - Of the import and export dialogs, the test language `xx.json` has only what this slice and slice J added.
+
+## Mutants
+
+`cargo mutants` on the changed code of `claudia-server` and `claudia-protocol`, under a cap of 12 GB: 20 mutants, 8 of which do not build. None survives.
+
+## Dependencies
+
+None new.
