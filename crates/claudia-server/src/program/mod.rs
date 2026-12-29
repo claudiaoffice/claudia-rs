@@ -45,7 +45,7 @@ use crate::places::{DEVICE_PORT, Places};
 use crate::window::Windows;
 
 /// Where a program listens for other devices when nobody says otherwise (D3212): at every IPv4 address of the computer. Not
-/// IPv6, whose addresses are often reached from the whole internet, as long as no device proves who it is.
+/// IPv6, whose addresses are often reached from the whole internet: `doc/open-points.md`.
 const LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEVICE_PORT);
 
 /// A started program: its data folder locked, its settings read.
@@ -252,26 +252,14 @@ fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Resu
     })
 }
 
-/// The listener for other devices at `address`, said in the log after the browser's (D3160); with a warning when
-/// other machines can reach it.
+/// The listener for other devices at `address`, said in the log after the browser's (D3160).
 async fn bind_for_devices(address: SocketAddr) -> Result<TcpListener, Error> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(|source| Error::Bind { address, source })?;
     let address = listener.local_addr().map_err(Error::Serve)?;
     tracing::info!(%address, "listening for devices");
-    warn_when_others_reach(address);
     Ok(listener)
-}
-
-/// Warns in the log when other machines can reach `address`, as nothing is encrypted and no device proves who it is until
-/// E18.9 (D3160, D3212); says whether it warned. The warning stops nothing.
-fn warn_when_others_reach(address: SocketAddr) -> bool {
-    let reached = !address.ip().is_loopback();
-    if reached {
-        tracing::warn!(%address, "others on the network can reach this device; what is sent between devices is not encrypted yet");
-    }
-    reached
 }
 
 /// Sends the logs to the standard error, from level info up, coloured only on a terminal.
@@ -437,12 +425,6 @@ mod tests {
         drop(sender);
         runtime.block_on(stop);
         runtime.block_on(input_closed(std::io::empty()));
-    }
-
-    #[test]
-    fn a_warning_is_logged_only_for_an_address_others_can_reach() {
-        assert!(!warn_when_others_reach(SocketAddr::from((Ipv4Addr::LOCALHOST, 8766))));
-        assert!(warn_when_others_reach(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 8766))));
     }
 
     #[test]

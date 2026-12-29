@@ -67,4 +67,6 @@ room for the message around it; a hello and a have stay far below it, as version
 opening (D3074), about 160 KB after 10,000. Rates, such as how much a peer may send in a minute, wait for peers that are
 known (M9). Dishonest steps within the limits are Taiga #1030's.
 
+Superseded in part by D3272, agreed with the owner on 2026-12-29: the 5 seconds are for TLS as well. What stands: everything else.
+
 Changed in part by D3265 (2026-12-29): a buffer share counts only what waits for the one before it in its opening.

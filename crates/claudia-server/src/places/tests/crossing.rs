@@ -287,6 +287,7 @@ async fn a_place_that_was_renamed_is_shown_with_its_new_name() {
     let _link = ana
         .places
         .met(Met {
+            device: ben.id(),
             hello,
             address,
             reached,
@@ -323,6 +324,7 @@ async fn each_document_accepted_is_settled_once_the_other_device_has_it() {
     let link = ana
         .places
         .met(Met {
+            device: ben.id(),
             hello: ben.hello(),
             address: (ben.ip, 50_000).into(),
             reached: Reached::ItDialled,
@@ -355,6 +357,7 @@ async fn a_late_answer_is_told_that_the_offer_does_not_stand() {
     let mut link = ana
         .places
         .met(Met {
+            device: ben.id(),
             hello: ben.hello(),
             address: (ben.ip, 50_000).into(),
             reached: Reached::ItDialled,
@@ -449,6 +452,7 @@ async fn a_place_that_asks_about_more_than_sixteen_is_refused() {
     let link = ben
         .places
         .met(Met {
+            device: ana.id(),
             hello: ana.hello(),
             address: (ana.ip, 50_000).into(),
             reached: Reached::ItDialled,

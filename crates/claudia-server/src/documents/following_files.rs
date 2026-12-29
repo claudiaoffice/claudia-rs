@@ -100,6 +100,21 @@ where
         let _one_at_a_time = self.looking.lock().await;
         let data = Arc::clone(&self.data);
         blocking(move || data.look()).await?;
+        self.let_documents_follow().await;
+        // Else another device whose connection was refused as one went waits its longest before it dials again (D3164), also when
+        // the file is back. Compared with what was told last, as a document host can end right after the look that found its
+        // file gone; one that is back counts only some looks later.
+        let here = self.here();
+        self.here_told.send_if_modified(|told| {
+            let is_new = *told != here;
+            *told = here;
+            is_new
+        });
+        Ok(())
+    }
+
+    /// Lets the documents follow what the last look found.
+    async fn let_documents_follow(&self) {
         let deadline = tokio::time::Instant::now() + ANSWERED_WITHIN;
         for asked in self.follow() {
             let Some(answered) = asked.answered else {
@@ -123,7 +138,6 @@ where
                 let _ = self.windows_channel(asked.id, NotHere::Refuse);
             }
         }
-        Ok(())
     }
 
     /// Starts a document host for each document whose file came, or may be opened again, and asks each that runs whether its

@@ -1,7 +1,7 @@
 //! How the two ends of a connection name documents (D3187, D3202): by tags that only a device with the document knows, and
 //! that are others on every connection and from either end.
 
-use claudia_encrypt::{AccessKey, CONNECTION_RANDOM, ConnectionEnd, ConnectionSecret, DocumentTag};
+use claudia_encrypt::{AccessKey, ConnectionEnd, ConnectionSecret, DocumentTag};
 
 use crate::program::DocumentId;
 
@@ -13,13 +13,9 @@ pub struct DocumentNaming {
 }
 
 impl DocumentNaming {
-    /// Of the connection on which this end, `end`, sent `ours` in its preamble, and the other `theirs`.
+    /// Of the connection whose secret, which TLS gave both ends, is `connection`, as its end `end`.
     #[must_use]
-    pub fn new(end: ConnectionEnd, ours: &[u8; CONNECTION_RANDOM], theirs: &[u8; CONNECTION_RANDOM]) -> Self {
-        let connection = match end {
-            ConnectionEnd::Dialler => ConnectionSecret::of(ours, theirs),
-            ConnectionEnd::Listener => ConnectionSecret::of(theirs, ours),
-        };
+    pub fn new(end: ConnectionEnd, connection: ConnectionSecret) -> Self {
         Self { connection, end }
     }
 

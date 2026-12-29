@@ -198,6 +198,45 @@ async fn must_not_break_a_different_device_at_a_places_address_is_shown_and_offe
     assert_eq!(ana.place().state, "offline");
 }
 
+/// Must not break: E18.9. The key risk of a place's id: who knows Ben's id and public key says it is his laptop, and Ana's page
+/// shows nothing of it.
+#[tokio::test]
+async fn must_not_break_who_does_not_prove_the_key_of_a_place_is_a_different_device() {
+    let (ana, ben, joined) = places_connected().await;
+    drop(joined);
+    let ip = [10, 0, 0, 2].into();
+    ana.places.key_not_proved(&Reached::ItDialled, ip);
+    assert_eq!(
+        ana.place().state,
+        "offline",
+        "whoever connects says nothing of an address"
+    );
+    ana.places.key_not_proved(&ben.as_place(), ip);
+    let other = ana.place().other.unwrap();
+    assert_eq!((ana.place().state, other.name.as_str()), ("other_device", "10.0.0.2"));
+    let budget = ana.sends(2, "Budget", &SendTo::Place(ben.id()));
+    ana.places.key_not_proved(&Reached::ForOffer(budget), ip);
+    assert_eq!(ana.sent(), [("Budget".to_owned(), "other_device")]);
+    let checked = moved(&ana, &ben, "10.0.0.75", |number| {
+        ana.places
+            .key_not_proved(&Reached::ToCheck(number), [10, 0, 0, 75].into());
+    });
+    assert!(checked.await == Ok(AddressChange::OtherDevice("10.0.0.75".into())));
+    assert_eq!(ana.place().address.unwrap(), "10.0.0.2");
+}
+
+/// An offer to an address is for whoever is there: nobody who can be told apart was.
+#[tokio::test]
+async fn an_offer_to_an_address_where_no_key_is_proved_is_for_no_other_device() {
+    let ana = Side::new("Ana's laptop", 1);
+    let offer = ana.sends(1, "Thesis", &SendTo::Address(address("10.0.0.2")));
+    ana.places
+        .key_not_proved(&Reached::ForOffer(offer), [10, 0, 0, 2].into());
+    assert_eq!(ana.sent(), [("Thesis".to_owned(), "connecting")]);
+    ana.places.not_reached(offer);
+    assert_eq!(ana.sent(), [("Thesis".to_owned(), "not_reached")]);
+}
+
 /// An attempt that ends late found another device at an address the place no longer has.
 #[tokio::test]
 async fn a_different_device_at_an_address_of_before_is_not_said() {
@@ -237,6 +276,7 @@ async fn a_document_is_dialled_where_the_place_is() {
     let link = ana
         .places
         .met(Met {
+            device: ben.id(),
             hello: DeviceHello {
                 port: 9000,
                 ..ben.hello()
@@ -252,7 +292,7 @@ async fn a_document_is_dialled_where_the_place_is() {
     let reached_at = |kept: &str| ana.places.state().links[&ben.id()].reached_at(at(kept).as_ref());
     ana.places.change(|state| {
         let hello = DeviceHello { port: 0, ..ben.hello() };
-        state.hello_again(ben.id(), &hello).unwrap();
+        state.hello_again(ben.id(), &hello);
     });
     assert_eq!(reached_at("10.0.0.77:9000"), at("10.0.0.77:9000"));
     assert_eq!(reached_at("10.0.0.2"), None, "nowhere that is known");
