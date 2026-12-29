@@ -7,7 +7,8 @@ mod style;
 
 pub use font::{FontFace, FontFaces};
 pub use properties::{
-    Columns, PageLayoutProperties, ParagraphProperties, SectionProperties, TableProperties, TextProperties,
+    BackgroundImage, Columns, PageLayoutProperties, ParagraphProperties, SectionProperties, TableProperties,
+    TextProperties,
 };
 pub use rules::StyleRules;
 pub use style::{

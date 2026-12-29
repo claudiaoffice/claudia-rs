@@ -567,3 +567,47 @@ fn must_not_break_words_that_are_no_item_are_taken_out_too_and_blanks_after_them
     assert_eq!(shown, ["", taken_out, "-a", taken_out, "", seen, "+ b", seen]);
     assert_eq!(words.of_other_words(""), Shown::NoWords);
 }
+
+#[test]
+fn a_field_says_whether_it_asks_or_does_something_and_what_words_code_was() {
+    let field = |inside: &str| match item(inside) {
+        ParagraphItem::Field(field) => (field.asks_for_words(), field.does_something()),
+        other => panic!("{other:?}"),
+    };
+    for name in ["variable-input", "user-field-input"] {
+        assert_eq!(field(&format!("<text:{name}/>")), (true, false), "{name}");
+    }
+    for name in [
+        "variable-set",
+        "page-variable-set",
+        "database-next",
+        "database-row-select",
+    ] {
+        assert_eq!(field(&format!("<text:{name}/>")), (false, true), "{name}");
+    }
+    assert_eq!(field("<text:date/>"), (false, false));
+    let code = "<field:param field:name='vnd.oasis.opendocument.field.code' field:value='ADDIN x'/>";
+    assert_eq!(mark("UNHANDLED", code).code(), Some("ADDIN x"));
+    assert_eq!(mark("UNHANDLED", "").code(), None);
+}
+
+#[test]
+fn a_field_hides_its_paragraph_wherever_it_stands_in_it() {
+    let is_hidden = |inside: &str| match blocks(&format!("<text:p>a{inside}</text:p>")).remove(0) {
+        Block::Paragraph(paragraph) => paragraph.is_hidden_by_a_field(),
+        other => panic!("{other:?}"),
+    };
+    let field = |is_hidden: bool| format!("<text:hidden-paragraph text:is-hidden='{is_hidden}'/>");
+    assert!(!is_hidden(""));
+    assert!(!is_hidden(&field(false)));
+    assert!(is_hidden(&field(true)));
+    for around in [
+        "text:span",
+        "text:meta",
+        "text:meta-field",
+        "text:a",
+        "loext:content-control",
+    ] {
+        assert!(is_hidden(&format!("<{around}>{}</{around}>", field(true))), "{around}");
+    }
+}

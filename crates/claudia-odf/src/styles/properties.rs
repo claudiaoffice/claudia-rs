@@ -3,8 +3,8 @@
 
 use claudia_office_package::xml_type;
 
-use crate::content::SectionDisplay;
-use crate::namespaces::{FO, STYLE, TEXT};
+use crate::content::{PlainText, SectionDisplay};
+use crate::namespaces::{FO, OFFICE, STYLE, TEXT, XLINK};
 
 xml_type! {
     /// What a style says of words. Everything in `unread` is how they look, but for their language and the numbers of
@@ -37,6 +37,17 @@ xml_type! {
     pub struct SectionProperties {
         /// The columns of its text.
         child columns: Columns = STYLE "columns",
+        /// A picture behind the text. Programs write that there is none, too.
+        child background: BackgroundImage = STYLE "background-image",
+    }
+}
+xml_type! {
+    /// A picture behind a page or a section.
+    pub struct BackgroundImage {
+        /// Where it is: a part of the file, or an address outside. Nothing is ever fetched.
+        attribute href: String = XLINK "href",
+        /// The picture itself, when it stands right here.
+        child data: PlainText = OFFICE "binary-data",
     }
 }
 xml_type! {
@@ -57,6 +68,16 @@ xml_type! {
         attribute height: String = FO "page-height",
         /// The columns of its text.
         child columns: Columns = STYLE "columns",
+        /// A picture behind the text. Programs write that there is none, too.
+        child background: BackgroundImage = STYLE "background-image",
+    }
+}
+
+impl BackgroundImage {
+    /// Whether there is one.
+    #[must_use]
+    pub fn is_there(&self) -> bool {
+        self.href.as_ref().is_some_and(|href| !href.is_empty()) || self.data.is_some()
     }
 }
 

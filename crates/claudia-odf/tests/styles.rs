@@ -300,3 +300,30 @@ fn a_file_says_whether_its_lines_have_numbers() {
     assert_eq!(numbers("text:number-lines='false'"), Some(false));
     assert_eq!(numbers(""), None);
 }
+
+#[test]
+fn a_picture_behind_the_pages_is_there_only_if_the_file_names_one() {
+    let is_there = |inside: &str| {
+        let layout = format!(
+            "<style:page-layout><style:page-layout-properties>{inside}</style:page-layout-properties></style:page-layout>"
+        );
+        let mut styles = styles("", &layout).automatic?;
+        let properties = styles.page_layouts.remove(0).properties?;
+        properties.background.map(|background| background.is_there())
+    };
+    assert_eq!(is_there(""), None);
+    assert_eq!(is_there("<style:background-image/>"), Some(false));
+    let xlink = "xmlns:xlink='http://www.w3.org/1999/xlink'";
+    assert_eq!(
+        is_there(&format!("<style:background-image {xlink} xlink:href=''/>")),
+        Some(false)
+    );
+    assert_eq!(
+        is_there(&format!(
+            "<style:background-image {xlink} xlink:href='Pictures/a.png'/>"
+        )),
+        Some(true)
+    );
+    let here = "<style:background-image><office:binary-data>AA==</office:binary-data></style:background-image>";
+    assert_eq!(is_there(here), Some(true));
+}
