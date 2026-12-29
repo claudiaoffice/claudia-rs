@@ -14,6 +14,7 @@ of the repo. Arrives with E18.0 (M0).
 | `claudia-docx`          | Word files as typed values, read and written; "MIT OR Apache-2.0" (D3243)          |
 | `claudia-exchange`      | What two apps share of a document as plain values, for import and export (D3241)   |
 | `claudia-golden`        | The golden files of import and export: the corpus and its comparison (D3018)       |
+| `claudia-odf`           | OpenDocument files (odt; what ods and odp share with it); "MIT OR Apache-2.0" (D3243) |
 | `claudia-office`        | The loss report, and what an import leaves in its document (D3242, D3247)          |
 | `claudia-office-package` | Office files as packages: safe zip, XML, `Unread`; "MIT OR Apache-2.0" (D3243) |
 | `claudia-ooxml`         | What docx, xlsx and pptx files share; "MIT OR Apache-2.0" (D3243)                  |

@@ -327,6 +327,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-odf"
+version = "0.0.0"
+dependencies = [
+ "claudia-office-package",
+ "proptest",
+]
+
+[[package]]
 name = "claudia-office"
 version = "0.0.0"
 dependencies = [
