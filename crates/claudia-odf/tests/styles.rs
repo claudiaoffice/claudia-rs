@@ -2,7 +2,7 @@
 
 #![expect(clippy::panic, reason = "helpers of tests: a failing one is the intended outcome")]
 
-use claudia_odf::{DocumentStyles, Paragraph, Section, SectionDisplay, Span, StyleRules};
+use claudia_odf::{DocumentStyles, MasterPage, Paragraph, Section, SectionDisplay, Span, StyleRules};
 use claudia_office_package::{Namespace, ReadLimits, XmlReader};
 
 const OFFICE: Namespace = Namespace::new("office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0");
@@ -212,4 +212,25 @@ fn a_very_long_chain_of_styles_is_worked_out_once() {
         .collect();
     let rules = styles(&format!("<p 'S0'><T text:display='none'/></>{}", chain.concat()), "").rules();
     assert!(rules.hides(&paragraph(&format!("S{last}"))));
+}
+
+#[test]
+fn a_kind_of_page_names_how_its_pages_are() {
+    let layout = |name: &str| {
+        format!(
+            "<style:page-layout style:name='{name}'><style:page-layout-properties style:print-orientation='{name}'/></style:page-layout>"
+        )
+    };
+    let styles = styles("", &(layout("portrait") + &layout("landscape")));
+    let page = |layout: Option<&str>| MasterPage {
+        layout: layout.map(str::to_owned),
+        ..MasterPage::default()
+    };
+    let orientation = |name| {
+        let layout = styles.layout_of(&page(name))?;
+        layout.properties.as_ref()?.orientation.as_deref()
+    };
+    assert_eq!(orientation(Some("landscape")), Some("landscape"));
+    assert_eq!(orientation(Some("gone")), None);
+    assert_eq!(orientation(None), None);
 }

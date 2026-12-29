@@ -486,3 +486,51 @@ fn a_formula_is_not_read_once_more_in_another_form() {
         ["x"]
     );
 }
+
+#[test]
+fn a_text_within_another_knows_of_deletions_too() {
+    let mark = |kind: &str| format!("<text:change-{kind} text:change-id='d'/>");
+    let comment = |inside: &str| format!("<office:annotation><text:p>{inside}</text:p></office:annotation>");
+    // All of the comment is taken out, with the words around it.
+    let all = format!(
+        "{}<text:p>a{}{}{}b</text:p>",
+        deleted("d"),
+        mark("start"),
+        comment("gone"),
+        mark("end")
+    );
+    let around = read(&all);
+    assert_eq!(
+        (around.lines, around.taken_out),
+        (vec!["ab".to_owned()], vec!["gone".to_owned()])
+    );
+    // A part of it is.
+    let inside = comment(&format!("c{}gone{}d", mark("start"), mark("end")));
+    let part = read(&format!("{}<text:p>a{inside}</text:p>", deleted("d")));
+    assert_eq!(
+        (part.lines, part.comments),
+        (vec!["a".to_owned()], vec![vec!["cd".to_owned()]])
+    );
+}
+
+#[test]
+fn a_field_without_words_does_not_part_the_blanks_around_it() {
+    let nothing_chosen = "<text:drop-down><text:label text:value='' text:current-selected='true'/></text:drop-down>";
+    assert_eq!(lines(&[&format!("a {nothing_chosen} b")]), ["a b"]);
+}
+
+#[test]
+fn a_field_has_its_code_wherever_the_marks_stand() {
+    let (start, separator, end) = (
+        "<field:fieldmark-start/>",
+        "<field:fieldmark-separator/>",
+        "<field:fieldmark-end/>",
+    );
+    let field = format!("{start}CODE{separator}new{end}");
+    let written = [
+        &format!("<text:a>{field}</text:a>"),
+        &format!("<loext:content-control>{field}</loext:content-control>"),
+        &format!("<text:meta>{field}</text:meta>"),
+    ];
+    assert_eq!(lines(&written.map(String::as_str)), ["new", "new", "new"]);
+}

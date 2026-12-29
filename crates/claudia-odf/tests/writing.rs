@@ -167,3 +167,25 @@ fn libreoffice_saves_the_same_text() {
     assert_eq!(read.lines, LETTER);
     assert_eq!((read.looks, read.page_breaks), (0, 0));
 }
+
+/// Word for word, as other programs read these parts.
+#[test]
+fn a_new_text_is_written_as_simply_as_it_can_be() {
+    let bytes = written(&["a b  c", " d"]);
+    let package = Package::open(&bytes, ReadLimits::default()).unwrap();
+    let part = |name: &str| String::from_utf8(package.read_part(name).unwrap()).unwrap();
+    let content = part("content.xml");
+    let (_, body) = content.split_once("<office:body>").unwrap();
+    assert_eq!(
+        body,
+        "<office:text><text:p text:style-name=\"Standard\">a b<text:s text:c=\"2\"/>c</text:p>\
+         <text:p text:style-name=\"Standard\"><text:s/>d</text:p></office:text></office:body></office:document-content>"
+    );
+    let styles = part("styles.xml");
+    let (_, styles) = styles.split_once("office:version=\"1.2\">").unwrap();
+    assert_eq!(
+        styles,
+        "<office:styles><style:style style:name=\"Standard\" style:family=\"paragraph\"/></office:styles>\
+         </office:document-styles>"
+    );
+}

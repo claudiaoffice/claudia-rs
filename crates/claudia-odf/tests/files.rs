@@ -8,7 +8,7 @@
 use std::io::Cursor;
 
 use claudia_odf::{BesideTheContent, Block, OdfFile, OdfKind, OpenError, ParagraphItem, Shape, ShownInFrame, TextFile};
-use claudia_office_package::{Error, Limit, PackageWriter, ReadLimits};
+use claudia_office_package::{Error, Limit, Package, PackageWriter, ReadLimits};
 
 const DECLARED: &str = "xmlns:office='urn:oasis:names:tc:opendocument:xmlns:office:1.0' \
     xmlns:text='urn:oasis:names:tc:opendocument:xmlns:text:1.0' \
@@ -468,4 +468,59 @@ fn whoever_keeps_all_paragraphs_is_held_to_the_limit_for_them_together() {
         last(file.read_body_to_keep().unwrap()),
         Some(Error::TooLarge(Limit::Held))
     );
+}
+
+#[test]
+fn everything_in_a_deletion_belongs_to_the_change_and_nothing_beside_it() {
+    let picture = |name: &str| format!("<text:p><draw:frame><draw:image xlink:href='{name}'/></draw:frame></text:p>");
+    let change = format!(
+        "<text:tracked-changes><text:changed-region text:id='c'><text:deletion>{}{}</text:deletion></text:changed-region>\
+         </text:tracked-changes>",
+        picture("a.png"),
+        picture("b.png")
+    );
+    let text = content("text", &change);
+    let parts = [
+        ("content.xml", text.as_str()),
+        ("a.png", ""),
+        ("a.png.old", ""),
+        ("b.png", ""),
+    ];
+    let bytes = package(&parts);
+    let file = TextFile::open(&bytes, ReadLimits::default()).unwrap();
+    file.read_body().unwrap();
+    let unread: Vec<_> = file.unread().into_iter().map(|part| part.name.local).collect();
+    assert_eq!(unread, ["a.png.old", "content.xml"]);
+}
+
+/// Some programs put a password on the zip. Nobody can say what is in it.
+#[test]
+fn a_zip_with_a_password_is_protected() {
+    let mut bytes = package(&[("content.xml", &content("text", ""))]);
+    for (signature, flags) in [(b"PK\x03\x04", 6), (b"PK\x01\x02", 8)] {
+        let start = bytes.windows(4).position(|window| window == signature).unwrap();
+        bytes[start + flags] |= 1;
+    }
+    let error = OdfFile::open(&bytes, ReadLimits::default()).map(drop);
+    assert_eq!(error, Err(OpenError::Unreadable(Error::PasswordProtected)));
+}
+
+#[test]
+fn a_new_file_lists_what_each_part_is() {
+    let mut file = claudia_odf::OdfWriter::new(Cursor::new(Vec::new()), TEXT).unwrap();
+    assert_eq!(format!("{file:?}"), "OdfWriter");
+    file.start_part("a.png", "image/png").unwrap();
+    let bytes = file.finish().unwrap().into_inner();
+    let manifest = Package::open(&bytes, ReadLimits::default())
+        .unwrap()
+        .read_part("META-INF/manifest.xml")
+        .unwrap();
+    let manifest = String::from_utf8(manifest).unwrap();
+    for listed in [("/", TEXT), ("a.png", "image/png")] {
+        let entry = format!(
+            "manifest:full-path=\"{}\" manifest:media-type=\"{}\"",
+            listed.0, listed.1
+        );
+        assert!(manifest.contains(&entry), "{manifest}");
+    }
 }
