@@ -331,7 +331,8 @@ brings the owner only the points that the story touches. Rules:
   ever for those pruned before them: it needs the floor too, taken in together with the entries (D3162), and today a floor that comes
   is passed over. And a device restored from an old backup can still hold a claim whose release the others have pruned; what it
   then writes there is hidden on that device only, and the replicas come apart without an error. It could take in the floor
-  before it makes a step. *Matters when* locks are pruned between devices. (#1029, #1094)
+  before it makes a step. In a sealed document each entry names the hash of the one before it (D3274), so the floor must hold the hash of the last
+  one pruned of each opening. *Matters when* locks are pruned between devices. (#1029, #1094)
 
 ## To measure first
 
@@ -365,3 +366,5 @@ brings the owner only the points that the story touches. Rules:
   damaged file is kept. Needs words and a mock. *Matters when* parts 2 to 4 of #1226 are merged. (#1226)
 - **Two steps under one dot split a document.** An editor's changed claudia gives two devices different steps under one id; what follows them then waits on one device for good, and nobody is told. The owner agreed
   (2026-12-29) to a pull request of its own in which all devices settle on the same one (`doc/notes/e18-9-openings.md`). *Matters when* parts 2 to 4 of #1226 are merged, and before E18.9 ends. (#1226)
+- **Signing in to a document of 100,000 changes takes 6 to 8 seconds,** and a first copy of it 14 (`doc/implementation-notes/e18-9-openings.md`). About half of that is the kernel, which needs more time for each step the more there
+  are. *Matters when* a document has more than about 30,000 changes. (#1226)

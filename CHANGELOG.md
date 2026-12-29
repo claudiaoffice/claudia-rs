@@ -11,6 +11,9 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `CharId`, step, branch and `Version` texts of protocol 4, which clients keep opaque.
 - **Document file: format 4** (D3278). Documents made before don't open any more, and claudia says that an older version made them.
 - **Protocol between devices 1.1** (D3278): opening ids have 16 bytes, and a step's format is 2. A device with 1.0 is refused.
+- In protocol 1.1 there is a message *openings* (kind 19), with the records of who opened a document (D3274, D3279). It goes right before the first step, and the first lock entry, of an opening.
+  Steps and lock entries are sealed and signed, and one that doesn't fit is passed over; it no longer closes the connection.
+- In format 4 of the document file the first line has the document's `id`, and there are lines `opening` and `take-back` (D3279). Steps and lock entries are sealed.
 - **Protocol between devices 1.0** (D3187, D3272, #1229): everything two devices send each other goes through TLS 1.3, in which each proves its
   device key. The preamble has no random bytes any more, and `hello` and `device hello` no `device`: the id is that of the proved key. The tags
   of documents are made with TLS's exported secret. The 5 seconds for the hello are for TLS too.

@@ -1,6 +1,6 @@
 # E18.9, step 4, part 3: openings, signatures and chains
 
-Dec 29, 2026 · detailed plan of the design agreed in `e18-9-sealed-file.md`
+Dec 29, 2026 · detailed plan of the design agreed in `e18-9-sealed-file.md` · built; `doc/implementation-notes/e18-9-openings.md` says how it is
 
 After this part every step and lock entry in a document's file is sealed, signed by its opening, and names the one before it. A person notices
 nothing. The keys are not secret yet: see "Keys until part 4".
@@ -55,7 +55,7 @@ backwards. What follows the last good one is *taken back*. A step without an ope
 
 - **Checking writes nothing.** It says what is to be taken back, and the keeper passes over it from then on. So the front page can read a file without leaving a trace (D3229). The document host first clears what counts positions in the file (`unjudged` and
   `together_once` in `met.toml`), and then writes the `take-back` line. A crash in between does it again. It says explicitly that something was taken back, as the last step can still be there.
-- **The file is copied aside first**, once, as `<name> (damaged).claudia`. Otherwise the damaged lines would go with the next compaction. What this device wrote and never sent can't come from anybody else.
+- **The file is copied aside first**, once, as `<file>.damaged`. Otherwise the damaged lines would go with the next compaction. What this device wrote and never sent can't come from anybody else.
   Telling the person needs words and a mock: `doc/open-points.md`.
 
 ## The file
@@ -64,7 +64,7 @@ backwards. What follows the last good one is *taken back*. A step without an ope
 | --- | --- |
 | the first | also `id`, the document's, so that nothing depends on which step stands first |
 | `opening` | `id`, 32 digits; `b`, the record |
-| `take-back` | `o`, the opening; `step` and `lock`, the first counter of each that is no longer here |
+| `take-back` | `o`, the opening; `record`, whether its record is taken back too; `steps` and `locks`, how many of each stay, the first in the file |
 
 `Store` gets `add_opening`, `openings` and `take_back`. Whether a file holds the document its folder names is asked of its first line, and whether the creating step is here by its id.
 
@@ -145,7 +145,7 @@ Presence and previews (sealed in part 4, with everything that needs an epoch), a
 - **Dishonest devices**, each a test: a step without a record, of another opening, signed by another, with a false hash before it, two different steps under one dot, a record in somebody else's name, 100,000 openings.
 - **Crashes** between the record and the first step, and while something is taken back.
 - **Time:** opening 10,000 steps of 1,000 openings, and taking in a first copy of 10,000 and of 100,000, before and after. Each step that comes is checked by signature.
-- The kernel's simulation doesn't prune lock entries in its sealed run: pruning stays off, and the chain would need a point to start from.
+- Pruned lock entries: nothing prunes between devices yet, and the chain would need a point to start from (`doc/open-points.md`).
 
 ## Second opinion
 
