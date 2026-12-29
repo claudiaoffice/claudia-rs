@@ -1,7 +1,7 @@
 // What the real composes window is given of its device session (E18.2): the text in the editor's places, one caret, what
 // others do, and for everything not built yet a notice, but never one nobody asked for.
-import { describe, expect, it } from 'vitest'
-import type { CharId } from '~/lib/protocol-4.generated'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { CharId, FileToSave } from '~/lib/protocol-4.generated'
 import type { ComposesWindowSession } from '~/lib/window-session'
 import { openOnDevice } from '~/lib/protocol-4/opening'
 import { NOT_BUILT_COMMANDS, SILENT_READS } from '~/lib/protocol-4/not-built'
@@ -172,5 +172,77 @@ describe('the composes window on a device', () => {
     window.type('x')
     expect(state.textNotes?.text).toBe('Ben is typing here')
     expect(state.notice).toBeNull()
+  })
+})
+
+describe('files for other programs (D3256)', () => {
+  const FILE: FileToSave = { export: 'token-1', format: 'docx', size: 2, losses: [] }
+  const asked = (socket: ScriptedSocket) => socket.sent.filter(({ method }) => method === 'export_office')
+  afterEach(() => void vi.unstubAllGlobals())
+
+  it('[must not break: E18.10] are asked for once every edit still queued is answered', async () => {
+    const { window, socket } = await opened()
+    window.type('x')
+    window.setSelection({ paragraph: window.state.paragraphs[0]!.id, offset: 0 })
+    window.type('y')
+    const making = window.officeFiles!.make('docx')
+    for (const [k, text] of ['x', 'y'].entries()) {
+      await flush()
+      const edit = socket.last('replace_text')!
+      expect([(edit.params as { text: string }).text, asked(socket)]).toEqual([text, []])
+      const after = k ? a(1) : a(8)
+      socket.push('text', { cause: edit.id, operations: [{ op: 'insert', after, chunk: { series: `~${k + 1}`, start: 1, text, author: 'Ana', via: null } }] })
+      socket.answer(edit.id, { version: 'v2', waiting: false, cursor: [`~${k + 1}`, 1] })
+    }
+    await flush()
+    expect(asked(socket).map(({ params }) => params)).toEqual([{ format: 'docx' }])
+    socket.answer(asked(socket)[0]!.id, FILE)
+    expect(await making).toEqual({ made: FILE })
+  })
+
+  it('[must not break: E18.10] are not made without words that couldn’t be sent', async () => {
+    const { window, socket } = await opened()
+    window.type('x')
+    const making = window.officeFiles!.make('docx')
+    socket.drop(1006)
+    expect(await making).toEqual({ refused: 'failed' })
+    expect(await window.officeFiles!.make('docx')).toEqual({ refused: 'failed' })
+    window.officeFiles!.giveUp()
+    expect(asked(socket)).toEqual([])
+  })
+
+  it('can be made by someone who may only look', async () => {
+    const { window, session, socket } = await opened()
+    session.device.me = { ...session.device.me!, role: 'viewer' }
+    void window.officeFiles!.make('docx')
+    await flush()
+    expect(asked(socket)).toHaveLength(1)
+  })
+
+  it('say why there is none, and are given up', async () => {
+    const { window, socket } = await opened()
+    for (const [code, refused] of [['export_failed', 'failed'], ['export_cancelled', 'failed'], ['restarted', 'failed'], ['not_in_this_build', 'not_built']] as const) {
+      const making = window.officeFiles!.make('docx')
+      await flush()
+      socket.refuse(asked(socket).at(-1)!.id, code, 'no')
+      expect(await making, code).toEqual({ refused })
+    }
+    window.officeFiles!.giveUp()
+    expect(socket.last('cancel_export')?.params).toEqual({})
+    socket.refuse(socket.last('cancel_export')!.id, 'internal', 'no')
+    await flush()
+    expect(window.state.notice).toBeNull()
+  })
+
+  it('are fetched with what names them in the body, never in the address', async () => {
+    const { window } = await opened()
+    const answers = [new Response('PK'), new Response('', { status: 404 }), new Response('', { status: 400 })]
+    const fetched = vi.fn(async (_url: string, _request: RequestInit) => answers.shift() ?? Promise.reject(new TypeError('offline')))
+    vi.stubGlobal('fetch', fetched)
+    vi.stubGlobal('location', { protocol: 'http:', host: 'device:1' })
+    const files = window.officeFiles!
+    expect(await ((await files.fetch(FILE)) as Blob).text()).toBe('PK')
+    expect([await files.fetch(FILE), await files.fetch(FILE), await files.fetch(FILE)]).toEqual(['forgotten', 'failed', 'failed'])
+    expect(fetched.mock.calls[0]).toEqual(['http://device:1/api/exports', { method: 'POST', body: '{"export":"token-1"}' }])
   })
 })

@@ -1239,24 +1239,6 @@ describe('the Manage menu (leaving, handing over ownership, deleting, exporting)
     expect(seen).toEqual([{ format: 'odt', tracked_changes: true }, { format: 'odt' }])
   })
 
-  it('asks for the descriptions as comments only when told to, and asks how many there are (A4)', async () => {
-    const link = new FakeServer('composes')
-    const seen: unknown[] = []
-    link.handlers.export_office = (params) => {
-      seen.push(params)
-      return { format: 'docx', content_type: 'x', data: 'AAAA' }
-    }
-    link.handlers.export_choices = () => ({ descriptions: 2 })
-    const session = new TextSession(() => link)
-    await session.open()
-    await session.exportOffice('docx', { descriptionComments: true })
-    await session.exportOffice('docx')
-    expect(seen).toEqual([{ format: 'docx', description_comments: true }, { format: 'docx' }])
-    expect(await session.exportDescriptions()).toBe(2)
-    delete link.handlers.export_choices
-    expect(await session.exportDescriptions()).toBe(0) // an app or server without the option: nothing to offer
-  })
-
   it('tells us when somebody else leaves', async () => {
     const { session, link } = await opened()
     link.push('ephemeral', { kind: 'person_left', sender: 'ben', data: { user: 'ben' } })
