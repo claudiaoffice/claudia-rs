@@ -77,16 +77,11 @@ impl<'a> OdfFile<'a> {
         } else {
             String::new()
         };
-        let manifest: Manifest = if has(Manifest::PART) {
-            let read = XmlReader::new(package.part(Manifest::PART)?).read_root(&MANIFEST, "manifest");
-            match read {
-                Err(Error::Damaged { .. }) if OdfKind::of_media_type(&written).is_none() && !has(CONTENT) => {
-                    return Err(OpenError::NotAnOdfFile);
-                }
-                read => read?,
+        let manifest = match manifest_of(&package, &parts) {
+            Err(Error::Damaged { .. }) if OdfKind::of_media_type(&written).is_none() && !has(CONTENT) => {
+                return Err(OpenError::NotAnOdfFile);
             }
-        } else {
-            Manifest::default()
+            manifest => manifest?,
         };
         if [CONTENT, STYLES, ENCRYPTED_FILE]
             .iter()
@@ -284,6 +279,15 @@ fn media_type(package: &Package<'_>) -> Result<String, Error> {
             .unwrap_or_else(|| damaged(Some(MEDIA_TYPE), "it cannot be read"))
     })?;
     Ok(String::from_utf8_lossy(&start).into_owned())
+}
+
+/// The manifest; an empty one, if the file has none.
+fn manifest_of(package: &Package<'_>, parts: &BTreeSet<String>) -> Result<Manifest, Error> {
+    if parts.contains(Manifest::PART) {
+        XmlReader::new(package.part(Manifest::PART)?).read_root(&MANIFEST, "manifest")
+    } else {
+        Ok(Manifest::default())
+    }
 }
 
 /// Whether the part of a folder of macros is only a list of what is in it.
