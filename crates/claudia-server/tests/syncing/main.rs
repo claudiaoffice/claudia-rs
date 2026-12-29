@@ -18,6 +18,7 @@ mod apart;
 mod first_replica;
 mod invited;
 mod locks;
+mod network;
 mod people;
 mod places;
 mod presence_and_previews;
