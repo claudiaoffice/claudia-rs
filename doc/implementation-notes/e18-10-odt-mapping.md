@@ -1,8 +1,8 @@
 # E18.10 · OpenDocument texts and the text of a compose
 
 Slice J of `doc/notes/e18-10-build-plan.md` (Taiga #1234, #1235), over the library (`e18-10-odf.md`) and beside the mapping of Word files
-(`e18-10-mapping.md`). The decisions are D3283 (what each thing is), D3284 (why a file can't be read) and D3285 (where the two formats differ), not yet
-seen by the owner.
+(`e18-10-mapping.md`). The decisions are D3283 (what each thing is), D3284 (why a file can't be read) and D3285 (where the two formats differ), all
+agreed by the owner on 2026-12-29.
 
 | Where, in `crates/claudia-composes-office/src` | What |
 | --- | --- |

@@ -1,7 +1,7 @@
 ---
 id: D3283
 title: "What a person reads about an OpenDocument text before it is imported"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-29
 round: "E18.10 Import, export, printing: the mapping of OpenDocument texts (Taiga #1234)"
@@ -48,3 +48,5 @@ Tried with 274 texts that LibreOffice saved in both formats: none has something 
 OpenDocument has, as codes are kept in documents for ever (D3247). Rejected: words of hidden sections staying out, since dropping words is worse
 than showing them (D3252). Second opinion (Fable): asked for one way for all words, for changes to be counted at their marks and not by the list, and
 for empty rows that stand for millions to end at once.
+
+Agreed by the owner on 2026-12-29.

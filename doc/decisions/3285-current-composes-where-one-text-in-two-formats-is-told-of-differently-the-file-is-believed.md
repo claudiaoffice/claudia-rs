@@ -1,7 +1,7 @@
 ---
 id: D3285
 title: "Where one text in two formats is told of differently, each file is believed"
-status: undecided
+status: current
 applies-to: composes
 date: 2026-12-29
 round: "E18.10 Import, export, printing: the mapping of OpenDocument texts (Taiga #1234)"
@@ -32,3 +32,5 @@ says that everything comes along; as `.docx` it says that the date comes in as i
 **Notes.** Rejected: calling a fixed date a loss in both, since a plain letter would then have one. The second, third and fourth line could become the
 same by a change to the Word mapping, which is not part of this. Counts differ more often than kinds: a Word file has a header for each section, an
 OpenDocument text one for each kind of page.
+
+Agreed by the owner on 2026-12-29.

@@ -1,7 +1,7 @@
 ---
 id: D3284
 title: "A file of another kind and one saved as a single XML file are reasons of their own"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.10 Import, export, printing: the mapping of OpenDocument texts (Taiga #1234)"
@@ -27,3 +27,5 @@ can. For `Letter.fodt` it says that saving it as `.odt` helps. Until then both a
 
 **Notes.** The kind stands in both, since "save it as .odt" would be wrong for a flat table. An encrypted Word file stays `NotThisFormat` for
 OpenDocument. Rejected: one case for both, as what helps differs. Second opinion (Fable): asked for the kind in both, and for the next format to be asked.
+
+Agreed by the owner on 2026-12-29.
