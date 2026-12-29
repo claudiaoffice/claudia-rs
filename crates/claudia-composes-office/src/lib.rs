@@ -24,9 +24,13 @@
 #![warn(clippy::wildcard_enum_match_arm)]
 
 mod docx;
+mod last_change;
 mod let_go;
+mod open_fields;
+mod signs;
 mod text_draft;
 mod whole_text;
+mod words_look;
 
 use claudia_composes::ExchangeText;
 use claudia_office::{LossReport, OfficeFile, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError};

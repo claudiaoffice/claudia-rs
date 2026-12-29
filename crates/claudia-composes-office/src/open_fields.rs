@@ -1,13 +1,17 @@
-//! Fields: words that Word works out from a code, such as a date, a table of contents or a link.
+//! Fields: words that a program works out, such as a date, a table of contents or a link. A field of Word's has a code that
+//! says which it is. `LibreOffice` keeps these as they are in its own files, beside the fields of `OpenDocument`, whose names
+//! say it.
 
 use claudia_office::{LossEffect, LossKind};
 
 /// The fields that are open at a place of a text, each inside the one before.
 #[derive(Debug, Default)]
-pub(super) struct OpenFields(Vec<OpenField>);
+pub(crate) struct OpenFields(Vec<OpenField>);
 
 #[derive(Debug)]
 struct OpenField {
+    /// What it is, if that was known when it began; otherwise its code says it.
+    known: Option<FieldMeaning>,
     code: String,
     /// The index of the paragraph it begins in.
     paragraph: usize,
@@ -15,11 +19,22 @@ struct OpenField {
 }
 
 /// What a field loses, and the index of the paragraph it began in.
-pub(super) type LostField = (usize, LossKind, LossEffect);
+pub(crate) type LostField = (usize, LossKind, LossEffect);
 
 impl OpenFields {
-    pub(super) fn begin(&mut self, paragraph: usize) {
+    /// A field of Word's begins, whose code comes next.
+    pub(crate) fn begin(&mut self, paragraph: usize) {
+        self.push(None, paragraph);
+    }
+
+    /// A field begins that is known for what it is.
+    pub(crate) fn begin_known(&mut self, meaning: FieldMeaning, paragraph: usize) {
+        self.push(Some(meaning), paragraph);
+    }
+
+    fn push(&mut self, known: Option<FieldMeaning>, paragraph: usize) {
         self.0.push(OpenField {
+            known,
             code: String::new(),
             paragraph,
             shows_words: false,
@@ -27,24 +42,24 @@ impl OpenFields {
     }
 
     /// Adds a piece of code to the innermost field.
-    pub(super) fn add_code(&mut self, code: &str) {
+    pub(crate) fn add_code(&mut self, code: &str) {
         if let Some(field) = self.0.last_mut() {
             field.code.push_str(code);
         }
     }
 
     /// Words came into the text here.
-    pub(super) fn show_words(&mut self) {
+    pub(crate) fn show_words(&mut self) {
         self.0.iter_mut().for_each(|field| field.shows_words = true);
     }
 
-    pub(super) fn is_any_open(&self) -> bool {
+    pub(crate) fn is_any_open(&self) -> bool {
         !self.0.is_empty()
     }
 
     /// The words that the innermost field shows and has in its code: `MACROBUTTON NoMacro [Your name]` is a place to click and
     /// write in, as letter templates have them.
-    pub(super) fn words_in_code(&self) -> Option<String> {
+    pub(crate) fn words_in_code(&self) -> Option<String> {
         let code = self.0.last()?.code.trim();
         let (name, after) = code.split_once(char::is_whitespace)?;
         let is_button = ["MACROBUTTON", "GOTOBUTTON"].contains(&name.to_uppercase().as_str());
@@ -54,12 +69,12 @@ impl OpenFields {
 
     /// Ends the innermost field. A field inside another belongs to it, as the page numbers belong to a table of contents, and
     /// is not told of.
-    pub(super) fn end(&mut self) -> Option<LostField> {
+    pub(crate) fn end(&mut self) -> Option<LostField> {
         let field = self.0.pop()?;
         if self.is_any_open() {
             return None;
         }
-        let (kind, is_gone) = match meaning_of(&field.code) {
+        let (kind, is_gone) = match field.known.unwrap_or_else(|| meaning_of(&field.code)) {
             FieldMeaning::Harmless => return None,
             FieldMeaning::WorkedOut => (LossKind::UpdatingField, !field.shows_words),
             FieldMeaning::Known(kind) => (kind, false),
@@ -69,8 +84,9 @@ impl OpenFields {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum FieldMeaning {
+/// What a field is to a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FieldMeaning {
     /// Nobody sees it, or what it shows is reported for what it is.
     Harmless,
     /// A program works out its words.

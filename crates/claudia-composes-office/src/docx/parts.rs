@@ -11,8 +11,8 @@ use claudia_office::{LossEffect, LossKind, LossReport, ReadError};
 use claudia_office_package::{ReadLimits, Unread};
 
 use super::blocks::WordText;
-use super::changes::LastChange;
 use super::meanings::{Meaning, meaning_of};
+use crate::last_change::LastChange;
 use crate::let_go::{LetGo, let_go};
 use crate::text_draft::TextDraft;
 

@@ -23,6 +23,8 @@ pub(crate) struct TextDraft {
     page_ended: bool,
     /// The text boxes of the paragraph at hand, which follow it.
     boxes: Vec<TextDraft>,
+    /// Whether the last words were hidden in the file.
+    was_hidden: bool,
     losses: BTreeMap<(LossEffect, LossKind), Tally>,
 }
 
@@ -147,6 +149,14 @@ impl TextDraft {
         let tally = self.losses.entry((effect, kind)).or_default();
         tally.details.insert(detail.to_owned());
         keep_first(&mut tally.details);
+    }
+
+    /// The words that were just added were hidden in the file, or not. Hidden ones that follow each other count once.
+    pub(crate) fn tell_hidden(&mut self, is_hidden: bool) {
+        if is_hidden && !self.was_hidden {
+            self.lose(LossKind::HiddenText, LossEffect::Changed);
+        }
+        self.was_hidden = is_hidden;
     }
 
     /// Something was lost `count` times that stands beside the text, and so in no paragraph.
