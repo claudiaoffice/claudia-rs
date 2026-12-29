@@ -1,6 +1,6 @@
 # E18.9, step 4: the encrypted file
 
-Dec 29, 2026 · proposed, not agreed yet
+Dec 29, 2026 · agreed by the owner
 
 Task #1226: whoever finds a document's file sees only its cover. To read the rest, they need a name and password for it.
 
