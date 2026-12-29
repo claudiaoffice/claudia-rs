@@ -143,107 +143,100 @@ async fn paragraphs(window: &mut Client) -> Vec<String> {
 #[tokio::test]
 async fn must_not_break_a_report_with_two_footnotes_is_told_of_and_then_made() {
     for format in TEXT_FORMATS {
-        is_told_of_and_then_made(format.code()).await;
+        let format = format.code();
+        let scratch = Scratch::new(&format!("import-report-{format}"));
+        let report = format!("report.{format}");
+        let before = std::fs::read(office_file(&report)).unwrap();
+        let (address, _stop) = serve(scratch.path()).await;
+        let (mut picked, told) = Page::picks(&address, &report).await;
+        assert_eq!(picked.status, 200);
+        let footnotes = json!([{"kind": "footnote", "effect": "changed", "count": 2, "details": []}]);
+        assert_eq!(
+            (&told["losses"], &told["suggested_name"]),
+            (&footnotes, &json!("report"))
+        );
+        assert_eq!(documents_in(scratch.path()), [""; 0], "nothing is made yet");
+
+        // Her password is too weak first: the file needs no second look.
+        let weak = asks_for(&address, &told["import"], json!({"password": "short"})).await;
+        assert_eq!(refusal(weak).await, (json!("weak_password"), 4401));
+        let mut window = asks_for(&address, &told["import"], json!({})).await;
+        let welcome = window.frame().await["result"].clone();
+        assert_eq!(
+            (&welcome["created"], &welcome["name"]),
+            (&json!(true), &json!("Report"))
+        );
+        assert_eq!(picked.told().await, json!({"ended": "used"}));
+        let read = paragraphs(&mut window).await;
+        assert_eq!(
+            read.len(),
+            5,
+            "three paragraphs, then the words of two footnotes: {read:?}"
+        );
+        assert_eq!(documents_in(scratch.path()), ["Report.claudia"]);
+        // The history says what is true meanwhile: she created it, once (#1238 says more).
+        window.request(3, "log", json!({"limit": 10})).await;
+        let log = window.frame().await["result"].clone();
+        assert_eq!(log.as_array().map(Vec::len), Some(1), "{log}");
+        assert_eq!(
+            (&log[0]["description"], &log[0]["author"]),
+            (&json!({"kind": "created"}), &json!("Ana"))
+        );
+
+        // It was used up.
+        let again = asks_for(&address, &told["import"], json!({})).await;
+        assert_eq!(refusal(again).await, (json!("import_gone"), 4400));
+        assert_eq!(std::fs::read(office_file(&report)).unwrap(), before);
     }
-}
-
-async fn is_told_of_and_then_made(format: &str) {
-    let scratch = Scratch::new(&format!("import-report-{format}"));
-    let report = format!("report.{format}");
-    let before = std::fs::read(office_file(&report)).unwrap();
-    let (address, _stop) = serve(scratch.path()).await;
-    let (mut picked, told) = Page::picks(&address, &report).await;
-    assert_eq!(picked.status, 200);
-    let footnotes = json!([{"kind": "footnote", "effect": "changed", "count": 2, "details": []}]);
-    assert_eq!(
-        (&told["losses"], &told["suggested_name"]),
-        (&footnotes, &json!("report"))
-    );
-    assert_eq!(documents_in(scratch.path()), [""; 0], "nothing is made yet");
-
-    // Her password is too weak first: the file needs no second look.
-    let weak = asks_for(&address, &told["import"], json!({"password": "short"})).await;
-    assert_eq!(refusal(weak).await, (json!("weak_password"), 4401));
-    let mut window = asks_for(&address, &told["import"], json!({})).await;
-    let welcome = window.frame().await["result"].clone();
-    assert_eq!(
-        (&welcome["created"], &welcome["name"]),
-        (&json!(true), &json!("Report"))
-    );
-    assert_eq!(picked.told().await, json!({"ended": "used"}));
-    let read = paragraphs(&mut window).await;
-    assert_eq!(
-        read.len(),
-        5,
-        "three paragraphs, then the words of two footnotes: {read:?}"
-    );
-    assert_eq!(documents_in(scratch.path()), ["Report.claudia"]);
-    // The history says what is true meanwhile: she created it, once (#1238 says more).
-    window.request(3, "log", json!({"limit": 10})).await;
-    let log = window.frame().await["result"].clone();
-    assert_eq!(log.as_array().map(Vec::len), Some(1), "{log}");
-    assert_eq!(
-        (&log[0]["description"], &log[0]["author"]),
-        (&json!({"kind": "created"}), &json!("Ana"))
-    );
-
-    // It was used up.
-    let again = asks_for(&address, &told["import"], json!({})).await;
-    assert_eq!(refusal(again).await, (json!("import_gone"), 4400));
-    assert_eq!(std::fs::read(office_file(&report)).unwrap(), before);
 }
 
 /// The import's record is in the document's own file, as any device reads it that gets the document (D3247).
 #[tokio::test]
 async fn what_an_import_leaves_is_read_from_the_documents_file() {
     for format in TEXT_FORMATS {
-        is_read_from_the_documents_file(format).await;
+        let scratch = Scratch::new(&format!("import-record-{}", format.code()));
+        let report = format!("report.{}", format.code());
+        let (address, stop) = serve(scratch.path()).await;
+        let (page, told) = Page::picks(&address, &report).await;
+        let mut window = asks_for(&address, &told["import"], json!({})).await;
+        let welcome = window.frame().await["result"].clone();
+        let read = paragraphs(&mut window).await;
+        drop((page, window, stop));
+        // It opens again as any document.
+        let (address, stop) = serve_once_free(scratch.path()).await;
+        let id = welcome["doc"].as_str().unwrap();
+        let (mut window, _) = Client::welcomed(&address, id).await;
+        assert_eq!(paragraphs(&mut window).await, read);
+        drop((window, stop));
+        let free = async {
+            while claudia_server::program::DataFolder::lock(scratch.path()).is_err() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, free).await.unwrap();
+        let file = scratch.path().join("Claudia").join("Report.claudia");
+        let session = scratch.path().join("documents").join(id).join("session");
+        let kept = claudia_document_file::JsonLinesStore::open(file, session).unwrap();
+        let replica = Replica::open(OpeningId::from_random(5), kept, &AllowAll).unwrap();
+        let creating = &replica.history().steps()[0];
+        let imported = RecordedImport::of(&creating.payload).unwrap();
+        assert_eq!(
+            (imported.file_name.as_str(), imported.file_format),
+            (report.as_str(), Some(format))
+        );
+        let told_of = imported.losses.unwrap();
+        assert_eq!(
+            told_of
+                .report
+                .losses()
+                .map(claudia_office::Loss::kind)
+                .collect::<Vec<_>>(),
+            [LossKind::Footnote]
+        );
+        let text = ExchangeText::of(replica.content().text(&body_key()).unwrap());
+        let words = text.paragraphs().iter().map(|paragraph| paragraph.text().to_owned());
+        assert_eq!(words.collect::<Vec<_>>(), read);
     }
-}
-
-async fn is_read_from_the_documents_file(format: FileFormat) {
-    let scratch = Scratch::new(&format!("import-record-{}", format.code()));
-    let report = format!("report.{}", format.code());
-    let (address, stop) = serve(scratch.path()).await;
-    let (page, told) = Page::picks(&address, &report).await;
-    let mut window = asks_for(&address, &told["import"], json!({})).await;
-    let welcome = window.frame().await["result"].clone();
-    let read = paragraphs(&mut window).await;
-    drop((page, window, stop));
-    // It opens again as any document.
-    let (address, stop) = serve_once_free(scratch.path()).await;
-    let id = welcome["doc"].as_str().unwrap();
-    let (mut window, _) = Client::welcomed(&address, id).await;
-    assert_eq!(paragraphs(&mut window).await, read);
-    drop((window, stop));
-    let free = async {
-        while claudia_server::program::DataFolder::lock(scratch.path()).is_err() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(PATIENCE, free).await.unwrap();
-    let file = scratch.path().join("Claudia").join("Report.claudia");
-    let session = scratch.path().join("documents").join(id).join("session");
-    let kept = claudia_document_file::JsonLinesStore::open(file, session).unwrap();
-    let replica = Replica::open(OpeningId::from_random(5), kept, &AllowAll).unwrap();
-    let creating = &replica.history().steps()[0];
-    let imported = RecordedImport::of(&creating.payload).unwrap();
-    assert_eq!(
-        (imported.file_name.as_str(), imported.file_format),
-        (report.as_str(), Some(format))
-    );
-    let told_of = imported.losses.unwrap();
-    assert_eq!(
-        told_of
-            .report
-            .losses()
-            .map(claudia_office::Loss::kind)
-            .collect::<Vec<_>>(),
-        [LossKind::Footnote]
-    );
-    let text = ExchangeText::of(replica.content().text(&body_key()).unwrap());
-    let words = text.paragraphs().iter().map(|paragraph| paragraph.text().to_owned());
-    assert_eq!(words.collect::<Vec<_>>(), read);
 }
 
 /// "Ana cancels": her page's end of the connection goes, as when she closes the window or it crashes.
