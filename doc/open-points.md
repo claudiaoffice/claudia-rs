@@ -20,6 +20,9 @@ brings the owner only the points that the story touches. Rules:
 - **The sealed download and the exit record.** "Download" in the menu does nothing yet, and nothing notes what left a document in
   readable form (an export, a print): who, when and what. The owner decided on 2026-12-27 that both get a story of their own, not
   E18.9 or E18.10. *Matters when* a document can be exported or printed, E18.10. (#994, #995)
+- **A text written apart that comes in pieces.** You wrote offline and are back on main. If somebody else wrote offline too, and the rest of
+  their text comes only then, from another device, you are not told of it. Nothing is lost: it is on their branch. *Matters when* three or
+  more devices are often apart. (D3266)
 - **The bar for who may only look.** Not connected, it says that what you write is kept, though they write nothing. Needs a mock.
   *Matters when* people are invited who may only look. (#1214)
 - **A full or failing disk.** The document closes until claudia is started again. It could stay on the screen, readable, and
