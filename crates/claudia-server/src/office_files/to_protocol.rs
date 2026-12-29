@@ -38,6 +38,7 @@ fn loss_kind(kind: LossKind) -> wire::LossKind {
         LossKind::Chart => wire::LossKind::Chart,
         LossKind::EmbeddedFile => wire::LossKind::EmbeddedFile,
         LossKind::DigitalSignature => wire::LossKind::DigitalSignature,
+        LossKind::EarlierVersion => wire::LossKind::EarlierVersion,
         LossKind::TextLook => wire::LossKind::TextLook,
         LossKind::PageLayout => wire::LossKind::PageLayout,
         LossKind::TrackedChange => wire::LossKind::TrackedChange,

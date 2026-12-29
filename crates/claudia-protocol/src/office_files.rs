@@ -49,6 +49,8 @@ pub enum LossKind {
     EmbeddedFile,
     /// The signature of who vouched for the file.
     DigitalSignature,
+    /// What the text was before, kept inside the file.
+    EarlierVersion,
     /// Bold words, headings, lists: how the text looks. Its count says nothing.
     TextLook,
     /// Columns, page breaks, borders. Its count says nothing.

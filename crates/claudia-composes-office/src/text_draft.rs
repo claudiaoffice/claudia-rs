@@ -219,6 +219,7 @@ fn is_all_one(kind: LossKind) -> bool {
         | LossKind::Chart
         | LossKind::EmbeddedFile
         | LossKind::DigitalSignature
+        | LossKind::EarlierVersion
         | LossKind::TrackedChange
         | LossKind::Table
         | LossKind::FormField
