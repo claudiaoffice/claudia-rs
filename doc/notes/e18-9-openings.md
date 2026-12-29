@@ -122,7 +122,7 @@ follows Ben's 5. All that honest people write after having seen 6 then waits on 
 
 *In this part:* nothing loops or fills up because of it, and the log says so. A signed step whose hash doesn't fit proves it.
 
-*Proposed as a pull request of its own, before the story ends (for the owner to decide):* both devices settle it alike. The step with the lower hash counts. The other side takes its own back from there, and gets the rest. It needs one more message and no
+*Agreed by the owner on 2026-12-29: a pull request of its own, before the story ends.* Both devices settle it alike. The step with the lower hash counts. The other side takes its own back from there, and gets the rest. It needs one more message and no
 other bytes in the file, so it can come after parts 2 to 4 are merged.
 
 ## Not in this part

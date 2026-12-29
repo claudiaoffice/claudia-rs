@@ -363,3 +363,5 @@ brings the owner only the points that the story touches. Rules:
   (#1226)
 - **A document's file was damaged and claudia read it only up to a point.** The rest comes from another device, but what this device wrote and never sent is lost to its user, who isn't told. A copy of the
   damaged file is kept. Needs words and a mock. *Matters when* parts 2 to 4 of #1226 are merged. (#1226)
+- **Two steps under one dot split a document.** An editor's changed claudia gives two devices different steps under one id; what follows them then waits on one device for good, and nobody is told. The owner agreed
+  (2026-12-29) to a pull request of its own in which all devices settle on the same one (`doc/notes/e18-9-openings.md`). *Matters when* parts 2 to 4 of #1226 are merged, and before E18.9 ends. (#1226)
