@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{AuthorId, DotRange, Key, LockEntry, LockKind, Primitive, Primitives, Step};
+use claudia_core::replication::{AuthorId, DotRange, Key, LockEntry, LockKind, OpeningId, Primitive, Primitives, Step};
 use claudia_core::storage::PeopleRecordId;
 use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair, sha256};
 use proptest::prelude::*;
@@ -53,7 +53,7 @@ impl Bens {
 
     fn dot(&self, counter: u64) -> Dot {
         Dot {
-            opening: kernel_opening(self.opening.id()),
+            opening: OpeningId::from_bytes(self.opening.id()),
             counter,
         }
     }

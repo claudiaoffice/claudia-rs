@@ -61,7 +61,7 @@ async fn letter(test: &str) -> (Scratch, tokio::sync::oneshot::Sender<()>, Clien
     let i = seed(scratch.path());
     let (address, stop) = serve(scratch.path()).await;
     let (window, _) = Client::welcomed(&address, LETTER).await;
-    (scratch, stop, window, json!([format!("{:016x}", 9), i.counter]))
+    (scratch, stop, window, json!([format!("{:032x}", 9), i.counter]))
 }
 
 #[tokio::test]
@@ -75,7 +75,7 @@ async fn ping_answers_the_version_and_the_branch() {
         answer["result"]["version"]
             .as_str()
             .unwrap()
-            .starts_with("0000000000000009:")
+            .starts_with("00000000000000000000000000000009:")
     );
 }
 
@@ -109,7 +109,11 @@ async fn replace_text_refuses_what_names_no_character_or_is_too_long() {
     let too_long = "x".repeat(32_768);
     for (id, params, code) in [
         (2, json!({"after": ["ZZ", 1], "text": "!"}), "bad_request"),
-        (3, json!({"after": ["00000000000000aa", 4], "text": "!"}), "not_found"),
+        (
+            3,
+            json!({"after": ["000000000000000000000000000000aa", 4], "text": "!"}),
+            "not_found",
+        ),
         (4, json!({"after": ["~9", 1], "text": "!"}), "not_found"),
         (5, json!({"after": i, "text": too_long}), "bad_request"),
         (6, json!({"after": i}), "bad_request"),
@@ -153,7 +157,7 @@ async fn a_look_out_of_the_held_words_ends_the_session_and_its_names_come_before
     let first = seed_text(scratch.path(), "Hi you all", 1);
     let (address, _stop) = serve(scratch.path()).await;
     let (mut window, _) = Client::welcomed(&address, LETTER).await;
-    let series = format!("{:016x}", 9);
+    let series = format!("{:032x}", 9);
     let last = json!([series, first.counter + 9]);
     window
         .request(2, "replace_text", json!({"after": last, "text": "!"}))
@@ -282,7 +286,7 @@ async fn the_limits_themselves_are_taken_and_a_frame_of_megabytes_is_read() {
     assert_eq!(window.frame().await["result"], json!({}));
     // As many characters as one request may put in pass the check: after a character not here, the document host
     // refuses them for that, quickly, rather than typing them.
-    let nowhere = json!(["00000000000000aa", 4]);
+    let nowhere = json!(["000000000000000000000000000000aa", 4]);
     window
         .request(3, "replace_text", json!({"after": nowhere, "text": "x".repeat(32_767)}))
         .await;
@@ -309,7 +313,7 @@ async fn must_not_break_log_gives_the_lines_of_the_history_and_a_command_event_t
     let entries = answer["result"].as_array().unwrap();
     assert_eq!(entries.len(), 2, "{answer}");
     let hi = json!({
-        "step": "0000000000000009-2",
+        "step": "00000000000000000000000000000009-2",
         "origin": "do",
         "author": "Ana",
         "time": "1970-01-01T00:00:00Z",

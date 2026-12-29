@@ -22,7 +22,7 @@ pub use list::{People, User};
 pub use writers::Writers;
 
 /// The version of the bytes of a people record.
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 /// The public half of a key pair, as bytes: the kernel only compares them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

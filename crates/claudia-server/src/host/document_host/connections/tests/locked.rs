@@ -324,7 +324,7 @@ fn must_not_break_a_locked_document_keeps_no_more_previews_of_a_connection_than_
     }
     let claim = host.keeper().locks().lasts().next().unwrap();
     let never_made = |number: u64| Dot {
-        opening: OpeningId::from_random(1000 + number),
+        opening: OpeningId::from_random((1000 + number).into()),
         counter: 0,
     };
     let claims = std::iter::once(claim).chain((0..100).map(never_made));

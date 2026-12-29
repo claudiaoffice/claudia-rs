@@ -42,7 +42,7 @@ pub use author_branch_view::{AuthorBranchView, HiddenStep};
 pub use branch::{Branch, BranchView};
 pub use content::Content;
 pub use cut_off::{CountedPart, CutOff, WithCutOffs};
-pub use dot::{Dot, OpeningId};
+pub use dot::{Dot, NotAnOpeningId, OpeningId};
 pub use footprint::{Footprint, Overlap};
 pub use history::{AllowAll, History, ReplayError, Rights};
 pub use key::{Key, Value};

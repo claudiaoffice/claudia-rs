@@ -143,9 +143,15 @@ fn two_claudias_say_when_they_connect() {
     let ben_says = log_lines(&mut dialling);
     let dialled = said(&ben_says, "connected to another device").expect("the dialler says it connected");
     assert!(dialled.contains(&format!("address={address}")), "{dialled}");
-    assert!(dialled.contains("document=0000000000000a7a-1"), "{dialled}");
+    assert!(
+        dialled.contains("document=00000000000000000000000000000a7a-1"),
+        "{dialled}"
+    );
     let answered = said(&ana_says, "connected to another device").expect("the listener says it connected");
-    assert!(answered.contains("document=0000000000000a7a-1"), "{answered}");
+    assert!(
+        answered.contains("document=00000000000000000000000000000a7a-1"),
+        "{answered}"
+    );
     assert!(answered.contains("address=127.0.0.1:"), "{answered}");
 }
 

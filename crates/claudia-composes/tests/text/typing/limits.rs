@@ -16,7 +16,7 @@ fn a_session_whose_result_would_have_more_parents_than_the_limit_is_not_ended() 
     assert!(typed.is_ok());
     let creating = ana.history().creating_step().expect("a compose has its creating step");
     for number in 0..PARENTS_LIMIT {
-        let opening = OpeningId::from_random(0x1_0000 + u64::try_from(number).expect("a small number"));
+        let opening = OpeningId::from_random((0x1_0000 + u64::try_from(number).expect("a small number")).into());
         let at_once = Step {
             id: Dot { opening, counter: 1 },
             author: HER,

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use claudia_core::replication::{Dot, OpeningId};
+use claudia_core::replication::Dot;
 use claudia_core::storage::{
     BlobAddress, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep,
 };
@@ -14,7 +14,7 @@ use crate::base64;
 use crate::crc::crc32c;
 
 /// The format of the document's file and its saved session that this version writes and reads (D3087, D3088, D3203).
-pub const FORMAT: u16 = 3;
+pub const FORMAT: u16 = 4;
 
 /// The kind the first line of a document's file names.
 pub(crate) const DOCUMENT: &str = "document-store";
@@ -187,7 +187,7 @@ enum Fields {
     DropKeySlots { hashes: Vec<String> },
 }
 
-/// A dot as a line writes it: the opening id as 16 hexadecimal digits, as JSON's numbers stop at 2⁵³, and the counter.
+/// A dot as a line writes it: the opening id as 32 hexadecimal digits, as JSON's numbers stop at 2⁵³, and the counter.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Id {
@@ -198,14 +198,14 @@ struct Id {
 impl Id {
     fn of(dot: Dot) -> Self {
         Self {
-            o: hex(&dot.opening.to_bytes()),
+            o: format!("{:x}", dot.opening),
             n: dot.counter,
         }
     }
 
     fn dot(&self) -> Option<Dot> {
         Some(Dot {
-            opening: OpeningId::from_random(u64::from_be_bytes(unhex(&self.o)?)),
+            opening: self.o.parse().ok()?,
             counter: self.n,
         })
     }
@@ -238,6 +238,8 @@ fn lower_hex(digits: &[u8], length: usize) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
+    use claudia_core::replication::OpeningId;
+
     use super::*;
 
     const ANA: OpeningId = OpeningId::from_random(0x00ab_cdef_0123_4567);
@@ -285,7 +287,7 @@ mod tests {
         let [step, ..] = records();
         assert_eq!(
             String::from_utf8(line(&step)).unwrap(),
-            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\",\"crc\":\"4459ab87\"}\n"
+            "{\"t\":\"step\",\"id\":{\"o\":\"000000000000000000abcdef01234567\",\"n\":17},\"b\":\"AQID\",\"crc\":\"4eb0e358\"}\n"
         );
     }
 
@@ -344,17 +346,17 @@ mod tests {
     fn a_line_with_its_crc_right_that_this_version_does_not_write_is_not_a_record() {
         assert!(
             parse(&signed(
-                "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\""
+                "{\"t\":\"step\",\"id\":{\"o\":\"000000000000000000abcdef01234567\",\"n\":17},\"b\":\"AQID\""
             ))
             .is_some()
         );
         for text in [
-            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\",\"more\":1",
-            "{\"t\":\"note\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQID\"",
+            "{\"t\":\"step\",\"id\":{\"o\":\"000000000000000000abcdef01234567\",\"n\":17},\"b\":\"AQID\",\"more\":1",
+            "{\"t\":\"note\",\"id\":{\"o\":\"000000000000000000abcdef01234567\",\"n\":17},\"b\":\"AQID\"",
             "{\"t\":\"step\",\"id\":{\"o\":\"00ABCDEF01234567\",\"n\":17},\"b\":\"AQID\"",
             "{\"t\":\"step\",\"id\":{\"o\":\"abcdef01234567\",\"n\":17},\"b\":\"AQID\"",
-            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":-1},\"b\":\"AQID\"",
-            "{\"t\":\"step\",\"id\":{\"o\":\"00abcdef01234567\",\"n\":17},\"b\":\"AQI\"",
+            "{\"t\":\"step\",\"id\":{\"o\":\"000000000000000000abcdef01234567\",\"n\":-1},\"b\":\"AQID\"",
+            "{\"t\":\"step\",\"id\":{\"o\":\"000000000000000000abcdef01234567\",\"n\":17},\"b\":\"AQI\"",
             "{\"t\":\"blob\",\"address\":\"a5\",\"b\":\"AQID\"",
             "{\"t\":\"people\",\"id\":\"b6\",\"b\":\"AQID\"",
             "{\"t\":\"key-slot\",\"hash\":\"c7\",\"b\":\"AQID\"",

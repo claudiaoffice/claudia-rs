@@ -236,7 +236,7 @@ impl Scripted {
 
     /// The hellos, then the other end's first have.
     async fn met(&mut self) -> Have {
-        self.hellos(vec![1]).await;
+        self.hellos(vec![STEP_FORMAT]).await;
         assert!(matches!(self.message().await, Message::PeopleHave(_)));
         let Message::Have(have) = self.message().await else {
             panic!("a have after the hello");
@@ -303,7 +303,7 @@ async fn the_listener_answers_a_hello_for_a_document_here_with_its_own_and_its_h
     let documents = scratch.documents(&steps);
     let run_id = documents.program_run_id(LETTER).unwrap();
     let (mut other, _ended) = listening(documents);
-    let hello = other.hellos(vec![1]).await;
+    let hello = other.hellos(vec![STEP_FORMAT]).await;
     assert_eq!(
         hello,
         Hello {
@@ -412,7 +412,7 @@ async fn a_hello_for_a_document_not_here_is_closed_not_here_and_leaves_nothing_k
     let documents = std::sync::Arc::new(scratch.documents(&[]));
     let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
     other.preambles(ConnectionEnd::Dialler).await;
-    other.say_hello(MEMO, [9; 8], vec![1]).await;
+    other.say_hello(MEMO, [9; 8], vec![STEP_FORMAT]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::NotHere));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NotHere));
     assert_eq!(documents.known(), 0);
@@ -422,7 +422,7 @@ async fn a_hello_for_a_document_not_here_is_closed_not_here_and_leaves_nothing_k
 async fn an_end_that_reads_none_of_the_step_formats_here_is_closed_step_format() {
     let scratch = Scratch::new("format");
     let (mut other, ended) = listening(scratch.documents(&[]));
-    other.hellos(vec![2]).await;
+    other.hellos(vec![STEP_FORMAT - 1, STEP_FORMAT + 1]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::StepFormat));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::StepFormat));
 }
@@ -483,7 +483,7 @@ async fn bytes_that_are_no_lock_entry_close_the_connection_malformed() {
 async fn a_second_hello_is_malformed_and_a_closing_ends_the_connection() {
     let scratch = Scratch::new("second-hello");
     let (mut other, ended) = listening(scratch.documents(&[]));
-    let hello = other.hellos(vec![1]).await;
+    let hello = other.hellos(vec![STEP_FORMAT]).await;
     other.write(&Message::Hello(hello)).await;
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
     let (mut other, ended) = listening(scratch.documents(&[]));
@@ -548,7 +548,7 @@ async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
     let hello = encode(&Message::Hello(Hello {
         document: other.naming.unwrap().ours(LETTER),
         program_run: [9; 8],
-        step_formats: vec![1],
+        step_formats: vec![STEP_FORMAT],
     }));
     // A byte a second is not quiet (D3164); the hello is still not whole after 5 s.
     for &byte in &hello[..6] {
@@ -627,7 +627,7 @@ async fn must_not_break_a_stranger_is_told_the_same_whether_the_document_is_here
         let hello = Hello {
             document: other.naming.unwrap().ours(document),
             program_run: [9; 8],
-            step_formats: vec![1],
+            step_formats: vec![STEP_FORMAT],
         };
         other.write(&Message::Hello(hello)).await;
         assert_eq!(other.message().await, Message::Closing(ClosingReason::NotHere));

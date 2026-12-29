@@ -168,12 +168,12 @@ fn bytes_that_are_no_view_are_refused() {
     let mut changed = bytes;
     changed[0] = 0;
     assert_eq!(ComposeView::from_bytes(&changed), malformed);
-    changed[0] = 2;
-    let newer = ComposeViewError::NewerFormat { found: 2 };
+    changed[0] = COMPOSE_VIEW_FORMAT + 1;
+    let newer = ComposeViewError::NewerFormat { found: 3 };
     assert_eq!(ComposeView::from_bytes(&changed), Err(newer));
     assert_eq!(
         newer.to_string(),
-        "the view is in format 2, newer than format 1 that this version reads"
+        "the view is in format 3, newer than format 2 that this version reads"
     );
     assert_eq!(ComposeViewError::Malformed.to_string(), "the bytes are not a view");
 }

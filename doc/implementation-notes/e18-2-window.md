@@ -82,7 +82,7 @@ In the shared file `intercom` (not in git), each side's "agreed" line written:
 
 - with #1053: `ErrorCode`/`ProtocolError` in `claudia-protocol`, the envelope private here; `ShownTextNow` #1053's,
   `Select` (the window's selection) this task's; the mapping in `window/host_to_protocol.rs`, `pub(crate)`, ids as
-  16 lowercase hexadecimal digits of the opening or `~k`, step and branch ids in D3110's form (D3130); `Version` this
+  32 lowercase hexadecimal digits of the opening or `~k`, step and branch ids in D3110's form (D3130); `Version` this
   task's.
 - with #1048: the hello and its refusals, the close codes of D3104, `presence` served and `set_locale` not in this
   build, the welcome's `doc` after a create (the web reconnects to it), and how to start a device. #1048 checked the

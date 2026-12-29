@@ -73,7 +73,11 @@ fn a_refused_step_has_seen_its_own_branch_and_brings_in_no_other() {
 fn a_refused_step_that_starts_a_branch_has_seen_the_one_it_started_from() {
     assert_eq!(seen_by_the_last(REFUSED, 6, &[5]), [5]);
     assert_eq!(seen_by_the_last(REFUSED, 6, &[2, 3]), [2, 3]);
-    assert_eq!(seen_by_the_last(REFUSED, 6, &[3, 5]), [], "it would merge the two");
+    assert_eq!(
+        seen_by_the_last(REFUSED, 6, &[3, 5]),
+        [0_u64; 0],
+        "it would merge the two"
+    );
     assert_eq!(seen_by_the_last(AuthorId(2), 6, &[3, 5]), [3, 5]);
 }
 

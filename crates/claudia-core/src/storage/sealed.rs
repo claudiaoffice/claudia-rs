@@ -7,14 +7,14 @@ use serde::de::DeserializeOwned;
 use crate::replication::{Dot, LockEntry, Primitives, Step};
 
 /// The version of the encoding of steps that this kernel writes, the first byte of every sealed step, and of every
-/// lock entry and lock floor it stores. A newer one is refused, never read as this one (coding standards §4).
-pub const STEP_FORMAT: u8 = 1;
+/// lock entry and lock floor it stores. A newer one is refused, never read as this one (coding standards §4). Format 2 has opening ids of 16 bytes, 1 had 8.
+pub const STEP_FORMAT: u8 = 2;
 
 /// The version of the encoding of the saved lock session, its first byte; a format of its own, local to the device, so
 /// that it can change without the steps' (D3126). Format 1 was the steps' format, before a session's new characters
 /// had local numbers; 2 has them; 3 keeps each undo and redo unit as the changes that take the locked text back, not as
-/// a copy of it (D3079). An older one is told apart from a newer one ([`UnsealError::OlderFormat`]).
-pub const SESSION_FORMAT: u8 = 3;
+/// a copy of it (D3079); 4 has opening ids of 16 bytes. An older one is told apart from a newer one ([`UnsealError::OlderFormat`]).
+pub const SESSION_FORMAT: u8 = 4;
 
 /// A step as storage and peers hold it: its id, in the clear so that it can be found, and its sealed bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]

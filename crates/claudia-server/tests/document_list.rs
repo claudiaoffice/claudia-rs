@@ -79,7 +79,7 @@ async fn a_document_that_cannot_be_opened_is_left_out_and_the_others_are_listed(
     damaged.extend_from_slice(b"damaged\nmore\n");
     let other = String::from_utf8(damaged)
         .unwrap()
-        .replace("0000000000000009", "00000000000000aa");
+        .replace("00000000000000000000000000000009", "000000000000000000000000000000aa");
     std::fs::write(working.join("Damaged.claudia"), other).unwrap();
     let (address, _stop) = serve(scratch.path()).await;
     // Also once it is known that it cannot be.
@@ -103,7 +103,7 @@ async fn a_file_an_older_version_made_is_named_apart() {
     let working = scratch.path().join("Claudia");
     std::fs::write(
         working.join("Thesis.claudia"),
-        "{\"claudia\":2,\"kind\":\"document-store\"}\n",
+        "{\"claudia\":3,\"kind\":\"document-store\"}\n",
     )
     .unwrap();
     std::fs::write(working.join("No store.claudia"), "not a store\n").unwrap();

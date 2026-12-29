@@ -33,3 +33,5 @@ someone from reading what is new, and their locked devices from getting it, agai
 Second opinion: Fable, twice. Agreed with the owner on 2026-12-27.
 
 Extended, 2026-12-28, by D3264: an epoch that only lacks somebody is shared with them, also by an editor's device, instead of a new one.
+
+Changed in part by D3276 (2026-12-29): who came in and isn't confirmed yet may write with an epoch that only lacks somebody.

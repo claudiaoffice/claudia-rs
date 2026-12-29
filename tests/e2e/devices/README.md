@@ -100,7 +100,7 @@ browsers already there; `--project chromium` runs one browser only.
 `--debug`:
 
 ```json
-{"document": "0000000000000a7a-1",
+{"document": "00000000000000000000000000000a7a-1",
  "main": {"version": 1, "heads": [{"opening": 2682, "counter": 13}], "pending": [], "crossings": [],
           "texts": [{"key": {"property": "text", "thing": null}, "text": "Hello world"}],
           "id_lists": [], "registers": [{"key": {"property": "title", "thing": null}, "value": {"Text": "Greeting"}}]},

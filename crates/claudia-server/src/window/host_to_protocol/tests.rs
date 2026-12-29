@@ -8,7 +8,7 @@ use claudia_protocol::text_methods::ReplaceText;
 use super::*;
 use crate::host::{Holder, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph};
 
-const OPENING: OpeningId = OpeningId::from_random(0x3f9a_0c1d_2e4b_5a69);
+const OPENING: OpeningId = OpeningId::from_random(0x3f9a_0c1d_2e4b_5a69_78b0_c1d2_e3f4_0516);
 
 fn dot(counter: u64) -> Dot {
     Dot {
@@ -31,12 +31,12 @@ fn wire(series: &str, counter: u32) -> CharId {
 
 #[test]
 fn a_real_id_names_its_opening_in_16_lowercase_hexadecimal_digits_and_its_counter() {
-    assert_eq!(char_id(real(17)), wire("3f9a0c1d2e4b5a69", 17));
+    assert_eq!(char_id(real(17)), wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", 17));
     let small = WindowCharId::Real(Dot {
         opening: OpeningId::from_random(0xab),
         counter: 1,
     });
-    assert_eq!(char_id(small), wire("00000000000000ab", 1));
+    assert_eq!(char_id(small), wire("000000000000000000000000000000ab", 1));
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn replace_text_becomes_the_hosts_edit_with_its_ends_and_the_head_of_the_text() 
     let request = ReplaceText {
         after: None,
         remove: Some(CharRange {
-            from: wire("3f9a0c1d2e4b5a69", 8),
+            from: wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", 8),
             to: wire("~2", 2),
         }),
         text: "x".to_owned(),
@@ -153,12 +153,12 @@ fn a_text_event_carries_its_cause_once_and_its_operations_in_order() {
         [
             TextEvent::Delete {
                 char_ranges: vec![CharRange {
-                    from: wire("3f9a0c1d2e4b5a69", 8),
+                    from: wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", 8),
                     to: wire("~2", 2),
                 }],
             },
             TextEvent::Insert {
-                after: Some(wire("3f9a0c1d2e4b5a69", 7)),
+                after: Some(wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", 7)),
                 chunk: claudia_protocol::text::TextChunk {
                     series: "~2".to_owned(),
                     start: 3,
@@ -170,7 +170,7 @@ fn a_text_event_carries_its_cause_once_and_its_operations_in_order() {
             },
             TextEvent::Paragraph {
                 after: None,
-                paragraph: ParagraphId(wire("3f9a0c1d2e4b5a69", 40)),
+                paragraph: ParagraphId(wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", 40)),
                 style: StyleId(PARAGRAPH_STYLE.to_owned()),
             },
         ]
@@ -196,7 +196,7 @@ fn named_says_the_sessions_id_series_and_each_run_as_a_real_id() {
     assert_eq!(event.series.0, "~3");
     assert_eq!(event.ids.len(), 2);
     assert_eq!(event.ids[1].from, 8);
-    assert_eq!(event.ids[1].to, wire("3f9a0c1d2e4b5a69", 12));
+    assert_eq!(event.ids[1].to, wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", 12));
     assert_eq!(event.ids[1].count, 2);
 }
 
@@ -218,9 +218,9 @@ fn the_text_a_window_is_shown_becomes_paragraphs_of_text_chunks() {
         }],
     };
     let [paragraph] = paragraphs(&text).try_into().unwrap();
-    assert_eq!(paragraph.id, ParagraphId(wire("3f9a0c1d2e4b5a69", 1)));
+    assert_eq!(paragraph.id, ParagraphId(wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", 1)));
     assert_eq!(paragraph.style, StyleId(PARAGRAPH_STYLE.to_owned()));
-    assert_eq!(paragraph.chunks[0].series, "3f9a0c1d2e4b5a69");
+    assert_eq!(paragraph.chunks[0].series, "3f9a0c1d2e4b5a6978b0c1d2e3f40516");
     assert_eq!(paragraph.chunks[1].series, "~1");
     assert_eq!(paragraph.chunks[1].start, 1);
     assert_eq!(paragraph.chunks[1].text, "you");
@@ -285,14 +285,17 @@ fn the_cursor_is_the_carets_id_or_null_at_the_head() {
 
 #[test]
 fn a_step_or_branch_is_named_by_its_dot_in_hexadecimal_and_its_whole_counter() {
-    assert_eq!(dot_id(dot(30)), "3f9a0c1d2e4b5a69-1e");
-    assert_eq!(dot_id(dot(u64::from(u32::MAX) + 1)), "3f9a0c1d2e4b5a69-100000000");
+    assert_eq!(dot_id(dot(30)), "3f9a0c1d2e4b5a6978b0c1d2e3f40516-1e");
+    assert_eq!(
+        dot_id(dot(u64::from(u32::MAX) + 1)),
+        "3f9a0c1d2e4b5a6978b0c1d2e3f40516-100000000"
+    );
 }
 
 #[test]
 fn waiting_names_its_step_and_neither_region_nor_holder_yet() {
     let waiting = waiting_event(dot(30));
-    assert_eq!(waiting.step.0, "3f9a0c1d2e4b5a69-1e");
+    assert_eq!(waiting.step.0, "3f9a0c1d2e4b5a6978b0c1d2e3f40516-1e");
     assert_eq!((waiting.region, waiting.held_by), (None, None));
 }
 
@@ -305,7 +308,7 @@ fn connected_says_both() {
 #[test]
 fn the_notes_name_the_other_or_another_device() {
     let waited = other_waited_event(dot(4), Some("Ben"));
-    assert_eq!(waited.step.0, "3f9a0c1d2e4b5a69-4");
+    assert_eq!(waited.step.0, "3f9a0c1d2e4b5a6978b0c1d2e3f40516-4");
     assert_eq!(waited.user.map(|user| user.0), Some("Ben".to_owned()));
     assert_eq!(other_waited_event(dot(4), None).user, None);
     let bens = OtherWrote {
@@ -315,7 +318,7 @@ fn the_notes_name_the_other_or_another_device() {
         together: false,
     };
     let branch = offline_branch_event(&bens).branch;
-    assert_eq!(branch.id.0, "3f9a0c1d2e4b5a69-9");
+    assert_eq!(branch.id.0, "3f9a0c1d2e4b5a6978b0c1d2e3f40516-9");
     assert_eq!(branch.kind, BranchKind::Offline);
     assert_eq!(branch.label, "Ben");
     assert!(!branch.active);
@@ -338,7 +341,7 @@ fn a_note_of_work_on_main_is_of_kind_main_by_mains_own_id() {
     };
     let branch = offline_branch_event(&anas).branch;
     assert_eq!(branch.kind, BranchKind::Main);
-    assert_eq!(branch.id.0, "3f9a0c1d2e4b5a69-1");
+    assert_eq!(branch.id.0, "3f9a0c1d2e4b5a6978b0c1d2e3f40516-1");
     assert_eq!(branch.label, "Ana");
     assert!(!branch.active);
 }
@@ -382,7 +385,7 @@ fn branches_list_main_the_own_branch_and_the_others_notes() {
             kept[1].label.as_str(),
             kept[1].active
         ),
-        ("3f9a0c1d2e4b5a69-5", BranchKind::Offline, "Ana", true)
+        ("3f9a0c1d2e4b5a6978b0c1d2e3f40516-5", BranchKind::Offline, "Ana", true)
     );
     assert_eq!(kept[2], offline_branch_event(&bens).branch);
 }
@@ -391,13 +394,13 @@ fn branches_list_main_the_own_branch_and_the_others_notes() {
 fn a_counter_past_32_bits_is_clamped() {
     assert_eq!(
         char_id(real(u64::from(u32::MAX) + 1)),
-        wire("3f9a0c1d2e4b5a69", u32::MAX)
+        wire("3f9a0c1d2e4b5a6978b0c1d2e3f40516", u32::MAX)
     );
 }
 
 #[test]
 fn another_devices_window_preview_and_held_words_are_named_apart_from_the_devices_own_with_their_authors_name() {
-    let series = "3f9a0c1d2e4b5a69";
+    let series = "3f9a0c1d2e4b5a6978b0c1d2e3f40516";
     let place = WindowPlace {
         window: PlaceWindow::OtherDevice(PeerWindow {
             opening: OPENING,

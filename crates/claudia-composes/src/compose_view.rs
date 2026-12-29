@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::{TextChunk, body_key};
 
 /// The version of the bytes of a [`ComposeView`], their first byte.
-pub const COMPOSE_VIEW_FORMAT: u8 = 1;
+pub const COMPOSE_VIEW_FORMAT: u8 = 2;
 
 /// What the device that made a view knew: everything its text depends on. Two devices that know the same have the same text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

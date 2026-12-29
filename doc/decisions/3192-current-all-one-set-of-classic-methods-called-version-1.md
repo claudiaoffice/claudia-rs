@@ -45,3 +45,5 @@ connected device can add slots, so one of them could have closed the document fo
 
 Amended 2026-12-27, at the owner's word: the crate is called `claudia-encrypt`, no longer `claudia-crypto`, which sounded like
 cryptocurrencies. Older decisions and notes still use the first name.
+
+Changed in part by D3275 (2026-12-29): a people record is sealed with a key of its own, and that key for each epoch that opens the record.

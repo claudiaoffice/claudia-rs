@@ -10,7 +10,7 @@ async fn a_connection_that_loses_to_one_kept_closes_twice() {
     let kept = KeptConnections::new();
     let _dialled_here = kept.keep(letter(), [0; 8], [0xff; 8], true).unwrap();
     let (mut other, ended) = listening_kept(std::sync::Arc::new(scratch.documents(&[])), kept);
-    other.hellos_as([0xff; 8], vec![1]).await;
+    other.hellos_as([0xff; 8], vec![STEP_FORMAT]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::Twice));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Twice));
 }

@@ -18,7 +18,7 @@ const READER: OpeningId = OpeningId::from_random(0x9ead);
 const ANA: AuthorId = AuthorId(1);
 
 fn opening(device: u64) -> OpeningId {
-    OpeningId::from_random(0xd0 + device)
+    OpeningId::from_random((0xd0 + device).into())
 }
 
 fn typing(text: &str) -> Primitives {

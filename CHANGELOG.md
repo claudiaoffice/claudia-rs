@@ -7,6 +7,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Only the people I choose can read my document (E18.9)
 
+- **Ids of documents are longer** (D3278, #1226): 32 hexadecimal digits before the `-`, not 16, in addresses, the working folder's files, the data folder, and the
+  `CharId`, step, branch and `Version` texts of protocol 4, which clients keep opaque.
+- **Document file: format 4** (D3278). Documents made before don't open any more, and claudia says that an older version made them.
+- **Protocol between devices 1.1** (D3278): opening ids have 16 bytes, and a step's format is 2. A device with 1.0 is refused.
 - **Protocol between devices 1.0** (D3187, D3272, #1229): everything two devices send each other goes through TLS 1.3, in which each proves its
   device key. The preamble has no random bytes any more, and `hello` and `device hello` no `device`: the id is that of the proved key. The tags
   of documents are made with TLS's exported secret. The 5 seconds for the hello are for TLS too.

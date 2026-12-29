@@ -348,7 +348,7 @@ fn presence_of_more_than_256_openings_is_not_kept() {
     let mut host = scratch.host();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
     let presence = |opening: u64| PeerPlace::Presence {
-        opening: OpeningId::from_random(opening),
+        opening: OpeningId::from_random(opening.into()),
         number: 1,
         body: vec![2],
     };

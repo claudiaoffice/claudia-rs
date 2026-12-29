@@ -45,3 +45,5 @@ document's many openings (after Fable). It costs 8 more bytes for each opening i
 may release a claim, which D3074 left to signing. The paper's Merkle trees (decision 19) are not needed, and relays
 don't learn who signed (against its decisions 20 and 21, for the owner's wish that a relay never sees who wrote what).
 Agreed with the owner on 2026-12-26.
+
+Changed in part by D3274 (2026-12-29): the hash a step names covers the signature too and is made from the hashes of the pieces; the epoch is left out where it is the opening record's; the opening record also names the user's key.

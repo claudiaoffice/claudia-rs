@@ -20,7 +20,7 @@ use window_client::{Client, LETTER, seed, serve};
 
 /// The id of the character of opening 9 counted `counter`, as protocol 4 names it.
 fn id(counter: u64) -> Value {
-    json!([format!("{:016x}", 9), counter])
+    json!([format!("{:032x}", 9), counter])
 }
 
 /// The frames `window` is sent until the answer to request `id`, which comes last.

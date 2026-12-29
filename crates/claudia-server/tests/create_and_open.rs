@@ -228,7 +228,7 @@ async fn a_new_document_never_takes_the_id_of_one_open() {
         clippy::unnecessary_wraps,
         reason = "the signature `with_draws` takes, as the system's random numbers may fail"
     )]
-    fn draws() -> Result<u64, Error> {
+    fn draws() -> Result<u128, Error> {
         static DRAWN: AtomicU64 = AtomicU64::new(0);
         Ok(if DRAWN.fetch_add(1, Ordering::Relaxed) < 2 {
             0x51

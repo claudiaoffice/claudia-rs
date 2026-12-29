@@ -77,7 +77,7 @@ proptest! {
         let steps: Vec<SealedStep> = steps
             .into_iter()
             .map(|(opening, counter, bytes)| SealedStep {
-                id: Dot { opening: claudia_core::replication::OpeningId::from_random(opening), counter },
+                id: Dot { opening: claudia_core::replication::OpeningId::from_random(opening.into()), counter },
                 bytes,
             })
             .collect();

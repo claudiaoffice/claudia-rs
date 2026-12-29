@@ -87,18 +87,12 @@ pub(super) fn connection_id(window: WindowId) -> ConnectionId {
     ConnectionId(u32::try_from(window.number()).unwrap_or(u32::MAX))
 }
 
-/// A version vector as protocol 4's opaque `Version` (D3010): each opening that has steps, as 16 lowercase hexadecimal
+/// A version vector as protocol 4's opaque `Version` (D3010): each opening that has steps, as 32 lowercase hexadecimal
 /// digits (D3110), `:` and its last counter in decimal, in the openings' order, joined by `,`. Empty before any step.
 pub(super) fn version(version_vector: &VersionVector) -> Version {
-    // The kernel's version vector says its entries only through serde: a map from each opening's number to its last
-    // counter, written here as JSON, whose keys are the numbers in decimal.
-    let entries: std::collections::BTreeMap<u64, u64> = serde_json::to_value(version_vector)
-        .ok()
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default();
-    let parts: Vec<String> = entries
-        .into_iter()
-        .map(|(opening, last)| format!("{opening:016x}:{last}"))
+    let parts: Vec<String> = version_vector
+        .lasts()
+        .map(|last| format!("{:x}:{}", last.opening, last.counter))
         .collect();
     Version(parts.join(","))
 }
@@ -123,7 +117,7 @@ mod tests {
         let last = replica.history().version_vector().last(OpeningId::from_random(0x4d));
         assert_eq!(
             version(replica.history().version_vector()),
-            Version(format!("000000000000004d:{last}"))
+            Version(format!("0000000000000000000000000000004d:{last}"))
         );
         assert!(last > 0);
     }

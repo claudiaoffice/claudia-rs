@@ -93,7 +93,7 @@ async fn a_first_frame_that_is_no_hello_is_refused_with_4400() {
 #[tokio::test]
 async fn a_hello_for_a_document_not_here_is_refused_with_4404_and_one_for_no_id_with_4400() {
     let ana = &hello_of("Ana", &json!({})).to_string();
-    let (answer, code) = refused("00000000000000aa-1", &hello(ana)).await;
+    let (answer, code) = refused("000000000000000000000000000000aa-1", &hello(ana)).await;
     assert_eq!((answer["error"]["code"].clone(), code), (json!("not_found"), 4404));
     let (answer, code) = refused("Not-An-Id", &hello(ana)).await;
     assert_eq!((answer["error"]["code"].clone(), code), (json!("bad_request"), 4400));

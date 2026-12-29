@@ -127,11 +127,11 @@ fn a_file_the_program_did_not_write_is_refused() {
         ),
         (
             "openings.toml",
-            "format = 1\n[[openings]]\nid = \"0000000000000012\"\nstate = \"gone\"\n",
+            "format = 1\n[[openings]]\nid = \"00000000000000000000000000000012\"\nstate = \"gone\"\n",
         ),
         (
             "openings.toml",
-            "format = 1\n[[openings]]\nid = \"0000000000000012\"\nuser = \"Ana\"\nstate = \"closed\"\n",
+            "format = 1\n[[openings]]\nid = \"00000000000000000000000000000012\"\nuser = \"Ana\"\nstate = \"closed\"\n",
         ),
         ("openings.toml", "format = 1\nopenings = [\n"),
     ] {
@@ -153,7 +153,7 @@ fn the_files_are_readable_text() {
     folder.opens().unwrap();
     folder.signed_in(ANA).unwrap();
     let openings = std::fs::read_to_string(scratch.path().join("openings.toml")).unwrap();
-    let digits = format!("{:016x}", u64::from_be_bytes(folder.opening().to_bytes()));
+    let digits = format!("{:x}", folder.opening());
     assert_eq!(
         openings,
         format!(
@@ -170,7 +170,7 @@ fn a_file_of_whom_the_document_met_that_the_program_did_not_write_is_refused() {
     for more in [
         "to_let_go = [\"x\"]\n",
         "[also_wrote]\nbranch = \"x\"\nauthor = \"0000000000000007\"\n",
-        "[also_wrote]\nbranch = \"00000000000000ab-1f\"\nauthor = \"Ben\"\n",
+        "[also_wrote]\nbranch = \"000000000000000000000000000000ab-1f\"\nauthor = \"Ben\"\n",
     ] {
         std::fs::write(
             scratch.path().join("met.toml"),

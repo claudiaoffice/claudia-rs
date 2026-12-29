@@ -152,13 +152,13 @@ pub(crate) fn scenario(events: std::ops::Range<usize>, on_rows: bool) -> impl St
 
 /// The first opening of replica number `replica`; the newcomer's number is the number of peers.
 fn opening(replica: usize) -> OpeningId {
-    OpeningId::from_random(0x5eed_0000 + u64::try_from(replica).unwrap_or_default())
+    OpeningId::from_random((0x5eed_0000 + u64::try_from(replica).unwrap_or_default()).into())
 }
 
 /// The opening of replica number `replica` at the event number `event`, when it is opened again.
 fn opening_again(replica: usize, event: usize) -> OpeningId {
     let event = u64::try_from(event).unwrap_or_default();
-    OpeningId::from_random(0x5eed_0000 + (event + 1) * 0x100 + u64::try_from(replica).unwrap_or_default())
+    OpeningId::from_random((0x5eed_0000 + (event + 1) * 0x100 + u64::try_from(replica).unwrap_or_default()).into())
 }
 
 /// A peer while it works.

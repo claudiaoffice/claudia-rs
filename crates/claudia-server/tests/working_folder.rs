@@ -263,14 +263,14 @@ fn crash(data: &Path, how: &Crashed) -> (PathBuf, PathBuf) {
     };
     match how {
         Crashed::BeforeItsFile => {}
-        Crashed::InItsFile => std::fs::write(&file, "{\"claudia\":3,").unwrap(),
+        Crashed::InItsFile => std::fs::write(&file, "{\"claudia\":4,").unwrap(),
         Crashed::AsItWasCreated => {
             JsonLinesStore::make(&file).unwrap();
-            openings("0000000000004a1f");
+            openings("00000000000000000000000000004a1f");
         }
         Crashed::AsItWasFetched => {
             JsonLinesStore::make(&file).unwrap();
-            openings("00000000000000bb");
+            openings("000000000000000000000000000000bb");
         }
     }
     (folder, file)
@@ -338,7 +338,10 @@ async fn must_not_break_a_create_that_did_not_finish_under_the_name_of_a_moved_f
     let scratch = Scratch::new("sweep-same-name");
     let (moved, file) = crash(scratch.path(), &Crashed::AsItWasCreated);
     std::fs::write(moved.join("session"), "typed and not finished").unwrap();
-    let (replica, half) = ("format = 1\nreplica = \"0000000000000007\"\n", "00000000000000cc");
+    let (replica, half) = (
+        "format = 1\nreplica = \"0000000000000007\"\n",
+        "000000000000000000000000000000cc",
+    );
     std::fs::write(moved.join("replica.toml"), replica).unwrap();
     // Its own file is elsewhere; this one is the second document's.
     let second = scratch.path().join("documents").join(format!("{half}-1"));

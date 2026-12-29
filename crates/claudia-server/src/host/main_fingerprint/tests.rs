@@ -14,7 +14,7 @@ fn insert(sequence: &str, after: Option<Dot>, text: &str) -> Primitive {
 }
 
 fn replica(opening: u64) -> Replica<MemoryStore> {
-    Replica::new(OpeningId::from_random(opening))
+    Replica::new(OpeningId::from_random(opening.into()))
 }
 
 /// A document typed by Ana: "hello" in `text`, its "h" deleted, a row in `rows`, its title set.
@@ -160,7 +160,10 @@ fn a_text_emptied_and_a_register_cleared_show_nothing() {
 fn a_fingerprint_is_json_with_its_version_first() {
     let (ana, _) = anas_document();
     let json = serde_json::to_string(&MainFingerprint::of(&ana)).unwrap();
-    assert!(json.starts_with(r#"{"version":1,"heads":[{"opening":"#), "{json}");
+    assert!(
+        json.starts_with(r#"{"version":2,"heads":[{"opening":"00000000000000000000000000000001","#),
+        "{json}"
+    );
     assert!(
         json.contains(r#"{"key":{"property":"body","thing":null},"text":"ello"}"#),
         "{json}"

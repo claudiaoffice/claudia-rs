@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use claudia_core::replication::OpeningId;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -87,6 +88,12 @@ pub(super) fn hex(path: &Path, digits: &str) -> Result<u64, Error> {
         return Err(not_an_id());
     }
     u64::from_str_radix(digits, 16).map_err(|_| not_an_id())
+}
+
+/// The opening id written as `digits` in the file at `path`.
+pub(super) fn opening(path: &Path, digits: &str) -> Result<OpeningId, Error> {
+    let not_an_id = |_| corrupt(path, format!("not an id of 32 hexadecimal digits: {digits:?}"));
+    digits.parse().map_err(not_an_id)
 }
 
 /// The file at `path` is not what the program reads or writes, for `reason`.

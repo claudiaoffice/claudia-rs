@@ -25,7 +25,7 @@ against replicas kept in files.
 ## How it works
 
 - **The file.** `{"claudia":2,"kind":"document-store"}`, then a line per step, lock entry, prune (its ids and the
-  floor) or blob. Ids are `{"o":"<16 hex>","n":<counter>}`; sealed bytes and blobs are base64 with padding. Each
+  floor) or blob. Ids are `{"o":"<32 hex>","n":<counter>}`; sealed bytes and blobs are base64 with padding. Each
   line ends in `,"crc":"<8 hex>"}`: the CRC-32C of the bytes before `,"crc"`, so the line read is checked without
   writing it again. Unknown types, fields and values are refused.
 - **Appending.** One write of the line at the length the store vouches for (`write_all_at`; Windows: `seek_write`, as a

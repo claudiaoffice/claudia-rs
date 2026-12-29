@@ -11,7 +11,7 @@ mod people;
 mod places;
 mod reading;
 
-use claudia_core::replication::{Dot, OpeningId};
+use claudia_core::replication::Dot;
 use claudia_encrypt::OPENING_ID;
 
 pub use document_keys::{DocumentKeys, KeptBytes, OwnKeys, ReadPeople};
@@ -36,8 +36,7 @@ impl DocumentBytes {
     pub fn of(document: Dot) -> Self {
         let mut bytes = [0; OPENING_ID + 8];
         let (opening, counter) = bytes.split_at_mut(OPENING_ID);
-        // An opening's id gets as many bytes as its key's hash gives (D3196) with the encrypted file; until then the rest are zeros.
-        opening[..8].copy_from_slice(&document.opening.to_bytes());
+        opening.copy_from_slice(&document.opening.to_bytes());
         counter.copy_from_slice(&document.counter.to_be_bytes());
         Self(bytes)
     }
@@ -56,13 +55,6 @@ impl Place {
     fn bytes(&self) -> Vec<u8> {
         [&self.document.0[..], &self.opening].concat()
     }
-}
-
-/// The opening whose id is `id`, as the kernel names it: until its ids are as long, by the first half.
-fn kernel_opening(id: [u8; OPENING_ID]) -> OpeningId {
-    let mut first = [0; 8];
-    first.copy_from_slice(&id[..8]);
-    OpeningId::from_random(u64::from_be_bytes(first))
 }
 
 #[cfg(test)]

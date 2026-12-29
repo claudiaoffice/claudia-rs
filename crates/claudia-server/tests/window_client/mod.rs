@@ -21,7 +21,7 @@ pub(crate) use signing_in::hello_of;
 mod signing_in;
 
 /// The document "letter": named by its creating step, the first of opening 9 (D3110).
-pub(crate) const LETTER: &str = "0000000000000009-1";
+pub(crate) const LETTER: &str = "00000000000000000000000000000009-1";
 
 /// How long a test waits for a frame before it fails. A window that creates or opens a document pays for its password as a
 /// person's does, which takes a busy computer many seconds.

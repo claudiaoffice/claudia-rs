@@ -80,7 +80,7 @@ async fn with_debug_an_open_documents_fingerprint_is_answered_in_json() {
     assert!(headers.contains("content-type: application/json"), "{headers}");
     let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(answer["document"], LETTER.to_string());
-    assert_eq!(answer["main"]["version"], 1);
+    assert_eq!(answer["main"]["version"], 2);
     assert_eq!(answer["main"]["texts"][0]["text"], "hello");
     assert_eq!(answer["main"]["heads"].as_array().unwrap().len(), 1);
     assert_eq!(answer["author_place"], serde_json::Value::Null);

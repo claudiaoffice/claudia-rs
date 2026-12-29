@@ -49,3 +49,5 @@ wants Ana's very id: when steps are signed (D3196), the key decides, not the id.
 is still upcoming". Whoever made the creating step is the *first* owner. Co-owners appointed later come with E2.13, as D3197 says: a
 new kind of change after those here, and a role that several users can have. The tie to the creating step is about who founded the
 document, and stays right whoever owns it then.
+
+Changed in part by D3275 (2026-12-29): a record's id is the hash of its signed content; the bytes it is sealed in have a hash of their own. Extended by D3277: two more kinds of record.

@@ -1,4 +1,4 @@
-//! The bytes of the peer protocol, version 1.0 (D3160, D3202, D3272), inside TLS: the preamble, then frames, each a `u32` length,
+//! The bytes of the peer protocol, version 1.1 (D3160, D3202, D3272), inside TLS: the preamble, then frames, each a `u32` length,
 //! big-endian, a byte naming the message's kind and the message in `postcard`. Reading is a reader that is given bytes
 //! as they come and gives back whole frames, so that it knows no socket and counts every byte that came (D3164).
 
@@ -22,7 +22,7 @@ pub use reader::{FrameReader, preamble};
 pub const MAJOR: u16 = 1;
 
 /// The minor version of the peer protocol this build speaks.
-pub const MINOR: u16 = 0;
+pub const MINOR: u16 = 1;
 
 /// The longest frame, read from its length before anything of it is kept (D3163).
 pub const FRAME_LIMIT: usize = 5 * 1024 * 1024;

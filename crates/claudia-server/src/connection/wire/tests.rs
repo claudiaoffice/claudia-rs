@@ -14,7 +14,7 @@ fn hello() -> Hello {
 
 fn dot(opening: u64, counter: u64) -> Dot {
     Dot {
-        opening: OpeningId::from_random(opening),
+        opening: OpeningId::from_random(opening.into()),
         counter,
     }
 }
@@ -31,8 +31,8 @@ fn read(bytes: &[u8]) -> Result<Option<Received>, WireError> {
 #[test]
 fn the_preamble_is_claudia_a_zero_byte_and_this_builds_version() {
     let sent = preamble();
-    assert_eq!(sent, b"claudia\0\x00\x01\x00\x00");
-    assert_eq!((MAJOR, MINOR), (1, 0));
+    assert_eq!(sent, b"claudia\0\x00\x01\x00\x01");
+    assert_eq!((MAJOR, MINOR), (1, 1));
 }
 
 /// D3163's numbers, and D3165's for the hello.
@@ -78,7 +78,9 @@ fn the_bytes_of_every_kind_are_pinned() {
                 id: dot(5, 2),
                 bytes: vec![1, 9],
             }]),
-            &[0, 0, 0, 7, 3, 1, 5, 2, 2, 1, 9],
+            &[
+                0, 0, 0, 22, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 2, 2, 1, 9,
+            ],
         ),
         (Message::CaughtUp, &[0, 0, 0, 1, 5]),
         (Message::Ping, &[0, 0, 0, 1, 9]),
@@ -148,8 +150,9 @@ fn presence_and_previews_travel_with_their_key_and_number_in_the_clear_and_their
     };
     let frame = encode(&presence);
     assert_eq!(frame[4], 7);
-    // The opening's 8 bytes, the number and the body's length, each a varint, then the body (D3165).
-    assert_eq!(&frame[5..], &[0x77, 3, 3, 1, 2, 3]);
+    // The opening's 16 bytes, the number and the body's length, each a varint, then the body (D3165).
+    let opening = OpeningId::from_random(0x77).to_bytes();
+    assert_eq!(frame[5..], [&opening[..], &[3, 3, 1, 2, 3]].concat());
     assert_eq!(read(&frame), Ok(Some(Received::Message(presence))));
     let preview = Message::Preview {
         claim: dot(0x0b, 2),
@@ -211,7 +214,8 @@ fn a_preamble_of_another_version_is_refused_and_one_that_is_not_claudia_is_malfo
     for (sent, refused) in [
         (&b"claudia\0\x00\x00\x00\x02"[..], WireError::Version),
         (b"claudia\0\x00\x00\x00\x03", WireError::Version),
-        (b"claudia\0\x00\x01\x00\x01", WireError::Version),
+        (b"claudia\0\x00\x01\x00\x00", WireError::Version),
+        (b"claudia\0\x00\x01\x00\x02", WireError::Version),
         (b"claudia\0\x00\x02\x00\x00", WireError::Version),
         (b"GET / HTTP/1.1\r\n", WireError::Malformed),
     ] {

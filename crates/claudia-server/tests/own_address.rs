@@ -67,7 +67,7 @@ async fn page_with_host(port: u16, host: &str) -> String {
     reason = "a helper of the tests, where a panic is the failure wanted"
 )]
 async fn socket_opens(port: u16, origin: Option<&str>) -> bool {
-    let mut request = format!("ws://127.0.0.1:{port}/api/docs/0000000000000009-1/ws")
+    let mut request = format!("ws://127.0.0.1:{port}/api/docs/00000000000000000000000000000009-1/ws")
         .into_client_request()
         .unwrap();
     if let Some(origin) = origin {
@@ -90,7 +90,7 @@ async fn must_not_break_a_foreign_host_and_a_foreign_origin_are_refused() {
         page_with_host(port, &format!("rebound.example:{port}")).await,
         forbidden
     );
-    let fingerprint = "/debug/documents/0000000000000009-1/fingerprint";
+    let fingerprint = "/debug/documents/00000000000000000000000000000009-1/fingerprint";
     let rebound = format!("Host: rebound.example:{port}\r\n");
     assert_eq!(status(port, fingerprint, &rebound).await, forbidden);
     assert!(!socket_opens(port, Some("http://elsewhere.example")).await);

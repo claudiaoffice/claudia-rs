@@ -524,7 +524,7 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
             drop((window, ana));
             std::fs::copy(&backup, thesis(&data)).unwrap();
             // As if where she works were on a branch the backup does not know.
-            let place = "format = 1\nbranch = \"00000000000000ab-7\"\n";
+            let place = "format = 1\nbranch = \"000000000000000000000000000000ab-7\"\n";
             std::fs::write(anas_place(&data, id), place).unwrap();
             started(&data)
         };
@@ -542,7 +542,7 @@ async fn must_not_break_yesterdays_backup_shows_yesterdays_text() {
         assert_eq!(text_of(&ana, id).await, "Now Hello");
         ana.stop().await;
         let place = std::fs::read_to_string(anas_place(&data, id)).unwrap_or_default();
-        assert!(!place.contains("00000000000000ab"), "{place}");
+        assert!(!place.contains("000000000000000000000000000000ab"), "{place}");
         let met = std::fs::read_to_string(beside(&data, id, "met.toml")).unwrap_or_default();
         assert!(running || met.contains("has_met = true"), "{met}");
     }

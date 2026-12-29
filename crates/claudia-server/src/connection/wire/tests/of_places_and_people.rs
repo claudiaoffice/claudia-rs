@@ -58,7 +58,7 @@ fn each_kind() -> [(Message, u8, Vec<u8>); 8] {
                 access_key: AccessKey::new([0xac; 32]),
             }),
             16,
-            [&[0x0f; 16][..], &[0xfa, 0x14, 1], &[0xac; 32]].concat(),
+            [&[0x0f; 16][..], &[0; 14], &[0x0a, 0x7a, 1], &[0xac; 32]].concat(),
         ),
         (
             Message::PeopleHave(PeopleHave {

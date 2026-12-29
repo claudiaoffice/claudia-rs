@@ -19,14 +19,14 @@ pub(super) struct Sources {
     /// The time now, in whole seconds since 1970.
     clock: fn() -> u64,
     /// A random number, for the opening that makes a document's creating step.
-    draw: fn() -> Result<u64, Error>,
+    draw: fn() -> Result<u128, Error>,
 }
 
 impl Default for Sources {
     fn default() -> Self {
         Self {
             clock: wall_seconds,
-            draw: random::draw,
+            draw: random::draw_opening,
         }
     }
 }
@@ -220,7 +220,7 @@ where
     /// These documents, the openings that create them drawn by `draw`, as for tests: the system's random numbers
     /// otherwise.
     #[must_use]
-    pub fn with_draws(mut self, draw: fn() -> Result<u64, Error>) -> Self {
+    pub fn with_draws(mut self, draw: fn() -> Result<u128, Error>) -> Self {
         self.creating.draw = draw;
         self
     }

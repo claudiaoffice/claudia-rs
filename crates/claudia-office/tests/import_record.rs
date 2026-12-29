@@ -268,7 +268,7 @@ fn must_not_break_the_longest_text_fits_with_the_largest_record() {
         .creating_step()
         .unwrap();
     step.0.extend(beside);
-    let mut ana = Replica::new(OpeningId::from_random(u64::MAX));
+    let mut ana = Replica::new(OpeningId::from_random(u64::MAX.into()));
     let made = ana.create(AuthorId(u64::MAX), u64::MAX, step, &AllowAll).unwrap();
     let beside_the_text = SealedStep::seal(made).bytes.len() - EXCHANGE_TEXT_LIMIT;
     assert!(beside_the_text < 42 * 1024, "{beside_the_text} bytes beside the text");

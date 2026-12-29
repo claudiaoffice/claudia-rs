@@ -24,7 +24,7 @@ const BEN: OpeningId = OpeningId::from_random(0xbe11);
 
 /// The `n`-th opening of Ana's replica: each opening has an id of its own (D3074).
 fn opening(n: u64) -> OpeningId {
-    OpeningId::from_random(0xa11a_0000 + n)
+    OpeningId::from_random((0xa11a_0000 + n).into())
 }
 
 /// Ana's device.

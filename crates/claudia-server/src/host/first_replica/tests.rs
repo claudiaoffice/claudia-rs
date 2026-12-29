@@ -283,7 +283,7 @@ fn presence_of(opening: u64) -> PeerPlace {
         }],
     };
     PeerPlace::Presence {
-        opening: OpeningId::from_random(opening),
+        opening: OpeningId::from_random(opening.into()),
         number: 1,
         body: body.encode(),
     }

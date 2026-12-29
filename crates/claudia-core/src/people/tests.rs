@@ -136,7 +136,7 @@ fn a_record_reads_back_as_it_was_written() {
     records.add(3, "Ana", &[1, 2], slot_made(3));
     for record in records.0.values() {
         let bytes = record.to_bytes();
-        assert_eq!(bytes[0], 1);
+        assert_eq!(bytes[0], VERSION);
         assert_eq!(PeopleRecord::of_bytes(&bytes).as_ref(), Some(record));
         assert_eq!(
             PeopleRecord::of_bytes(&[&bytes[..], &[0]].concat()),
@@ -145,7 +145,7 @@ fn a_record_reads_back_as_it_was_written() {
         );
         assert_eq!(PeopleRecord::of_bytes(&bytes[..bytes.len() - 1]), None, "less than one");
         assert_eq!(
-            PeopleRecord::of_bytes(&[&[2], &bytes[1..]].concat()),
+            PeopleRecord::of_bytes(&[&[VERSION - 1], &bytes[1..]].concat()),
             None,
             "another version"
         );

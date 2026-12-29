@@ -40,7 +40,7 @@ fn create_greeting(folder: &Path) -> Replica<JsonLinesStore> {
 
 /// `greeting`: Ana typed "Hello, world", deleted the comma and set the title, so that its main shows a text with a
 /// character deleted, and a register. A data folder keeps it under its id, its creating step's dot,
-/// `0000000000000a7a-1` (D3110).
+/// `00000000000000000000000000000a7a-1` (D3110).
 fn write_greeting(folder: &Path) {
     let mut ana = create_greeting(folder);
     let mut comma = ana.history().steps()[0].id;

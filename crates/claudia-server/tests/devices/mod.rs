@@ -94,7 +94,7 @@ impl Author {
     /// An author of the document `creating` creates, whose steps are named by `opening`: who created it, as on one more device of
     /// theirs, since only a user's steps count.
     pub(crate) fn of(creating: &SealedStep, opening: u64) -> Self {
-        let mut replica = Replica::new(OpeningId::from_random(opening));
+        let mut replica = Replica::new(OpeningId::from_random(opening.into()));
         let creating = creating.unseal().unwrap();
         let author = creating.author;
         replica.receive(creating, &AllowAll).unwrap();

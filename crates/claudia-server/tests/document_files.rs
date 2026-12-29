@@ -92,7 +92,7 @@ async fn what_is_no_question_or_no_choice_is_refused() {
     ] {
         assert_eq!(asked(&address, "POST", LETTER, "", body).await.0, 400, "{body}");
     }
-    let (status, files) = asked(&address, "GET", "00000000000000ff-1", "", "").await;
+    let (status, files) = asked(&address, "GET", "000000000000000000000000000000ff-1", "", "").await;
     assert_eq!(
         (status, &files["files"]),
         (200, &json!([])),

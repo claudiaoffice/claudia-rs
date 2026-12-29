@@ -155,7 +155,7 @@ impl Scripted {
         let hello = Hello {
             document: self.naming.ours(document),
             program_run: [9; 8],
-            step_formats: vec![1],
+            step_formats: vec![claudia_core::storage::STEP_FORMAT],
         };
         self.send(&Message::Hello(hello)).await;
     }
