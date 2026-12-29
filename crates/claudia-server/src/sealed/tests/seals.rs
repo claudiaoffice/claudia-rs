@@ -84,8 +84,10 @@ impl Thesis {
 
     /// `keeper`, unlocked in the opening `key` that says to be `user`'s and is signed with `signing`.
     fn unlock(&self, keeper: Keeper<MemoryStore>, key: &Arc<OpeningKey>, user: AuthorId, signing: &Person) -> Replica {
-        let mut openers = Openers::default();
-        openers.judge(&keeper.openings().unwrap(), &self.keys(), &self.people);
+        let openers = Openers::default();
+        for record in keeper.openings().unwrap() {
+            openers.judge(&record, &self.keys(), &self.people, |_| true);
+        }
         let own = OwnOpening {
             key: Arc::clone(key),
             user,
@@ -167,9 +169,12 @@ fn what_somebody_unknown_makes_waits_until_the_people_know_them() {
     let mut with_ben = thesis.unlock(keeper, &bens, ben.user(), &ben);
     with_ben.make(ben.user(), 9, typing("Hello Ana"), &AllowAll).unwrap();
     let records = with_ben.store().openings().unwrap();
-    let mut openers = Openers::default();
-    assert!(openers.judge(&records, &thesis.keys(), &thesis.people));
-    assert!(!openers.judge(&records, &thesis.keys(), &thesis.people), "nothing new");
+    let openers = Openers::default();
+    let judged: Vec<bool> = records
+        .iter()
+        .map(|record| openers.judge(record, &thesis.keys(), &thesis.people, |_| true))
+        .collect();
+    assert_eq!(judged, [true, false], "Ana's, and Ben's");
     let epoch = (thesis.people.first_record(), thesis.keys());
     let seals = DocumentSeals::new(thesis.document, epoch, openers, None);
     let step = with_ben
@@ -180,7 +185,7 @@ fn what_somebody_unknown_makes_waits_until_the_people_know_them() {
     assert_eq!(seals.open_step(&step), claudia_core::storage::Opened::Waits);
     assert!(seals.opening_record().is_err(), "it only reads");
     // The list of documents is made with nobody signed in, and takes everybody at their word.
-    let mut openers = Openers::default();
+    let openers = Openers::default();
     openers.believe(&records, &thesis.keys());
     let seals = DocumentSeals::new(thesis.document, epoch_of(&thesis), openers, None);
     assert!(matches!(seals.open_step(&step), claudia_core::storage::Opened::Read(step) if step.author == ben.user()));

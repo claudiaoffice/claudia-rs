@@ -71,22 +71,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             Arc::new(OpeningKey::draw()?)
         };
         let opening = OpeningId::from_bytes(key.id());
-        let mut replica = Replica::unlock_sealed(
-            opening,
-            keeper.clone(),
-            Some(seals(&key, Openers::default())),
-            &AllowAll,
-        )
-        .map_err(|error| error.error.to_string())?;
+        let openers = Openers::default();
+        openers.believe(&keeper.openings()?, &keys);
+        let mut replica = Replica::unlock_sealed(opening, keeper.clone(), Some(seals(&key, openers)), &AllowAll)
+            .map_err(|error| error.error.to_string())?;
         if number == 0 {
             replica.create(user, 0, typing("a"), &AllowAll)?;
             keeper = replica.keeper().clone();
         } else {
-            let mut openers = Openers::default();
-            openers.judge(&keeper.openings()?, &keys, &people);
-            replica
-                .read_with(seals(&key, openers), &AllowAll)
-                .map_err(|error| error.to_string())?;
             for _ in 0..steps {
                 replica.make(user, 0, typing("some words "), &AllowAll)?;
             }
@@ -121,8 +113,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
 
     let begun = Instant::now();
-    let mut openers = Openers::default();
-    openers.judge(&kept.openings()?, &keys, &people);
+    let openers = Openers::default();
+    for record in kept.openings()? {
+        openers.judge(&record, &keys, &people, |_| true);
+    }
     println!("judged who opened what: {:.2?}", begun.elapsed());
     let key = Arc::new(OpeningKey::draw()?);
     let opening = OpeningId::from_bytes(key.id());

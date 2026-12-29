@@ -16,36 +16,48 @@ pub struct SealedOpening {
     pub bytes: Vec<u8>,
 }
 
-/// What of an opening is read as not here: it was changed, or doesn't follow what is before it.
+/// What of an opening is read as not here: it was changed, or doesn't follow what is before it. By place, not by number: somebody who changes a
+/// file can change the numbers too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TakeBack {
     /// The opening.
     pub opening: OpeningId,
     /// Whether its record is not.
     pub record: bool,
-    /// The counter of its first step that is not; `None` when all are here.
-    pub step: Option<u64>,
-    /// The counter of its first lock entry that is not; `None` when all are here.
-    pub lock: Option<u64>,
+    /// How many of its steps stay, the first in the store's order; `None` when all do.
+    pub steps: Option<usize>,
+    /// How many of its lock entries stay, the first in the store's order; `None` when all do.
+    pub locks: Option<usize>,
 }
 
 impl TakeBack {
-    /// Whether the step `id` is not here.
-    #[must_use]
-    pub fn names_step(&self, id: Dot) -> bool {
-        id.opening == self.opening && self.step.is_some_and(|first| id.counter >= first)
-    }
-
-    /// Whether the lock entry `id` is not here.
-    #[must_use]
-    pub fn names_lock(&self, id: Dot) -> bool {
-        id.opening == self.opening && self.lock.is_some_and(|first| id.counter >= first)
-    }
-
     /// Whether the record of `opening` is not here.
     #[must_use]
     pub fn names_record(&self, opening: OpeningId) -> bool {
         self.record && opening == self.opening
+    }
+
+    /// Whether each step stays, asked of all of a store in its order.
+    pub fn stays_of_steps(&self) -> impl FnMut(Dot) -> bool + use<> {
+        self.stays(self.steps)
+    }
+
+    /// Whether each lock entry stays, asked of all of a store in its order.
+    pub fn stays_of_locks(&self) -> impl FnMut(Dot) -> bool + use<> {
+        self.stays(self.locks)
+    }
+
+    fn stays(&self, stay: Option<usize>) -> impl FnMut(Dot) -> bool + use<> {
+        let opening = self.opening;
+        let mut left = stay;
+        move |id| match &mut left {
+            Some(left) if id.opening == opening => {
+                let stays = *left > 0;
+                *left = left.saturating_sub(1);
+                stays
+            }
+            _ => true,
+        }
     }
 }
 

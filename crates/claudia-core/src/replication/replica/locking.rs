@@ -126,7 +126,12 @@ impl<S: Store> Replica<S> {
             return Ok(Received::default());
         };
         let kept = self.keeper.keep_lock(envelope, sealed);
-        self.deliver_kept(kept, Came::Lock(entry), rights)
+        let came = if self.keeper.just_kept(&envelope) {
+            Came::Lock(entry)
+        } else {
+            Came::UnreadLock
+        };
+        self.deliver_kept(kept, came, rights)
     }
 
     /// Takes in the lock entry `sealed` as [`Replica::receive_sealed`] takes in a step.

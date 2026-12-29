@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use claudia_core::people::Writers;
 use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received, Replica};
-use claudia_core::storage::{KeepError, SealedOpening, SealedStep, Store};
+use claudia_core::storage::{EntryHash, Envelope, KeepError, Keeper, SealedOpening, SealedStep, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
@@ -18,6 +18,7 @@ use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
     ToPeer,
 };
+use crate::program::DocumentId;
 
 mod attached;
 
@@ -220,7 +221,12 @@ where
         let from = attached.filter(|_| sent > 0).map_or(0, |attached| attached.offered);
         let (mut part, mut bytes, mut offered) = (Vec::new(), 0, from);
         let mut is_last = true;
-        for id in self.keeper().kept_from(from) {
+        // The creating step first, wherever it stands here: a first copy takes nothing before it, and in a file that somebody changed it can have
+        // come again after others.
+        let creating = self.folder.id().map(DocumentId::creating_step);
+        let creating = creating.filter(|&id| self.keeper().steps().contains(id));
+        let others = self.keeper().kept_from(0).filter(|&id| Some(id) != creating);
+        for id in creating.into_iter().chain(others).skip(from) {
             if !theirs.steps.contains(id)
                 && let Some(step) = self.store().step(id)?
             {
@@ -249,9 +255,9 @@ where
     ///
     /// When the store cannot be read.
     pub fn opening_records(&self, openings: &[OpeningId]) -> Result<Vec<SealedOpening>, S::Error> {
-        let mut records = self.keeper().openings()?;
-        records.retain(|record| openings.contains(&record.id));
-        Ok(records)
+        let store = self.store();
+        let records = openings.iter().map(|&opening| store.opening(opening));
+        records.filter_map(Result::transpose).collect()
     }
 
     /// Takes in a sealed step from another device, or from no connection when `from` is `None`, unsealed here, as a
@@ -278,11 +284,13 @@ where
         sealed: &SealedStep,
         now: HostNow,
     ) -> Result<HostOutput, StepRefusal> {
-        let waited = self.keeper().is_waiting(sealed.id);
-        let received = self.take_in(sealed)?;
+        let envelope = self.keeper().read_step(sealed).ok();
+        let waits = |keeper: &Keeper<S>| envelope.is_some_and(|envelope| keeper.waits(&envelope));
+        let waited = waits(self.keeper());
+        let received = self.take_in(from, sealed)?;
         let kept = &received.kept;
-        let waits = |replica: &Replica<S>| kept.iter().any(|&id| replica.history().is_undelivered(id));
-        self.ask_for_what_waits(self.replica().is_some_and(waits), now);
+        let undelivered = |replica: &Replica<S>| kept.iter().any(|&id| replica.history().is_undelivered(id));
+        self.ask_for_what_waits(self.replica().is_some_and(undelivered), now);
         self.keep_who_also_wrote_as_delivered(&received);
         let bringers: Vec<Vec<ConnectionKey>> = kept
             .iter()
@@ -297,11 +305,14 @@ where
         for &bringer in bringers.iter().flatten() {
             self.connections.brought_something(bringer);
         }
-        self.buffer_shares.kept(kept.iter().copied().map(Waiting::Step));
+        let dropped = self.keeper().just_dropped().to_vec();
+        self.buffer_shares
+            .kept(kept.iter().chain(&dropped).copied().map(Waiting::Step));
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
-            Some(from) if self.is_attached(from) && self.keeper().is_waiting(sealed.id) => {
-                self.keep_waiting(from, Waiting::Step(sealed.id), sealed.bytes.len(), waited, now)
+            Some(from) if self.is_attached(from) && waits(self.keeper()) => {
+                let hash = envelope.map_or([0; 32], |envelope| envelope.hash);
+                self.keep_waiting(from, (Waiting::Step(sealed.id), hash), sealed.bytes.len(), waited, now)
             }
             _ => Vec::new(),
         };
@@ -319,26 +330,27 @@ where
     }
 
     /// Takes in the step `sealed`: read, as somebody is signed in, or only kept. When the store fails, the document closes.
-    fn take_in(&mut self, sealed: &SealedStep) -> Result<Received, StepRefusal> {
+    fn take_in(&mut self, from: Option<ConnectionKey>, sealed: &SealedStep) -> Result<Received, StepRefusal> {
         // Untrusted input (coding standards §6): said without its bytes.
         let malformed = |_| {
             tracing::warn!("a step from another device could not be unsealed and is refused");
             StepRefusal::Malformed
         };
         if self.is_empty_and_not_begun_by(sealed.id) {
-            tracing::debug!("a step that came before the document's creating step is passed over: it is offered again");
+            tracing::debug!("a step that came before the document's creating step is passed over");
             return Ok(Received::default());
         }
         let envelope = match self.keeper().read_step(sealed) {
             Ok(envelope) => envelope,
             Err(error) if self.sealing.is_none() => return Err(malformed(error)),
             Err(_) => {
-                // An honest device can have it from a file that somebody changed (D3274).
-                tracing::warn!("a step from another device is none, and is passed over");
+                // An honest device can have it from a file that somebody changed (D3274). Not above debug: a device could fill the log with them.
+                tracing::debug!("a step from another device is none, and is passed over");
                 return Ok(Received::default());
             }
         };
-        if self.is_limited() && !self.new_openings.takes_of(envelope.id.opening, sealed.bytes.len()) {
+        let is_here = self.keeper().steps().contains(envelope.id) || self.keeper().waits(&envelope);
+        if !is_here && !self.takes_of(from, envelope.id.opening, sealed.bytes.len()) {
             return Ok(Received::default());
         }
         if self.replica().is_none_or(|replica| !replica.can_deliver_sealed(sealed)) {
@@ -379,11 +391,10 @@ where
         }
     }
 
-    /// How many steps and lock entries are kept and wait for what they follow, as far as is known: while the document is locked,
-    /// nothing is.
+    /// How many steps and lock entries are kept and lack a step or lock entry they follow, as far as is known: while the document is locked,
+    /// nothing is. Those that wait to be known by whom they are are none of them, as asking for steps doesn't help.
     pub(super) fn not_delivered(&self) -> usize {
-        self.replica()
-            .map_or(0, |replica| replica.history().buffered() + replica.locks_buffered())
+        self.replica().map_or(0, Replica::lacking)
     }
 
     /// The lock entries that are kept and wait for what they follow, as [`not_delivered`](Self::not_delivered) counts them.
@@ -399,7 +410,7 @@ where
     pub(super) fn keep_waiting(
         &mut self,
         from: ConnectionKey,
-        id: Waiting,
+        id: (Waiting, EntryHash),
         bytes: usize,
         waited: bool,
         now: HostNow,
@@ -499,7 +510,8 @@ where
         bringers: &[Vec<ConnectionKey>],
         received: &SealedStep,
     ) -> Vec<(SealedStep, Vec<ConnectionKey>)> {
-        if kept == [received.id] {
+        let is_it = |envelope: Envelope| self.keeper().just_kept(&envelope);
+        if kept == [received.id] && self.keeper().read_step(received).is_ok_and(is_it) {
             return vec![(received.clone(), bringers[0].clone())];
         }
         kept.iter()

@@ -141,10 +141,19 @@ impl Undelivered {
         }
     }
 
-    /// It may be known now who opened what was not known: all that waits for that is to be looked at again.
-    pub(crate) fn openings_judged(&mut self) {
-        let (first, last) = (OpeningId::from_random(0), OpeningId::from_random(u128::MAX));
-        self.delivered(Missing::Opening(first), Missing::Opening(last));
+    /// It is known now who opened `openings`: what waits for that is to be looked at again.
+    pub(crate) fn openings_judged(&mut self, openings: &[OpeningId]) {
+        for &opening in openings {
+            self.delivered(Missing::Opening(opening), Missing::Opening(opening));
+        }
+    }
+
+    /// How many lack a step or lock entry that is not here: not those that wait to be known by whom they are, nor those that never can be
+    /// delivered, as asking for what they lack brings nothing.
+    pub(crate) fn lacking(&self) -> usize {
+        let of_entries = self.lacking.iter();
+        let of_entries = of_entries.filter(|(missing, _)| !matches!(missing, Missing::Opening(_)));
+        of_entries.map(|(_, waiting)| waiting.len()).sum()
     }
 
     /// Whether `id` is here and not delivered.

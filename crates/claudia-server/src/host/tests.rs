@@ -318,6 +318,9 @@ impl Store for LocksFail {
         kept(self.0.add_opening(record));
         Ok(())
     }
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, LockFailed> {
+        Ok(kept(self.0.opening(id)))
+    }
     fn openings(&self) -> Result<Vec<SealedOpening>, LockFailed> {
         Ok(kept(self.0.openings()))
     }

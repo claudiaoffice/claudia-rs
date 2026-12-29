@@ -14,7 +14,7 @@ fn a_waiting_step_dropped_by_id_is_gone_and_is_taken_in_when_it_comes_again() {
     assert_eq!(ben.receive(b.clone(), &AllowAll), Ok(vec![]));
     assert!(ben.keeper().is_waiting(c.id));
 
-    assert_eq!(ben.keeper_mut().drop_waiting(&[c.id]), 1);
+    assert_eq!(ben.keeper_mut().drop_waiting(&[(c.id, [0; 32])]), 1);
 
     assert!(!ben.keeper().is_waiting(c.id));
     assert!(ben.keeper().is_waiting(b.id), "only the step named is dropped");
@@ -34,7 +34,7 @@ fn a_step_delivered_or_never_here_is_not_dropped() {
     let mut ben = document::replica(BEN);
     ben.receive(a.clone(), &AllowAll).unwrap();
 
-    assert_eq!(ben.keeper_mut().drop_waiting(&[a.id, b.id]), 0);
+    assert_eq!(ben.keeper_mut().drop_waiting(&[(a.id, [0; 32]), (b.id, [0; 32])]), 0);
 
     assert!(!ben.keeper().is_waiting(a.id), "a step delivered does not wait");
     assert_eq!(words(&ben), "a");
@@ -47,7 +47,7 @@ fn several_waiting_steps_are_dropped_at_once() {
     ben.receive(c.clone(), &AllowAll).unwrap();
     ben.receive(b.clone(), &AllowAll).unwrap();
 
-    assert_eq!(ben.keeper_mut().drop_waiting(&[b.id, c.id]), 2);
+    assert_eq!(ben.keeper_mut().drop_waiting(&[(b.id, [0; 32]), (c.id, [0; 32])]), 2);
 
     assert_eq!(ben.keeper().waiting(), 0);
     assert_eq!(ben.receive(a, &AllowAll), Ok(vec![dot(ANA, 1)]));
@@ -67,7 +67,7 @@ fn a_claim_that_follows_a_step_not_here_is_kept_and_does_not_wait_to_be_dropped(
     assert!(ben.keeper().locks().contains(claim.id));
     assert!(!ben.keeper().is_lock_waiting(claim.id));
     assert_eq!(ben.keeper().locks_waiting(), 0);
-    assert_eq!(ben.keeper_mut().drop_waiting_locks(&[claim.id]), 0);
+    assert_eq!(ben.keeper_mut().drop_waiting_locks(&[(claim.id, [0; 32])]), 0);
     assert_eq!(ben.locks_buffered(), 1);
     assert_eq!(ben.undelivered_locks().collect::<Vec<_>>(), [claim.id]);
     assert_eq!(ben.lock_entries().len(), 0);
@@ -95,7 +95,7 @@ fn only_the_lock_entries_named_are_dropped() {
     ben.receive_lock(second.clone(), &AllowAll).unwrap();
     ben.receive_lock(first.clone(), &AllowAll).unwrap();
 
-    assert_eq!(ben.keeper_mut().drop_waiting_locks(&[first.id]), 1);
+    assert_eq!(ben.keeper_mut().drop_waiting_locks(&[(first.id, [0; 32])]), 1);
 
     assert_eq!(ben.keeper().locks_waiting(), 1);
     assert_eq!(ben.locks_buffered(), 0, "neither is kept");

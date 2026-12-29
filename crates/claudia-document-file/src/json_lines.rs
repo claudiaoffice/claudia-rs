@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{AuthorId, Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
     Store, TakeBack,
@@ -96,7 +96,7 @@ impl JsonLinesStore {
     /// When the file is missing, which is never made here, so that a document whose file is gone does not come back empty
     /// (D3223); when another store in this program has it open; when it cannot be read; when it is of a newer or an
     /// older format, which is then left as it is; when its first line is not this store's; when a line is damaged or a
-    /// step, blob, people record or key slot kept twice, which is refused, never repaired; and when the folder cannot
+    /// blob, people record or key slot kept twice, which is refused, never repaired; and when the folder cannot
     /// be flushed after a compaction.
     pub fn open(file: impl Into<PathBuf>, session: impl Into<PathBuf>) -> Result<Self, Error> {
         let path = file.into();
@@ -271,6 +271,14 @@ impl JsonLinesStore {
         })
     }
 
+    /// The record of an opening whose line is at `place`.
+    fn read_opening(&self, place: Place) -> Result<SealedOpening, Error> {
+        self.read(place, |record| match record {
+            Record::Opening(record) => Some(record),
+            _ => None,
+        })
+    }
+
     /// The lock entry whose line is at `place`.
     fn read_lock(&self, place: Place) -> Result<SealedLock, Error> {
         self.read(place, |record| match record {
@@ -308,14 +316,15 @@ impl Store for JsonLinesStore {
         self.write(&Record::Opening(record))
     }
 
+    fn opening(&self, opening: OpeningId) -> Result<Option<SealedOpening>, Error> {
+        let place = self.index.openings.get(&opening);
+        place.map(|&place| self.read_opening(place)).transpose()
+    }
+
     fn openings(&self) -> Result<Vec<SealedOpening>, Error> {
-        let records = self.index.openings.iter().map(|&(_, place)| {
-            self.read(place, |record| match record {
-                Record::Opening(record) => Some(record),
-                _ => None,
-            })
-        });
-        records.collect()
+        let mut places: Vec<Place> = self.index.openings.values().copied().collect();
+        places.sort_unstable();
+        places.into_iter().map(|place| self.read_opening(place)).collect()
     }
 
     /// One line says it, so that all of it goes or nothing.

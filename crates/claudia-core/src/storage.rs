@@ -24,7 +24,7 @@ pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealErro
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 pub use seals::{NotSealed, Opened, Seals};
 
-use crate::replication::{AuthorId, Dot, VersionVector};
+use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
 /// Where a replica keeps its document. A step is appended before anyone is told of it: when `append` returns, the
 /// step is durable. Steps come back in the order they were appended, in which each follows the one before it in its opening,
@@ -64,6 +64,13 @@ pub trait Store {
     ///
     /// When the record could not be kept durably.
     fn add_opening(&mut self, record: SealedOpening) -> Result<(), Self::Error>;
+
+    /// The record of `opening`, if it is here.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn opening(&self, opening: OpeningId) -> Result<Option<SealedOpening>, Self::Error>;
 
     /// The records of openings here, in the order they were added.
     ///

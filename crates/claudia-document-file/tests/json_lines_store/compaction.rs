@@ -212,8 +212,8 @@ fn must_not_break_a_file_with_no_step_left_is_not_compacted() {
     let all = claudia_core::storage::TakeBack {
         opening: ANA,
         record: true,
-        step: Some(1),
-        lock: Some(1),
+        steps: Some(0),
+        locks: Some(0),
     };
     store.take_back(&all).unwrap();
     drop(store);

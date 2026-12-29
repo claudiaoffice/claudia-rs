@@ -1,12 +1,12 @@
 //! The document host's core, for who opened what (D3196, D3274): the records of openings between devices, this device's own opening as
 //! somebody signs in, and what can be read once it is known who made it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use claudia_core::people::{People, Writers};
 use claudia_core::replication::{Dot, OpeningId, Primitives, ReceiveError, Received, Step};
-use claudia_core::storage::{Checks, Opened, SealedOpening, SealedStep, Seals, Store};
+use claudia_core::storage::{Checks, Opened, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
 use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair};
 
 use super::document::Document;
@@ -59,11 +59,10 @@ impl Sealing {
         Arc::new(DocumentChecks::new(self.document))
     }
 
-    /// The step `step`, read, if it is the document's creating step and one of `records` is its opening's, which signed it: what a
+    /// The step `step`, read, if it is the document's creating step and `record` is its opening's, which signed it: what a
     /// first copy begins with.
     #[must_use]
-    pub fn read_creating(&self, step: &SealedStep, records: &[SealedOpening]) -> Option<Step<Primitives>> {
-        let record = records.iter().find(|record| record.id == self.document.opening)?;
+    pub fn read_creating(&self, step: &SealedStep, record: &SealedOpening) -> Option<Step<Primitives>> {
         let mark = self.checks().opening(record)?;
         if step.id != self.document || !self.checks().is_step_signed(step, &mark) {
             return None;
@@ -82,7 +81,7 @@ impl Sealing {
     /// What opens a document nobody is signed in to, whose openings have `records`: everybody taken at their word.
     #[must_use]
     pub fn to_read(&self, records: &[SealedOpening]) -> DocumentSeals {
-        let mut openers = Openers::default();
+        let openers = Openers::default();
         openers.believe(records, &self.keys());
         let no_epoch = claudia_core::storage::PeopleRecordId([0; 32]);
         DocumentSeals::new(self.document, (no_epoch, self.keys()), openers, None)
@@ -95,22 +94,20 @@ pub(super) struct Reading {
     sealing: Sealing,
     own: OwnOpening,
     openers: Openers,
+    /// The records of openings that could not be judged yet.
+    unjudged: Vec<SealedOpening>,
 }
 
 impl Reading {
-    /// The opening that begins as somebody signs in with `signing`, one of `people`, to a document whose openings have `records`; its key
-    /// drawn now, or that of the new document they found.
+    /// The opening that begins as `user` signs in with `signing`, one of `people`; its key drawn now, or that of the new document they found.
     pub(super) fn begin(
         sealing: &mut Sealing,
         signing: Arc<SigningKeyPair>,
         user: claudia_core::replication::AuthorId,
         people: &People,
-        records: &[SealedOpening],
     ) -> Result<Self, Error> {
         let drawn = || OpeningKey::draw().map(Arc::new).map_err(Error::Cryptography);
         let key = sealing.creating.take().map_or_else(drawn, Ok)?;
-        let mut openers = Openers::default();
-        openers.judge(records, &sealing.keys(), people);
         Ok(Self {
             own: OwnOpening {
                 key,
@@ -120,8 +117,26 @@ impl Reading {
                 knew: people.owners_heads().clone(),
             },
             sealing: sealing.clone(),
-            openers,
+            openers: Openers::default(),
+            unjudged: Vec::new(),
         })
+    }
+
+    /// Judges the records of openings `new`, and those not judged before, by `people`, the people records here being `here`: the openings of which
+    /// it is known now whose they are.
+    pub(super) fn judge(
+        &mut self,
+        new: Vec<SealedOpening>,
+        people: &People,
+        here: &BTreeSet<PeopleRecordId>,
+    ) -> Vec<OpeningId> {
+        let mut records = std::mem::take(&mut self.unjudged);
+        records.extend(new);
+        let keys = self.sealing.keys();
+        let is_judged = |record: &SealedOpening| self.openers.judge(record, &keys, people, |id| here.contains(&id));
+        let (judged, unjudged): (Vec<_>, Vec<_>) = records.into_iter().partition(is_judged);
+        self.unjudged = unjudged;
+        judged.into_iter().map(|record| record.id).collect()
     }
 
     /// The opening's id.
@@ -142,10 +157,10 @@ impl Reading {
     }
 }
 
-/// What came since somebody last signed in of openings that were not here then, by the device that brought them.
+/// What came since somebody last signed in of openings that were not here then, and how much each device brought of it.
 #[derive(Debug, Default)]
 pub(super) struct NewOpenings {
-    openings: BTreeMap<OpeningId, DeviceId>,
+    openings: BTreeSet<OpeningId>,
     brought: BTreeMap<DeviceId, (usize, usize)>,
     /// Whether something was passed over: it is asked for as somebody signs in.
     passed_over: bool,
@@ -158,19 +173,20 @@ impl NewOpenings {
         let takes = *openings < NEW_OPENINGS;
         if takes {
             *openings += 1;
-            self.openings.insert(opening, device);
+            self.openings.insert(opening);
         }
         self.passed_over |= !takes;
         takes
     }
 
-    /// Whether `bytes` sealed bytes more of what `opening` made are taken.
-    pub(super) fn takes_of(&mut self, opening: OpeningId, bytes: usize) -> bool {
-        let Some(device) = self.openings.get(&opening) else {
+    /// Whether `bytes` sealed bytes of what `opening` made, not here yet, are taken from `device`. Whoever brought the opening's record: anybody can
+    /// hand that on, and would use up somebody else's share, or have it use up theirs.
+    fn takes_of(&mut self, opening: OpeningId, device: DeviceId, bytes: usize) -> bool {
+        if !self.openings.contains(&opening) {
             return true;
-        };
-        let (_, brought) = self.brought.entry(*device).or_default();
-        let takes = *brought + bytes <= NEW_OPENINGS_BYTES;
+        }
+        let (_, brought) = self.brought.entry(device).or_default();
+        let takes = brought.saturating_add(bytes) <= NEW_OPENINGS_BYTES;
         if takes {
             *brought += bytes;
         }
@@ -192,7 +208,7 @@ where
         now: HostNow,
     ) -> HostOutput {
         let is_limited = self.is_limited();
-        let mut any = false;
+        let mut kept = Vec::new();
         for record in records {
             if self.keeper().knows_opening(record.id) {
                 continue;
@@ -201,19 +217,27 @@ where
             if is_limited && device.is_some_and(|device| !self.new_openings.takes(record.id, device)) {
                 continue;
             }
-            let Ok(is_new) = self.keeper_mut().keep_opening(record) else {
-                // Neither the error nor the document is logged: the error names the document's file (§6).
-                tracing::warn!("the record of an opening could not be stored; the document closes");
-                self.write_failed = true;
-                break;
-            };
-            any |= is_new;
+            match self.keeper_mut().keep_opening(record.clone()) {
+                Ok(true) => kept.push(record),
+                Ok(false) => {}
+                Err(_) => {
+                    // Neither the error nor the document is logged: the error names the document's file (§6).
+                    tracing::warn!("the record of an opening could not be stored; the document closes");
+                    self.write_failed = true;
+                    break;
+                }
+            }
         }
-        if any {
-            self.read_what_can_be(now)
-        } else {
-            HostOutput::default()
+        if kept.is_empty() {
+            return HostOutput::default();
         }
+        self.read_what_can_be(kept, now)
+    }
+
+    /// Whether `bytes` sealed bytes of what `opening` made, not here yet, are taken from `from`.
+    pub(super) fn takes_of(&mut self, from: Option<ConnectionKey>, opening: OpeningId, bytes: usize) -> bool {
+        let device = from.and_then(|from| self.connections.device(from));
+        !self.is_limited() || device.is_none_or(|device| self.new_openings.takes_of(opening, device, bytes))
     }
 
     /// Whether a device can bring only so much: nobody is signed in who could tell what it is, and this is not a first copy, whose user
@@ -230,12 +254,10 @@ where
         self.ask_anew(caught_up)
     }
 
-    /// Judges the records of openings that could not be judged yet, by the people as they are now, and reads what waited for that.
-    pub(super) fn read_what_can_be(&mut self, now: HostNow) -> HostOutput {
-        let Ok(records) = self.keeper().openings() else {
-            // Its next write fails too, and closes the document.
-            return HostOutput::default();
-        };
+    /// Judges the records of openings `new`, and those that could not be judged yet, by the people as they are now, and reads what waited for that:
+    /// nothing while nobody is signed in.
+    pub(super) fn read_what_can_be(&mut self, new: Vec<SealedOpening>, now: HostNow) -> HostOutput {
+        let here = self.checked_records.ids();
         let Document::Unlocked(signed_in) = &mut self.document else {
             return HostOutput::default();
         };
@@ -249,10 +271,11 @@ where
         else {
             return HostOutput::default();
         };
-        if !reading.openers.judge(&records, &reading.sealing.keys(), people) {
+        let judged = reading.judge(new, people, &here);
+        if judged.is_empty() {
             return HostOutput::default();
         }
-        let received = replica.read_with(reading.seals(people), &Writers::new(people, Some(*user)));
+        let received = replica.openings_judged(&judged, &Writers::new(people, Some(*user)));
         let received = received.unwrap_or_else(|ReceiveError { received, .. }| {
             tracing::warn!("a document's store could not be read; the document closes");
             self.write_failed = true;
@@ -306,10 +329,14 @@ mod tests {
         assert!(new.takes(opening(NEW_OPENINGS + 1), ANA));
 
         let (one, other) = (opening(1), opening(2));
-        assert!(new.takes_of(one, NEW_OPENINGS_BYTES - 1) && new.takes_of(other, 1));
-        assert!(!new.takes_of(one, 1) && !new.takes_of(other, 1), "together");
-        assert!(new.takes_of(opening(NEW_OPENINGS + 1), NEW_OPENINGS_BYTES), "Ana's");
+        assert!(new.takes_of(one, STRANGER, NEW_OPENINGS_BYTES - 1) && new.takes_of(other, STRANGER, 1));
+        assert!(
+            !new.takes_of(one, STRANGER, 1) && !new.takes_of(other, STRANGER, 1),
+            "together"
+        );
+        // Also of an opening whose record the stranger handed on first.
+        assert!(new.takes_of(one, ANA, NEW_OPENINGS_BYTES), "Ana's");
         // One that was here before anybody brought something is not counted.
-        assert!(new.takes_of(opening(usize::MAX), usize::MAX));
+        assert!(new.takes_of(opening(usize::MAX), ANA, usize::MAX));
     }
 }

@@ -92,7 +92,7 @@ pub(crate) enum Record {
     Lock(SealedLock),
     /// Who opened a replica (D3196).
     Opening(SealedOpening),
-    /// What an opening made from some counter on, before this line, is not here (D3274).
+    /// Of an opening, only the first of its steps and lock entries before this line are here, as many as it says (D3274).
     TakeBack(TakeBack),
     /// The lock entries named, forgotten, and the floor kept in place of the one before.
     Prune {
@@ -134,8 +134,8 @@ pub(crate) fn line(record: &Record) -> Vec<u8> {
         Record::TakeBack(back) => Fields::TakeBack {
             o: format!("{:x}", back.opening),
             record: back.record,
-            step: back.step,
-            lock: back.lock,
+            steps: back.steps,
+            locks: back.locks,
         },
         Record::Prune { ids, floor } => Fields::Prune {
             ids: ids.iter().copied().map(Id::of).collect(),
@@ -188,11 +188,16 @@ pub(crate) fn parse(line: &[u8]) -> Option<Record> {
             id: id.parse().ok()?,
             bytes: base64::decode(&b)?,
         }),
-        Fields::TakeBack { o, record, step, lock } => Record::TakeBack(TakeBack {
+        Fields::TakeBack {
+            o,
+            record,
+            steps,
+            locks,
+        } => Record::TakeBack(TakeBack {
             opening: o.parse().ok()?,
             record,
-            step,
-            lock,
+            steps,
+            locks,
         }),
         Fields::Prune { ids, floor } => Record::Prune {
             ids: ids.iter().map(Id::dot).collect::<Option<_>>()?,
@@ -246,9 +251,9 @@ enum Fields {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         record: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        step: Option<u64>,
+        steps: Option<usize>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        lock: Option<u64>,
+        locks: Option<usize>,
     },
     Prune {
         ids: Vec<Id>,
@@ -344,8 +349,8 @@ mod tests {
             Record::TakeBack(TakeBack {
                 opening: ANA,
                 record: true,
-                step: Some(17),
-                lock: None,
+                steps: Some(16),
+                locks: None,
             }),
             Record::Prune {
                 ids: vec![

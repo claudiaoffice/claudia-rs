@@ -77,6 +77,10 @@ impl Store for Flaky {
         Ok(())
     }
 
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Failed> {
+        let Ok(record) = self.inner.opening(id);
+        Ok(record)
+    }
     fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
         let Ok(openings) = self.inner.openings();
         Ok(openings)

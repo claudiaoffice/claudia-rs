@@ -75,7 +75,7 @@ where
             output.connections.extend(answered);
             let mut output = self.follow_the_people(before.as_ref(), output, now);
             // It may be known now who opened what.
-            output.extend(self.read_what_can_be(now));
+            output.extend(self.read_what_can_be(Vec::new(), now));
             return Ok(output);
         }
         Ok(output)

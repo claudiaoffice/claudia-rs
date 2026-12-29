@@ -11,7 +11,7 @@ use super::signing_in::SignedIn;
 #[derive(Debug)]
 pub(super) enum Document<S> {
     /// Nobody is signed in: what comes is kept unread.
-    Locked(Keeper<S>),
+    Locked(Box<Keeper<S>>),
     /// Somebody is, with the replica that reads it, in which the keeper is.
     Unlocked(Box<SignedIn<S>>),
     /// Within one call, as it becomes the one or the other.
@@ -31,7 +31,7 @@ impl<S: Store> Document<S> {
     /// Its keeper alone: what was read is dropped.
     pub(super) fn into_keeper(self) -> Keeper<S> {
         match self {
-            Self::Locked(keeper) => keeper,
+            Self::Locked(keeper) => *keeper,
             Self::Unlocked(signed_in) => signed_in.replica.into_keeper(),
             Self::Changing => unreachable!("a document is locked or not"),
         }

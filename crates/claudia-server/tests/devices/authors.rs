@@ -154,8 +154,11 @@ impl Author {
         for record in records_before(steps) {
             self.replica.keeper_mut().keep_opening(record).unwrap();
         }
-        let seals = seals(self.document, &self.key, &self.who, self.replica.keeper());
-        self.replica.read_with(seals, &AllowAll).unwrap();
+        // It is read with who opened what as of now.
+        let checks = Sealing::new(self.document, sealed_document::DEVICE).checks();
+        let (keeper, _) = Keeper::open_checked(self.replica.store().clone(), checks).unwrap();
+        let (key, who) = (Arc::clone(&self.key), self.who.clone());
+        *self = Self::unlocked(self.document, key, who, keeper);
         for step in steps {
             self.replica.receive_sealed(step.clone(), &AllowAll).unwrap();
         }

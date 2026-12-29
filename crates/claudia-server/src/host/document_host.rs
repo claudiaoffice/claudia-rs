@@ -186,8 +186,9 @@ where
             folder,
             sealing,
             new_openings: openings::NewOpenings::default(),
-            is_first_copy: keeper.number_kept() == 0,
-            document: Document::Locked(keeper),
+            // Not one all of whose steps somebody changed.
+            is_first_copy: keeper.number_kept() == 0 && taken_back.is_empty(),
+            document: Document::Locked(Box::new(keeper)),
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
@@ -436,6 +437,7 @@ where
 
     /// Whether a write to the store failed in this opening: the document then closes until the program restarts
     /// (D3093), as a store that failed may have lost a write that a later one would follow.
+    #[must_use]
     pub fn store_failed(&self) -> bool {
         self.write_failed
     }
@@ -474,7 +476,7 @@ where
         if self.closes_cleanly() && self.folder.close_openings(&[self.folder.opening()]).is_err() {
             tracing::warn!("{LIST_NOT_WRITTEN}");
         }
-        self.document = Document::Locked(self.document.take().into_keeper());
+        self.document = Document::Locked(Box::new(self.document.take().into_keeper()));
         self.presences = Presences::default();
         self.listed = ListedSteps::default();
         self.places.locked();

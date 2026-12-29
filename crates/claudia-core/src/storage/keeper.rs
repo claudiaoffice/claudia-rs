@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use super::{
     Checks, EntryHash, Envelope, KeySlotHash, OpeningMark, Plain, SealedKeySlot, SealedLock, SealedOpening,
-    SealedPeopleRecord, SealedStep, Store, UnsealError,
+    SealedPeopleRecord, SealedStep, Store, TakeBack, UnsealError,
 };
 use crate::replication::{Dot, OpenError, OpeningId, VersionVector};
 
@@ -81,6 +81,12 @@ pub struct Keeper<S> {
     waiting_locks: Waiting<SealedLock>,
     /// The openings that signed something that doesn't follow what is kept: they made two different ones under one id.
     forked: BTreeSet<OpeningId>,
+    /// What is still in the store and read as not here.
+    not_here: Vec<TakeBack>,
+    /// What stands on what the last call kept.
+    just_kept: Vec<Envelope>,
+    /// What waited and the last call dropped, as it doesn't fit.
+    just_dropped: Vec<Dot>,
 }
 
 impl<S: Default> Default for Keeper<S> {
@@ -101,6 +107,9 @@ impl<S> Keeper<S> {
             waiting_steps: BTreeMap::new(),
             waiting_locks: BTreeMap::new(),
             forked: BTreeSet::new(),
+            not_here: Vec::new(),
+            just_kept: Vec::new(),
+            just_dropped: Vec::new(),
         }
     }
 }
@@ -139,8 +148,35 @@ impl<S: Store> Keeper<S> {
     pub fn take_back(&mut self, taken_back: &[TakenBack]) -> Result<(), S::Error> {
         for back in taken_back {
             self.store.take_back(&back.what)?;
+            self.not_here.retain(|not_here| *not_here != back.what);
         }
         Ok(())
+    }
+
+    /// The steps kept, in the order kept, read from the store at once.
+    pub(crate) fn sealed_steps(&self) -> Result<Vec<SealedStep>, S::Error> {
+        let mut steps = self.store.missing_from(&VersionVector::default())?;
+        for back in &self.not_here {
+            let mut stays = back.stays_of_steps();
+            steps.retain(|step| stays(step.id));
+        }
+        Ok(steps)
+    }
+
+    /// The lock entries kept and not pruned, in the order kept.
+    pub(crate) fn sealed_locks(&self) -> Result<Vec<SealedLock>, S::Error> {
+        let mut locks = self.store.locks()?;
+        for back in &self.not_here {
+            let mut stays = back.stays_of_locks();
+            locks.retain(|entry| stays(entry.id));
+        }
+        Ok(locks)
+    }
+
+    /// Whether the last call kept that on which `envelope` stands: of several under one id, only one is.
+    #[must_use]
+    pub fn just_kept(&self, envelope: &Envelope) -> bool {
+        self.just_kept.contains(envelope)
     }
 
     /// What is known of `opening`: its record is here, or needs none.
@@ -227,6 +263,8 @@ impl<S: Store> Keeper<S> {
     pub fn keep_step(&mut self, envelope: Envelope, sealed: SealedStep) -> Result<Vec<Dot>, KeepError<S::Error>> {
         let opening = envelope.id.opening;
         let checks = Arc::clone(&self.checks);
+        self.just_kept.clear();
+        self.just_dropped.clear();
         if !self.steps.contains(envelope.id)
             && self
                 .known(opening)
@@ -243,6 +281,7 @@ impl<S: Store> Keeper<S> {
             let Some((envelope, sealed)) = waiting_at(&self.waiting_steps, next).find(follows) else {
                 if drop_at(&mut self.waiting_steps, next) {
                     self.forked.insert(opening);
+                    self.just_dropped.push(next);
                 }
                 break;
             };
@@ -252,6 +291,7 @@ impl<S: Store> Keeper<S> {
             }
             drop_at(&mut self.waiting_steps, next);
             self.count(envelope);
+            self.just_kept.push(envelope);
             kept.push(envelope.id);
         }
         Ok(kept)
@@ -265,6 +305,8 @@ impl<S: Store> Keeper<S> {
     pub fn keep_lock(&mut self, envelope: Envelope, sealed: SealedLock) -> Result<Vec<Dot>, KeepError<S::Error>> {
         let opening = envelope.id.opening;
         let checks = Arc::clone(&self.checks);
+        self.just_kept.clear();
+        self.just_dropped.clear();
         if !self.locks.contains(envelope.id)
             && self
                 .known(opening)
@@ -281,6 +323,7 @@ impl<S: Store> Keeper<S> {
             let Some((envelope, sealed)) = waiting_at(&self.waiting_locks, next).find(follows) else {
                 if drop_at(&mut self.waiting_locks, next) {
                     self.forked.insert(opening);
+                    self.just_dropped.push(next);
                 }
                 break;
             };
@@ -290,6 +333,7 @@ impl<S: Store> Keeper<S> {
             }
             drop_at(&mut self.waiting_locks, next);
             self.count_lock(envelope);
+            self.just_kept.push(envelope);
             kept.push(envelope.id);
         }
         Ok(kept)
@@ -324,6 +368,12 @@ impl<S: Store> Keeper<S> {
             known.lock = envelope.hash;
         }
         self.locks.advance_to(envelope.id);
+    }
+
+    /// The ids of what waited and the last call dropped, as it doesn't follow what is kept.
+    #[must_use]
+    pub fn just_dropped(&self) -> &[Dot] {
+        &self.just_dropped
     }
 
     /// How many steps are kept.
@@ -387,6 +437,18 @@ impl<S: Store> Keeper<S> {
         waiting_at(&self.waiting_locks, id).next().is_some()
     }
 
+    /// Whether the step on which `envelope` stands waits, not only another under its id.
+    #[must_use]
+    pub fn waits(&self, envelope: &Envelope) -> bool {
+        self.waiting_steps.contains_key(&(envelope.id, envelope.hash))
+    }
+
+    /// Whether the lock entry on which `envelope` stands waits, not only another under its id.
+    #[must_use]
+    pub fn lock_waits(&self, envelope: &Envelope) -> bool {
+        self.waiting_locks.contains_key(&(envelope.id, envelope.hash))
+    }
+
     /// How many steps wait for the one before them in their opening.
     #[must_use]
     pub fn waiting(&self) -> usize {
@@ -399,15 +461,17 @@ impl<S: Store> Keeper<S> {
         self.waiting_locks.len()
     }
 
-    /// Drops the steps `ids` that wait (D3163), and says how many there were. Nothing dropped is kept, so another device's
-    /// catch-up offers it again; a step kept, or not here, is passed over.
-    pub fn drop_waiting(&mut self, ids: &[Dot]) -> usize {
-        ids.iter().filter(|&&id| drop_at(&mut self.waiting_steps, id)).count()
+    /// Drops the steps `waiting` that wait (D3163), each by its id and its hash, and says how many there were. Nothing dropped is kept, so another
+    /// device's catch-up offers it again; a step kept, or not here, is passed over.
+    pub fn drop_waiting(&mut self, waiting: &[(Dot, EntryHash)]) -> usize {
+        let steps = &mut self.waiting_steps;
+        waiting.iter().filter(|step| steps.remove(step).is_some()).count()
     }
 
-    /// Drops the lock entries `ids` that wait, as [`Keeper::drop_waiting`] drops steps.
-    pub fn drop_waiting_locks(&mut self, ids: &[Dot]) -> usize {
-        ids.iter().filter(|&&id| drop_at(&mut self.waiting_locks, id)).count()
+    /// Drops the lock entries `waiting` that wait, as [`Keeper::drop_waiting`] drops steps.
+    pub fn drop_waiting_locks(&mut self, waiting: &[(Dot, EntryHash)]) -> usize {
+        let locks = &mut self.waiting_locks;
+        waiting.iter().filter(|entry| locks.remove(entry).is_some()).count()
     }
 
     /// Keeps a people record, and says whether it is new (D3203). The kernel does not read it.

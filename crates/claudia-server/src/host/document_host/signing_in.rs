@@ -213,7 +213,9 @@ where
                 let records = records.map_err(|error| Error::Document(Box::new(error)))?;
                 // Whoever signs in has the key they sign with.
                 let signing = signing.clone().ok_or(Error::WrongNameOrPassword)?;
-                Some(Reading::begin(sealing, signing, user, &people, &records)?)
+                let mut reading = Reading::begin(sealing, signing, user, &people)?;
+                reading.judge(records, &people, &self.checked_records.ids());
+                Some(reading)
             }
         };
         let opening = match &reading {
@@ -226,7 +228,7 @@ where
         let mut replica = match read {
             Ok(replica) => replica,
             Err(not_unlocked) => {
-                self.document = Document::Locked(not_unlocked.keeper);
+                self.document = Document::Locked(Box::new(not_unlocked.keeper));
                 return Err(Error::Document(Box::new(not_unlocked.error)));
             }
         };
@@ -269,7 +271,7 @@ where
 
     /// The document was read and nobody could sign in: it is locked again, and the opening made nothing.
     fn unread(&mut self) {
-        self.document = Document::Locked(self.document.take().into_keeper());
+        self.document = Document::Locked(Box::new(self.document.take().into_keeper()));
         if self.folder.forget_this_opening().is_err() {
             tracing::warn!("the list of a document's openings could not be written");
         }

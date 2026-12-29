@@ -2,7 +2,7 @@
 //! who is signed in.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use claudia_core::people::People;
 use claudia_core::replication::{AuthorId, Dot, LockEntry, OpeningId, Primitives, Step};
@@ -96,40 +96,53 @@ enum Opener {
     Nobody,
 }
 
-/// Who opened what, as far as it is known. What is in neither waits for a people record.
+/// Who opened what, as far as it is known. What is in neither waits for a people record. Copies share it: whoever reads with it knows at once
+/// what was judged since.
 #[derive(Debug, Clone, Default)]
-pub struct Openers(BTreeMap<OpeningId, Opener>);
+pub struct Openers(Arc<RwLock<BTreeMap<OpeningId, Opener>>>);
 
 impl Openers {
-    /// Judges those of `records` not judged yet, opened with `keys`, by `people`, and says whether one was.
-    pub fn judge(&mut self, records: &[SealedOpening], keys: &EpochKeys, people: &People) -> bool {
-        let before = self.0.len();
-        for record in records {
-            if self.0.contains_key(&record.id) {
-                continue;
-            }
-            let judged = match open_opening(&record.bytes, keys) {
-                None => Some(Opener::Nobody),
-                Some(opened) => {
-                    let user = opened.record.user;
-                    let known = people.user(user).or_else(|| people.out(user).map(|(user, _)| user));
-                    known.map(|known| {
-                        let key = known.keys.signing.0.as_slice().try_into().map(VerifyingKey);
-                        let signed = key.is_ok_and(|key| opened.is_signed_by(&key));
-                        if signed { Opener::User(user) } else { Opener::Nobody }
-                    })
-                }
-            };
-            self.0.extend(judged.map(|judged| (record.id, judged)));
-        }
-        self.0.len() > before
+    fn of(&self, opening: OpeningId) -> Option<Opener> {
+        let openers = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        openers.get(&opening).copied()
     }
 
-    /// As [`judge`](Self::judge), with everybody taken at their word: for the list of documents, which nobody has signed in for.
-    pub fn believe(&mut self, records: &[SealedOpening], keys: &EpochKeys) {
+    fn insert(&self, opening: OpeningId, opener: Opener) {
+        let mut openers = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        openers.insert(opening, opener);
+    }
+
+    /// Judges `record`, opened with `keys`, by `people`, the people that the records make of which `is_here` tells whether one is here. Says
+    /// whether it is judged now: it is not while its user or their key may still be on its way.
+    pub fn judge(
+        &self,
+        record: &SealedOpening,
+        keys: &EpochKeys,
+        people: &People,
+        is_here: impl Fn(PeopleRecordId) -> bool,
+    ) -> bool {
+        let opener = open_opening(&record.bytes, keys).map_or(Some(Opener::Nobody), |opened| {
+            let user = opened.record.user;
+            let known = people.user(user).or_else(|| people.out(user).map(|(user, _)| user))?;
+            let key = known.keys.signing.0.as_slice().try_into().map(VerifyingKey);
+            if key.is_ok_and(|key| opened.is_signed_by(&key)) {
+                return Some(Opener::User(user));
+            }
+            // By a record that is not here yet, they may sign with another key.
+            let knows_all = opened.record.knew.iter().all(|&record| is_here(record));
+            knows_all.then_some(Opener::Nobody)
+        });
+        if let Some(opener) = opener {
+            self.insert(record.id, opener);
+        }
+        opener.is_some()
+    }
+
+    /// Takes everybody at their word who opened something by `records`: for the list of documents, which nobody has signed in for.
+    pub fn believe(&self, records: &[SealedOpening], keys: &EpochKeys) {
         for record in records {
             let user = open_opening(&record.bytes, keys).map(|opened| opened.record.user);
-            self.0.insert(record.id, user.map_or(Opener::Nobody, Opener::User));
+            self.insert(record.id, user.map_or(Opener::Nobody, Opener::User));
         }
     }
 }
@@ -168,10 +181,8 @@ impl DocumentSeals {
         openers: Openers,
         own: Option<OwnOpening>,
     ) -> Self {
-        let mut openers = openers;
         if let Some(own) = &own {
-            let id = OpeningId::from_bytes(own.key.id());
-            openers.0.insert(id, Opener::User(own.user));
+            openers.insert(OpeningId::from_bytes(own.key.id()), Opener::User(own.user));
         }
         Self {
             document: DocumentBytes::of(document),
@@ -197,10 +208,10 @@ impl DocumentSeals {
 
     /// What `open` gives with the user of `opening`.
     fn open<T>(&self, opening: OpeningId, open: impl FnOnce(&Place, AuthorId) -> Option<T>) -> Opened<T> {
-        match self.openers.0.get(&opening) {
+        match self.openers.of(opening) {
             None => Opened::Waits,
             Some(Opener::Nobody) => Opened::Never,
-            Some(&Opener::User(user)) => open(&self.place(opening), user).map_or(Opened::Never, Opened::Read),
+            Some(Opener::User(user)) => open(&self.place(opening), user).map_or(Opened::Never, Opened::Read),
         }
     }
 }

@@ -17,7 +17,7 @@ use super::undelivered::Source;
 use super::undo::Reversal;
 use super::{
     AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
-    Rights, Stacks, Step, Undone, VersionVector,
+    Rights, Stacks, Step, Undone,
 };
 use crate::storage::{
     BlobAddress, EntryHash, Envelope, KeepError, Keeper, MemoryStore, NotSealed, Opened, OverLimit, SealedLock,
@@ -136,13 +136,8 @@ impl<S: Store> Replica<S> {
         seals: Option<&dyn Seals>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Replicated, OpenError<S::Error>> {
-        let sealed = keeper.store().missing_from(&VersionVector::default());
         let (mut ids, mut steps) = (Vec::new(), BTreeMap::new());
-        for sealed in sealed.map_err(OpenError::Store)? {
-            // What was taken back may still be there.
-            if !keeper.steps().contains(sealed.id) {
-                continue;
-            }
+        for sealed in keeper.sealed_steps().map_err(OpenError::Store)? {
             let step = open_step(seals, &sealed).map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
             ids.push(sealed.id);
             steps.insert(sealed.id, step);
@@ -163,10 +158,7 @@ impl<S: Store> Replica<S> {
     ) -> Result<Locks, OpenError<S::Error>> {
         let store = keeper.store();
         let mut entries = Vec::new();
-        for sealed in store.locks().map_err(OpenError::Store)? {
-            if !keeper.locks().contains(sealed.id) {
-                continue;
-            }
+        for sealed in keeper.sealed_locks().map_err(OpenError::Store)? {
             let entry = open_lock(seals, &sealed).map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
             entries.push((sealed.id, entry));
         }
@@ -177,20 +169,24 @@ impl<S: Store> Replica<S> {
         Locks::replay(entries, floor.as_ref(), history, rights).map_err(OpenError::Replay)
     }
 
-    /// From now on `seals` opens and seals, which has judged more openings' records than the one before: what waited for that is
-    /// delivered, if it can be, checked by `rights`.
+    /// What opens and seals knows now who opened `openings`: what they made is delivered, if it can be, checked by `rights`.
     ///
     /// # Errors
     ///
     /// When the store fails: see [`ReceiveError`].
-    pub fn read_with(
+    pub fn openings_judged(
         &mut self,
-        seals: Arc<dyn Seals>,
+        openings: &[OpeningId],
         rights: &impl Rights<Primitives>,
     ) -> Result<Received, ReceiveError<S::Error>> {
-        self.seals = Some(seals);
-        self.replicated.openings_judged();
+        self.replicated.openings_judged(openings);
         self.deliver_kept(Ok(Vec::new()), Came::Unread, rights)
+    }
+
+    /// How many steps and lock entries are kept and lack what they follow, so that it is worth asking others for it.
+    #[must_use]
+    pub fn lacking(&self) -> usize {
+        self.history().lacking() + self.replicated.locks().lacking()
     }
 
     /// Creates the document (D3055): makes its creating step of `primitives`, after nothing, named by its own id,
@@ -468,7 +464,13 @@ impl<S: Store> Replica<S> {
             return Ok(Received::default());
         };
         let kept = self.keeper.keep_step(envelope, sealed);
-        self.deliver_kept(kept, Came::Step(step), rights)
+        // Of two under one id the other may have been kept, as one waited after the store had failed.
+        let came = if self.keeper.just_kept(&envelope) {
+            Came::Step(step)
+        } else {
+            Came::Unread
+        };
+        self.deliver_kept(kept, came, rights)
     }
 
     /// Takes in the step `sealed` from another replica as [`Replica::receive_as_it_came`] does, opened here. One that can't be opened, or

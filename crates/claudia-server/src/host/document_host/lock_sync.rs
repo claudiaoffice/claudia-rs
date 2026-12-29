@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use claudia_core::people::Writers;
 use claudia_core::replication::{Dot, LockEntry, LockKind, Replica};
-use claudia_core::storage::{SealedLock, Store};
+use claudia_core::storage::{Envelope, SealedLock, Store};
 
 use super::buffer_shares::Waiting;
 use super::connections::only_kept;
@@ -45,24 +45,34 @@ where
         if locks.floor.is_some() {
             tracing::warn!("a lock floor from another device is passed over: no device prunes in this version");
         }
-        // Each entry's id, its sealed bytes as they came, and whether it was waiting already: before this frame, or as
+        // What stands on each entry, its sealed bytes as they came, and whether it was waiting already: before this frame, or as
         // an earlier copy in it.
         let mut seen = BTreeSet::new();
-        let came: Vec<(Dot, usize, bool)> = locks
-            .entries
-            .iter()
-            .map(|sealed| {
-                let waited = self.keeper().is_lock_waiting(sealed.id) || !seen.insert(sealed.id);
-                (sealed.id, sealed.bytes.len(), waited)
-            })
-            .collect();
-        let (kept, delivered) = self.receive_lock_entries(&locks.entries);
+        let read = |sealed: &SealedLock| {
+            let envelope = self.keeper().read_lock(sealed).ok()?;
+            let waited = self.keeper().lock_waits(&envelope) || !seen.insert((envelope.id, envelope.hash));
+            Some((envelope, sealed.bytes.len(), waited))
+        };
+        let came: Vec<(Envelope, usize, bool)> = locks.entries.iter().filter_map(read).collect();
+        let (kept, delivered, dropped) = self.receive_lock_entries(from, &locks.entries);
         let new = self.undelivered_locks().iter().any(|id| kept.contains(id));
         self.ask_for_what_waits(new, now);
-        self.buffer_shares.kept(kept.iter().copied().map(Waiting::Lock));
+        for bringer in kept
+            .iter()
+            .flat_map(|&id| self.buffer_shares.bringers(Waiting::Lock(id)))
+            .chain(from)
+            .collect::<BTreeSet<_>>()
+        {
+            if !kept.is_empty() {
+                self.connections.brought_something(bringer);
+            }
+        }
+        self.buffer_shares
+            .kept(kept.iter().chain(&dropped).copied().map(Waiting::Lock));
         let asked_anew = self.keep_locks_waiting(from, &came, now);
-        let (brought, had_waited): (Vec<Dot>, Vec<Dot>) =
-            kept.iter().partition(|id| came.iter().any(|(came, ..)| came == *id));
+        let (brought, had_waited): (Vec<Dot>, Vec<Dot>) = kept
+            .iter()
+            .partition(|id| came.iter().any(|(came, ..)| came.id == **id));
         let mut connections = self.locks_to_subscribed(from, &brought);
         connections.extend(self.locks_to_subscribed(None, &had_waited));
         connections.extend(asked_anew);
@@ -80,22 +90,23 @@ where
         Ok(self.finish(output, now, ShownTextChange::Any { cause: None }))
     }
 
-    /// Keeps, in `from`'s buffer share, each lock entry that `came` (its id, its sealed bytes and whether it was
+    /// Keeps, in `from`'s buffer share, each lock entry that `came` (what stands on it, its sealed bytes and whether it was
     /// waiting already) and waits from `now`; says which connections are asked anew when the share is full. A
     /// connection detached, or none, has no share.
     fn keep_locks_waiting(
         &mut self,
         from: Option<ConnectionKey>,
-        came: &[(Dot, usize, bool)],
+        came: &[(Envelope, usize, bool)],
         now: HostNow,
     ) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let Some(from) = from.filter(|&from| self.is_attached(from)) else {
             return Vec::new();
         };
         let mut asked_anew = Vec::new();
-        for &(id, bytes, waited) in came {
-            if self.keeper().is_lock_waiting(id) {
-                asked_anew.extend(self.keep_waiting(from, Waiting::Lock(id), bytes, waited, now));
+        for &(envelope, bytes, waited) in came {
+            if self.keeper().lock_waits(&envelope) {
+                let id = (Waiting::Lock(envelope.id), envelope.hash);
+                asked_anew.extend(self.keep_waiting(from, id, bytes, waited, now));
             }
         }
         asked_anew
@@ -126,18 +137,23 @@ where
         self.to_subscribed(from, &ConnectionEvent::Locks(LockEntries { entries, floor: None }))
     }
 
-    /// Takes in `entries` in their order, and returns the ids of the entries kept and of those delivered.
+    /// Takes in `entries` in their order, and returns the ids of the entries kept, of those delivered, and of those that
+    /// waited and are dropped as they don't fit.
     /// When the store fails, those before still count, the rest are passed over, and the document closes (D3093).
-    fn receive_lock_entries(&mut self, entries: &[SealedLock]) -> (Vec<Dot>, Vec<Dot>) {
-        let (mut kept, mut delivered) = (Vec::new(), Vec::new());
-        let is_limited = self.is_limited();
+    fn receive_lock_entries(
+        &mut self,
+        from: Option<ConnectionKey>,
+        entries: &[SealedLock],
+    ) -> (Vec<Dot>, Vec<Dot>, Vec<Dot>) {
+        let (mut kept, mut delivered, mut dropped) = (Vec::new(), Vec::new(), Vec::new());
         for sealed in entries {
             let Ok(envelope) = self.keeper().read_lock(sealed) else {
                 // An honest device can have it from a file that somebody changed (D3274).
-                tracing::warn!("a lock entry from another device is none, and is passed over");
+                tracing::debug!("a lock entry from another device is none, and is passed over");
                 continue;
             };
-            if is_limited && !self.new_openings.takes_of(envelope.id.opening, sealed.bytes.len()) {
+            let is_here = self.keeper().locks().contains(envelope.id) || self.keeper().lock_waits(&envelope);
+            if !is_here && !self.takes_of(from, envelope.id.opening, sealed.bytes.len()) {
                 continue;
             }
             let result = if let Document::Unlocked(signed_in) = &mut self.document {
@@ -150,6 +166,7 @@ where
             let failed = result.is_err();
             let received = result.unwrap_or_else(|received| received);
             kept.extend(received.kept);
+            dropped.extend(self.keeper().just_dropped());
             delivered.extend(received.locks_delivered);
             if failed {
                 // Neither the error nor the document is logged: the error names the document's file (§6).
@@ -158,7 +175,7 @@ where
                 break;
             }
         }
-        (kept, delivered)
+        (kept, delivered, dropped)
     }
 
     /// Whether one of the entries `delivered` is a release.

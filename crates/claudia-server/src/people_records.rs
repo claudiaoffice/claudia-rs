@@ -149,6 +149,12 @@ impl CheckedRecords {
         checked
     }
 
+    /// The ids of those that are signed as they should be.
+    #[must_use]
+    pub fn ids(&self) -> BTreeSet<PeopleRecordId> {
+        self.records.keys().copied().collect()
+    }
+
     /// The people they make of the document whose first record is `first`; `None` when that one is not among them.
     #[must_use]
     pub fn people(&self, first: PeopleRecordId) -> Option<People> {

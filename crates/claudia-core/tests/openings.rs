@@ -7,7 +7,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use std::collections::BTreeMap;
 
@@ -271,8 +271,8 @@ fn must_not_break_a_changed_step_and_all_after_it_are_taken_back_and_can_come_ag
                 panic!("one opening is taken back: {taken_back:?}");
             };
             assert_eq!(
-                (back.what.opening, back.what.step, back.what.lock),
-                (BEN, Some(left + 1), None)
+                (back.what.opening, back.what.steps, back.what.locks),
+                (BEN, Some(at), None)
             );
             keeper.take_back(&taken_back).unwrap();
             assert_eq!(
@@ -296,14 +296,14 @@ fn what_stands_before_a_gap_is_checked_by_its_signature_too() {
         Arc::new(Toy),
     )
     .unwrap();
-    assert_eq!((keeper.steps().last(BEN), taken_back[0].what.step), (2, Some(3)));
+    assert_eq!((keeper.steps().last(BEN), taken_back[0].what.steps), (2, Some(1)));
 }
 
 #[test]
 fn lock_entries_are_taken_back_by_themselves() {
     let (keeper, taken_back) = Keeper::open_checked(store(|_, locks| locks[1].bytes[40] ^= 1), Arc::new(Toy)).unwrap();
     assert_eq!((keeper.locks().last(BEN), keeper.steps().last(BEN)), (1, 6));
-    assert_eq!((taken_back[0].what.step, taken_back[0].what.lock), (None, Some(2)));
+    assert_eq!((taken_back[0].what.steps, taken_back[0].what.locks), (None, Some(1)));
     let mut keeper = keeper;
     keeper.take_back(&taken_back).unwrap();
     assert_eq!(keeper.store().locks().unwrap().len(), 3);
@@ -318,14 +318,14 @@ fn what_an_opening_without_a_record_made_is_taken_back() {
     }
     let (keeper, taken_back) = Keeper::open_checked(store, Arc::new(Toy)).unwrap();
     assert_eq!((keeper.number_kept(), keeper.first_step()), (0, None));
-    assert_eq!((taken_back[0].what.opening, taken_back[0].what.step), (BEN, Some(1)));
+    assert_eq!((taken_back[0].what.opening, taken_back[0].what.steps), (BEN, Some(0)));
 }
 
 /// What one opening makes, sealed as the toys are; and what it opens: of the openings whose user it knows, whatever it says of the author.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct ToySeals {
     opening: OpeningId,
-    users: BTreeMap<OpeningId, AuthorId>,
+    users: Mutex<BTreeMap<OpeningId, AuthorId>>,
     /// The system gives no random numbers.
     fails: bool,
 }
@@ -334,7 +334,7 @@ impl ToySeals {
     fn new(opening: OpeningId, known: &[OpeningId]) -> Arc<Self> {
         Arc::new(Self {
             opening,
-            users: known.iter().map(|&id| (id, user_of(id))).collect(),
+            users: Mutex::new(known.iter().map(|&id| (id, user_of(id))).collect()),
             fails: false,
         })
     }
@@ -350,7 +350,7 @@ impl ToySeals {
     }
 
     fn open<T>(&self, id: Dot, bytes: &[u8], read: impl FnOnce(Vec<u8>, AuthorId) -> Option<T>) -> Opened<T> {
-        let Some(&user) = self.users.get(&id.opening) else {
+        let Some(&user) = self.users.lock().unwrap().get(&id.opening) else {
             return Opened::Waits;
         };
         let content = parts(bytes).map(|(.., content, _)| content.to_vec());
@@ -488,7 +488,7 @@ fn the_author_is_the_user_of_the_opening_whatever_the_step_says() {
 fn what_cannot_be_sealed_is_not_made() {
     let failing = ToySeals {
         fails: true,
-        ..(*ToySeals::new(BEN, &[BEN])).clone()
+        ..Arc::into_inner(ToySeals::new(BEN, &[BEN])).unwrap()
     };
     let mut ben = Replica::unlock_sealed(BEN, keeper(), Some(Arc::new(failing)), &AllowAll).unwrap();
     let made = ben.create(user_of(BEN), 0, typing("a"), &AllowAll).map(|_| ());
@@ -518,19 +518,24 @@ proptest! {
             coming.swap(records + at, records + other.index(length - records));
         }
         let reader = OpeningId::from_random(0x9e);
-        let known = |now: usize| -> Vec<OpeningId> {
-            [BEN, CARLA].into_iter().zip(&learns_at).filter(|&(_, &at)| at <= now).map(|(id, _)| id).collect()
+        let seals = ToySeals::new(reader, &[]);
+        let mut replica = Replica::unlock_sealed(reader, keeper(), Some(seals.clone()), &AllowAll).unwrap();
+        let learns = |replica: &mut Replica, now: usize| {
+            for (opening, &at) in [BEN, CARLA].into_iter().zip(&learns_at) {
+                if at == now {
+                    seals.users.lock().unwrap().insert(opening, user_of(opening));
+                    replica.openings_judged(&[opening], &AllowAll).unwrap();
+                }
+            }
         };
-        let mut replica = unlocked(reader, &[]);
         for (now, came) in coming.into_iter().enumerate() {
             take_in(&mut replica, came);
-            let seals = ToySeals::new(reader, &known(now));
-            replica.read_with(seals.clone(), &AllowAll).unwrap();
+            learns(&mut replica, now);
             if now == locked_at {
-                replica = Replica::unlock_sealed(reader, replica.into_keeper(), Some(seals), &AllowAll).unwrap();
+                replica = Replica::unlock_sealed(reader, replica.into_keeper(), Some(seals.clone()), &AllowAll).unwrap();
             }
         }
-        replica.read_with(ToySeals::new(reader, &[BEN, CARLA]), &AllowAll).unwrap();
+        (length..40).for_each(|now| learns(&mut replica, now));
         prop_assert_eq!(replica.keeper().number_kept(), ben.keeper().number_kept());
         prop_assert_eq!(replica.content(), ben.content());
         prop_assert_eq!(replica.lock_entries(), ben.lock_entries());
@@ -559,12 +564,112 @@ fn a_changed_record_is_taken_back_with_all_its_opening_made() {
         panic!("one opening is taken back: {taken_back:?}");
     };
     assert_eq!(
-        (back.what.opening, back.what.record, back.what.step),
-        (BEN, true, Some(1))
+        (back.what.opening, back.what.record, back.what.steps),
+        (BEN, true, Some(0))
     );
     assert_eq!(keeper.openings().unwrap(), [record(CARLA)]);
     keeper.take_back(&taken_back).unwrap();
     assert!(keeper.keep_opening(record(BEN)).unwrap());
     assert_eq!(keep(&mut keeper, &whole[0]), 1);
     assert_eq!(keeper.openings().unwrap(), [record(CARLA), record(BEN)]);
+}
+
+/// Somebody who changes a file can change the numbers of its lines too, which no signature is needed for.
+#[test]
+fn must_not_break_a_changed_number_takes_back_by_place_and_all_comes_again() {
+    let (whole, whole_locks) = (steps(BEN, &["a", "b", "c"]), locks(BEN, &["claim", "release"]));
+    for number in [1, 3, 5, 7, 90] {
+        for at in 0..3 {
+            let changed = store(|steps, _| steps[at].id.counter = number);
+            let (mut keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
+            if whole[at].id.counter == number {
+                assert_eq!(taken_back, []);
+                continue;
+            }
+            assert_eq!(
+                (taken_back[0].what.steps, keeper.steps().last(BEN)),
+                (Some(at), 2 * at as u64)
+            );
+            keeper.take_back(&taken_back).unwrap();
+            assert_eq!(
+                whole[at..].iter().map(|step| keep(&mut keeper, step)).sum::<usize>(),
+                3 - at
+            );
+            let ids: Vec<Dot> = keeper
+                .store()
+                .missing_from(&VersionVector::default())
+                .unwrap()
+                .iter()
+                .map(|step| step.id)
+                .collect();
+            assert_eq!(
+                ids.iter().filter(|id| id.opening == BEN).count(),
+                3,
+                "{number} {at}: {ids:?}"
+            );
+            let (_, taken_back) = Keeper::open_checked(keeper.store().clone(), Arc::new(Toy)).unwrap();
+            assert_eq!(taken_back, []);
+        }
+    }
+    // The second lock entry says it is the first: the right first one stays.
+    let changed = store(|_, locks| locks[1].id.counter = 1);
+    let (mut keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
+    assert_eq!((taken_back[0].what.locks, keeper.locks().last(BEN)), (Some(1), 1));
+    keeper.take_back(&taken_back).unwrap();
+    assert_eq!(keep_lock(&mut keeper, &whole_locks[1]), 1);
+    let bens = |entry: &&SealedLock| entry.id.opening == BEN;
+    assert_eq!(keeper.store().locks().unwrap().iter().filter(bens).count(), 2);
+}
+
+/// What is read from a file that nothing was written to yet leaves out the same.
+#[test]
+fn what_is_read_as_not_here_is_not_read_before_the_file_says_so() {
+    let ben = bens_document(3);
+    let mut changed = MemoryStore::default();
+    for record in ben.store().openings().unwrap() {
+        changed.add_opening(record).unwrap();
+    }
+    let bens_steps = ben.store().missing_from(&VersionVector::default()).unwrap();
+    let last = bens_steps.last().unwrap().clone();
+    let twice = bens_steps.iter().cloned().chain([last]);
+    for step in twice {
+        changed.append(step).unwrap();
+    }
+    let (keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
+    assert_eq!(taken_back.len(), 1);
+    let seals = ToySeals::new(OpeningId::from_random(0x9e), &[BEN, CARLA]);
+    let read = Replica::to_read(&keeper, Some(&*seals), &AllowAll).unwrap();
+    assert_eq!(read.content(), ben.content());
+    assert_eq!(read.history().steps().len(), bens_steps.len());
+}
+
+/// Each is up to 4 MiB: a device that sends many under one id must have each counted.
+#[test]
+fn each_of_several_steps_under_one_id_is_known_to_wait() {
+    let one = &steps(BEN, &["a", "b"])[1];
+    let other = &steps(BEN, &["A", "B"])[1];
+    let mut keeper = keeper();
+    keeper.keep_opening(record(BEN)).unwrap();
+    let envelopes = [one, other].map(|step| keeper.read_step(step).unwrap());
+    assert_eq!(keep(&mut keeper, one), 0);
+    assert_eq!(envelopes.map(|envelope| keeper.waits(&envelope)), [true, false]);
+    assert_eq!((keep(&mut keeper, other), keeper.waiting()), (0, 2));
+    assert_eq!(envelopes.map(|envelope| keeper.waits(&envelope)), [true, true]);
+    assert_eq!(
+        (keeper.drop_waiting(&[(one.id, envelopes[0].hash)]), keeper.waiting()),
+        (1, 1)
+    );
+}
+
+#[test]
+fn it_is_known_which_of_two_under_one_id_was_kept() {
+    let one = &steps(BEN, &["a"])[0];
+    let mut keeper = keeper();
+    keeper.keep_opening(record(BEN)).unwrap();
+    let other = &steps(BEN, &["A"])[0];
+    let envelopes = [one, other].map(|step| keeper.read_step(step).unwrap());
+    assert_eq!(keep(&mut keeper, one), 1);
+    assert_eq!(envelopes.map(|envelope| keeper.just_kept(&envelope)), [true, false]);
+    assert_eq!(keep(&mut keeper, other), 0);
+    assert_eq!(envelopes.map(|envelope| keeper.just_kept(&envelope)), [false, false]);
 }

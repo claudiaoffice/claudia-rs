@@ -32,6 +32,8 @@ struct Stream<T> {
     fitting: BTreeMap<OpeningId, Vec<(usize, Envelope, T)>>,
     /// The first of each opening that doesn't, and why it could not be read, if that is why.
     misfits: BTreeMap<OpeningId, (Dot, Option<UnsealError>)>,
+    /// How many of each opening were pruned and are still in the store, before those that fit.
+    pruned: BTreeMap<OpeningId, usize>,
 }
 
 impl<T> Stream<T> {
@@ -46,9 +48,14 @@ impl<T> Stream<T> {
         let mut stream = Self {
             fitting: BTreeMap::new(),
             misfits: BTreeMap::new(),
+            pruned: BTreeMap::new(),
         };
         for (place, (id, entry)) in entries.into_iter().enumerate() {
-            if stream.misfits.contains_key(&id.opening) || from.contains(id) {
+            if stream.misfits.contains_key(&id.opening) {
+                continue;
+            }
+            if from.contains(id) {
+                *stream.pruned.entry(id.opening).or_default() += 1;
                 continue;
             }
             let fitting = stream.fitting.entry(id.opening).or_default();
@@ -68,6 +75,13 @@ impl<T> Stream<T> {
             }
         }
         stream
+    }
+
+    /// How many of `opening` stay, the first in the store's order; `None` when all do.
+    fn stay(&self, opening: OpeningId) -> Option<usize> {
+        self.misfits.get(&opening)?;
+        let pruned = self.pruned.get(&opening).copied().unwrap_or_default();
+        Some(pruned + self.fitting.get(&opening).map_or(0, Vec::len))
     }
 
     /// Takes back, from the last one on, what no signature vouches for.
@@ -121,8 +135,9 @@ pub(super) fn open<S: Store>(store: S, checks: Arc<dyn Checks>) -> Result<Checke
     );
     locks.check_signatures(|id, entry| mark_of(id).is_some_and(|mark| checks.is_lock_signed(entry, &mark)));
 
-    let taken_back = taken_back(&false_records, &steps.misfits, &locks.misfits);
+    let taken_back = taken_back(&false_records, &steps, &locks);
     let mut keeper = Keeper::empty(store, checks);
+    keeper.not_here = taken_back.iter().map(|back| back.what).collect();
     keeper.locks = pruned;
     keeper.openings = marks.into_iter().map(|(id, mark)| (id, Known::new(mark))).collect();
     let mut order: Vec<(usize, Envelope)> = steps
@@ -141,23 +156,20 @@ pub(super) fn open<S: Store>(store: S, checks: Arc<dyn Checks>) -> Result<Checke
     Ok((keeper, taken_back))
 }
 
-type Misfits = BTreeMap<OpeningId, (Dot, Option<UnsealError>)>;
-
 /// What doesn't fit among the `records`, the `steps` and the `locks`, by opening.
-fn taken_back(records: &BTreeSet<OpeningId>, steps: &Misfits, locks: &Misfits) -> Vec<TakenBack> {
-    let with_entries = steps.keys().chain(locks.keys());
+fn taken_back<T, U>(records: &BTreeSet<OpeningId>, steps: &Stream<T>, locks: &Stream<U>) -> Vec<TakenBack> {
+    let with_entries = steps.misfits.keys().chain(locks.misfits.keys());
     let openings: BTreeSet<OpeningId> = records.iter().chain(with_entries).copied().collect();
     let of = |opening| {
-        let (step, lock) = (steps.get(&opening), locks.get(&opening));
-        let nothing_made = (Dot { opening, counter: 1 }, None);
+        let first = steps.misfits.get(&opening).or(locks.misfits.get(&opening)).copied();
         TakenBack {
             what: TakeBack {
                 opening,
                 record: records.contains(&opening),
-                step: step.map(|(id, _)| id.counter),
-                lock: lock.map(|(id, _)| id.counter),
+                steps: steps.stay(opening),
+                locks: locks.stay(opening),
             },
-            first: step.or(lock).copied().unwrap_or(nothing_made),
+            first: first.unwrap_or((Dot { opening, counter: 1 }, None)),
         }
     };
     openings.into_iter().map(of).collect()

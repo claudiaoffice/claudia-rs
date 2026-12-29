@@ -60,6 +60,9 @@ impl Store for Counting {
         self.inner.add_opening(record)
     }
 
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Infallible> {
+        self.inner.opening(id)
+    }
     fn openings(&self) -> Result<Vec<SealedOpening>, Infallible> {
         self.inner.openings()
     }

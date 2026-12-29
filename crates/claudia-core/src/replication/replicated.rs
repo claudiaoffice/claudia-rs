@@ -393,9 +393,9 @@ impl Replicated {
     }
 
     /// It may be known now who opened what was not known: what waits for that is looked at again as the next come.
-    pub(crate) fn openings_judged(&mut self) {
-        self.history.openings_judged();
-        self.locks.openings_judged();
+    pub(crate) fn openings_judged(&mut self, openings: &[OpeningId]) {
+        self.history.openings_judged(openings);
+        self.locks.openings_judged(openings);
     }
 
     /// Whether one of `steps` is of this opening and not made yet. Nobody who follows the rules names one: this opening made

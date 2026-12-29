@@ -25,8 +25,8 @@ pub(crate) struct Place {
 pub(crate) struct Index {
     /// The document, as the first line names it.
     pub(crate) document: Dot,
-    /// Each opening's record, in the order added.
-    pub(crate) openings: Vec<(OpeningId, Place)>,
+    /// The line of each opening's record.
+    pub(crate) openings: BTreeMap<OpeningId, Place>,
     /// Each step's id and line, in the order appended.
     pub(crate) steps: Vec<(Dot, Place)>,
     /// The number of each step in `steps`.
@@ -58,7 +58,7 @@ impl Index {
     pub(crate) fn of(document: Dot) -> Self {
         Self {
             document,
-            openings: Vec::new(),
+            openings: BTreeMap::new(),
             steps: Vec::new(),
             numbers: BTreeMap::new(),
             locks: Vec::new(),
@@ -73,13 +73,20 @@ impl Index {
         }
     }
 
+    /// As [`refuses`](Self::refuses), for a line found in a file: two steps or records under one id are no reason, as somebody may have changed the
+    /// one's, and who reads what stands on them tells which is right (D3274).
+    fn refuses_as_found(&self, record: &Record) -> Option<&'static str> {
+        match record {
+            Record::Step(_) | Record::Opening(_) => None,
+            other => self.refuses(other),
+        }
+    }
+
     /// Why `record` cannot follow the lines taken in so far, if it cannot: a step or a blob kept twice.
     pub(crate) fn refuses(&self, record: &Record) -> Option<&'static str> {
         match record {
             Record::Step(step) if self.numbers.contains_key(&step.id) => Some("a step is kept twice"),
-            Record::Opening(record) if self.openings.iter().any(|(id, _)| *id == record.id) => {
-                Some("an opening is kept twice")
-            }
+            Record::Opening(record) if self.openings.contains_key(&record.id) => Some("an opening is kept twice"),
             Record::Blob { address, .. } if self.blobs.contains_key(address) => Some("a blob is kept twice"),
             Record::People(record) if self.people.iter().any(|(id, _)| *id == record.id) => {
                 Some("a people record is kept twice")
@@ -104,11 +111,13 @@ impl Index {
     pub(crate) fn add(&mut self, record: &Record, place: Place) {
         match record {
             Record::Step(step) => {
-                self.numbers.insert(step.id, self.steps.len());
+                self.numbers.entry(step.id).or_insert(self.steps.len());
                 self.steps.push((step.id, place));
             }
             Record::Lock(entry) => self.locks.push((entry.id, place)),
-            Record::Opening(record) => self.openings.push((record.id, place)),
+            Record::Opening(record) => {
+                self.openings.entry(record.id).or_insert(place);
+            }
             Record::TakeBack(back) => self.take_back(back, place),
             Record::Prune { ids, .. } => {
                 let ids: BTreeSet<&Dot> = ids.iter().collect();
@@ -146,23 +155,25 @@ impl Index {
     /// Forgets what `back`, the line at `place`, names. That line is dead with it: it is about lines before it only.
     fn take_back(&mut self, back: &TakeBack, place: Place) {
         let mut dead = place.length;
-        let mut is_gone = |line: &Place, gone: bool| {
-            dead += if gone { line.length } else { 0 };
-            gone
+        let mut stays = |line: &Place, stays: bool| {
+            dead += if stays { 0 } else { line.length };
+            stays
         };
-        self.openings
-            .retain(|(id, line)| !is_gone(line, back.names_record(*id)));
-        self.steps.retain(|(id, line)| !is_gone(line, back.names_step(*id)));
-        self.locks.retain(|(id, line)| !is_gone(line, back.names_lock(*id)));
+        self.openings.retain(|&id, line| stays(line, !back.names_record(id)));
+        let (mut step_stays, mut lock_stays) = (back.stays_of_steps(), back.stays_of_locks());
+        self.steps.retain(|(id, line)| stays(line, step_stays(*id)));
+        self.locks.retain(|(id, line)| stays(line, lock_stays(*id)));
         self.dead += dead;
-        let numbers = self.steps.iter().enumerate();
-        self.numbers = numbers.map(|(number, (id, _))| (*id, number)).collect();
+        self.numbers.clear();
+        for (number, (id, _)) in self.steps.iter().enumerate() {
+            self.numbers.entry(*id).or_insert(number);
+        }
     }
 
     /// Every live line, in the order of the file.
     pub(crate) fn live(&self) -> Vec<Place> {
         let mut live: Vec<Place> = self.steps.iter().chain(&self.locks).map(|&(_, place)| place).collect();
-        live.extend(self.openings.iter().map(|&(_, place)| place));
+        live.extend(self.openings.values());
         live.extend(self.floor);
         live.extend(self.blobs.values());
         live.extend(self.people.iter().map(|&(_, place)| place));
@@ -254,7 +265,7 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
         }
         match record::parse(&line) {
             Some(record) => {
-                if let Some(reason) = scanned.index.refuses(&record) {
+                if let Some(reason) = scanned.index.refuses_as_found(&record) {
                     return Err(Error::Corrupt {
                         path: path.to_owned(),
                         reason,

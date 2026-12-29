@@ -1,6 +1,6 @@
 //! A store in memory for the tests, which fails or panics where a test wants it to.
 
-use claudia_core::replication::{AuthorId, Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
     SealedStep, Store, TakeBack,
@@ -115,6 +115,9 @@ impl Store for FailingStore {
     fn add_opening(&mut self, record: SealedOpening) -> Result<(), Failed> {
         kept(self.store.add_opening(record));
         Ok(())
+    }
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Failed> {
+        Ok(kept(self.store.opening(id)))
     }
     fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
         Ok(kept(self.store.openings()))

@@ -118,8 +118,8 @@ impl<P: Payload> History<P> {
     }
 
     /// It may be known now who opened what was not known: the steps that wait for that are looked at again as the next come.
-    pub(crate) fn openings_judged(&mut self) {
-        self.undelivered.openings_judged();
+    pub(crate) fn openings_judged(&mut self, openings: &[OpeningId]) {
+        self.undelivered.openings_judged(openings);
     }
 
     /// Makes a step in this opening, after everything this replica has, on main, and delivers it checked by `rights`,
@@ -416,6 +416,11 @@ impl<P: Payload> History<P> {
     #[must_use]
     pub fn heads(&self) -> &BTreeSet<Dot> {
         &self.heads
+    }
+
+    /// How many steps lack a step that is not here.
+    pub(crate) fn lacking(&self) -> usize {
+        self.undelivered.lacking()
     }
 
     /// How many steps are here and wait for what they follow.

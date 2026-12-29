@@ -53,6 +53,9 @@ impl Store for SharedStore {
         kept(self.inner().0.add_opening(record));
         Ok(())
     }
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Failed> {
+        Ok(kept(self.inner().0.opening(id)))
+    }
     fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
         Ok(kept(self.inner().0.openings()))
     }

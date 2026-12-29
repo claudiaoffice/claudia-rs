@@ -18,10 +18,21 @@ const DAMAGED: &str = ".damaged";
 /// Copies `file`, in which something was changed, aside, unless there is such a copy: a person may want to look at it, as what this device wrote and
 /// never sent can come from nobody else.
 pub(super) fn set_aside(file: &Path) {
-    let mut name = file.as_os_str().to_owned();
-    name.push(DAMAGED);
-    let copy = PathBuf::from(name);
-    if !copy.exists() && std::fs::copy(file, &copy).is_err() {
+    let beside = |ending: &str| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(ending);
+        PathBuf::from(name)
+    };
+    let copy = beside(DAMAGED);
+    if copy.exists() {
+        return;
+    }
+    // Under another name until it is whole: a crash would leave half of it.
+    let half = beside(&format!("{DAMAGED}.tmp"));
+    if std::fs::copy(file, &half)
+        .and_then(|_| std::fs::rename(&half, &copy))
+        .is_err()
+    {
         // The document goes on: what was changed in it is still in its file until that is compacted.
         tracing::warn!("a document's file that was changed could not be copied aside");
     }

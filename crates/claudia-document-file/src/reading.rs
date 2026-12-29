@@ -30,10 +30,11 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
     };
     let mut store = MemoryStore::default();
     let kept = index.steps.iter().chain(&index.locks).map(|&(_, place)| place);
-    let openings = index.openings.iter().map(|&(_, place)| place);
+    let mut openings: Vec<Place> = index.openings.values().copied().collect();
+    openings.sort_unstable();
     let people = index.people.iter().map(|&(_, place)| place);
     let people = people.chain(index.key_slots.into_values()).chain(index.drops);
-    for place in openings.chain(kept).chain(index.floor).chain(people) {
+    for place in openings.into_iter().chain(kept).chain(index.floor).chain(people) {
         // A store in memory refuses nothing.
         let Ok(()) = match record_at(place)? {
             Record::Step(step) => store.append(step),

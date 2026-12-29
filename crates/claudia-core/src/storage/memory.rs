@@ -7,7 +7,7 @@ use super::{
     BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
     Store, TakeBack,
 };
-use crate::replication::{AuthorId, Dot, VersionVector};
+use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
 /// A store that keeps everything in memory and never fails. What it holds is gone when it is dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,14 +51,19 @@ impl Store for MemoryStore {
         Ok(())
     }
 
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Infallible> {
+        Ok(self.openings.iter().find(|kept| kept.id == id).cloned())
+    }
+
     fn openings(&self) -> Result<Vec<SealedOpening>, Infallible> {
         Ok(self.openings.clone())
     }
 
     fn take_back(&mut self, back: &TakeBack) -> Result<(), Infallible> {
         self.openings.retain(|kept| !back.names_record(kept.id));
-        self.steps.retain(|kept| !back.names_step(kept.id));
-        self.locks.retain(|kept| !back.names_lock(kept.id));
+        let (mut stays, mut lock_stays) = (back.stays_of_steps(), back.stays_of_locks());
+        self.steps.retain(|kept| stays(kept.id));
+        self.locks.retain(|kept| lock_stays(kept.id));
         self.places = self.steps.iter().enumerate().map(|(at, kept)| (kept.id, at)).collect();
         Ok(())
     }

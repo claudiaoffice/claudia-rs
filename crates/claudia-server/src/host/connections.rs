@@ -341,7 +341,7 @@ impl ConnectionChannels {
                 theirs,
                 sent,
                 answer,
-            } => {
+            } if self.events.contains_key(&connection) => {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.catch_up(connection, &theirs, sent).map(|part| answer.send(part));
             }
@@ -362,8 +362,7 @@ impl ConnectionChannels {
                 locks,
                 answer,
             } if self.events.contains_key(&connection) => {
-                let taken = host.receive_locks(Some(connection), &locks, self.clock.now());
-                let (answer_with, output) = match taken {
+                let (answer_with, output) = match host.receive_locks(Some(connection), &locks, self.clock.now()) {
                     Ok(output) => (Ok(host.have()), output),
                     Err(refusal) => (Err(refusal), HostOutput::default()),
                 };
@@ -397,21 +396,12 @@ impl ConnectionChannels {
                 connection,
                 people,
                 answer,
-            } => {
-                let taken = host.take_people(connection, people, self.clock.now());
-                let (answer_with, output) = match taken {
-                    Ok(output) => (Ok(()), output),
-                    Err(refusal) => (Err(refusal), HostOutput::default()),
-                };
-                // When the store failed, the answer is dropped: nobody is told that what was not stored was. A
-                // connection that stopped waiting has closed: its `Closed` follows.
-                if !host.store_failed() {
-                    let _ = answer.send(answer_with);
-                }
-                return self.send(host, output);
-            }
-            // From a connection the document host let go: dropped, which closes it.
-            ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } | ConnectionRequest::Openings { .. } => {}
+            } => return self.serve_people(host, connection, people, answer),
+            // From a connection the document host let go: dropped, which closes it. Its catch-up would begin again for ever.
+            ConnectionRequest::Steps { .. }
+            | ConnectionRequest::Locks { .. }
+            | ConnectionRequest::Openings { .. }
+            | ConnectionRequest::CatchUp { .. } => {}
             ConnectionRequest::LockCatchUp { theirs, answer } => {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));
@@ -430,6 +420,29 @@ impl ConnectionChannels {
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
         HostOutput::default()
+    }
+
+    /// Takes in the people records `people` that `connection` brought, answers it, and returns the rest of what the document host gave.
+    fn serve_people<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+        connection: Option<ConnectionKey>,
+        people: PeopleBytes,
+        answer: oneshot::Sender<Result<(), StepRefusal>>,
+    ) -> HostOutput
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        let (answer_with, output) = match host.take_people(connection, people, self.clock.now()) {
+            Ok(output) => (Ok(()), output),
+            Err(refusal) => (Err(refusal), HostOutput::default()),
+        };
+        // When the store failed, the answer is dropped: nobody is told that what was not stored was. A connection
+        // that stopped waiting has closed: its `Closed` follows.
+        if !host.store_failed() {
+            let _ = answer.send(answer_with);
+        }
+        self.send(host, output)
     }
 
     /// Serves `request`, about presence and previews, and returns what the document host gave, to send (D3094).

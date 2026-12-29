@@ -85,7 +85,7 @@ pub(crate) fn seals(
     records: &[SealedOpening],
 ) -> Arc<dyn Seals> {
     let keys = keys(DocumentId::of_creating_step(document));
-    let mut openers = Openers::default();
+    let openers = Openers::default();
     openers.believe(records, &keys);
     let own = OwnOpening {
         key: Arc::clone(key),
@@ -132,7 +132,7 @@ fn keys(id: DocumentId) -> EpochKeys {
 pub(crate) fn read<S: Store<Error: std::fmt::Debug> + std::fmt::Debug>(id: DocumentId, store: S) -> Replica<S> {
     let document = id.creating_step();
     let (keeper, _) = Keeper::open_checked(store, Sealing::new(document, DEVICE).checks()).unwrap();
-    let mut openers = Openers::default();
+    let openers = Openers::default();
     openers.believe(&keeper.openings().unwrap(), &keys(id));
     let seals = DocumentSeals::new(document, (PeopleRecordId([0; 32]), keys(id)), openers, None);
     Replica::unlock_sealed(OpeningId::from_random(5), keeper, Some(Arc::new(seals)), &AllowAll).unwrap()

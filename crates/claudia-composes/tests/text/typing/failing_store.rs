@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use claudia_core::replication::{AuthorId, Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
     BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
     SealedStep, Store, TakeBack,
@@ -73,6 +73,10 @@ impl Store for Failing {
         self.write(|inner| {
             let Ok(()) = inner.add_opening(record);
         })
+    }
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Failed> {
+        let Ok(record) = self.inner.opening(id);
+        Ok(record)
     }
     fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
         let Ok(openings) = self.inner.openings();

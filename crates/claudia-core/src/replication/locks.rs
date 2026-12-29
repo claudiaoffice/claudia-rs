@@ -183,8 +183,8 @@ impl Locks {
     }
 
     /// It may be known now who opened what was not known: the entries that wait for that are looked at again as the next come.
-    pub(crate) fn openings_judged(&mut self) {
-        self.undelivered.openings_judged();
+    pub(crate) fn openings_judged(&mut self, openings: &[OpeningId]) {
+        self.undelivered.openings_judged(openings);
     }
 
     /// The step `step` was delivered, up to its dot `last`: the entries that follow it are to be looked at again.
@@ -328,6 +328,11 @@ impl Locks {
     /// The ids of the entries that wait for what they follow.
     pub(crate) fn undelivered(&self) -> impl Iterator<Item = Dot> + '_ {
         self.undelivered.ids()
+    }
+
+    /// How many entries lack a step or lock entry that is not here.
+    pub(crate) fn lacking(&self) -> usize {
+        self.undelivered.lacking()
     }
 
     /// How many entries wait for what they follow.

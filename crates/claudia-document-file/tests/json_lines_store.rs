@@ -153,13 +153,13 @@ fn record(id: OpeningId) -> SealedOpening {
     }
 }
 
-/// What `opening` made from the counters `step` and `lock` on.
-fn from(opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> TakeBack {
+/// Only the first `steps` steps and `locks` lock entries of `opening` stay.
+fn only(opening: OpeningId, steps: Option<usize>, locks: Option<usize>) -> TakeBack {
     TakeBack {
         opening,
         record: false,
-        step,
-        lock,
+        steps,
+        locks,
     }
 }
 
@@ -179,11 +179,11 @@ where
     let steps = |store: &S| -> Vec<Dot> { store.missing_from(&all).unwrap().iter().map(|step| step.id).collect() };
     let locks = |store: &S| -> Vec<Dot> { store.locks().unwrap().iter().map(|entry| entry.id).collect() };
     let bens = [1, 2, 3].map(|counter| dot(BEN, counter));
-    store.take_back(&from(ANA, Some(2), None)).unwrap();
+    store.take_back(&only(ANA, Some(1), None)).unwrap();
     assert_eq!(steps(store), [&[dot(ANA, 1)], &bens[..]].concat());
     assert_eq!((locks(store).len(), store.step(dot(ANA, 2)).unwrap()), (6, None));
     assert_eq!(store.step(bens[1]).unwrap(), Some(sealed(BEN, 2)));
-    store.take_back(&from(ANA, None, Some(1))).unwrap();
+    store.take_back(&only(ANA, None, Some(0))).unwrap();
     assert_eq!((locks(store), steps(store).len()), (bens.to_vec(), 4));
     let again = SealedStep {
         id: dot(ANA, 2),
@@ -194,7 +194,7 @@ where
     assert_eq!(store.step(again.id).unwrap(), Some(again));
     let record_too = TakeBack {
         record: true,
-        ..from(ANA, None, None)
+        ..only(ANA, None, None)
     };
     store.take_back(&record_too).unwrap();
     assert_eq!(store.openings().unwrap(), [record(BEN)]);
@@ -214,7 +214,7 @@ fn what_was_taken_back_stays_forgotten_when_the_file_is_opened_again_and_compact
             bytes: vec![7; 1_200_000],
         })
         .unwrap();
-    store.take_back(&from(BEN, Some(4), None)).unwrap();
+    store.take_back(&only(BEN, Some(3), None)).unwrap();
     let of = |store: &JsonLinesStore| {
         let steps = store.missing_from(&VersionVector::default()).unwrap();
         (steps, store.locks().unwrap(), store.openings().unwrap())

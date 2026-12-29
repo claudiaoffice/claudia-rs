@@ -205,7 +205,7 @@ impl AttachedConnections {
     }
 
     /// Something `connection` brought was kept: it is worth asking again.
-    pub(super) fn brought_something(&mut self, connection: ConnectionKey) {
+    pub(in crate::host::document_host) fn brought_something(&mut self, connection: ConnectionKey) {
         if let Some(attached) = self.attached.get_mut(&connection) {
             attached.asks = 0;
         }

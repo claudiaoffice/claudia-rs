@@ -158,15 +158,18 @@ fn a_file_that_is_not_this_stores_is_refused() {
     }
 }
 
+/// Somebody changed the number of one, perhaps: who reads what stands on them tells which is right (D3274). By its id the first is given.
 #[test]
-fn a_step_kept_twice_is_refused() {
+fn a_step_found_twice_is_given_twice() {
     let folder = Folder::new("twice");
     let mut twice = two_steps(&folder);
     let second_line = twice.iter().position(|&byte| byte == b'\n').unwrap() + 1;
     let line = twice[second_line..].iter().position(|&byte| byte == b'\n').unwrap() + 1;
     twice.extend_from_within(second_line..second_line + line);
     std::fs::write(folder.file(), &twice).unwrap();
-    assert!(matches!(open_error(&folder), Error::Corrupt { reason, .. } if reason.contains("twice")));
+    let store = folder.open();
+    assert_eq!(steps(&store), 3);
+    assert_eq!(store.step(dot(ANA, 1)).unwrap(), Some(sealed(ANA, 1)));
 }
 
 #[test]

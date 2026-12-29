@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::replication::Dot;
+use claudia_core::storage::EntryHash;
 
 use crate::host::connections::ConnectionKey;
 
@@ -39,10 +40,15 @@ pub(super) enum Waiting {
     Lock(Dot),
 }
 
+/// Before and after every hash.
+const FIRST: EntryHash = [0; 32];
+const LAST: EntryHash = [u8::MAX; 32];
+
 /// The record of who brought each waiting step and lock entry, and each connection's buffer share, which counts both.
 #[derive(Debug, Default)]
 pub(super) struct BufferShares {
-    brought: BTreeMap<Waiting, Brought>,
+    /// By what waits and its hash: several different ones can wait under one id, as when an opening made two (D3274), and each counts.
+    brought: BTreeMap<(Waiting, EntryHash), Brought>,
     shares: BTreeMap<ConnectionKey, BufferShare>,
 }
 
@@ -72,10 +78,10 @@ struct BufferShare {
 /// connections to ask anew, as they brought one of them again.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct TakenShare {
-    /// The ids of the steps it brought that wait.
-    pub(super) steps: Vec<Dot>,
-    /// The ids of the lock entries it brought that wait.
-    pub(super) locks: Vec<Dot>,
+    /// The steps it brought that wait, each by its id and hash.
+    pub(super) steps: Vec<(Dot, EntryHash)>,
+    /// The lock entries it brought that wait.
+    pub(super) locks: Vec<(Dot, EntryHash)>,
     /// The connections that brought one of them again.
     pub(super) ask_anew: BTreeSet<ConnectionKey>,
 }
@@ -84,7 +90,13 @@ impl BufferShares {
     /// Keeps that `connection` brought `id`, of `bytes` sealed bytes, which waits now, at the wall second `now`, and
     /// was not waiting before. The first of a share to wait sets when the connection is asked anew. Returns whether
     /// the connection's buffer share is full with it.
-    pub(super) fn brought(&mut self, connection: ConnectionKey, id: Waiting, bytes: usize, now: u64) -> bool {
+    pub(super) fn brought(
+        &mut self,
+        connection: ConnectionKey,
+        id: (Waiting, EntryHash),
+        bytes: usize,
+        now: u64,
+    ) -> bool {
         self.brought.insert(
             id,
             Brought {
@@ -105,7 +117,7 @@ impl BufferShares {
 
     /// Keeps that `connection` brought again `id`, which waits as brought before. Its own copy, again, or a
     /// step not in the record, as one no connection brought, is passed over.
-    pub(super) fn brought_again(&mut self, connection: ConnectionKey, id: Waiting) {
+    pub(super) fn brought_again(&mut self, connection: ConnectionKey, id: (Waiting, EntryHash)) {
         if let Some(brought) = self.brought.get_mut(&id)
             && brought.bringer != connection
         {
@@ -116,18 +128,19 @@ impl BufferShares {
     /// The connections that brought `id`, waiting, the first and those that brought it again; none if no
     /// connection did.
     pub(super) fn bringers(&self, id: Waiting) -> Vec<ConnectionKey> {
-        self.brought.get(&id).map_or_else(Vec::new, |brought| {
-            std::iter::once(brought.bringer)
-                .chain(brought.again.iter().copied())
-                .collect()
-        })
+        let brought = self.brought.range((id, FIRST)..=(id, LAST));
+        brought
+            .flat_map(|(_, brought)| std::iter::once(brought.bringer).chain(brought.again.iter().copied()))
+            .collect()
     }
 
-    /// Forgets `ids`, kept: they wait no more.
+    /// Forgets `ids`, kept, or dropped as they don't fit: nothing waits under them any more.
     pub(super) fn kept(&mut self, ids: impl IntoIterator<Item = Waiting>) {
         for id in ids {
-            if let Some(brought) = self.brought.remove(&id) {
-                self.lessen(brought.bringer, brought.bytes);
+            while let Some((&key, _)) = self.brought.range((id, FIRST)..=(id, LAST)).next() {
+                if let Some(brought) = self.brought.remove(&key) {
+                    self.lessen(brought.bringer, brought.bytes);
+                }
             }
         }
     }
@@ -135,13 +148,13 @@ impl BufferShares {
     /// Takes `connection`'s buffer share out of the record: what it brought that waits, to be dropped.
     pub(super) fn take(&mut self, connection: ConnectionKey) -> TakenShare {
         let mut taken = TakenShare::default();
-        self.brought.retain(|&id, brought| {
+        self.brought.retain(|&(id, hash), brought| {
             if brought.bringer != connection {
                 return true;
             }
             match id {
-                Waiting::Step(step) => taken.steps.push(step),
-                Waiting::Lock(lock) => taken.locks.push(lock),
+                Waiting::Step(step) => taken.steps.push((step, hash)),
+                Waiting::Lock(lock) => taken.locks.push((lock, hash)),
             }
             taken.ask_anew.append(&mut brought.again);
             false

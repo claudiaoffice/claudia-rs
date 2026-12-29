@@ -5,8 +5,8 @@ use super::{EntryHash, SealedLock, SealedOpening, SealedStep};
 use crate::replication::{LockEntry, Primitives, Step};
 
 /// What is sealed, for who unlocked the document: it opens what the openings made whose records it has judged, and seals what this
-/// opening makes. When more records can be judged, a new one takes its place
-/// ([`Replica::read_with`](crate::replication::Replica::read_with)).
+/// opening makes. Once it has judged more, the replica is told
+/// ([`Replica::openings_judged`](crate::replication::Replica::openings_judged)).
 pub trait Seals: std::fmt::Debug + Send + Sync {
     /// The record of this opening, which is kept before the first thing it makes.
     ///
