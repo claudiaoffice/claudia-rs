@@ -184,6 +184,12 @@ impl ShownWords {
         }
     }
 
+    /// What a person sees of `words` that are no item, at the place after the last one: a sign for a box to tick, the words of a
+    /// field that hides them. They are taken out with what is around them, and a blank after them counts.
+    pub fn of_other_words<'i>(&mut self, words: &'i str) -> Shown<'i> {
+        self.words(Some(words))
+    }
+
     fn field<'i>(&mut self, field: &'i FieldWords) -> Shown<'i> {
         match (field.display, field.words.as_deref()) {
             (Some(FieldDisplay::Nothing), Some(words)) if !self.is_taken_out() => Shown::Hidden(words),

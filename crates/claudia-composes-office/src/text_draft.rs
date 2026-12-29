@@ -23,6 +23,10 @@ pub(crate) struct TextDraft {
     page_ended: bool,
     /// The text boxes of the paragraph at hand, which follow it.
     boxes: Vec<TextDraft>,
+    /// How many bytes of words were added so far, whatever became of them.
+    said: usize,
+    /// Whether the last words were hidden in the file.
+    was_hidden: bool,
     losses: BTreeMap<(LossEffect, LossKind), Tally>,
 }
 
@@ -60,6 +64,12 @@ impl TextDraft {
             line.push('\n');
         }
         line.push_str(words);
+        self.said += words.len();
+    }
+
+    /// Grows with all words that are added, but for those of boxes.
+    pub(crate) fn said(&self) -> usize {
+        self.said
     }
 
     /// A page or a column ends here.
@@ -149,6 +159,14 @@ impl TextDraft {
         keep_first(&mut tally.details);
     }
 
+    /// The words that were just added were hidden in the file, or not. Hidden ones that follow each other count once.
+    pub(crate) fn tell_hidden(&mut self, is_hidden: bool) {
+        if is_hidden && !self.was_hidden {
+            self.lose(LossKind::HiddenText, LossEffect::Changed);
+        }
+        self.was_hidden = is_hidden;
+    }
+
     /// Something was lost `count` times that stands beside the text, and so in no paragraph.
     pub(crate) fn lose_beside(&mut self, kind: LossKind, effect: LossEffect, count: u32) {
         if count > 0 {
@@ -168,6 +186,11 @@ impl TextDraft {
     /// Whether something was lost that is a thing of its own, and not only how the rest looks.
     pub(crate) fn has_lost_a_thing(&self) -> bool {
         self.losses.keys().any(|(_, kind)| !is_all_one(*kind)) || self.boxes.iter().any(Self::has_lost_a_thing)
+    }
+
+    /// Whether something of `kind` was lost.
+    pub(crate) fn has_lost_one(&self, kind: LossKind) -> bool {
+        self.losses.keys().any(|(_, lost)| *lost == kind)
     }
 
     /// The text and the report.
@@ -219,6 +242,7 @@ fn is_all_one(kind: LossKind) -> bool {
         | LossKind::Chart
         | LossKind::EmbeddedFile
         | LossKind::DigitalSignature
+        | LossKind::EarlierVersion
         | LossKind::TrackedChange
         | LossKind::Table
         | LossKind::FormField

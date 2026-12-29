@@ -320,6 +320,7 @@ export type LossKind =
   | 'chart'
   | 'embedded-file'
   | 'digital-signature'
+  | 'earlier-version'
   | 'text-look'
   | 'page-layout'
   | 'tracked-change'

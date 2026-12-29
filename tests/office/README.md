@@ -41,12 +41,13 @@ opens all but those that nobody should be able to open.
 | `header-with-changes` | A header with a word taken out, a hidden one for the pages on the left, and a footer with a page number |
 | `look`, `pages` | A heading, bold words and a list; a page break and two columns |
 | `hidden` | Words hidden by their look, by a style, by a section and by a field |
-| `ruby`, `link` | Words with others above them; a link |
+| `ruby`, `link`, `page-number` | Words with others above them; a link; the number of the page |
 | `something-unknown` | Elements of a namespace nobody knows: with a paragraph, in a line, with words alone |
 | `sections-and-lists` | A section in another, a list in another, a numbered paragraph |
-| `words-in-text-box` | "Meet me at noon" in a frame, and words in a shape |
+| `words-in-text-box`, `text-box` | "Meet me at noon" in a frame, and words in a shape; only the first |
 | `table-of-bread`, `nested-table` | The rows "Bread, 2" and "Milk, 1"; a table in a cell of another |
 | `tracked-changes` | Words, a paragraph mark and a row deleted and added, words moved, a changed look; a deletion between two marks |
+| `tracked-changes-in-words` | A word deleted and one added, in one line |
 | `two-earlier-versions` | The text, and two whole files of what it was before |
 | `fields`, `form-fields`, `content-controls` | A page number, dates, a table of contents, a field with a code; fields to fill in, of each family |
 | `special-characters` | Hyphens, tabs, breaks, blanks that count and do not |

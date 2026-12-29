@@ -8,12 +8,12 @@ use claudia_docx::{
 use claudia_office::{LossEffect, LossKind, ReadError};
 use claudia_ooxml::AlternateContent;
 
-use super::changes::ChangeKind;
-use super::fields::OpenFields;
 use super::parts::FileContext;
-use super::runs::RunLook;
+use crate::last_change::ChangeKind;
 use crate::let_go::{LetGo, let_go};
+use crate::open_fields::OpenFields;
 use crate::text_draft::TextDraft;
+use crate::words_look::WordsLook;
 
 /// A text of its own while it is read: that of the file, of a note or of a text box.
 pub(super) struct WordText<'c> {
@@ -27,9 +27,8 @@ pub(super) struct WordText<'c> {
     /// Whether the next words follow the number of the note they are in, which does not come in.
     pub(super) follows_own_number: bool,
     pub(super) paragraph: ParagraphLook,
-    pub(super) run: RunLook,
-    /// Whether the last words were hidden: those that follow each other count once.
-    pub(super) was_hidden: bool,
+    /// How the run at hand looks, by itself.
+    pub(super) run: WordsLook,
 }
 
 /// What the paragraph at hand says of its words.
@@ -50,8 +49,7 @@ impl<'c> WordText<'c> {
             is_note: false,
             follows_own_number: false,
             paragraph: ParagraphLook::default(),
-            run: RunLook::default(),
-            was_hidden: false,
+            run: WordsLook::default(),
         }
     }
 

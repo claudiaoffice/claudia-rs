@@ -43,6 +43,10 @@ const WORDS: LossTable['kinds'] = {
     title: () => always(t('Digital signature')),
     gone: () => always(t('It vouches for your file, not for the document made of it.')),
   },
+  'earlier-version': {
+    title: () => [t('Earlier version'), t('Earlier versions ({count})')],
+    gone: () => always(t('Only the text as it was last saved comes in.')),
+  },
   'text-look': {
     title: () => always(t('The look of the words')),
     changed: () => always(t('Bold words, headings and lists come in as plain paragraphs.')),

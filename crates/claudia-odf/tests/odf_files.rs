@@ -66,8 +66,8 @@ fn has_no_order(parent: &str) -> bool {
         parent,
         "frame" | "custom-shape" | "rect" | "ellipse" | "circle" | "g" | "control"
     );
-    // What runs a macro, and the words to click on.
-    is_of_styles || has_a_title || parent == "execute-macro"
+    // What runs a macro, and the words to click on; words that somebody put in and somebody else took out again.
+    is_of_styles || has_a_title || matches!(parent, "execute-macro" | "changed-region")
 }
 
 /// What is lost of the parts that this library has types for, by the part.
@@ -125,7 +125,7 @@ fn of_the_repository() -> Vec<PathBuf> {
             !cannot_be_read.contains(&name) && name != is_long
         })
         .collect();
-    assert_eq!(made.len(), 29);
+    assert_eq!(made.len(), 32);
     files.extend(made);
     files
 }

@@ -4239,5 +4239,8 @@
   "◆ saved: {label}": "[◆ sàvéd: {label}~~~~~~]",
   "✓ may be kept": "[✓ mày bé képt~~~~~]",
   "✗ is {other}, not {family}": "[✗ îs {other}, nôt {family}~~~~~~~~~~]",
-  "＋ Place": "[＋ Plàcé~~~]"
+  "＋ Place": "[＋ Plàcé~~~]",
+  "Earlier version": "[Éàrlîér vérsîôn~~~~~~]",
+  "Earlier versions ({count})": "[Éàrlîér vérsîôns ({count})~~~~~~~~~~]",
+  "Only the text as it was last saved comes in.": "[Ônly thé téxt às ît wàs làst sàvéd cômés în.~~~~~~~~~~~~~~~~~~]"
 }

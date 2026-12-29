@@ -401,6 +401,15 @@ ODF_FILES: dict[str, OdfFile] = {
     "form-fields.odt": _form_fields(),
     "content-controls.odt": OdfFile(_content_controls()),
     "special-characters.odt": _special_characters(),
+    "text-box.odt": OdfFile(p(f"Before.{frame(f'<draw:text-box>{p(NOON)}</draw:text-box>')}After.")),
+    "page-number.odt": OdfFile(p("Page <text:page-number>1</text:page-number>")),
+    "tracked-changes-in-words.odt": OdfFile(
+        changes(changed("ct1", "deletion", p("old")), changed("ct2", "insertion"))
+        + p(
+            'Say <text:change text:change-id="ct1"/><text:change-start text:change-id="ct2"/>new'
+            '<text:change-end text:change-id="ct2"/> words.'
+        )
+    ),
     "link.odt": OdfFile(
         p('To <text:a xlink:type="simple" xlink:href="https://example.invalid/bread">a link</text:a>.')
     ),

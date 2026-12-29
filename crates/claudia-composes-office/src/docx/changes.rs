@@ -1,36 +1,16 @@
-//! Tracked changes, which come in as if all were accepted, and how many there were to a person.
+//! Tracked changes of a Word file, which come in as if all were accepted.
 
 use claudia_docx::TrackedMark;
 use claudia_office::{LossEffect, LossKind};
 
 use super::blocks::WordText;
+use crate::last_change::ChangeKind;
 use crate::let_go::{LetGo, let_go};
 
-/// What a tracked change did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ChangeKind {
-    PutIn,
-    TookOut,
-    Moved,
-    NewLook,
-}
-
-/// Who made a change and when, as the file says it.
-type AuthorAndDate = (Option<String>, Option<String>);
-
-/// The change before the one at hand.
-#[derive(Debug, Default)]
-pub(super) struct LastChange(Option<(ChangeKind, AuthorAndDate)>);
-
 impl WordText<'_> {
-    /// Reports a tracked change. Word cuts one into many where words look different or a paragraph ends, so those that follow
-    /// each other count once if they are of one kind, author and date.
+    /// Reports a tracked change, unless it belongs to the one before.
     pub(super) fn change(&mut self, kind: ChangeKind, author: Option<String>, date: Option<String>) {
-        // Without a date nobody can say that two belong together.
-        let has_date = date.is_some();
-        let change = Some((kind, (author, date)));
-        if !has_date || self.context.last_change.0 != change {
-            self.context.last_change.0 = change;
+        if self.context.last_change.is_followed_by_another(kind, author, date) {
             self.draft.lose(LossKind::TrackedChange, LossEffect::Changed);
         }
     }

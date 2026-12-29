@@ -174,6 +174,21 @@ xml_choice! {
 }
 
 impl Field {
+    /// Whether it asks somebody for its words.
+    #[must_use]
+    pub fn asks_for_words(&self) -> bool {
+        matches!(self, Self::VariableInput(_) | Self::UserFieldInput(_))
+    }
+
+    /// Whether it is there to do something, such as to give a variable its value, and need not show any words.
+    #[must_use]
+    pub fn does_something(&self) -> bool {
+        matches!(
+            self,
+            Self::VariableSet(_) | Self::PageVariableSet(_) | Self::DatabaseNext(_) | Self::DatabaseRowSelect(_)
+        )
+    }
+
     /// What it reads now, whichever field it is. `None` for something unknown, which no list reads as a field.
     #[must_use]
     pub fn words(&self) -> Option<&FieldWords> {
@@ -346,6 +361,12 @@ impl FieldMark {
     pub fn word_name(&self) -> Option<&str> {
         let kind = self.kind.as_deref()?;
         Some(kind.strip_prefix(KINDS).unwrap_or(kind))
+    }
+
+    /// The code that Word has for it, if the file kept it: `ADDIN ZOTERO_ITEM …`.
+    #[must_use]
+    pub fn code(&self) -> Option<&str> {
+        self.values_of("code").next()
     }
 
     /// Whether somebody is meant to fill it in.

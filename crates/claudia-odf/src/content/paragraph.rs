@@ -22,6 +22,27 @@ xml_type! {
         ordered items: ParagraphItem,
     }
 }
+
+impl Paragraph {
+    /// Whether a field in it hid it when the file was saved.
+    #[must_use]
+    pub fn is_hidden_by_a_field(&self) -> bool {
+        any_hides(&self.items)
+    }
+}
+
+fn any_hides(items: &[ParagraphItem]) -> bool {
+    items.iter().any(|item| match item {
+        ParagraphItem::HiddenParagraph(field) => field.is_hidden == Some(true),
+        ParagraphItem::Span(span) | ParagraphItem::Meta(span) | ParagraphItem::MetaField(span) => {
+            any_hides(&span.items)
+        }
+        ParagraphItem::Link(link) => any_hides(&link.items),
+        ParagraphItem::ContentControl(control) => any_hides(&control.items),
+        _ => false,
+    })
+}
+
 xml_choice! {
     /// What stands in the lines of a paragraph.
     pub enum ParagraphItem {

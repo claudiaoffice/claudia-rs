@@ -19,20 +19,28 @@
 //!
 //! What both formats of texts need is in this folder: how paragraphs are put together, where the words of notes and text
 //! boxes go, and how losses are counted (`TextDraft`), and for which reasons something may be left out (`LetGo`). What is
-//! Word's is in `docx`, with the one table of what each of its names means to a person.
+//! Word's is in `docx`, and what is `OpenDocument`'s in `odt`, each with the one table of what its names mean to a person.
+//! Three things of Word's stand here too, as `LibreOffice` keeps them in its own files: its fields (`OpenFields`), the signs of
+//! its fonts, and how words look (`WordsLook`).
 
 #![warn(clippy::wildcard_enum_match_arm)]
 
 mod docx;
+mod last_change;
 mod let_go;
+mod odt;
+mod open_fields;
+mod signs;
 mod text_draft;
 mod whole_text;
+mod words_look;
 
 use claudia_composes::ExchangeText;
 use claudia_office::{LossReport, OfficeFile, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError};
 use claudia_office_package::{ReadLimits, StopSignal};
 
 pub use docx::WordFormat;
+pub use odt::OdtFormat;
 pub use whole_text::{TextReader, TextWriter};
 
 /// A text as a file gave it, and what of the file it does not hold.
