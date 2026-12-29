@@ -11,6 +11,7 @@ mod copied_while_typing;
 mod going_apart;
 mod locked;
 mod meeting;
+mod no_place_left;
 mod pair;
 mod two_connections;
 mod two_connections_apart;

@@ -147,6 +147,10 @@ pub struct Branch {
     /// Its last step; none: it has none.
     #[schemars(with = "Nullable<StepId>")]
     pub head: Option<StepId>,
+    /// On main as somebody else wrote on it: whether this window's person wrote on it too meanwhile, not sharing the document, so
+    /// that both texts are together in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
 }
 
 /// Whom a chat message is for.

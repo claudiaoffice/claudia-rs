@@ -19,6 +19,7 @@ use crate::host::connections::{
 mod attached;
 
 pub use attached::AttachedConnections;
+pub(super) use attached::BeforeMeeting;
 
 impl<S: Store> DocumentHost<S>
 where
@@ -43,14 +44,17 @@ where
     }
 
     /// Attaches a connection that leads `to` a device at `now`, not yet subscribed: its key, this end's first have, and what attaching gave.
-    /// While the device is apart, the live session ends first, so that the first have holds every word written apart
-    /// and the meeting, which decides on the first haves, sees them (Taiga #1063).
+    /// Before a meeting that is to be decided, the live session ends first, so that the first have holds every word written
+    /// until then (Taiga #1063).
     pub fn attach_connection(&mut self, to: ToPeer, now: HostNow) -> (ConnectionKey, Have, HostOutput) {
-        let output = self.end_live_while_apart(now);
+        let output = self.end_live_before_meeting(now);
         let have = self.have();
         let connection = self.connections.attach(to, have.clone());
         if !self.met.has_met {
-            self.connections.count_to_first_meeting(connection);
+            let alone = self.is_alone();
+            let typed_unseen = alone && self.user().is_none() && self.folder.has_unfinished_typing();
+            let before = BeforeMeeting { alone, typed_unseen };
+            self.connections.count_to_first_meeting(connection, before);
         }
         (connection, have, output)
     }

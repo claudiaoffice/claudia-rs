@@ -78,6 +78,7 @@ where
         }
         // What waited for who is signed in to count on every device: here they counted before, so `count` may be the same.
         self.settle_what_was_met(&mut output, now);
+        self.go_on_alone(&mut output, now);
         self.release_dead_claims(&mut output, now);
         self.tell_windows(&mut output, &WindowEvent::PeopleListed);
         if let Some(why) = self.why_out().filter(|_| !was_out) {

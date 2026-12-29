@@ -213,6 +213,11 @@ pub(crate) enum WindowRequest {
         /// The file the document goes on with; `None` while the person has yet to choose one of several.
         goes_on_with: Option<std::path::PathBuf>,
     },
+    /// Not a window's: no place is left that has the document (D3218).
+    NoPlaceLeft {
+        /// Where it goes whether that was done: not while a connection is attached.
+        answer: oneshot::Sender<Result<bool, Error>>,
+    },
     /// Not a window's: tell main's fingerprint (D3100) to the debug route, which only a program started with
     /// `--debug` serves (D3101). Served among the windows, before the connections: what a connection has passed but
     /// the document host not yet taken in does not show. A document host that could not open its document never gets
@@ -629,6 +634,14 @@ where
                 } else {
                     self.host.why_its_file_left(goes_on_with.as_deref())
                 });
+            }
+            WindowRequest::NoPlaceLeft { answer } => {
+                let (done, output) = self.host.no_place_left(self.clock.now());
+                self.send(output);
+                // Not answered when it could not be kept: the document closes. Whoever asked stopped waiting: the program ends.
+                if !self.host.store_failed() {
+                    let _ = answer.send(Ok(done));
+                }
             }
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.

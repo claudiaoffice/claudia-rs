@@ -230,6 +230,12 @@ impl DocumentFolder {
         self.folder.join(SESSION)
     }
 
+    /// Whether typing of some user is kept that a crash left unfinished. While the document is open and somebody is signed in, it
+    /// is theirs, going on.
+    pub(crate) fn has_unfinished_typing(&self) -> bool {
+        has_session(&self.folder)
+    }
+
     /// Forgets the saved session of every user, as the document's file went back in time (D3227).
     ///
     /// # Errors

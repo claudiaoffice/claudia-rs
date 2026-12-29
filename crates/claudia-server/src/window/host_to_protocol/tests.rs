@@ -312,6 +312,7 @@ fn the_notes_name_the_other_or_another_device() {
         branch: dot(9),
         author_name: Some("Ben".to_owned()),
         on_main: false,
+        together: false,
     };
     let branch = offline_branch_event(&bens).branch;
     assert_eq!(branch.id.0, "3f9a0c1d2e4b5a69-9");
@@ -333,6 +334,7 @@ fn a_note_of_work_on_main_is_of_kind_main_by_mains_own_id() {
         branch: dot(1),
         author_name: Some("Ana".to_owned()),
         on_main: true,
+        together: false,
     };
     let branch = offline_branch_event(&anas).branch;
     assert_eq!(branch.kind, BranchKind::Main);
@@ -362,6 +364,7 @@ fn branches_list_main_the_own_branch_and_the_others_notes() {
         branch: dot(9),
         author_name: None,
         on_main: false,
+        together: false,
     };
     let kept = branches(
         &KnownBranches {

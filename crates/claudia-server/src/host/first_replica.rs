@@ -233,6 +233,10 @@ impl Awaiting {
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
             WindowRequest::People { answer } => self.windows.wait(answer),
+            // It never met another device here.
+            WindowRequest::NoPlaceLeft { answer } => {
+                let _ = answer.send(Ok(true));
+            }
             // Nobody is signed in, no window is attached, and there is no document yet to tell of: dropping the answer says so.
             WindowRequest::Attach { .. }
             | WindowRequest::Detach(_)

@@ -337,6 +337,19 @@ impl Pair {
         self.route(who, output);
     }
 
+    /// `who` removed the last place that has the document, which goes on without the others.
+    pub(crate) fn no_place_left(&mut self, who: Who) {
+        assert!(self.asks_no_place_left(who));
+    }
+
+    /// `who`'s document host is told that no place is left: whether it is done.
+    pub(crate) fn asks_no_place_left(&mut self, who: Who) -> bool {
+        let now = self.time();
+        let (done, output) = self.side(who).host().no_place_left(now);
+        self.route(who, output);
+        done
+    }
+
     /// The text `who`'s window shows, with `¶` between paragraphs.
     pub(crate) fn text(&mut self, who: Who) -> String {
         let now = self.time();
@@ -371,6 +384,12 @@ impl Pair {
         let folder = document_folder(side.scratch.path()).unwrap();
         let open_store = |folder: &DocumentFolder| Ok(open(folder.file(), folder.session()));
         side.host = Some(DocumentHost::open(folder, &settings(&side.scratch), open_store).unwrap());
+    }
+
+    /// `who`'s device is killed and started again, and nobody signs in yet.
+    pub(crate) fn kill_and_start_again_locked(&mut self, who: Who) {
+        drop(self.side(who).host.take());
+        self.start_again_locked(who);
     }
 
     /// `who` signs in to their locked document, in a new window.

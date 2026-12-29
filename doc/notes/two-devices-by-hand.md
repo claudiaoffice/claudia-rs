@@ -85,6 +85,7 @@ firewall must let TCP port 8766 through. Two virtual machines with everything se
 | What both have                                 | Click the other laptop under "Other places": only the common documents are listed, and both see the same ones                                         |
 | Away and back                                  | Stop Ben's claudia, press Connect on Ana's page ("not reached"), start his again and press Connect                                                      |
 | Another name, another address, removing        | The pencil beside the place; the one under "This place" renames one's own laptop, which the other sees                                                  |
+| Removing the last place                        | Stop Ben's claudia, type in "Thesis" on Ana's laptop, and remove his: the bar "Not connected" goes, and what she typed stays                              |
 | A different device                             | Stop Ben's claudia and start one with a new data folder at his address (`--listen 127.0.0.1:8776`): Ana's page says that a different device answers      |
 | Finding each other again                       | Stop both claudias, start them again, and type in "Thesis" in one: it arrives in the other                                                               |
 | Each other's caret, held words and typing      | Type in one window and watch the other: the other's caret with their name, their held words marked, their letters as they type                         |
