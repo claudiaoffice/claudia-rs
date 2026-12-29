@@ -156,6 +156,26 @@ Feature: I share a document with the people I choose, and send it to their devic
       Then "Thesis" stays on both laptops
       And what Ben writes no longer reaches Ana
 
+    @must-not-break:E18.14
+    Scenario: Ana goes on without the last place
+      Given only Ana's and Ben's laptops have "Thesis"
+      And Ana wrote in it while Ben's laptop was away
+      When Ana removes Ben's laptop from her places
+      Then her window no longer says that it is not connected
+      And what she wrote is in "Thesis", and she writes on in it
+
+    Scenario: They share it again, and both wrote meanwhile
+      Given Ana removed Ben's laptop, and both wrote in "Thesis" since
+      When Ana sends Ben "Thesis" again
+      Then each keeps their own text and is told that the other wrote too
+
+    @must-not-break:E18.14
+    Scenario: Both removed the other, and both wrote
+      Given Ana removed Ben's laptop and Ben removed hers, and both wrote in "Thesis" since
+      When Ana sends Ben "Thesis" again
+      Then both texts are together in "Thesis" on both laptops
+      And both are told so
+
   @core
   Rule: I invite and send in one go
 

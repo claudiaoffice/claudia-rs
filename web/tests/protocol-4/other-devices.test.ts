@@ -22,7 +22,7 @@ describe('the other devices, from protocol 4', () => {
   it('[must not break: E18.2] notes that Ben also wrote while apart, from his branch', async () => {
     const { socket, state } = await welcomed()
     socket.push('offline_branch', { branch: BENS })
-    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false }])
+    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false, together: false }])
   })
 
   it('notes each branch once, and not the window\'s own line, a restore or a removal', async () => {
@@ -32,29 +32,35 @@ describe('the other devices, from protocol 4', () => {
     socket.push('offline_branch', { branch: { ...BENS, id: 'a3-41', label: 'Ana', active: true } })
     socket.push('offline_branch', { branch: { ...BENS, id: 'r1', kind: 'restore' } })
     socket.push('offline_branch', { branch: { ...BENS, id: 'r2', kind: 'removal' } })
-    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false }])
+    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false, together: false }])
   })
 
   it('names the note once the device tells it again with the name, as when the other\'s presence comes', async () => {
     const { socket, state } = await welcomed()
     socket.push('offline_branch', { branch: { ...BENS, label: 'another device' } })
     socket.push('offline_branch', { branch: BENS })
-    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false }])
+    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false, together: false }])
   })
 
   it('knows what this person wrote on another device of theirs, also once a note without a name gets one', async () => {
     const { socket, state } = await welcomed()
     socket.push('offline_branch', { branch: { ...BENS, id: 'a9-3', label: 'another device' } })
-    expect(state.alsoWrote).toEqual([{ branch: 'a9-3', name: 'another device', own: false }])
+    expect(state.alsoWrote).toEqual([{ branch: 'a9-3', name: 'another device', own: false, together: false }])
     socket.push('offline_branch', { branch: { ...BENS, id: 'a9-3', label: WELCOME.user } })
-    expect(state.alsoWrote).toEqual([{ branch: 'a9-3', name: WELCOME.user, own: true }])
+    expect(state.alsoWrote).toEqual([{ branch: 'a9-3', name: WELCOME.user, own: true, together: false }])
   })
 
   it('notes work someone did on main, by main\'s own id, but not the window\'s main', async () => {
     const { socket, state } = await welcomed()
     socket.push('offline_branch', { branch: { ...BENS, id: '5eed-1', kind: 'main', label: 'Ana' } })
     socket.push('offline_branch', { branch: { ...BENS, id: 'main', kind: 'main', label: 'main' } })
-    expect(state.alsoWrote).toEqual([{ branch: '5eed-1', name: 'Ana', own: true }])
+    expect(state.alsoWrote).toEqual([{ branch: '5eed-1', name: 'Ana', own: true, together: false }])
+  })
+
+  it('notes that both texts came together on main', async () => {
+    const { socket, state } = await welcomed()
+    socket.push('offline_branch', { branch: { ...BENS, id: '5eed-1', kind: 'main', together: true } })
+    expect(state.alsoWrote).toEqual([{ branch: '5eed-1', name: 'Ben', own: false, together: true }])
   })
 
   it('[must not break: E18.9] asks the device for its branches after the welcome, so that a reload keeps the note', async () => {
@@ -66,7 +72,7 @@ describe('the other devices, from protocol 4', () => {
     socket.answer(asked!.id, [main, anas, BENS])
     await Promise.resolve()
     await Promise.resolve()
-    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false }])
+    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false, together: false }])
   })
 
   it('keeps the notes it has when the device refuses branches', async () => {
@@ -74,7 +80,7 @@ describe('the other devices, from protocol 4', () => {
     socket.push('offline_branch', { branch: BENS })
     socket.refuse(socket.last('branches')!.id, 'not_in_this_build', 'branches is not in this build')
     await Promise.resolve()
-    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false }])
+    expect(state.alsoWrote).toEqual([{ branch: 'b7-12', name: 'Ben', own: false, together: false }])
   })
 
   it('keeps the note when the window connects to its device again', async () => {

@@ -100,6 +100,9 @@ where
             met.to_let_go = self.claims_that_came_with_the_file();
             met.came_as_a_file = false;
         }
+        if self.is_alone() {
+            self.end_alone(&mut met);
+        }
         self.keep_met_or_close(met);
         if self.write_failed || self.user().is_none() {
             return output;
@@ -123,11 +126,12 @@ where
         output
     }
 
-    /// Ends the live session while the device is apart, before a connection takes this end's first have: the words
-    /// of a session not yet ended are in no step, so a have taken before would miss them (Taiga #1063).
-    pub(super) fn end_live_while_apart(&mut self, now: HostNow) -> HostOutput {
+    /// Ends the live session before a connection takes this end's first have, by which a meeting is decided: while the device is
+    /// apart, or was the last that had the document (D3218). The words of a session not yet ended are in no step, so a have
+    /// taken before would miss them (Taiga #1063).
+    pub(super) fn end_live_before_meeting(&mut self, now: HostNow) -> HostOutput {
         let mut output = HostOutput::default();
-        if self.is_apart()
+        if (self.is_apart() || self.is_alone())
             && let Some((sessions, mut parts)) = self.parts()
             && sessions.end_live(&mut parts, &mut output, now)
         {
@@ -165,10 +169,7 @@ where
             return;
         };
         if let Some(ApartBranch::FromMain { after, also_wrote, .. }) = place.apart.take() {
-            let started = match self.branch() {
-                Branch::Id(started) => Some(*started),
-                _ => None,
-            };
+            let started = self.started_branch();
             let had_started = started.is_some_and(|started| before.contains(started));
             let both_wrote = met.iter().find_map(|first| {
                 let wrote_here = had_started || !first.theirs.steps.includes(&first.ours.steps);
@@ -178,13 +179,27 @@ where
                 if let Some(branch) = started {
                     place.branch = PlaceBranch::Kept { branch };
                 }
-                if let Some(told) = self.note_other(others, &mut place) {
+                if let Some(told) = self.note_other(others, false, &mut place) {
                     self.tell_windows(output, &told);
                 }
             } else if let Some(offline) = started {
                 place.branch = PlaceBranch::Merging { offline };
             }
         }
+        self.come_back_to(place, output, now);
+    }
+
+    /// The branch the author types on, if it is one of their own that has a step.
+    pub(super) fn started_branch(&self) -> Option<Dot> {
+        match self.branch() {
+            Branch::Id(started) => Some(*started),
+            _ => None,
+        }
+    }
+
+    /// Keeps `place`, in which the author is no longer apart, goes on on its branch, and merges the offline branch that waits,
+    /// if one does.
+    pub(super) fn come_back_to(&mut self, place: AuthorPlace, output: &mut HostOutput, now: HostNow) {
         if !self.keep_place(place) {
             return;
         }
@@ -215,7 +230,7 @@ where
         };
         let main = self.replica.history().creating_step();
         *also_wrote = self
-            .first_to_write_beside_ours(*also_wrote, delivered, here)
+            .first_to_write_beside_main(*also_wrote, delivered, here)
             .filter(|&(branch, _)| Some(branch) != main);
         if self.place() != Some(&place) {
             self.keep_place(place);
@@ -223,21 +238,40 @@ where
     }
 
     /// Notes in `place` the branch another device wrote on while apart, with the author of its first step that came, and
-    /// returns what the windows are told of it; `None` when it is main and the author is on main too.
-    pub(super) fn note_other(&self, (branch, author): (Dot, AuthorId), place: &mut AuthorPlace) -> Option<WindowEvent> {
-        let on_main = matches!(place.branch, PlaceBranch::Main | PlaceBranch::Merging { .. });
-        if on_main && Some(branch) == self.replica.history().creating_step() {
+    /// returns what the windows are told of it; `None` when it is main and the author is on main too, unless both texts are
+    /// `together` in it since the author had no place left that has the document (D3218).
+    fn note_other(
+        &self,
+        (branch, author): (Dot, AuthorId),
+        together: bool,
+        place: &mut AuthorPlace,
+    ) -> Option<WindowEvent> {
+        if place.is_on_main() && Some(branch) == self.replica.history().creating_step() && !together {
             return None;
         }
         let other = OtherBranch {
             branch,
             author: Some(author),
             author_name: self.name_of(author).map(str::to_owned),
+            together,
         };
-        if !place.others.iter().any(|noted| noted.branch == branch) {
-            place.others.push(other.clone());
+        match place.others.iter_mut().find(|noted| noted.branch == branch) {
+            // Noted while the author was elsewhere, as before the file was put back from a backup.
+            Some(noted) if together => *noted = other.clone(),
+            Some(_) => {}
+            None => place.others.push(other.clone()),
         }
         Some(WindowEvent::OtherWroteApart(self.other_wrote(&other)))
+    }
+
+    /// Notes `wrote` in the place of who is signed in, as [`note_other`](Self::note_other) does, and tells the windows.
+    pub(super) fn note_and_tell(&mut self, wrote: (Dot, AuthorId), together: bool, output: &mut HostOutput) {
+        if let Some(mut place) = self.place().cloned()
+            && let Some(told) = self.note_other(wrote, together, &mut place)
+            && self.keep_place(place)
+        {
+            self.tell_windows(output, &told);
+        }
     }
 
     /// Notes the branches off main that `counts_now` wrote on, who count from now on and did not as the devices met: nobody was
@@ -254,42 +288,43 @@ where
             .map(|(_, step)| (step.branch, step.author))
             .collect();
         for wrote in wrote {
-            if let Some(mut place) = self.place().cloned()
-                && let Some(told) = self.note_other(wrote, &mut place)
-                && self.keep_place(place)
-            {
-                self.tell_windows(output, &told);
-            }
+            self.note_and_tell(wrote, false, output);
         }
     }
 
     /// The branch another device wrote on since the step `after` was the last here (D3207) and before the meeting whose first
-    /// haves are `first`, as [`branch_of_the_first`](Self::branch_of_the_first) picks it; `None` when none wrote.
-    fn branch_others_wrote_on_since(&self, after: Dot, first: &FirstHaves) -> Option<(Dot, AuthorId)> {
-        let steps = self.replica.history().steps();
-        let from = steps.iter().position(|step| step.id == after).map_or(0, |at| at + 1);
-        let came: BTreeSet<Dot> = steps[from..]
-            .iter()
-            .map(|step| step.id)
-            .filter(|step| !self.folder.made_here(step.opening))
-            .filter(|&step| first.ours.steps.contains(step) || first.theirs.steps.contains(step))
-            .collect();
-        self.branch_of_the_first(|step| came.contains(&step))
+    /// haves are `first`: that of the first step main does not have, with its author, or main when it has all of them, made there
+    /// or merged since (Q7, D3130); `None` when none wrote.
+    fn branch_others_wrote_on_since(&mut self, after: Dot, first: &FirstHaves) -> Option<(Dot, AuthorId)> {
+        let came = |&step: &Dot| first.ours.steps.contains(step) || first.theirs.steps.contains(step);
+        let came: BTreeSet<Dot> = self.steps_of_others_since(after).filter(came).collect();
+        let wrote = self.what_others_wrote(|step| came.contains(&step));
+        let main = self.replica.history().creating_step();
+        wrote.off_main.or(main.zip(wrote.on_main))
     }
 
-    /// The branch of the first of the steps that `came` and are not on main, with its author, or main when all of them are
-    /// (Q7, D3130); `None` when none came.
-    fn branch_of_the_first(&self, came: impl Fn(Dot) -> bool) -> Option<(Dot, AuthorId)> {
-        let main = self.replica.history().creating_step();
-        let history = self.replica.history();
-        let branches: Vec<_> = history
-            .steps()
-            .iter()
-            .filter(|step| came(step.id) && !history.is_refused(step.id))
-            .map(|step| (step.branch, step.author))
-            .collect();
-        let off_main = branches.iter().find(|(branch, _)| Some(*branch) != main);
-        off_main.or(branches.first()).copied()
+    /// The steps that came from other devices after `after`.
+    pub(super) fn steps_of_others_since(&self, after: Dot) -> impl Iterator<Item = Dot> + '_ {
+        let steps = self.replica.history().steps();
+        let from = steps.iter().position(|step| step.id == after).map_or(0, |at| at + 1);
+        let since = steps[from..].iter().map(|step| step.id);
+        since.filter(|step| !self.folder.made_here(step.opening))
+    }
+
+    /// The first of the steps that `came` and that main does not have, and the first that it has, made there or merged since.
+    pub(super) fn what_others_wrote(&mut self, came: impl Fn(Dot) -> bool) -> OthersWrote {
+        let (history, view) = self.replica.history_and_branch(&Branch::Main);
+        let mut wrote = OthersWrote::default();
+        let counted = |step: Dot| came(step) && !history.is_refused(step);
+        for (number, step) in (history.steps().iter().enumerate()).filter(|(_, step)| counted(step.id)) {
+            // One made on main that waits for a claim is of main all the same.
+            if view.shows(number) || Some(step.branch) == history.creating_step() {
+                wrote.on_main.get_or_insert(step.author);
+            } else {
+                wrote.off_main.get_or_insert((step.branch, step.author));
+            }
+        }
+        wrote
     }
 
     /// What `branches` lists (Taiga #1063): the author's own branch, and the branches others wrote while apart, as the
@@ -316,6 +351,7 @@ where
             branch: other.branch,
             author_name: other.author_name.clone(),
             on_main: self.replica.history().creating_step() == Some(other.branch),
+            together: other.together,
         }
     }
 
@@ -471,7 +507,7 @@ where
     pub(super) fn tell_connected(&self, output: &mut HostOutput) {
         let event = WindowEvent::Connected {
             connected: self.connected(),
-            apart: self.is_apart(),
+            apart: self.waits_for_others(),
         };
         self.tell_windows(output, &event);
     }
@@ -482,4 +518,13 @@ where
             .windows
             .extend(self.windows.iter().map(|&window| (window, event.clone())));
     }
+}
+
+/// Where others wrote since the devices last met.
+#[derive(Default)]
+pub(super) struct OthersWrote {
+    /// The branch of the first step that main does not have, and its author.
+    pub(super) off_main: Option<(Dot, AuthorId)>,
+    /// The author of the first step that main has.
+    pub(super) on_main: Option<AuthorId>,
 }

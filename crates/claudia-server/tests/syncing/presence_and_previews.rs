@@ -154,8 +154,19 @@ async fn someones_window_on_another_device_is_listed_under_their_name_until_thei
         panic!("Ana's window joins first");
     };
     assert_eq!(ana.name, "Ana");
-    let later = b.window().await;
-    assert_eq!(later.welcome().peers, std::slice::from_ref(&ana));
+    // Each device dials the other, and the second connection may take the first one's place meanwhile: then she leaves and
+    // joins again, by another number.
+    let welcomed = async {
+        loop {
+            if let [ana] = b.window().await.welcome().peers.as_slice() {
+                return ana.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let ana = tokio::time::timeout(SEEN_WITHIN, welcomed).await.unwrap();
+    assert_eq!(ana.name, "Ana");
     a.disconnect();
-    assert_eq!(next_join_or_leave(&mut bens).await, WindowEvent::Left(ana));
+    let left = WindowEvent::Left(ana);
+    while next_join_or_leave(&mut bens).await != left {}
 }

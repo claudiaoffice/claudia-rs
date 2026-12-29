@@ -473,3 +473,110 @@ async fn an_offer_follows_its_place_to_a_new_address() {
     });
     assert_eq!(ana.places.dial_for(budget).unwrap().0, address("10.0.0.57"));
 }
+
+/// The documents whose document hosts are still to be told that no place is left.
+async fn without_place(side: &Side) -> Vec<DocumentId> {
+    let documents = at_once(side.places.without_place()).await.unwrap_or_default();
+    documents.into_iter().collect()
+}
+
+/// Must not break: E18.14. The key risk of removing the last place: claudia is killed right after, and the document waits forever for
+/// a place that nobody can remove any more.
+#[tokio::test]
+async fn must_not_break_the_documents_of_the_last_place_are_kept_until_they_were_told() {
+    for connected in [false, true] {
+        let (ana, ben, joined) = places_connected().await;
+        let joined = connected.then_some(joined);
+        assert_eq!(without_place(&ana).await, []);
+        // Ben never accepted this one, so that it never had a place.
+        ana.sends(2, "Budget", &SendTo::Place(ben.id()));
+        ana.places.remove(ben.id()).unwrap();
+        assert_eq!(without_place(&ana).await, [document(1)], "{connected}");
+        drop(joined);
+        let again = Places::open(&ana.folder).unwrap();
+        assert!(again.is_without_place(document(1)));
+        again.told_without_place(document(1));
+        assert!(!again.is_without_place(document(1)));
+        assert!(!Places::open(&ana.folder).unwrap().is_without_place(document(1)));
+        assert_eq!(without_place(&ben).await, [], "he is told nothing");
+    }
+}
+
+/// Another place has it, whether connected or not, or accepted it and is about to: nothing changes for the document.
+#[tokio::test]
+async fn a_document_another_place_has_is_not_without_a_place() {
+    let (ana, ben, _joined) = places_connected().await;
+    let cleo = Side::new("Cleo's laptop", 3);
+    let thesis = ana.sends(1, "Thesis", &cleo.at());
+    let mut to_cleo = Joined::new(&ana, &cleo, Reached::ForOffer(thesis)).unwrap();
+    to_cleo.settle([&ana, &cleo]).await;
+    cleo.places.answer(cleo.asked().unwrap(), true).unwrap();
+    while !ana.places.is_place(cleo.id()) {
+        assert!(to_cleo.step([&ana, &cleo]).await);
+    }
+    ana.places.remove(ben.id()).unwrap();
+    assert_eq!(without_place(&ana).await, []);
+    ana.places.remove(cleo.id()).unwrap();
+    assert_eq!(without_place(&ana).await, [document(1)]);
+}
+
+/// It was shared again before its document host was told, as when its file was away: it waits for others again.
+#[tokio::test]
+async fn a_document_shared_again_is_not_without_a_place() {
+    let (ana, ben, joined) = places_connected().await;
+    ana.places.remove(ben.id()).unwrap();
+    drop(joined);
+    let thesis = ana.sends(1, "Thesis", &ben.at());
+    let mut joined = Joined::new(&ana, &ben, Reached::ForOffer(thesis)).unwrap();
+    joined.settle([&ana, &ben]).await;
+    if let Some(asked) = ben.asked() {
+        ben.places.answer(asked, true).unwrap();
+        joined.settle([&ana, &ben]).await;
+    }
+    assert!(ana.places.is_place(ben.id()));
+    assert!(!ana.places.is_without_place(document(1)));
+    assert_eq!(without_place(&ana).await, []);
+}
+
+/// Ben deleted his copy, so that both have nothing in common any more, and Ana removes his laptop: her document would wait forever, as
+/// no place is left that she could remove.
+#[tokio::test]
+async fn a_document_the_place_had_once_is_without_a_place_too() {
+    let (ana, mut ben, mut joined) = places_connected().await;
+    ben.has.clear();
+    ben.places.change(|state| state.tell(ana.id(), ToSay::Tags));
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ana.place().documents, Vec::<String>::new());
+    ana.places.write_told();
+    let again = Places::open(&ana.folder).unwrap();
+    again.remove(ben.id()).unwrap();
+    assert!(again.is_without_place(document(1)), "also after a restart");
+    // He has it again: it counts once.
+    ben.has.insert(document(1));
+    ben.places.change(|state| state.tell(ana.id(), ToSay::Tags));
+    joined.settle([&ana, &ben]).await;
+    assert_eq!(ana.place().documents, [document(1).to_string()]);
+    assert!(ana.places.state().known.get(ben.id()).unwrap().had.is_empty());
+}
+
+/// A document of Ben's just came, and his laptop did not tell yet that both have it: it counts, but not what another device sent.
+#[tokio::test]
+async fn a_document_that_just_came_from_the_place_is_without_a_place_too() {
+    let (mut ana, ben, mut joined) = places_connected().await;
+    let cleo = Side::new("Cleo's laptop", 3);
+    ben.sends(2, "Budget", &SendTo::Place(ana.id()));
+    joined.settle([&ana, &ben]).await;
+    let letter = cleo.sends(3, "Letter", &ana.at());
+    let mut to_cleo = Joined::new(&cleo, &ana, Reached::ForOffer(letter)).unwrap();
+    to_cleo.settle([&cleo, &ana]).await;
+    while let Some(asked) = ana.asked() {
+        ana.places.answer(asked, true).unwrap();
+    }
+    joined.settle([&ana, &ben]).await;
+    to_cleo.settle([&cleo, &ana]).await;
+    ana.fetches();
+    assert_eq!(ana.has.len(), 3);
+    ana.places.remove(ben.id()).unwrap();
+    let without = without_place(&ana).await;
+    assert_eq!(BTreeSet::from_iter(without), BTreeSet::from([document(1), document(2)]));
+}

@@ -38,8 +38,8 @@ with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png
 - The list shows the common documents that are on this device; one that was deleted here is not listed, though the place may still have it.
 - A place without an address connects by itself: it has no Connect button until the pencil gives it one.
 - An address where something answers that doesn't say who it is counts like one where nobody answers: it is kept.
-- After a removal, what each writes stays on their own branch, as whenever the other device is away (D3120). Taiga #1246 changes that
-  for whoever removed the place.
+- After a removal, what Ben writes stays on his own branch, as whenever the other device is away (D3120). Ana, who removed the last
+  place that has the document, writes on on main (D3218, Taiga #1246, below).
 
 ## Not as in the mock, and why
 
@@ -50,6 +50,32 @@ with the owner on 2026-12-27. The mock is `doc/notes/mockups/e18-14/5-places.png
 - *F:* the pencil stays while claudia is connecting, so that the row doesn't jump.
 - *Added, without a mock:* the window that renames this device; "You have no document in common yet."; a notice when a document was sent to a
   place and a different device answered; what is said when the new address is this device's own, or is none.
+
+## After the last place (Taiga #1246)
+
+| Item | Where | What it is |
+| --- | --- | --- |
+| `no_place_left` | `host/document_host/no_place_left.rs` | What the document host does: keeps it in `met.toml`, lets go of others' claims, goes back to main |
+| `alone` | `program/met.rs` | That the last place was removed, until the document meets another device again |
+| `keep_who_also_wrote` | `host/document_host/first_meeting.rs` | Judges who else wrote as their steps come, as for a copied file (Taiga issue 1247) |
+| `without_place` | `places/known.rs`, `places/managing.rs` | The documents whose last place was removed, kept with the removal in one write |
+| `tell_without_place` | `connection/dialling.rs` | Tells the document hosts, again until each has kept it |
+
+- *A state, not a step done once.* Each user of the device has a branch of their own, and may sign in long after the removal. Whether the
+  device is alone is therefore looked at whenever somebody signs in or is confirmed.
+- *Not while a connection is attached:* the removed place's connection may still say that it caught up, and the document would count as
+  met again. The document host says so and is asked again.
+- *Two notes.* `also_wrote` in `met.toml` is work that stays on a branch, `came_together` work that is on main. Both can be left to tell.
+- *A note that named main before* is brought up to date when both texts come together there, as after a file was put back from a backup.
+- *`any_in_first_meeting` is only a shortcut:* without it, each delivery would look through all steps to find the kept branches, and find
+  nothing. Its mutant is excluded.
+- *A have can be too old.* Typing that a crash left is in no step until its author signs in, so a device that meets another before that can't
+  say that somebody wrote here. `typed_unseen` remembers it, for the note.
+- *On a branch kept from before*, nothing written on main ever follows the author's steps. So those count only if the other end lacks them:
+  else she would be told of whatever is written on main, though she wrote nothing.
+- *Which steps made here count* differs from a device that is apart (D3207, Taiga issue 1248): there only those on main do, as the offline
+  branch is judged on its own. Here nobody may have signed in since the place was removed, so those on a branch count too.
+- *In the log:* nothing new. On the disk, `places.toml` names the documents by their ids, until their document hosts were told.
 
 ## BITV
 

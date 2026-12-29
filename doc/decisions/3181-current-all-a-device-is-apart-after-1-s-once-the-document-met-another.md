@@ -29,3 +29,6 @@ device addresses were given (the last two can merge two devices' typing on main,
 the grace. Taiga #1063.
 
 Amended by D3226 (Taiga #1210, 2026-12-23): a document whose file came from elsewhere has met another device too.
+
+Amended by D3218 (Taiga #1246, 2026-12-28): once the last place that has the document is removed, the device no longer
+counts itself apart, until the document meets another device again.

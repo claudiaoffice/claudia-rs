@@ -1,7 +1,8 @@
 // E18.14, rule "Devices I have met are my places" (doc/specs/e18-14/sharing.feature), one test per scenario.
 import { expect, test } from '../harness/fixtures.js'
-import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, textReads } from '../harness/composes-window.js'
-import { PLACE_MS, documentsShown, frontPage, placeCalled, twoPlaces } from '../harness/places.js'
+import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs, textReads } from '../harness/composes-window.js'
+import { PLACE_MS, documentsShown, frontPage, placeCalled, removePlace, twoPlaces } from '../harness/places.js'
+import { alsoWroteApart } from '../harness/two-devices.js'
 
 test('[must not break: E18.14] What Ben writes reaches Ana by itself', async ({ devices, openWindow }) => {
   const { ana, ben, anas } = await twoPlaces(devices, openWindow)
@@ -215,4 +216,73 @@ test('Ana removes the place', async ({ devices, openWindow }) => {
   expect([ana.filesSeen(), ben.filesSeen()]).toEqual([['Thesis.claudia'], ['Thesis.claudia']])
   // Ben is told no more than that hers is not online.
   await expect(placeCalled(await frontPage(await openWindow(ben)), 'Ana’s laptop')).toContainText('not online')
+})
+
+/** The bar and the indicator of `window` as for a document that is on no other device, also once the device had time to count itself
+ *  apart. */
+async function waitsForNobody(window: ComposesWindow): Promise<void> {
+  const words = async () => [await window.bar(), await window.indicator()]
+  await expect.poll(words, { message: `${window.name}'s bar and indicator`, timeout: SHOW_MS }).toEqual(['', 'Connected to your device'])
+  await window.window.page.waitForTimeout(1_500)
+  expect(await words()).toEqual(['', 'Connected to your device'])
+}
+
+test('[must not break: E18.14] After Ana removed the last place, she writes on as if she had never shared the document', async ({ devices, openWindow }) => {
+  const { ana, ben, anas } = await twoPlaces(devices, openWindow)
+  expect(await ben.stop()).toBe(0)
+  await expect.poll(() => anas.bar(), { timeout: SHOW_MS }).toContain('Not connected to other devices')
+  await anas.press('Control+End')
+  await anas.type(' apart')
+  await anas.settle()
+  await removePlace(await frontPage(await openWindow(ana)), 'Ben’s laptop')
+  await waitsForNobody(anas)
+  await anas.press('Control+End')
+  await anas.type(' and alone')
+  await textReads(ana, [anas], ['Hello world apart and alone'])
+
+  await anas.close()
+  await ana.stop()
+  await ana.start()
+  const again = await ComposesWindow.open(await openWindow(ana), anas.doc, "Ana's window")
+  await waitsForNobody(again)
+  expect(await again.paragraphs()).toEqual(['Hello world apart and alone'])
+})
+
+test('Ana shares the document with Ben again, and both wrote meanwhile', async ({ devices, openWindow }) => {
+  const { ana, ben, anas } = await twoPlaces(devices, openWindow)
+  const bens = await ComposesWindow.open(await openWindow(ben), anas.doc, "Ben's window")
+  await removePlace(await frontPage(await openWindow(ana)), 'Ben’s laptop')
+  await waitsForNobody(anas)
+  await expect.poll(() => bens.bar(), { timeout: SHOW_MS }).toContain('Not connected to other devices')
+  await Promise.all([anas.press('Control+End'), bens.press('Control+End')])
+  await Promise.all([anas.type(' by Ana'), bens.type(' by Ben')])
+  await Promise.all([anas.settle(), bens.settle()])
+
+  await ana.connectTo(ben, anas.doc)
+  for (const window of [anas, bens]) await expect.poll(() => window.indicator(), { timeout: PLACE_MS }).toBe('Connected to other devices')
+  await expect.poll(() => anas.alsoWrote(), { timeout: SHOW_MS }).toEqual([alsoWroteApart('Ben')])
+  await expect.poll(() => bens.alsoWrote(), { timeout: SHOW_MS }).toEqual([alsoWroteApart('Ana')])
+  expect(await anas.paragraphs()).toEqual(['Hello world by Ana'])
+  expect(await bens.paragraphs()).toEqual(['Hello world by Ben'])
+  expect(await keptParagraphs(ben, anas.doc), 'main is what Ana wrote, on both').toEqual(['Hello world by Ana'])
+})
+
+test('Both removed the other’s laptop, wrote, and share the document again: both texts come together, and both are told', async ({ devices, openWindow }) => {
+  const { ana, ben, anas } = await twoPlaces(devices, openWindow)
+  const bens = await ComposesWindow.open(await openWindow(ben), anas.doc, "Ben's window")
+  await removePlace(await frontPage(await openWindow(ana)), 'Ben’s laptop')
+  await removePlace(await frontPage(await openWindow(ben)), 'Ana’s laptop')
+  for (const window of [anas, bens]) await waitsForNobody(window)
+  await anas.press('Control+Home')
+  await anas.type('Ana: ')
+  await bens.press('Control+End')
+  await bens.type(' by Ben')
+  await Promise.all([anas.settle(), bens.settle()])
+  await ana.connectTo(ben, anas.doc)
+  const note = (name: string) => `${name} also wrote in this document while you didn’t share it. Both texts are together in it now.`
+  await expect.poll(() => anas.alsoWrote(), { timeout: PLACE_MS }).toEqual([note('Ben')])
+  await expect.poll(() => bens.alsoWrote(), { timeout: PLACE_MS }).toEqual([note('Ana')])
+  await textReads(ana, [anas, bens], ['Ana: Hello world by Ben'])
+  await anas.reopen()
+  await expect.poll(() => anas.alsoWrote(), { message: 'after the window is loaded again', timeout: SHOW_MS }).toEqual([note('Ben')])
 })
