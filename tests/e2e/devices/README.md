@@ -32,6 +32,8 @@ configured here.
 | `harness/importing.ts` | `pickFile`: sends a file to a device as the import dialog does, and holds or cancels it (Taiga #1233) |
 | `harness/import-dialog.ts` | `ImportDialog`: the import dialog of the web build, a file picked in the browser's own file dialog, and what it says (Taiga #1233) |
 | `import-dialog/*.spec.ts` | The scenarios of `doc/specs/e18-10/word-import.feature` in the window, in both browsers (Taiga #1233) |
+| `harness/export-dialog.ts` | `ExportDialog`: the export dialog, the file the browser saves and what is in it; `DeviceSocket`: stands between a page and its device, for a made-up loss (Taiga #1235) |
+| `export-dialog/*.spec.ts` | The scenarios of `doc/specs/e18-10/word-export.feature` in the window, in both browsers (Taiga #1235) |
 | `imports/*.spec.ts` | The scenarios of `doc/specs/e18-10/word-import.feature` that need a device but no dialog (Taiga #1233), in the project `processes` |
 | `harness/convergence.ts` | `startMesh`: two or three devices sharing a new document, each pair dialling through a `FaultyLink`; `converge`, which waits until they show one main (Taiga #1064) |
 | `convergence/*.spec.ts` | Convergence with real processes: three devices, late claims, faults, restarts, meeting after being apart (Taiga #1064); the project `processes`, with no browser |
