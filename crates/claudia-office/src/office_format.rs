@@ -128,6 +128,11 @@ impl fmt::Debug for OfficeFile {
 pub enum ReadError {
     /// It is something else: a picture, a file of another program or of another format.
     NotThisFormat,
+    /// It is a file of the same programs, but of another kind: a table where a text is asked for. A format of another app may
+    /// read it.
+    OtherKind(OfficeFileKind),
+    /// It is saved as a single XML file, which claudia does not read. The same saved in the usual way may do.
+    SingleXmlFile(OfficeFileKind),
     /// It can only be read with a password.
     PasswordProtected,
     /// It is of this format, but broken.
@@ -137,6 +142,30 @@ pub enum ReadError {
     TooLarge,
     /// The stop signal of the limits said to stop.
     Stopped,
+}
+
+/// What an office file holds, as far as somebody who cannot open it here is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OfficeFileKind {
+    /// A text.
+    Text,
+    /// A workbook, whose sheets are tables.
+    Spreadsheet,
+    /// Slides.
+    Presentation,
+    /// Something claudia has no app for: a drawing, a chart, a formula, a database.
+    Other,
+}
+
+impl fmt::Display for OfficeFileKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Text => "a text",
+            Self::Spreadsheet => "a spreadsheet",
+            Self::Presentation => "a presentation",
+            Self::Other => "something else",
+        })
+    }
 }
 
 impl From<Error> for ReadError {
@@ -158,6 +187,8 @@ impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NotThisFormat => "the file is not of this format",
+            Self::OtherKind(kind) => return write!(f, "the file is of another kind: {kind}"),
+            Self::SingleXmlFile(kind) => return write!(f, "the file is saved as a single XML file: {kind}"),
             Self::PasswordProtected => "the file is protected with a password",
             Self::Damaged => "the file is damaged",
             Self::TooLarge => "the file is too large to import",

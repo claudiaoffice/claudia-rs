@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use claudia_office::{
-    FileFormat, Loss, LossEffect, LossKind, LossReport, NextPiece, OfficeFile, OfficeFormat, PieceReader, PieceWriter,
-    ReadError, WriteError,
+    FileFormat, Loss, LossEffect, LossKind, LossReport, NextPiece, OfficeFile, OfficeFileKind, OfficeFormat,
+    PieceReader, PieceWriter, ReadError, WriteError,
 };
 use claudia_office_package::{Error, Limit, ReadLimits, StopSignal};
 
@@ -301,6 +301,22 @@ fn errors_say_what_happened_without_a_word_of_the_file() {
         "the file is protected with a password"
     );
     assert_eq!(ReadError::Damaged.to_string(), "the file is damaged");
+    let other = [
+        (OfficeFileKind::Text, "a text"),
+        (OfficeFileKind::Spreadsheet, "a spreadsheet"),
+        (OfficeFileKind::Presentation, "a presentation"),
+        (OfficeFileKind::Other, "something else"),
+    ];
+    for (kind, said) in other {
+        assert_eq!(
+            ReadError::OtherKind(kind).to_string(),
+            format!("the file is of another kind: {said}")
+        );
+        assert_eq!(
+            ReadError::SingleXmlFile(kind).to_string(),
+            format!("the file is saved as a single XML file: {said}")
+        );
+    }
     assert_eq!(ReadError::Stopped.to_string(), "reading was stopped");
     assert_eq!(WriteError::Stopped.to_string(), "writing was stopped");
     assert_eq!(WriteError::CannotWrite.to_string(), "the file could not be written");
