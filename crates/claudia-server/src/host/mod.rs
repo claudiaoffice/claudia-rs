@@ -598,6 +598,14 @@ where
     where
         S: Send + 'static,
     {
+        // A window let go may still have asked: somebody else may be signed in by now, whom it is not to be answered for, nor to
+        // act for. Dropping the answer says that it is let go.
+        if request
+            .window()
+            .is_some_and(|window| !self.windows.contains_key(&window))
+        {
+            return self;
+        }
         if !self.reads_the_document_for(&request) {
             self.serve_window(request);
             return self;
@@ -620,14 +628,6 @@ where
     }
 
     fn serve_window(&mut self, request: WindowRequest) {
-        // A window let go may still have asked: somebody else may be signed in by now, whom it is not to be answered for, nor to
-        // act for. Dropping the answer says that it is let go.
-        if request
-            .window()
-            .is_some_and(|window| !self.windows.contains_key(&window))
-        {
-            return;
-        }
         match request {
             WindowRequest::People { answer } => {
                 if let Some(waiting) = &mut self.waiting {

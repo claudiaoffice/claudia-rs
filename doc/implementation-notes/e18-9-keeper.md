@@ -35,7 +35,7 @@ delivered. The second takes the replica out of a locked document.
 - **What a locked document keeps for later is worked out by the same code** that a meeting runs while somebody is signed in
   (`work_out_what_was_met`, `keep_who_also_wrote`). At the unlock only the kept meetings judge, not those going on, and each only what came
   since it was kept. Once everything is delivered they are forgotten, so nothing is judged twice.
-- **A window's request names its window.** One whose window was let go is dropped (`HostTask::serve_window`): the document host lives on when
+- **A window's request names its window.** One whose window was let go is dropped (`HostTask::served`): the document host lives on when
   somebody makes way, and would answer for whoever is signed in by then.
 - **An empty document takes only the creating step its folder names first.** The locked document is known by its first step.
 - **The last entries are written before the mark is taken off** as a document closes. The other way round, a crash in between would have

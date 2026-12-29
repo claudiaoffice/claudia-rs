@@ -4,7 +4,7 @@
 
 use std::cell::OnceCell;
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::{Dot, Replica, VersionVector};
 use claudia_core::storage::Store;
 
 use super::DocumentHost;
@@ -72,7 +72,8 @@ where
     /// Forgets the meetings kept to be judged once every step is delivered, so also judged. One that goes on is kept again if it brings
     /// more that waits.
     pub(super) fn forget_meetings_judged(&mut self) {
-        if !self.replica().is_some_and(|replica| replica.history().buffered() == 0) {
+        let some_wait = |replica: &Replica<S>| replica.history().buffered() > 0;
+        if self.replica().is_none_or(some_wait) {
             return;
         }
         self.meetings_kept.clear();
