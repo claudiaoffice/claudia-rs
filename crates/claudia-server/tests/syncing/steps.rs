@@ -176,6 +176,37 @@ async fn must_not_break_a_device_that_rejoins_gets_exactly_what_it_lacks() {
     assert_eq!(rejoining.message().await, Message::CaughtUp);
 }
 
+/// Must not break: E18.9. The key risk of keeping before delivering: a step that comes before one it follows is lost on its way, or
+/// closes the connection. Ben's follows Ana's, and comes first: it is kept, passed on, and shown once hers is there (D3265).
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn must_not_break_a_step_that_comes_before_one_it_follows_is_kept_and_reaches_every_device() {
+    let (mut ana, mut ben) = (Author::new(10), Author::new(20));
+    let anas = ana.types("a", 1);
+    ben.receives(&anas);
+    let bens = ben.types("b", 1);
+    let a = Device::start("a", &[], &[]).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let mut other = Scripted::dial(a.address(), DOCUMENT).await;
+    assert!(other.hears_hello_for(DOCUMENT).await);
+    other.send(&Message::Steps(bens.clone())).await;
+    // What it has is said after what came is taken in: the step is among it, though its text is nowhere yet.
+    let kept = async {
+        loop {
+            if let Message::Have(have) = other.message().await
+                && have.steps.contains(bens[0].id)
+            {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), kept)
+        .await
+        .unwrap();
+    assert!(!a.window().await.version_vector().contains(bens[0].id));
+    other.send(&Message::Steps(anas.clone())).await;
+    agree(&[&a, &b], &[anas, bens].concat()).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_device_asked_for_a_document_it_does_not_have_closes_not_here() {
     let a = Device::start("a", &[], &[]).await;
