@@ -1,22 +1,12 @@
 // doc/specs/e18-10/word-import.feature in the window (Taiga #1233, #1236, #1237): what the import dialog says, and what it does.
 // What a file loses is tested in Rust, and the route without a dialog in `imports/word-import.spec.ts`.
-import { test as base, expect } from '../harness/fixtures.js'
-import type { HarnessDevice } from '../harness/devices.js'
-import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs, startScenarioDevice } from '../harness/composes-window.js'
-import { ImportDialog, listed, wordFile } from '../harness/import-dialog.js'
+import { expect } from '../harness/fixtures.js'
+import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs } from '../harness/composes-window.js'
+import { listed, wordFile } from '../harness/import-dialog.js'
+import { importTest as test, imported } from '../harness/office-tests.js'
 import { PASSWORD } from '../harness/signing-in.js'
 
-const test = base.extend<{ ana: HarnessDevice; dialog: ImportDialog }>({
-  ana: async ({ devices }, use) => {
-    await use(await startScenarioDevice(devices))
-  },
-  dialog: async ({ ana, openWindow }, use) => {
-    await use(await ImportDialog.on(await openWindow(ana)))
-  },
-})
-
 const FOOTNOTES = 'Footnotes (2) | Their words come in as plain paragraphs at the end of the text.'
-const imported = (dialog: ImportDialog) => ComposesWindow.openedBy(dialog.window, () => dialog.button('Import').click())
 
 test('[must not break: E18.10] A report with two footnotes', async ({ ana, dialog }) => {
   await dialog.pick(wordFile('report'))

@@ -48,6 +48,11 @@ export class ExportDialog {
     return onDisk(await saving)
   }
 
+  /** Picks the format that the list calls `label`. */
+  async pickFormat(label: string): Promise<void> {
+    await this.dialog.getByLabel('Save as').selectOption({ label })
+  }
+
   /** The lines of the list under the heading `head`, each as its title and what happens to it. */
   async listOf(head: 'Won’t be in the file' | 'Will be changed in the file'): Promise<string[]> {
     const lines = await this.dialog.getByRole('list', { name: head }).getByRole('listitem').allInnerTexts()
@@ -84,6 +89,20 @@ export function wordParagraphs(file: FileOnDisk): string[] {
     [...inside.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:(tab|br)\/>/g)]
       .map(([, words, sign]) => (sign === 'tab' ? '\t' : sign === 'br' ? '\n' : plain(words ?? '')))
       .join(''),
+  )
+}
+
+/** The same of an OpenDocument text; several blanks in a row have an element of their own there. */
+export function odtParagraphs(file: FileOnDisk): string[] {
+  const text = partsOf(file).get('content.xml') ?? ''
+  return [...text.matchAll(/<text:p(?: [^>]*?)?(?:\/>|>([\s\S]*?)<\/text:p>)/g)].map(([, inside = '']) =>
+    plain(
+      inside
+        .replace(/<text:s(?: text:c="(\d+)")?\/>/g, (_, count = '1') => ' '.repeat(Number(count)))
+        .replace(/<text:tab\/>/g, '\t')
+        .replace(/<text:line-break\/>/g, '\n')
+        .replace(/<[^>]+>/g, ''),
+    ),
   )
 }
 
