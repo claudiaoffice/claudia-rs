@@ -1,7 +1,7 @@
 ---
 id: D3259
 title: "An exported file claudia has forgotten is made again when Save is pressed, and saved if the list Ana read still holds"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.10 Import, export, printing: slice H (Taiga #1235)"
@@ -30,3 +30,5 @@ file at once and keep it, so that nothing is ever forgotten. It would hold a fil
 and it could be out of the claudia that made it, which D3256 is there to prevent.
 
 Second opinion (Fable): the same, and asked for the numbers in the comparison, for one more try only, and for this note on D3258.
+
+Agreed by the owner on 2026-12-29.

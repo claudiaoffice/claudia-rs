@@ -1,7 +1,7 @@
 # E18.10 · The dialog that exports a text
 
 Slice H of `doc/notes/e18-10-build-plan.md` (Taiga #1235), on the protocol of slice G (`e18-10-export.md`). It is mock 2, boards A to C.
-The decision is D3259, undecided: what happens when claudia has forgotten the file.
+The decision is D3259, what happens when claudia has forgotten the file. The owner agreed to it and to all new words on 2026-12-29.
 
 | Where, in `web/app` | What |
 | --- | --- |
