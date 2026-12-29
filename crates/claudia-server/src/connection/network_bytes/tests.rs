@@ -75,3 +75,16 @@ async fn each_way_is_timed_by_its_own_last_byte() {
     assert!(bytes.read_u8().await.is_err());
     assert_eq!((seen.came(), seen.went()), (opened + second, opened + 2 * second));
 }
+
+/// A socket holds nothing back, but what carries a connection may.
+#[tokio::test]
+async fn flushing_reaches_the_stream_beneath() {
+    let (mut other, ours) = duplex(64);
+    let mut bytes = NetworkBytes::new(tokio::io::BufWriter::new(ours));
+    bytes.write_all(b"ping").await.unwrap();
+    bytes.flush().await.unwrap();
+    let mut came = [0; 4];
+    let read = tokio::time::timeout(std::time::Duration::from_secs(5), other.read_exact(&mut came)).await;
+    assert!(read.is_ok(), "it was held back");
+    assert_eq!(&came, b"ping");
+}
