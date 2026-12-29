@@ -77,9 +77,9 @@ fn the_two_formats_of_the_local_corpus() {
         }
         empty += usize::from(odt.report.is_empty());
         let of_odt: BTreeSet<_> = odt.report.losses().map(Loss::kind).collect();
-        of_odt
-            .into_iter()
-            .for_each(|kind| *files_with.entry(kind).or_default() += 1);
+        for kind in of_odt {
+            *files_with.entry(kind).or_default() += 1;
+        }
         if words(&odt) == words(&word) {
             same_words += 1;
         } else {
