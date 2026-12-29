@@ -191,6 +191,29 @@ fn what_somebody_unknown_makes_waits_until_the_people_know_them() {
     assert!(matches!(seals.open_step(&step), claudia_core::storage::Opened::Read(step) if step.author == ben.user()));
 }
 
+/// Ben signs with new keys, which a record says that is still on its way: what he makes is not passed over for good, but waits for it.
+#[test]
+fn an_opening_not_signed_by_the_key_known_waits_for_the_records_it_names() {
+    let thesis = Thesis::new();
+    let new_keys = Person::draw();
+    let key = Arc::new(OpeningKey::draw().unwrap());
+    let (keeper, _) = thesis.keeper(MemoryStore::default());
+    let mut replica = thesis.unlock(keeper, &key, thesis.ana.user(), &new_keys);
+    let made = replica
+        .create(thesis.ana.user(), 5, typing("one"), &AllowAll)
+        .unwrap()
+        .id;
+    let step = replica.store().step(made).unwrap().unwrap();
+    let record = replica.store().openings().unwrap().remove(0);
+    let openers = Openers::default();
+    // Copies share what is known.
+    let seals = DocumentSeals::new(thesis.document, epoch_of(&thesis), openers.clone(), None);
+    assert!(!openers.judge(&record, &thesis.keys(), &thesis.people, |_| false));
+    assert_eq!(seals.open_step(&step), claudia_core::storage::Opened::Waits);
+    assert!(openers.judge(&record, &thesis.keys(), &thesis.people, |_| true));
+    assert_eq!(seals.open_step(&step), claudia_core::storage::Opened::Never);
+}
+
 fn epoch_of(thesis: &Thesis) -> (PeopleRecordId, EpochKeys) {
     (thesis.people.first_record(), thesis.keys())
 }

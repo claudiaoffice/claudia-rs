@@ -34,8 +34,7 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
     }
     let mut reopened = Vec::new();
     for (number, replica) in replicas.iter().enumerate() {
-        let opened = Replica::open(opening(number), stores.reopen(number, replica.store()), &judge)
-            .expect("a replica's own store opens");
+        let opened = S::replica(opening(number), stores.reopen(number, replica.store()), &judge);
         prop_assert_eq!(opened.content(), replica.content());
         prop_assert_eq!(opened.history().steps(), replica.history().steps());
         prop_assert_eq!(opened.history().heads(), replica.history().heads());
@@ -44,8 +43,7 @@ pub(crate) fn assert_converged<S: Stores>(played: &mut Played<S::Store>, stores:
         prop_assert_eq!(lock_entries(&opened), lock_entries(replica));
         reopened.push(opened);
         // Opened while nobody knew who counts, and judged again once it is known (D3197): the same.
-        let mut judged = Replica::open(opening(number), stores.reopen(number, replica.store()), &AllowAll)
-            .expect("a replica's own store opens");
+        let mut judged = S::replica(opening(number), stores.reopen(number, replica.store()), &AllowAll);
         for branch in branches(&judged) {
             judged.branch(&branch);
         }

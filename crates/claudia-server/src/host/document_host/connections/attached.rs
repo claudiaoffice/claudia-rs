@@ -47,6 +47,7 @@ impl AttachedConnections {
             subscribed_to_people: false,
             caught_up_received: false,
             offered: 0,
+            offered_first: None,
             asks: 0,
         };
         self.attached.insert(key, attached);
@@ -246,6 +247,8 @@ pub(super) struct Attached {
     pub(super) caught_up_received: bool,
     /// How many of the steps here, in their order, were gone through for it in the pass going on.
     pub(super) offered: usize,
+    /// The document's creating step, if it was here as that pass began: it goes first.
+    pub(super) offered_first: Option<Dot>,
     /// How often it was asked anew since something it brought was kept.
     asks: u32,
 }

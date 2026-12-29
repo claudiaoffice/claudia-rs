@@ -173,6 +173,9 @@ where
         }
         self.read_for(user, people, signing)?;
         let place = self.begin_opening_of(user, is_theirs).inspect_err(|_| self.unread())?;
+        if let Some(sealing) = &mut self.sealing {
+            sealing.creating_began();
+        }
         self.read_places();
         if self.not_delivered() > 0 {
             self.asking.begin(now);
@@ -206,7 +209,7 @@ where
         if self.user().is_some() {
             return Err(Error::SignedInAsAnother(UserName(self.user_name().to_owned())));
         }
-        let reading = match &mut self.sealing {
+        let reading = match &self.sealing {
             None => None,
             Some(sealing) => {
                 let records = self.document.keeper().openings();

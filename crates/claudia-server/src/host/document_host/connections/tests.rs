@@ -7,6 +7,7 @@ use crate::program::{DocumentFolder, Settings};
 mod buffer_shares;
 mod locked;
 mod one_output;
+mod openings;
 
 /// The time the tests take steps in at.
 const NOW: HostNow = HostNow { wall_seconds: 0 };

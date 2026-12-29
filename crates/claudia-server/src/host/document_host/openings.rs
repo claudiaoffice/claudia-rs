@@ -53,6 +53,11 @@ impl Sealing {
         }
     }
 
+    /// Somebody signed in with the key of the opening that creates the document: the next opening has its own.
+    pub(super) fn creating_began(&mut self) {
+        self.creating = None;
+    }
+
     /// What checks its steps without reading them.
     #[must_use]
     pub fn checks(&self) -> Arc<dyn Checks> {
@@ -101,13 +106,13 @@ pub(super) struct Reading {
 impl Reading {
     /// The opening that begins as `user` signs in with `signing`, one of `people`; its key drawn now, or that of the new document they found.
     pub(super) fn begin(
-        sealing: &mut Sealing,
+        sealing: &Sealing,
         signing: Arc<SigningKeyPair>,
         user: claudia_core::replication::AuthorId,
         people: &People,
     ) -> Result<Self, Error> {
         let drawn = || OpeningKey::draw().map(Arc::new).map_err(Error::Cryptography);
-        let key = sealing.creating.take().map_or_else(drawn, Ok)?;
+        let key = sealing.creating.clone().map_or_else(drawn, Ok)?;
         Ok(Self {
             own: OwnOpening {
                 key,
@@ -116,7 +121,10 @@ impl Reading {
                 device: sealing.device,
                 knew: people.owners_heads().clone(),
             },
-            sealing: sealing.clone(),
+            sealing: Sealing {
+                creating: None,
+                ..sealing.clone()
+            },
             openers: Openers::default(),
             unjudged: Vec::new(),
         })

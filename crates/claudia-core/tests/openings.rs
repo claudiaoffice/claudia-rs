@@ -5,95 +5,19 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex};
+mod sealed_toys;
 
-use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, MakeError, OpeningId, Primitive, Primitives, Replica,
-    Step, VersionVector,
+    AllowAll, AuthorId, Branch, Dot, DotRange, Key, MakeError, OpeningId, Primitive, Primitives, Replica, VersionVector,
 };
-use claudia_core::storage::{
-    Checks, EntryHash, Envelope, Keeper, MemoryStore, NotSealed, Opened, OpeningMark, SealedLock, SealedOpening,
-    SealedStep, Seals, Store, UnsealError,
-};
+use claudia_core::storage::{EntryHash, Keeper, MemoryStore, NotSealed, SealedLock, SealedOpening, SealedStep, Store};
 use proptest::prelude::*;
-
-fn hash(parts: &[&[u8]]) -> EntryHash {
-    let mut hasher = DefaultHasher::new();
-    parts.hash(&mut hasher);
-    let mut hash = [0; 32];
-    hash[..8].copy_from_slice(&hasher.finish().to_be_bytes());
-    hash
-}
-
-/// A step or lock entry is its number of dots, the hash before it, its text and its signature. The key that signs is the opening's name.
-#[derive(Debug)]
-struct Toy;
-
-fn parts(bytes: &[u8]) -> Option<(u8, EntryHash, &[u8], &[u8; 32])> {
-    let (signed, signature) = bytes.split_last_chunk::<32>()?;
-    let (&dots, rest) = signed.split_first()?;
-    let (&previous, text) = rest.split_first_chunk::<32>()?;
-    Some((dots, previous, text, signature))
-}
-
-fn envelope(id: Dot, bytes: &[u8]) -> Result<Envelope, UnsealError> {
-    let (dots, previous, ..) = parts(bytes).ok_or(UnsealError::Malformed)?;
-    let last = Dot {
-        counter: id.counter + u64::from(dots) - 1,
-        ..id
-    };
-    Ok(Envelope {
-        id,
-        last,
-        previous,
-        hash: hash(&[bytes]),
-    })
-}
-
-fn is_signed(kind: u8, id: Dot, bytes: &[u8], key: &[u8]) -> bool {
-    bytes
-        .split_last_chunk::<32>()
-        .is_some_and(|(signed, signature)| *signature == hash(&[&[kind], key, &id.counter.to_be_bytes(), signed]))
-}
-
-impl Checks for Toy {
-    fn opening(&self, record: &SealedOpening) -> Option<OpeningMark> {
-        (record.bytes == record.id.to_bytes()).then(|| OpeningMark {
-            key: record.bytes.clone(),
-            hash: hash(&[&record.bytes]),
-        })
-    }
-
-    fn step(&self, sealed: &SealedStep) -> Result<Envelope, UnsealError> {
-        envelope(sealed.id, &sealed.bytes)
-    }
-
-    fn lock(&self, sealed: &SealedLock) -> Result<Envelope, UnsealError> {
-        envelope(sealed.id, &sealed.bytes)
-    }
-
-    fn is_step_signed(&self, sealed: &SealedStep, mark: &OpeningMark) -> bool {
-        is_signed(1, sealed.id, &sealed.bytes, &mark.key)
-    }
-
-    fn is_lock_signed(&self, sealed: &SealedLock, mark: &OpeningMark) -> bool {
-        is_signed(2, sealed.id, &sealed.bytes, &mark.key)
-    }
-}
+use sealed_toys::{Toy, ToySeals, hash, record, user_of};
 
 const BEN: OpeningId = OpeningId::from_random(0xbe);
 const CARLA: OpeningId = OpeningId::from_random(0xca);
-
-fn record(id: OpeningId) -> SealedOpening {
-    SealedOpening {
-        id,
-        bytes: id.to_bytes().to_vec(),
-    }
-}
 
 /// What `opening` signs at `counter` after what has the hash `previous`: two dots for a step, one for a lock entry.
 fn made(kind: u8, opening: OpeningId, counter: u64, previous: EntryHash, text: &str) -> (Dot, Vec<u8>, EntryHash) {
@@ -319,84 +243,6 @@ fn what_an_opening_without_a_record_made_is_taken_back() {
     let (keeper, taken_back) = Keeper::open_checked(store, Arc::new(Toy)).unwrap();
     assert_eq!((keeper.number_kept(), keeper.first_step()), (0, None));
     assert_eq!((taken_back[0].what.opening, taken_back[0].what.steps), (BEN, Some(0)));
-}
-
-/// What one opening makes, sealed as the toys are; and what it opens: of the openings whose user it knows, whatever it says of the author.
-#[derive(Debug)]
-struct ToySeals {
-    opening: OpeningId,
-    users: Mutex<BTreeMap<OpeningId, AuthorId>>,
-    /// The system gives no random numbers.
-    fails: bool,
-}
-
-impl ToySeals {
-    fn new(opening: OpeningId, known: &[OpeningId]) -> Arc<Self> {
-        Arc::new(Self {
-            opening,
-            users: Mutex::new(known.iter().map(|&id| (id, user_of(id))).collect()),
-            fails: false,
-        })
-    }
-
-    fn sign(&self, kind: u8, id: Dot, dots: u64, previous: EntryHash, content: &[u8]) -> Result<Vec<u8>, NotSealed> {
-        if self.fails {
-            return Err(NotSealed);
-        }
-        let mut bytes = [&[u8::try_from(dots).unwrap()], &previous[..], content].concat();
-        let signature = hash(&[&[kind], &self.opening.to_bytes(), &id.counter.to_be_bytes(), &bytes]);
-        bytes.extend(signature);
-        Ok(bytes)
-    }
-
-    fn open<T>(&self, id: Dot, bytes: &[u8], read: impl FnOnce(Vec<u8>, AuthorId) -> Option<T>) -> Opened<T> {
-        let Some(&user) = self.users.lock().unwrap().get(&id.opening) else {
-            return Opened::Waits;
-        };
-        let content = parts(bytes).map(|(.., content, _)| content.to_vec());
-        content
-            .and_then(|content| read(content, user))
-            .map_or(Opened::Never, Opened::Read)
-    }
-}
-
-fn user_of(opening: OpeningId) -> AuthorId {
-    AuthorId(u64::from(opening.to_bytes()[15]))
-}
-
-impl Seals for ToySeals {
-    fn opening_record(&self) -> Result<SealedOpening, NotSealed> {
-        if self.fails {
-            Err(NotSealed)
-        } else {
-            Ok(record(self.opening))
-        }
-    }
-
-    fn step(&self, step: &Step<Primitives>, previous: EntryHash) -> Result<SealedStep, NotSealed> {
-        let dots = step.last().counter - step.id.counter + 1;
-        let bytes = self.sign(1, step.id, dots, previous, &SealedStep::seal(step).bytes)?;
-        Ok(SealedStep { id: step.id, bytes })
-    }
-
-    fn lock(&self, entry: &LockEntry, previous: EntryHash) -> Result<SealedLock, NotSealed> {
-        let bytes = self.sign(2, entry.id, 1, previous, &SealedLock::seal(entry).bytes)?;
-        Ok(SealedLock { id: entry.id, bytes })
-    }
-
-    fn open_step(&self, sealed: &SealedStep) -> Opened<Step<Primitives>> {
-        self.open(sealed.id, &sealed.bytes, |bytes, author| {
-            let step = SealedStep { id: sealed.id, bytes }.unseal().ok()?;
-            Some(Step { author, ..step })
-        })
-    }
-
-    fn open_lock(&self, sealed: &SealedLock) -> Opened<LockEntry> {
-        self.open(sealed.id, &sealed.bytes, |bytes, author| {
-            let entry = SealedLock { id: sealed.id, bytes }.unseal().ok()?;
-            Some(LockEntry { author, ..entry })
-        })
-    }
 }
 
 /// An empty document, unlocked in `opening`, which knows who opened `known`.

@@ -222,9 +222,13 @@ where
         let (mut part, mut bytes, mut offered) = (Vec::new(), 0, from);
         let mut is_last = true;
         // The creating step first, wherever it stands here: a first copy takes nothing before it, and in a file that somebody changed it can have
-        // come again after others.
-        let creating = self.folder.id().map(DocumentId::creating_step);
-        let creating = creating.filter(|&id| self.keeper().steps().contains(id));
+        // come again after others. One that comes during the pass is the last here, and goes last.
+        let creating = if from == 0 {
+            let creating = self.folder.id().map(DocumentId::creating_step);
+            creating.filter(|&id| self.keeper().steps().contains(id))
+        } else {
+            attached.and_then(|attached| attached.offered_first)
+        };
         let others = self.keeper().kept_from(0).filter(|&id| Some(id) != creating);
         for id in creating.into_iter().chain(others).skip(from) {
             if !theirs.steps.contains(id)
@@ -241,6 +245,7 @@ where
         }
         if let Some(attached) = self.connections.attached.get_mut(&connection) {
             attached.offered = offered;
+            attached.offered_first = creating;
         }
         if !is_last {
             return Ok(CatchUpPart::Steps(part));

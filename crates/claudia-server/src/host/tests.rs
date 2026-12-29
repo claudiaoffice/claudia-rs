@@ -278,6 +278,22 @@ fn lock_entries_from_a_connection_not_attached_are_not_taken_in() {
     let _ = std::fs::remove_dir_all(&path);
 }
 
+/// A connection the document host let go while it was being caught up: how far that went is forgotten, so it would begin again for ever. The
+/// answer is dropped, which closes it.
+#[test]
+fn a_connection_not_attached_is_given_no_catch_up() {
+    let (path, mut task, _) = on_hi("catch-up-not-attached");
+    let (answer, mut answered) = oneshot::channel();
+    task.serve_connection(ConnectionRequest::CatchUp {
+        connection: ConnectionKey(7),
+        theirs: crate::host::Have::default(),
+        sent: 200,
+        answer,
+    });
+    assert_eq!(answered.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+    let _ = std::fs::remove_dir_all(&path);
+}
+
 /// A store in memory whose lock entries cannot be written.
 #[derive(Debug)]
 struct LocksFail(MemoryStore);

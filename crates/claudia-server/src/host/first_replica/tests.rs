@@ -452,3 +452,67 @@ async fn a_first_replica_keeps_the_people_only_of_connections_that_stand() {
     host.steps(standing, vec![creating.clone()]).await.unwrap().unwrap();
     assert_eq!(lacking().await, [record(b"Ana")]);
 }
+
+/// Must not break: E18.9. The key risk of a first copy: somebody sends records of openings that crowd out the one it needs, or a false one
+/// under its id, and the document never comes.
+#[test]
+fn must_not_break_no_other_record_keeps_out_that_of_the_opening_that_made_the_document() {
+    use claudia_encrypt::OpeningKey;
+
+    let new = crate::sealed_document::NewDocument::draw();
+    let start = crate::sealed_document::nothing_but_a_paragraph();
+    let made = new.make_in(MemoryStore::default(), start);
+    let creating = made.store().step(new.id.creating_step()).unwrap().unwrap();
+    let real = made.store().openings().unwrap().remove(0);
+    let ana = crate::signed_in::founder(new.id).holder();
+    let people = crate::signed_in::founders_people(new.id).unwrap();
+    let another = || {
+        let key = Arc::new(OpeningKey::draw().unwrap());
+        let who = (ana.user, Arc::clone(&ana.signing));
+        let seals = crate::sealed_document::seals(new.id.creating_step(), &key, who, &people, &[]);
+        seals.opening_record().unwrap()
+    };
+    let others: Vec<SealedOpening> = (0..OPENINGS_KEPT + 5).map(|_| another()).collect();
+    let forged = SealedOpening {
+        id: real.id,
+        bytes: others[0].bytes.clone(),
+    };
+    let mut awaiting = Awaiting {
+        document: new.id.creating_step(),
+        sealing: Some(Sealing::new(new.id.creating_step(), crate::sealed_document::DEVICE)),
+        attached: AttachedConnections::default(),
+        connections: BTreeMap::new(),
+        places: Vec::new(),
+        people: Vec::new(),
+        openings: BTreeMap::new(),
+        windows: WaitingWindows::new(Duration::ZERO),
+    };
+    let [stranger, anas, gone] = [1, 2, 3].map(ConnectionKey);
+    for connection in [stranger, anas] {
+        let (events, _) = mpsc::channel(1);
+        awaiting
+            .connections
+            .insert(connection, AwaitingConnection { events, outbox: None });
+    }
+    awaiting.openings_came(stranger, [vec![forged], others[1..].to_vec()].concat());
+    assert_eq!(awaiting.openings.len(), OPENINGS_KEPT);
+    assert!(
+        awaiting.read_creating(&creating).is_none(),
+        "its record is not here yet"
+    );
+    awaiting.openings_came(gone, vec![others[0].clone()]);
+    assert_eq!(awaiting.openings.len(), OPENINGS_KEPT);
+    awaiting.openings_came(anas, vec![others[0].clone()]);
+    assert_eq!(
+        awaiting.openings.len(),
+        OPENINGS_KEPT + 1,
+        "another has room of its own"
+    );
+    awaiting.openings_came(stranger, vec![real]);
+    assert!(awaiting.read_creating(&creating).is_some());
+    let changed = SealedStep {
+        bytes: [&creating.bytes[..], &[0]].concat(),
+        ..creating
+    };
+    assert!(awaiting.read_creating(&changed).is_none());
+}
