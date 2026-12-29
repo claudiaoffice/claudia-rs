@@ -1,33 +1,29 @@
 <script setup lang="ts">
-// File ▸ Export… (D212). Picks a target file format and saves the document's current content to this computer in
-// it — Word, Excel, PowerPoint or OpenDocument, or (composes only) plain Markdown — without tracked changes, history or chat.
+// File ▸ Export… (D212) of sheets and slides on protocol 3, until they are on protocol 4 (#1138) and have the dialog of texts
+// (`ExportDialog.vue`). Picks a target file format and saves the document's current content to this computer in it.
 // Claudia's own sealed file is File ▸ Download (`DownloadDialog.vue`, D110); this is the home of "Export…". The last
 // format is Claudia's own unencrypted zip (D1270): it asks once, in words, before it is saved, because the file is not
 // protected, and the server records it in the document (D1271). Only owners may add the history and the chat to it.
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { DocumentWindowSession } from '~/lib/window-session'
-import { downloadBase64, downloadText, type Saved } from '~/lib/download'
+import { downloadBase64, type Saved } from '~/lib/download'
 import { UNPROTECTED } from '~/lib/audit'
 import { lossLines, type LossLine } from '~/lib/export-losses'
 import { useI18n } from '~/lib/i18n'
 
 const { t } = useI18n()
 
-/** One target format this app offers. `local`, when given, builds the file here, with no server round trip (the
- * only case today is composes' Markdown, which is already in the browser as `state.paragraphs`); its absence means
- * the dialog asks the server instead, via `exportOffice`. `value` doubles as the file's extension. */
-export interface ExportFormatOption {
+/** One target format this app offers. `value` doubles as the file's extension. */
+export interface ServerExportFormat {
   value: string
   label: string
-  mimeType?: string // required together with `local`
-  local?: () => string
 }
 
-const props = defineProps<{ session: DocumentWindowSession; formats: ExportFormatOption[] }>()
+const props = defineProps<{ session: DocumentWindowSession; formats: ServerExportFormat[] }>()
 const emit = defineEmits<{ close: [] }>()
 
 /** Every app's formats, and then Claudia's own unencrypted zip, which every app offers the same way (D1270). */
-const all = computed<ExportFormatOption[]>(() => [...props.formats, { value: UNPROTECTED, label: t('Claudia, unencrypted (JSON in a zip)') }])
+const all = computed<ServerExportFormat[]>(() => [...props.formats, { value: UNPROTECTED, label: t('Claudia, unencrypted (JSON in a zip)') }])
 const chosen = ref(props.formats[0]?.value ?? UNPROTECTED)
 const unprotected = computed(() => chosen.value === UNPROTECTED)
 const owner = computed(() => props.session.state.me.role === 'owner')
@@ -44,15 +40,6 @@ const savedTo = ref('')
 const problem = ref('')
 /** What the file could not hold, a line per kind (UX-70, D405); `null` for a format that does not say. */
 const losses = ref<LossLine[] | null>(null)
-
-// A4: a paragraph's description can go into the file as a review comment, by whoever exports it, dated today. The tick
-// is off by default and is there only when there is a description to write and the format can carry a comment.
-const descriptions = ref(0)
-const comments = ref(false)
-const offerComments = computed(() => descriptions.value > 0 && ['docx', 'odt'].includes(chosen.value) && !props.formats.find((f) => f.value === chosen.value)?.local)
-onMounted(async () => {
-  descriptions.value = await props.session.exportDescriptions()
-})
 
 /** The file is out: downloaded in a browser tab, saved where the person chose in a desktop window. A cancelled Save
  * dialog leaves this dialog as it was, to try again or close. */
@@ -79,15 +66,11 @@ async function exportNow() {
     }
     const format = props.formats.find((f) => f.value === chosen.value)
     if (!format) return
-    if (format.local) {
-      finished(await downloadText(`${props.session.state.doc}.${format.value}`, format.local(), format.mimeType))
-    } else {
-      making.value = true
-      const result = await props.session.exportOffice(format.value, { descriptionComments: offerComments.value && comments.value })
-      if (result === false) return
-      finished(await downloadBase64(`${props.session.state.doc}.${format.value}`, result.content_type, result.data))
-      losses.value = result.losses ? lossLines(result.losses, t) : null
-    }
+    making.value = true
+    const result = await props.session.exportOffice?.(format.value)
+    if (!result) return
+    finished(await downloadBase64(`${props.session.state.doc}.${format.value}`, result.content_type, result.data))
+    losses.value = result.losses ? lossLines(result.losses, t) : null
   } catch (e) {
     problem.value = t('The file could not be saved: {reason}', { reason: (e as Error).message })
   } finally {
@@ -109,10 +92,6 @@ async function exportNow() {
       {{ t('Save as') }}<select v-model="chosen" data-testid="export-format">
         <option v-for="f in all" :key="f.value" :value="f.value">{{ f.label }}</option>
       </select>
-    </label>
-    <label v-if="!done && offerComments" class="check" data-testid="export-description-comments">
-      <input v-model="comments" type="checkbox">
-      {{ t('Write paragraph descriptions as comments') }}
     </label>
     <template v-if="!done && !confirming && unprotected">
       <label v-if="owner" class="check">
