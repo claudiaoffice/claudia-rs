@@ -83,12 +83,12 @@ logs() {
 }
 
 # The documents of VM $1, one a line: the id, a tab, and the name of the claudia file in the working folder. A document's
-# id is its first step's, in the file's second line (D3110).
+# id is its first step's (D3110), which stands after the lines on its people (E18.14).
 documents_of() {
   in_vm "$1" "cd $working 2>/dev/null || exit 0
     for file in *.claudia; do
       [ -f \"\$file\" ] || continue
-      id=\$(sed -nE '2s/^\{\"t\":\"step\",\"id\":\{\"o\":\"([0-9a-f]{16})\",\"n\":([0-9]+)\}.*/\1-\2/p' \"\$file\")
+      id=\$(sed -nE '/^\{\"t\":\"step\",\"id\":\{\"o\":\"([0-9a-f]{16})\",\"n\":([0-9]+)\}.*/{s//\1-\2/p;q}' \"\$file\")
       [ -z \"\$id\" ] || printf '%s\t%s\n' \"\$id\" \"\$file\"
     done"
 }
