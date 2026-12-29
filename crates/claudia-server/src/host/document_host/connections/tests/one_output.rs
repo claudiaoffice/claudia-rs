@@ -76,7 +76,7 @@ fn waiting_for_carls_step(
         panic!("the session's result: {released:?}");
     };
     let mut carl = Replica::new(OpeningId::from_random(0xca11));
-    for step in host.replica.history().steps() {
+    for step in host.replica().unwrap().history().steps() {
         carl.receive(step.clone(), &AllowAll).unwrap();
     }
     let carls_step = carl

@@ -6,17 +6,22 @@ use crate::host::HostNow;
 use crate::program::{DocumentFolder, Settings};
 
 /// A document host on a store in memory; its folder is deleted at once, as nothing here reads it.
-fn host(test: &str) -> DocumentHost<MemoryStore> {
+fn locked(test: &str) -> DocumentHost<MemoryStore> {
     let folder = std::env::temp_dir()
         .join("claudia-server-tests")
         .join(format!("{}-people-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let opened = DocumentFolder::open(&folder, folder.join("Letter.claudia")).unwrap();
-    let now = HostNow { wall_seconds: 0 };
-    let mut host = DocumentHost::open(opened, &Settings::default(), |_| Ok(MemoryStore::default())).unwrap();
-    let (ana, people) = (crate::signed_in::author_called("Ana"), crate::signed_in::only("Ana"));
-    host.unlock(ana, people, now).unwrap();
+    let host = DocumentHost::open(opened, &Settings::default(), |_| Ok(MemoryStore::default())).unwrap();
     std::fs::remove_dir_all(&folder).unwrap();
+    host
+}
+
+/// As [`locked`], with Ana signed in.
+fn host(test: &str) -> DocumentHost<MemoryStore> {
+    let mut host = locked(test);
+    let (ana, people) = (crate::signed_in::author_called("Ana"), crate::signed_in::only("Ana"));
+    host.unlock(ana, people, HostNow { wall_seconds: 0 }).unwrap();
     host
 }
 
@@ -79,7 +84,7 @@ fn a_dropped_slot_is_not_taken_in_again_nor_asked_for() {
     let mut host = host("dropped");
     let connection = subscribed(&mut host);
     let hash = KeySlotHash(claudia_encrypt::sha256(b"used code"));
-    host.replica.drop_key_slots(&[hash]).unwrap();
+    host.keeper_mut().drop_key_slots(&[hash]).unwrap();
     assert_eq!(take(&mut host, Some(connection), slots(&[b"used code"])).unwrap(), []);
     assert_eq!(host.people_have().unwrap().key_slots, [hash]);
 }
@@ -124,7 +129,7 @@ fn a_slot_is_named_by_the_hash_of_its_bytes() {
         hash: KeySlotHash(claudia_encrypt::sha256(b"abc")),
         bytes: b"abc".to_vec(),
     };
-    assert_eq!(host.replica.store().people().unwrap().key_slots, [kept]);
+    assert_eq!(host.replica().unwrap().store().people().unwrap().key_slots, [kept]);
 }
 
 /// Else every connection would break at the frame limit of 5 MiB (D3163).
@@ -148,7 +153,7 @@ fn what_a_user_signed_is_kept_whatever_else_somebody_sent() {
     });
     let founder = crate::signed_in::founder(document);
     let people = founder.people.clone();
-    let mut host = host("too-many-records");
+    let mut host = locked("too-many-records");
     let connection = subscribed(&mut host);
     let first = PeopleBytes {
         records: vec![people.records[0].clone()],

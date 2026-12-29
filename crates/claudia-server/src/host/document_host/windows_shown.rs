@@ -101,11 +101,11 @@ where
             characters: Vec::new(),
             first_paragraph: None,
         };
-        let Some(user) = self.user() else {
+        let branch = self.branch().clone();
+        let Some((user, replica)) = self.user().zip(self.replica_mut()) else {
             return nothing;
         };
-        let branch = self.branch().clone();
-        let view = self.replica.author_branch_view(&branch, user);
+        let view = replica.author_branch_view(&branch, user);
         let Some(text) = view.text(&claudia_composes::body_key()) else {
             return nothing;
         };

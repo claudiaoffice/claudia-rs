@@ -27,18 +27,17 @@ where
         if !self.met.has_met {
             return (true, output);
         }
-        let mut to_let_go = self.met.to_let_go.clone();
-        to_let_go.extend(
-            self.claims_of_others()
-                .filter(|claim| !self.met.to_let_go.contains(claim)),
-        );
         let was_apart = self.is_apart();
-        self.keep_met_or_close(Met {
+        let mut met = Met {
             has_met: false,
             alone: true,
-            to_let_go,
             ..self.met.clone()
-        });
+        };
+        let of_others = |last: &Dot| !self.folder.made_here(last.opening);
+        let locks = self.keeper().locks().lasts().filter(of_others).collect();
+        met.let_go_up_to.join(&locks);
+        self.work_out_what_was_met(&mut met);
+        self.keep_met_or_close(met);
         if !self.write_failed {
             if was_apart {
                 // Also when they stay on their branch.
@@ -50,18 +49,11 @@ where
         (true, self.finish(output, now, ShownTextChange::Any { cause: None }))
     }
 
-    /// The claims without a release that were made on other devices.
-    fn claims_of_others(&self) -> impl Iterator<Item = Dot> + '_ {
-        let claims = self.replica.unreleased_claims().into_iter();
-        let claims = claims.chain(self.replica.undelivered_locks());
-        claims.filter(|claim| !self.folder.made_here(claim.opening))
-    }
-
     /// Takes who is signed in back to main, with what they wrote apart, when no place is left that has the document. Somebody
     /// whose releases don't count yet (D3209) stays on their branch while others' claims are to be let go: on main, what they
     /// wrote would be hidden behind them.
     pub(super) fn go_on_alone(&mut self, output: &mut HostOutput, now: HostNow) {
-        let waiting: BTreeSet<Dot> = self.replica.undelivered_locks().collect();
+        let waiting = self.undelivered_locks();
         let is_let_go = self.met.to_let_go.iter().all(|claim| waiting.contains(claim));
         if !self.is_alone() || !self.is_apart() || !is_let_go {
             return;
@@ -85,7 +77,7 @@ where
         if let Some(wrote) = wrote.off_main {
             self.note_and_tell(wrote, false, output);
         }
-        if let Some((main, author)) = self.replica.history().creating_step().zip(wrote.on_main) {
+        if let Some((main, author)) = self.main().zip(wrote.on_main) {
             self.note_and_tell((main, author), true, output);
         }
     }

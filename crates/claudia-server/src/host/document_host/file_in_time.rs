@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Session};
+use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Replica, Session};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere};
@@ -41,6 +41,11 @@ where
         met.has_met |= (went_back || replaced) && self.others_wrote();
         met.also_wrote = met.also_wrote.filter(|&(branch, _)| self.has_step(branch));
         met.came_together = met.came_together.filter(|_| !went_back);
+        if went_back || replaced {
+            // They count the steps of the file that was here.
+            met.unjudged.clear();
+            met.together_once = None;
+        }
         self.keep_met(met)?;
         self.folder.notice_crashes()
     }
@@ -85,20 +90,21 @@ where
     }
 
     /// Keeps the last step and lock entry in the document's file beside it. When it cannot be written, a file that goes back
-    /// in time is not noticed by it: said, and passed over.
-    pub(super) fn keep_last_entries(&self) {
-        if self
+    /// in time is not noticed by it: said, and passed over. Returns whether it was.
+    pub(super) fn keep_last_entries(&self) -> bool {
+        let failed = self
             .last_entries()
-            .is_some_and(|last| self.folder.keep_last_entries(last).is_err())
-        {
+            .is_some_and(|last| self.folder.keep_last_entries(last).is_err());
+        if failed {
             tracing::warn!("the last step of a document could not be kept beside its file");
         }
+        !failed
     }
 
     /// The last step and the last lock entry in the document's file; `None` when it has no step, or cannot be read.
     fn last_entries(&self) -> Option<LastEntries> {
-        let step = self.replica.keeper().last_step()?;
-        let locks = self.replica.store().locks().ok()?;
+        let step = self.keeper().last_step()?;
+        let locks = self.store().locks().ok()?;
         Some(LastEntries {
             step,
             lock: locks.last().map(|entry| entry.id),
@@ -114,11 +120,12 @@ where
     /// Releases `claims`, one after the other; one released already is passed over. None by who may not write, whose releases
     /// count nowhere, nor before they are confirmed (D3209): asked again then.
     pub(super) fn release_claims(&mut self, claims: Vec<Dot>, output: &mut HostOutput, now: HostNow) {
-        let Some(user) = self.user().filter(|_| self.counts_everywhere()) else {
+        let may = self.user().filter(|_| self.counts_everywhere());
+        let Some((user, replica)) = may.zip(self.replica_mut()) else {
             return;
         };
         for claim in claims {
-            match self.replica.release(user, now.wall_seconds, claim) {
+            match replica.release(user, now.wall_seconds, claim) {
                 Ok(release) => output.made.push(MadeHere::Lock(release.clone())),
                 Err(MakeError::Store(_)) => {
                     // Not the error, which may name the document's file (coding standards §6).
@@ -138,37 +145,38 @@ where
     }
 
     fn dead_claims(&self) -> Vec<Dot> {
-        let Some(user) = self.user() else {
+        let Some((user, replica)) = self.user().zip(self.replica()) else {
             return Vec::new();
         };
         let earlier =
             |claim: &Dot| claim.opening != self.folder.opening() && self.folder.made_here_by(claim.opening, user);
-        self.replica.unreleased_claims().into_iter().filter(earlier).collect()
+        replica.unreleased_claims().into_iter().filter(earlier).collect()
     }
 
     /// Whether a step or a lock entry in the document's file was made on another device than this one.
     fn others_wrote(&self) -> bool {
-        let steps = self.replica.history().steps().iter().map(|step| step.id);
-        let locks = self.replica.lock_entries().into_iter().map(|entry| entry.id);
-        steps.chain(locks).any(|made| !self.folder.made_here(made.opening))
+        let (steps, locks) = (self.keeper().steps(), self.keeper().locks());
+        let mut last = steps.lasts().chain(locks.lasts());
+        last.any(|made| !self.folder.made_here(made.opening))
     }
 
     /// Whether the saved session holds a claim that is not in the file. One that cannot be read is left as it is.
     fn saved_session_is_of_another_file(&self) -> bool {
-        let saved = self.replica.store().session().ok().flatten();
+        let saved = self.store().session().ok().flatten();
         let claim = saved.and_then(|sealed| Session::claim_of_saved(&sealed).ok().flatten());
-        claim.is_some_and(|claim| !self.replica.lock_entries().iter().any(|entry| entry.id == claim))
+        let entries = self.replica().map_or_default(Replica::lock_entries);
+        claim.is_some_and(|claim| !entries.iter().any(|entry| entry.id == claim))
     }
 
     /// Removes the saved session, whatever it holds.
     pub(super) fn forget_saved_session(&mut self) -> Result<(), Error> {
-        self.replica
-            .forget_saved_session()
+        self.replica_mut()
+            .map_or(Ok(()), Replica::forget_saved_session)
             .map_err(|error| Error::Document(Box::new(error)))
     }
 
     fn has_step(&self, id: Dot) -> bool {
-        self.replica.keeper().steps().contains(id)
+        self.keeper().steps().contains(id)
     }
 
     /// `place`, or, when it names a branch the file does not know, main.

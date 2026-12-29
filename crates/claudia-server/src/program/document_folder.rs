@@ -76,20 +76,14 @@ impl DocumentFolder {
         draw: &mut impl FnMut() -> Result<u64, Error>,
     ) -> Result<Self, Error> {
         let openings = Openings::read(&folder)?;
-        // An id on the list was used; 64 random bits meet one almost never, but never is the rule (D3074).
-        let opening = loop {
-            let opening = OpeningId::from_random(draw()?);
-            if !openings.has(opening) {
-                break opening;
-            }
-        };
+        let opening = drawn_anew(&openings, draw)?;
         let replica = replica(&folder.join(REPLICA), draw)?;
         Ok(Self {
             folder,
             file,
             id: None,
             replica,
-            after_a_crash: openings.just_crashed(opening),
+            after_a_crash: openings.was_left_open(),
             opening,
             openings,
         })
@@ -133,20 +127,20 @@ impl DocumentFolder {
         self.replica
     }
 
-    /// This opening's id.
+    /// The id of the opening that runs, or ran last; before the first, the one it will get.
     #[must_use]
     pub fn opening(&self) -> OpeningId {
         self.opening
     }
 
-    /// The openings made here that did not close cleanly, or run, this one among them once added.
+    /// The openings made here that did not close cleanly, or run.
     #[must_use]
     pub fn not_closed_cleanly(&self) -> Vec<OpeningId> {
         self.openings.not_closed()
     }
 
-    /// Whether the opening before this one crashed, and no opening noticed since: what is kept beside the document's file may
-    /// then be older than the file.
+    /// Whether the program crashed as it last had the document open, also locked, and it was not noticed since: what is kept
+    /// beside the document's file may then be older than the file.
     #[must_use]
     pub fn is_after_a_crash(&self) -> bool {
         self.after_a_crash
@@ -170,30 +164,67 @@ impl DocumentFolder {
         self.openings.has_of(opening, user)
     }
 
-    /// Adds this opening to the list of those made here, on the disk before it returns: done before anything is made in it,
-    /// so that a crash leaves it to be recovered (D3074). Adding it again changes nothing.
+    /// The document opens, locked: on the disk before it returns, so that a crash is noticed whoever is signed in then (D3267). The
+    /// opening that is to create a new document is listed with it, so that a create that did not finish is told by it (D3112).
     ///
     /// # Errors
     ///
     /// When the list cannot be written; it is then unchanged.
-    pub fn add_this_opening(&mut self) -> Result<(), Error> {
-        self.openings.add(self.opening)
+    pub fn opens(&mut self) -> Result<(), Error> {
+        self.openings.opens(self.creating_opening())
+    }
+
+    /// The document could not be opened, and nothing was made: the list is as before.
+    ///
+    /// # Errors
+    ///
+    /// As [`opens`](Self::opens).
+    pub fn did_not_open(&mut self) -> Result<(), Error> {
+        self.openings.did_not_open(self.after_a_crash, self.creating_opening())
+    }
+
+    /// The document closes cleanly, locked or not: the opening that runs, if one does, is closed with it.
+    ///
+    /// # Errors
+    ///
+    /// As [`opens`](Self::opens).
+    pub fn closes(&mut self) -> Result<(), Error> {
+        self.openings.closes(Some(self.opening))
+    }
+
+    /// This opening, when it is the one that creates the document.
+    fn creating_opening(&self) -> Option<OpeningId> {
+        let creating = self.id?.creating_step().opening;
+        (creating == self.opening).then_some(creating)
+    }
+
+    /// The id of the opening that begins as somebody signs in, never used before (D3074): drawn now if the last one was somebody's.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn next_opening(&mut self) -> Result<OpeningId, Error> {
+        if self.openings.is_somebodys(self.opening) {
+            self.opening = drawn_anew(&self.openings, &mut random::draw)?;
+        }
+        Ok(self.opening)
     }
 
     /// Takes notice of the openings that crashed before this one: each waits until its user signs in, who recovers it.
     ///
     /// # Errors
     ///
-    /// As [`add_this_opening`](Self::add_this_opening).
+    /// As [`opens`](Self::opens).
     pub fn notice_crashes(&mut self) -> Result<(), Error> {
         self.openings.notice_crashed(self.opening)
     }
 
-    /// `user` signs in: this opening is theirs from now on, on the disk before it returns, so before their first claim.
+    /// `user` signs in: [the next opening](Self::next_opening) begins and is theirs, on the disk before it returns, so before their
+    /// first claim (D3090).
     ///
     /// # Errors
     ///
-    /// As [`add_this_opening`](Self::add_this_opening).
+    /// As [`opens`](Self::opens).
     pub fn signed_in(&mut self, user: AuthorId) -> Result<(), Error> {
         self.openings.signed_in(self.opening, user)
     }
@@ -203,16 +234,16 @@ impl DocumentFolder {
     ///
     /// # Errors
     ///
-    /// As [`add_this_opening`](Self::add_this_opening).
+    /// As [`opens`](Self::opens).
     pub fn close_openings(&mut self, openings: &[OpeningId]) -> Result<(), Error> {
         self.openings.close(openings)
     }
 
-    /// Takes this opening off the list, as it could not open the document and made nothing.
+    /// Takes this opening off the list, as nobody could sign in and it made nothing.
     ///
     /// # Errors
     ///
-    /// As [`add_this_opening`](Self::add_this_opening).
+    /// As [`opens`](Self::opens).
     pub fn forget_this_opening(&mut self) -> Result<(), Error> {
         self.openings.forget(self.opening)
     }
@@ -344,6 +375,16 @@ impl DocumentFolder {
         }
         self.replica = replica(&path, &mut random::draw)?;
         Ok(())
+    }
+}
+
+/// A new opening id. One on the list was used; 64 random bits meet one almost never, but never is the rule (D3074).
+fn drawn_anew(openings: &Openings, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<OpeningId, Error> {
+    loop {
+        let opening = OpeningId::from_random(draw()?);
+        if !openings.has(opening) {
+            return Ok(opening);
+        }
     }
 }
 
@@ -514,7 +555,7 @@ mod tests {
         let mut draw = || Ok(draws.next().unwrap());
         let mut crashed =
             DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
-        crashed.add_this_opening().unwrap();
+        crashed.signed_in(AuthorId(7)).unwrap();
         let next = DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(crashed.opening(), OpeningId::from_random(5));

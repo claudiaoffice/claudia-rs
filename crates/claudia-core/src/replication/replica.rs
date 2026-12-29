@@ -16,10 +16,7 @@ use super::{
     AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
     Rights, Stacks, Step, Undone, VersionVector,
 };
-use crate::storage::{
-    BlobAddress, KeepError, Keeper, KeySlotHash, MemoryStore, OverLimit, SealedKeySlot, SealedPeopleRecord, SealedStep,
-    StepEnvelope, Store, unseal,
-};
+use crate::storage::{BlobAddress, KeepError, Keeper, MemoryStore, OverLimit, SealedStep, StepEnvelope, Store, unseal};
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
 /// the content their applied steps make, and the keeper of the store it keeps its steps in. Every step is kept before it is
@@ -59,6 +56,52 @@ impl<S: Store> Replica<S> {
     ///
     /// When the store fails, or a step or lock entry cannot be unsealed, or is out of place in its opening; the error names it.
     pub fn open(opening: OpeningId, store: S, rights: &impl Rights<Primitives>) -> Result<Self, OpenError<S::Error>> {
+        Self::unlock(opening, Keeper::open(store)?, rights).map_err(|not_unlocked| not_unlocked.error)
+    }
+
+    /// The replica opened as `opening` of what `keeper` keeps, as [`Replica::open`] opens it: what a device does once it can
+    /// read a document it kept unread. What waits in the keeper goes on waiting. [`Replica::into_keeper`] is the way back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Replica::open`], with the keeper, which goes on keeping.
+    pub fn unlock(
+        opening: OpeningId,
+        keeper: Keeper<S>,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Self, Box<NotUnlocked<S>>> {
+        match Self::replicated_from(opening, keeper.store(), rights) {
+            Ok(replicated) => Ok(Self { replicated, keeper }),
+            Err(error) => Err(Box::new(NotUnlocked { keeper, error })),
+        }
+    }
+
+    /// The keeper alone: what was read of the document is dropped, and what waits in the keeper stays.
+    #[must_use]
+    pub fn into_keeper(self) -> Keeper<S> {
+        self.keeper
+    }
+
+    /// What `store` has, to be read and dropped again: a replica that keeps nothing there of what is done with it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Replica::open`].
+    pub fn to_read(store: &S, rights: &impl Rights<Primitives>) -> Result<Replica, OpenError<S::Error>> {
+        // It makes nothing that anybody sees, so which opening it is does not matter.
+        let replicated = Self::replicated_from(OpeningId::from_random(0), store, rights)?;
+        Ok(Replica {
+            replicated,
+            keeper: Keeper::default(),
+        })
+    }
+
+    /// What the steps and lock entries in `store` make, opened as `opening`.
+    fn replicated_from(
+        opening: OpeningId,
+        store: &S,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Replicated, OpenError<S::Error>> {
         let sealed = store
             .missing_from(&VersionVector::default())
             .map_err(OpenError::Store)?;
@@ -69,23 +112,18 @@ impl<S: Store> Replica<S> {
                 .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
             steps.push(step);
         }
-        let order = steps.iter().map(StepEnvelope::of).collect();
         let mut history = History::replay(opening, steps, rights).map_err(OpenError::Replay)?;
         history.hold_none();
-        let (locks, kept_locks) = Self::open_locks(&store, &history, rights)?;
-        Ok(Self {
-            replicated: Replicated::open(history, locks),
-            keeper: Keeper::new(store, order, kept_locks),
-        })
+        let locks = Self::open_locks(store, &history, rights)?;
+        Ok(Replicated::open(history, locks))
     }
 
-    /// The lock stream kept in `store`, after `history`'s steps, counting its pruned entries as delivered, and how far the store
-    /// has it.
+    /// The lock stream kept in `store`, after `history`'s steps, counting its pruned entries as delivered.
     fn open_locks(
         store: &S,
         history: &History<Primitives>,
         rights: &impl Rights<Primitives>,
-    ) -> Result<(Locks, VersionVector), OpenError<S::Error>> {
+    ) -> Result<Locks, OpenError<S::Error>> {
         let mut entries = Vec::new();
         for sealed in store.locks().map_err(OpenError::Store)? {
             let entry = sealed
@@ -97,15 +135,7 @@ impl<S: Store> Replica<S> {
             Some(bytes) => Some(unseal::<LockFloor>(&bytes).map_err(OpenError::Floor)?),
             None => None,
         };
-        let mut kept = VersionVector::default();
-        for entry in &entries {
-            kept.advance_to(entry.id);
-        }
-        if let Some(floor) = &floor {
-            kept.join(&floor.version_vector);
-        }
-        let locks = Locks::replay(entries, floor.as_ref(), history, rights).map_err(OpenError::Replay)?;
-        Ok((locks, kept))
+        Locks::replay(entries, floor.as_ref(), history, rights).map_err(OpenError::Replay)
     }
 
     /// Creates the document (D3055): makes its creating step of `primitives`, after nothing, named by its own id,
@@ -476,38 +506,20 @@ impl<S: Store> Replica<S> {
         self.replicated.went_on(branch, others)
     }
 
-    /// Keeps a people record in the replica's store, and says whether it is new (D3203). The kernel does not read it.
-    ///
-    /// # Errors
-    ///
-    /// When the store fails.
-    pub fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, S::Error> {
-        self.keeper.store_mut().add_people_record(record)
-    }
-
-    /// Keeps a key slot in the replica's store, and says whether it is new: not one that was dropped (D3203).
-    ///
-    /// # Errors
-    ///
-    /// When the store fails.
-    pub fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, S::Error> {
-        self.keeper.store_mut().add_key_slot(slot)
-    }
-
-    /// Drops key slots from the replica's store, for good (D3203).
-    ///
-    /// # Errors
-    ///
-    /// When the store fails.
-    pub fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), S::Error> {
-        self.keeper.store_mut().drop_key_slots(dropped)
-    }
-
     /// The store the replica keeps its steps in, to read what another replica is missing, or a blob.
     #[must_use]
     pub fn store(&self) -> &S {
         self.keeper.store()
     }
+}
+
+/// Why a document could not be read, and the keeper that goes on keeping it.
+#[derive(Debug)]
+pub struct NotUnlocked<S: Store> {
+    /// The keeper, as it was.
+    pub keeper: Keeper<S>,
+    /// Why.
+    pub error: OpenError<S::Error>,
 }
 
 /// What taking in one step or lock entry did.

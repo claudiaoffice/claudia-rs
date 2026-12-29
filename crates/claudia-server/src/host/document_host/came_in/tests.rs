@@ -144,11 +144,18 @@ impl Device {
     fn has(&mut self) -> Vec<Thing> {
         self.text();
         let kept = self.host.kept_people().unwrap();
-        let steps = self.host.replica.history().steps().iter().map(SealedStep::seal);
-        let locks = self.host.replica.lock_entries().into_iter().map(SealedLock::seal);
+        let steps = self
+            .host
+            .store()
+            .missing_from(&claudia_core::replication::VersionVector::default())
+            .unwrap();
+        let locks = self.host.store().locks().unwrap();
         let records = kept.records.into_iter().map(|record| record.bytes);
         let slots = kept.key_slots.into_iter().map(|slot| slot.bytes);
-        let things = steps.map(Thing::Step).chain(locks.map(Thing::Lock));
+        let things = steps
+            .into_iter()
+            .map(Thing::Step)
+            .chain(locks.into_iter().map(Thing::Lock));
         let things = things.chain(records.map(Thing::Record));
         things.chain(slots.map(Thing::Slot)).collect()
     }
@@ -249,7 +256,8 @@ fn confirming_somebody_shows_what_they_wrote_and_no_claim_from_before() {
     // In a session still open: its claim has no release.
     let claimed = ben
         .host
-        .replica
+        .replica()
+        .unwrap()
         .lock_entries()
         .into_iter()
         .find(|entry| matches!(entry.kind, LockKind::Claim { .. }));
@@ -267,7 +275,10 @@ fn confirming_somebody_shows_what_they_wrote_and_no_claim_from_before() {
             .any(|event| matches!(event, WindowEvent::StepsListed { .. }))
     );
     assert_eq!(
-        ana.host.replica.claims(&claudia_core::replication::Branch::Main),
+        ana.host
+            .replica()
+            .unwrap()
+            .claims(&claudia_core::replication::Branch::Main),
         [] as [&_; 0]
     );
     ana.types("Oh. ").unwrap();
@@ -426,14 +437,14 @@ fn what_a_file_came_with_is_let_go_once_who_came_in_is_confirmed() {
     let mut ben = Device::locked("let-go-ben");
     ben.takes_all_of(&mut ana);
     ana.types("Hello").unwrap();
-    let claim = ana.host.replica.unreleased_claims()[0];
-    let entry = ana.host.replica.lock_entries()[0].clone();
+    let claim = ana.host.replica().unwrap().unreleased_claims()[0];
+    let entry = ana.host.replica().unwrap().lock_entries()[0].clone();
     ben.takes(&Thing::Lock(SealedLock::seal(&entry)));
     ben.ben_comes_in(&code).unwrap();
     ben.host.met.to_let_go = vec![claim];
     let mut output = HostOutput::default();
     ben.host.settle_what_was_met(&mut output, NOW);
-    assert_eq!(ben.host.replica.unreleased_claims(), [claim]);
+    assert_eq!(ben.host.replica().unwrap().unreleased_claims(), [claim]);
     assert_eq!(ben.host.met.to_let_go, [claim]);
     ana.takes_all_of(&mut ben);
     for thing in ana.has() {
@@ -441,7 +452,7 @@ fn what_a_file_came_with_is_let_go_once_who_came_in_is_confirmed() {
             ben.takes(&thing);
         }
     }
-    assert_eq!(ben.host.replica.unreleased_claims(), []);
+    assert_eq!(ben.host.replica().unwrap().unreleased_claims(), []);
     assert_eq!(ben.host.met.to_let_go, []);
 }
 
@@ -455,7 +466,7 @@ fn who_is_not_confirmed_goes_on_on_their_branch_without_the_last_place() {
     let mut ben = Device::locked("alone-ben");
     ben.takes_all_of(&mut ana);
     ana.types("Hello").unwrap();
-    let entry = ana.host.replica.lock_entries()[0].clone();
+    let entry = ana.host.replica().unwrap().lock_entries()[0].clone();
     ben.takes(&Thing::Lock(SealedLock::seal(&entry)));
     ben.ben_comes_in(&code).unwrap();
     let (connection, theirs, _) = ben.host.attach_connection(crate::host::ToPeer::SOME, NOW);
@@ -491,7 +502,7 @@ fn who_is_not_confirmed_goes_on_on_their_branch_without_the_last_place() {
             ben.takes(&thing);
         }
     }
-    assert_eq!(ben.host.replica.unreleased_claims(), []);
+    assert_eq!(ben.host.replica().unwrap().unreleased_claims(), []);
     assert!(!ben.host.is_apart());
     assert_eq!(ben.text(), "Apart. ");
     assert_eq!(*ben.host.branch(), Branch::Main);
@@ -520,7 +531,7 @@ fn somebody_who_is_there_is_not_confirmed_under_a_second_name() {
     else {
         panic!("Carol's code is open");
     };
-    let signed_in = ben.host.signed_in.as_ref().unwrap();
+    let signed_in = ben.host.signed_in().unwrap();
     let signing = signed_in.signing.as_ref().unwrap();
     let proof = signing.sign(claudia_encrypt::SignedKind::Acceptance, &invitation.0);
     let codes_key = &slots[0].1.signing;
@@ -545,17 +556,17 @@ fn somebody_who_is_there_is_not_confirmed_under_a_second_name() {
 fn a_release_that_does_not_count_hides_no_dead_claim() {
     let mut ana = Device::anas("released-ana");
     ana.types("Hello").unwrap();
-    let claim = ana.host.replica.unreleased_claims()[0];
+    let claim = ana.host.replica().unwrap().unreleased_claims()[0];
     let mut stranger = Replica::new(OpeningId::from_random(0x5));
-    for step in ana.host.replica.history().steps() {
+    for step in ana.host.replica().unwrap().history().steps() {
         stranger.receive(step.clone(), &AllowAll).unwrap();
     }
-    for entry in ana.host.replica.lock_entries() {
+    for entry in ana.host.replica().unwrap().lock_entries() {
         stranger.receive_lock(entry.clone(), &AllowAll).unwrap();
     }
     let release = stranger.release(AuthorId(0x5), 0, claim).unwrap().clone();
     ana.takes(&Thing::Lock(SealedLock::seal(&release)));
-    assert_eq!(ana.host.replica.unreleased_claims(), [claim]);
+    assert_eq!(ana.host.replica().unwrap().unreleased_claims(), [claim]);
 }
 
 /// Two who are both out would otherwise end the document for each other again and again.

@@ -16,15 +16,14 @@ fn an_opening_with_a_claim_not_released_does_not_close_cleanly() {
     let mut replica = Replica::new(opening);
     let author = AuthorId(5);
     let step = replica.create(author, 0, typing("hi"), &AllowAll).unwrap().id;
-    assert!(closes_cleanly(&replica, false));
-    assert!(!closes_cleanly(&replica, true));
+    assert!(every_claim_is_released(&replica));
     let claim = replica
         .claim(author, 0, &Branch::Main, vec![DotRange::of(step)])
         .unwrap()
         .id;
-    assert!(!closes_cleanly(&replica, false));
+    assert!(!every_claim_is_released(&replica));
     replica.release(author, 0, claim).unwrap();
-    assert!(closes_cleanly(&replica, false));
+    assert!(every_claim_is_released(&replica));
 }
 
 #[test]
@@ -39,7 +38,7 @@ fn a_claim_of_another_opening_does_not_keep_this_one_from_closing_cleanly() {
     let mut replica = Replica::new(OpeningId::from_random(5));
     replica.receive(step, &AllowAll).unwrap();
     replica.receive_lock(claim, &AllowAll).unwrap();
-    assert!(closes_cleanly(&replica, false));
+    assert!(every_claim_is_released(&replica));
 }
 
 /// D3094: a command that changes the text only by what it makes is compared after it when it made something, or told

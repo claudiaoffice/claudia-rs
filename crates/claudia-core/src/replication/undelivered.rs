@@ -24,7 +24,7 @@ pub(crate) enum Readiness {
     Ready,
     /// It follows this, which is not delivered.
     Lacks(Missing),
-    /// It never can, such as the creating step of another document.
+    /// It never can, such as the creating step of another document, or what follows more than the limit (D3163).
     Never,
 }
 

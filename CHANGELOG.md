@@ -18,6 +18,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
   device keeps, delivered or not (D3265, which calls this 0.3).
 - Document file: a step or lock entry may stand before one it follows (D3265). An older claudia may call such a file damaged. The format stays 3.
 - `met.toml` beside a document may have the list `unjudged` (D3266). An older claudia refuses a `met.toml` that has it.
+- Between devices, a step or lock entry with more than 1,024 parents no longer closes the connection. It is kept, passed on and delivered
+  nowhere (D3267). The messages are the same.
+- `met.toml` may have `let_go_up_to` and `together_once`, and `openings.toml` has `open` while the document is open (D3267). An older
+  claudia refuses files that have them.
 
 ### Import (E18.10)
 

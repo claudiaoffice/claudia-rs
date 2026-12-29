@@ -10,6 +10,7 @@ use claudia_composes::TextAnchor;
 use claudia_core::replication::{Branch, Dot, OpeningId, Pending, SessionChar};
 use claudia_core::storage::Store;
 
+use super::document::Document;
 use super::{DocumentHost, HostOutput, ShownTextChange, WindowCharId};
 use crate::host::{PresenceCaret, WindowEvent, WindowId};
 
@@ -221,7 +222,7 @@ where
     /// Each provisional id a window told of where it is, as the sessions resolve it now: a dot once `named` gave it,
     /// kept while it is of the window's live session, and forgotten when it names nothing here.
     fn resolve_told(&mut self) {
-        let Some(signed_in) = &self.signed_in else {
+        let Document::Unlocked(signed_in) = &self.document else {
             return;
         };
         let sessions = &signed_in.sessions;
@@ -241,7 +242,7 @@ where
 
     /// Every stretch of words someone holds: the device's live session's, then other devices' on its branch.
     fn held_words(&self) -> Vec<HeldWords> {
-        let own = self.signed_in.as_ref();
+        let own = self.signed_in();
         let own = own.and_then(|signed_in| signed_in.sessions.held_words());
         let mut held: Vec<HeldWords> = own.into_iter().collect();
         held.extend(self.peer_held_words());
@@ -306,7 +307,10 @@ where
             .collect();
         let mut hidden = BTreeSet::new();
         for branch in branches {
-            let pending = self.replica.branch(&branch).pending();
+            let Document::Unlocked(signed_in) = &mut self.document else {
+                return;
+            };
+            let pending = signed_in.replica.branch(&branch).pending();
             // Once its claim is released, a result counts as made after the release (`Pending::After`): let through.
             hidden.extend(
                 pending
@@ -339,9 +343,12 @@ where
     /// winner of the race is told, protocol 4's `other_waited`). Every opening claims anew, so a claim of this
     /// opening is of this run. The author's name is the presence's, which this build does not have (Taiga #1061).
     fn tell_other_waited(&mut self, output: &mut HostOutput) {
-        let own = self.replica.history().opening();
         let branch = self.branch().clone();
-        for (step, pending) in self.replica.branch(&branch).pending() {
+        let Document::Unlocked(signed_in) = &mut self.document else {
+            return;
+        };
+        let own = signed_in.replica.history().opening();
+        for (step, pending) in signed_in.replica.branch(&branch).pending() {
             let waited_on_own = matches!(pending, Pending::After { claim, .. } if claim.opening == own);
             if step.opening == own || !waited_on_own || !self.presences.others_told.insert(step) {
                 continue;

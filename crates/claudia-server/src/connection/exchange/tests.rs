@@ -284,15 +284,16 @@ async fn a_frame_before_the_hello_longer_than_a_hellos_limit_is_closed_limit() {
 }
 
 #[tokio::test]
-async fn a_step_with_more_parents_than_the_limit_closes_the_connection_limit() {
+async fn a_step_with_more_parents_than_the_limit_is_taken_in_and_the_connection_goes_on() {
     let scratch = Scratch::new("parents");
     let (mut other, ended) = listening(scratch.documents(&[]));
     other.met().await;
     let mut step = steps_of_a_peer(1)[1].unseal().unwrap();
     step.parents = vec![step.parents[0]; 1025];
+    let id = step.id;
     other.write(&Message::Steps(vec![SealedStep::seal(&step)])).await;
-    assert_eq!(other.message().await, Message::Closing(ClosingReason::Limit));
-    assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Limit));
+    while !matches!(other.message().await, Message::Have(have) if have.steps.contains(id)) {}
+    assert!(!ended.is_finished());
 }
 
 #[tokio::test]

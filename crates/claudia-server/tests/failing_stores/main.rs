@@ -25,6 +25,7 @@ mod signed_in;
 
 mod closing;
 mod creating;
+mod locked;
 mod meeting;
 mod opening;
 mod panics;

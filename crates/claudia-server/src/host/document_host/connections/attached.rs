@@ -54,14 +54,30 @@ impl AttachedConnections {
         self.in_first_meeting.insert(connection, before);
     }
 
-    /// What was here, and there, as the document first met who had `step`, which was not here (D3226): the first haves of the
-    /// connection that was the first of those whose other end had it, and how the document stood. `None` for a step of no first
-    /// meeting.
-    pub(in crate::host::document_host) fn as_first_met(&self, step: Dot) -> Option<(FirstHaves, BeforeMeeting)> {
-        self.in_first_meeting
-            .iter()
-            .filter_map(|(connection, &before)| Some((self.attached.get(connection)?.first_haves()?, before)))
-            .find(|(first, _)| first.brought(step))
+    /// What was here, and there, as the document first met another device (D3226), and how it stood: of each connection that attached
+    /// before it had, and is attached still.
+    pub(in crate::host::document_host) fn first_meetings(
+        &self,
+    ) -> impl Iterator<Item = (FirstHaves, BeforeMeeting)> + '_ {
+        let connections = self.in_first_meeting.iter();
+        connections.filter_map(|(connection, &before)| Some((self.attached.get(connection)?.first_haves()?, before)))
+    }
+
+    /// The meeting going on that brings `step`, which is not here, by the connection that judges it, with its first haves; and how the
+    /// document stood, for the first with any device, which is asked first.
+    pub(in crate::host::document_host) fn meeting_that_brings(
+        &self,
+        step: Dot,
+    ) -> Option<(ConnectionKey, FirstHaves, Option<BeforeMeeting>)> {
+        let mut firsts = self.in_first_meeting.iter().filter_map(|(&connection, &before)| {
+            let first = self.attached.get(&connection)?.first_haves()?;
+            Some((connection, first, Some(before)))
+        });
+        let mut meetings = self.meetings.values();
+        firsts.find(|(_, first, _)| first.brought(step)).or_else(|| {
+            let (connection, first) = meetings.find(|(_, first)| first.brought(step))?;
+            Some((*connection, first.clone(), None))
+        })
     }
 
     /// Whether any attached before the document had met another device, and is attached still.
@@ -74,11 +90,10 @@ impl AttachedConnections {
         !self.attached.is_empty()
     }
 
-    /// Whether the lock entry `entry` was here before any connection attached, so that none brought it, nor one that is gone.
-    pub(in crate::host::document_host) fn was_here_before_any(&self, entry: Dot) -> bool {
-        self.locks_before_any
-            .as_ref()
-            .is_some_and(|before| before.contains(entry))
+    /// How far the lock entries of each opening were here before any connection attached, so that none brought them, nor one that is
+    /// gone.
+    pub(in crate::host::document_host) fn locks_before_any(&self) -> impl Iterator<Item = Dot> + '_ {
+        self.locks_before_any.iter().flat_map(VersionVector::lasts)
     }
 
     /// Whether `connection` is attached.
@@ -111,11 +126,9 @@ impl AttachedConnections {
         Some(first.map_or(own, |(_, first)| first.clone()))
     }
 
-    /// The first haves of the meeting going on with a device that had `step`, which was not here; `None` for a step no
-    /// device had as its meeting began.
-    pub(in crate::host::document_host) fn first_haves_as_met(&self, step: Dot) -> Option<&FirstHaves> {
-        let mut meetings = self.meetings.values();
-        meetings.find(|(_, first)| first.brought(step)).map(|(_, first)| first)
+    /// The first haves of the meetings going on, one for each device.
+    pub(in crate::host::document_host) fn meetings_going_on(&self) -> impl Iterator<Item = &FirstHaves> + '_ {
+        self.meetings.values().map(|(_, first)| first)
     }
 
     /// The meetings going on are decided: what comes over the connections attached now belongs to none of them.
@@ -193,7 +206,7 @@ pub(super) struct Attached {
 }
 
 /// How a document that met no other device yet stood as a connection attached.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(in crate::host::document_host) struct BeforeMeeting {
     /// Whether the last place that has the document had been removed (D3218).
     pub(in crate::host::document_host) alone: bool,

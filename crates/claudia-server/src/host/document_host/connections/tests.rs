@@ -5,6 +5,7 @@ use super::*;
 use crate::program::{DocumentFolder, Settings};
 
 mod buffer_shares;
+mod locked;
 mod one_output;
 
 /// The time the tests take steps in at.
@@ -201,7 +202,7 @@ fn must_not_break_a_step_received_is_passed_on_to_every_other_connection_subscri
     let events = host.receive(Some(came_from), &steps[1], NOW).unwrap();
     let passed = ConnectionEvent::Steps(vec![steps[1].clone()]);
     assert_eq!(events.connections, [(ben, passed.clone()), (cleo, passed)]);
-    assert!(host.replica.store().step(steps[1].id).unwrap().is_some());
+    assert!(host.replica().unwrap().store().step(steps[1].id).unwrap().is_some());
     assert!(!events.connections.iter().any(|&(key, _)| key == catching_up));
 }
 
@@ -239,22 +240,23 @@ fn bytes_that_are_no_step_are_refused_as_malformed() {
     assert_eq!(host.receive(None, &damaged, NOW), Err(StepRefusal::Malformed));
 }
 
+/// A locked document can't count them, and passes the step on (D3267): were it refused here, no two honest devices could go on.
 #[test]
-fn a_step_with_more_parents_than_the_limit_is_refused() {
+fn a_step_with_more_parents_than_the_limit_is_kept_and_passed_on_and_delivered_nowhere() {
     let scratch = Scratch::new("parents");
     let mut host = scratch.host();
     let mut step = steps_of_a_peer(&["a"]).remove(1);
     let parent = step.parents[0];
     step.parents = vec![parent; PARENTS_LIMIT + 1];
-    assert_eq!(
-        host.receive(None, &SealedStep::seal(&step), NOW),
-        Err(StepRefusal::Limit)
-    );
-    step.parents = vec![parent; PARENTS_LIMIT];
-    assert_eq!(
-        host.receive(None, &SealedStep::seal(&step), NOW),
-        Ok(HostOutput::default())
-    );
+    let creating = SealedStep::seal(&steps_of_a_peer(&[]).remove(0));
+    host.receive(None, &creating, NOW).unwrap();
+    let (connection, _, _) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
+    host.catch_up(connection, &host.have(), 0).unwrap();
+    let sealed = SealedStep::seal(&step);
+    let taken = host.receive(None, &sealed, NOW).unwrap();
+    assert_eq!(taken.connections, [(connection, ConnectionEvent::Steps(vec![sealed]))]);
+    assert!(host.have().steps.contains(step.id));
+    assert!(!host.version_vector().contains(step.id));
 }
 
 #[test]

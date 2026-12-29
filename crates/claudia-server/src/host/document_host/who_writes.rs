@@ -1,46 +1,11 @@
 //! The document host's core, for who may write (D3209): what counts here of what comes, and what happens as that changes.
 
 use claudia_core::people::{People, Writers};
-use claudia_core::replication::{LockEntry, Primitives, Rights, Step};
 use claudia_core::storage::Store;
 
-use super::signing_in::SignedIn;
+use super::document::Document;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::host::WindowEvent;
-
-/// Whose steps, claims and releases count on this device.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Counts<'a> {
-    /// Everybody's, while the document is locked: nobody is shown it, and it is judged once somebody signs in.
-    Everybodys,
-    /// Those of whom the document's people let write.
-    Of(Writers<'a>),
-}
-
-impl<'a> Counts<'a> {
-    /// What counts where `signed_in` is, if somebody is.
-    pub(super) fn of(signed_in: Option<&'a SignedIn>) -> Self {
-        signed_in.map_or(Self::Everybodys, |signed_in| {
-            Self::Of(Writers::new(&signed_in.people, Some(signed_in.user)))
-        })
-    }
-}
-
-impl Rights<Primitives> for Counts<'_> {
-    fn allows(&self, step: &Step<Primitives>) -> bool {
-        match self {
-            Self::Everybodys => true,
-            Self::Of(writers) => writers.allows(step),
-        }
-    }
-
-    fn allows_lock(&self, entry: &LockEntry) -> bool {
-        match self {
-            Self::Everybodys => true,
-            Self::Of(writers) => Rights::<Primitives>::allows_lock(writers, entry),
-        }
-    }
-}
 
 impl<S: Store> DocumentHost<S>
 where
@@ -68,7 +33,7 @@ where
                 // A failure closes the document (D3093).
                 let _ended_or_failed = sessions.end_live(&mut parts, &mut output, now);
             }
-            if self.replica.judge_again(&Counts::of(self.signed_in.as_ref())) {
+            if self.judge_again() {
                 self.list_no_refused_steps();
             }
             let new = count
@@ -85,5 +50,15 @@ where
             self.tell_windows(&mut output, &WindowEvent::Out(why));
         }
         self.finish(output, now, ShownTextChange::Any { cause: None })
+    }
+
+    /// Judges every step, claim and release here again by who counts now, and says whether one is refused now that was not, or
+    /// the other way round.
+    pub(super) fn judge_again(&mut self) -> bool {
+        let Document::Unlocked(signed_in) = &mut self.document else {
+            return false;
+        };
+        let counts = Writers::new(&signed_in.people, Some(signed_in.user));
+        signed_in.replica.judge_again(&counts)
     }
 }

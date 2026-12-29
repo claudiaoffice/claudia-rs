@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{Branch, Dot, DotRange, OpeningId, Primitives, Step};
+use claudia_core::replication::{Branch, Dot, DotRange, LockEntry, OpeningId, Primitives, Step};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
@@ -25,7 +25,8 @@ pub const PRESENCE_RESENT: u64 = 2;
 /// The most openings whose presence a document host keeps (D3163): presence of more is not kept.
 pub const PRESENCE_OPENINGS: usize = 256;
 
-/// The most previews whose claim is not here yet that one connection may have brought (D3163): more are not kept.
+/// The most previews that one connection may have brought whose claim is not here yet, or that came to a locked document (D3163):
+/// more are not kept.
 pub const PREVIEWS_WAITING: usize = 64;
 
 /// What a document host keeps of presence and previews between devices.
@@ -75,7 +76,7 @@ struct OwnSent {
 struct PeerPresence {
     number: u64,
     body: Vec<u8>,
-    /// What it reads as; `None` for a body of another format, passed on but not shown.
+    /// What it reads as; `None` for a body of another format, passed on but not shown, and while the document is locked.
     read: Option<PresenceBody>,
     /// When it last came.
     came_at: u64,
@@ -119,6 +120,19 @@ impl PeerPlaces {
             })
             .flatten();
         forgetting.chain(previews).chain(claims).chain(resend).min()
+    }
+
+    /// The document is locked: nothing of what others are doing is known any more, and this device's own opening has none.
+    pub(super) fn locked(&mut self) {
+        for presence in self.presences.values_mut() {
+            presence.read = None;
+        }
+        for preview in self.previews.values_mut() {
+            preview.read = None;
+        }
+        self.window_ids.clear();
+        self.own_presence = None;
+        self.own_preview = None;
     }
 }
 
@@ -206,7 +220,7 @@ where
     /// The windows of other devices on the device's branch, where each shows a caret or a selection of characters
     /// here: a place that names a character not here yet is shown once its step comes (D3162).
     pub(super) fn peer_window_places(&self) -> Vec<super::WindowPlace> {
-        let here = self.replica.history().version_vector();
+        let here = self.version_vector();
         let branch = self.branch();
         self.places
             .presences
@@ -272,11 +286,10 @@ where
         if *self.branch() != Branch::Main {
             return Vec::new();
         }
-        let longest = self.replica.lock_times().longest;
+        let longest = self.lock_times.longest;
         let now = self.places.now;
         let opening = self.folder.opening();
-        self.replica
-            .claims(&Branch::Main)
+        self.claims_on_main()
             .into_iter()
             .filter(|claim| claim.id.opening != opening && now < claim.time + longest)
             .filter(|claim| {
@@ -306,7 +319,7 @@ where
     /// the text's order. No stretch when none of them shows; `after` is then the character that shows before where they
     /// stand, `None` at the head of the text. `None` when none of them is in the text, which leaves nothing to draw.
     fn held_in_the_text(&self, holds: &[DotRange]) -> Option<HeldPlace> {
-        let text = self.replica.content().text(&claudia_composes::body_key())?;
+        let text = self.replica()?.content().text(&claudia_composes::body_key())?;
         let held = |dot: Dot| holds.iter().any(|range| range.overlaps(DotRange::of(dot)));
         let mut after = None;
         let mut first_held = false;
@@ -326,7 +339,7 @@ where
 
     /// The deadline of presence and previews: when one is to be forgotten or this device's presence sent again.
     pub(super) fn places_deadline(&self) -> Option<HostNow> {
-        let longest = self.replica.lock_times().longest;
+        let longest = self.lock_times.longest;
         self.places
             .deadline(longest)
             .map(|wall_seconds| HostNow { wall_seconds })
@@ -334,7 +347,7 @@ where
 
     /// Whether every character `preview` names is here.
     fn places_here(&self, preview: &PreviewBody) -> bool {
-        let here = self.replica.history().version_vector();
+        let here = self.version_vector();
         let (first, last) = preview.char_range.unzip();
         [preview.after, first, last]
             .into_iter()
@@ -345,9 +358,11 @@ where
     /// Whether the result of the lock session that made `claim` is here: a step of its opening made after the claim, as a device
     /// makes no other while it types in a lock session. Not known, so false, while the claim is not here.
     fn result_is_here(&self, claim: Dot) -> bool {
-        let claims = self.replica.claims(&Branch::Main);
-        let claimed = claims.into_iter().find(|entry| entry.id == claim);
-        let history = self.replica.history();
+        let claimed = self.claims_on_main().into_iter().find(|entry| entry.id == claim);
+        let Some(replica) = self.replica() else {
+            return false;
+        };
+        let history = replica.history();
         if history.version_vector().last(claim.opening) == 0 {
             return false;
         }
@@ -369,6 +384,54 @@ where
         (!read.name.is_empty()).then(|| read.name.clone())
     }
 
+    /// The claims that hold on main; none is known while the document is locked.
+    fn claims_on_main(&self) -> Vec<&LockEntry> {
+        self.replica().map_or_default(|replica| replica.claims(&Branch::Main))
+    }
+
+    /// What `body` reads as by `decode`: nothing while the document is locked, when it is passed on unread, or when it is of another
+    /// format.
+    ///
+    /// # Errors
+    ///
+    /// When it is read and is none.
+    fn read_place<T>(&self, body: &[u8], decode: impl Fn(&[u8]) -> ReadBody<T>) -> Result<Option<T>, Malformed> {
+        if self.signed_in().is_none() {
+            return Ok(None);
+        }
+        match decode(body) {
+            ReadBody::Read(read) => Ok(Some(read)),
+            ReadBody::OtherFormat => Ok(None),
+            ReadBody::Malformed => Err(Malformed),
+        }
+    }
+
+    /// Reads the presence and previews that came while the document was locked, now that somebody is signed in: those that are none
+    /// are forgotten.
+    pub(super) fn read_places(&mut self) {
+        let mut presences = std::mem::take(&mut self.places.presences);
+        presences.retain(|_, presence| {
+            let read = self.read_place(&presence.body, PresenceBody::decode);
+            presence.read = read.as_ref().ok().cloned().flatten();
+            read.is_ok()
+        });
+        let mut previews = std::mem::take(&mut self.places.previews);
+        previews.retain(|_, preview| {
+            let read = self.read_place(&preview.body, PreviewBody::decode);
+            preview.read = read.as_ref().ok().cloned().flatten();
+            read.is_ok()
+        });
+        let windows: Vec<(OpeningId, Vec<u64>)> = presences
+            .iter()
+            .map(|(&opening, presence)| (opening, windows_of(presence.read.as_ref())))
+            .collect();
+        self.places.presences = presences;
+        self.places.previews = previews;
+        for (opening, windows) in windows {
+            self.name_peer_windows(opening, &windows);
+        }
+    }
+
     /// Keeps a presence that came on `connection`, if it is news: says whether it is.
     fn presence_came(
         &mut self,
@@ -381,10 +444,8 @@ where
         if opening == self.folder.opening() {
             return false;
         }
-        let read = match PresenceBody::decode(body) {
-            ReadBody::Read(read) => Some(read),
-            ReadBody::OtherFormat => None,
-            ReadBody::Malformed => return false,
+        let Ok(read) = self.read_place(body, PresenceBody::decode) else {
+            return false;
         };
         let presences = &mut self.places.presences;
         let full = presences.len() >= PRESENCE_OPENINGS;
@@ -398,10 +459,7 @@ where
             None if full => return false,
             _ => {}
         }
-        let windows: Vec<u64> = read
-            .iter()
-            .flat_map(|read| read.windows.iter().map(|place| place.window))
-            .collect();
+        let windows = windows_of(read.as_ref());
         presences.insert(
             opening,
             PeerPresence {
@@ -478,10 +536,8 @@ where
         if claim.opening == self.folder.opening() {
             return false;
         }
-        let read = match PreviewBody::decode(body) {
-            ReadBody::Read(read) => Some(read),
-            ReadBody::OtherFormat => None,
-            ReadBody::Malformed => return false,
+        let Ok(read) = self.read_place(body, PreviewBody::decode) else {
+            return false;
         };
         let first_came = match self.places.previews.get(&claim) {
             Some(kept) if kept.number >= number => return false,
@@ -489,8 +545,12 @@ where
             None => {
                 match self.claim_state(claim) {
                     ClaimState::Ended => return false,
-                    ClaimState::NotHere if self.previews_waiting_of(connection) >= PREVIEWS_WAITING => return false,
-                    ClaimState::NotHere | ClaimState::Holds { .. } => {}
+                    ClaimState::NotHere | ClaimState::Unread
+                        if self.previews_waiting_of(connection) >= PREVIEWS_WAITING =>
+                    {
+                        return false;
+                    }
+                    ClaimState::NotHere | ClaimState::Unread | ClaimState::Holds { .. } => {}
                 }
                 now.wall_seconds
             }
@@ -508,28 +568,31 @@ where
         true
     }
 
-    /// How many previews whose claim is not here yet `connection` brought.
+    /// How many previews `connection` brought whose claim is not here yet, or can't be told to hold as the document is locked.
     fn previews_waiting_of(&self, connection: ConnectionKey) -> usize {
         self.places
             .previews
             .iter()
             .filter(|&(&claim, preview)| {
-                preview.came_on == connection && matches!(self.claim_state(claim), ClaimState::NotHere)
+                preview.came_on == connection
+                    && matches!(self.claim_state(claim), ClaimState::NotHere | ClaimState::Unread)
             })
             .count()
     }
 
     /// Where the claim `claim` stands here.
     fn claim_state(&self, claim: Dot) -> ClaimState {
-        if let Some(held) = self
-            .replica
-            .claims(&Branch::Main)
-            .into_iter()
-            .find(|held| held.id == claim)
-        {
+        let Some(replica) = self.replica() else {
+            return if claim.counter > 0 && self.keeper().locks().contains(claim) {
+                ClaimState::Unread
+            } else {
+                ClaimState::NotHere
+            };
+        };
+        if let Some(held) = self.claims_on_main().into_iter().find(|held| held.id == claim) {
             return ClaimState::Holds { time: held.time };
         }
-        if self.replica.lock_entries().iter().any(|entry| entry.id == claim) {
+        if replica.lock_entries().iter().any(|entry| entry.id == claim) {
             ClaimState::Ended
         } else {
             ClaimState::NotHere
@@ -537,7 +600,8 @@ where
     }
 
     /// Forgets the presence that last came more than [`PRESENCE_KEPT`] ago, and the previews whose claim no longer
-    /// holds, is older than the longest session time, or came more than that long ago (D3162, D3164).
+    /// holds, is older than the longest session time, or came more than that long ago (D3162, D3164): only the last while the
+    /// document is locked.
     pub(super) fn forget_due_places(&mut self, now: HostNow) {
         let now = now.wall_seconds;
         self.places.now = now;
@@ -546,7 +610,7 @@ where
             .presences
             .retain(|_, presence| now <= presence.came_at + PRESENCE_KEPT);
         self.forget_peer_window_ids();
-        let longest = self.replica.lock_times().longest;
+        let longest = self.lock_times.longest;
         let ended: Vec<Dot> = self
             .places
             .previews
@@ -561,7 +625,7 @@ where
                     || match self.claim_state(claim) {
                         ClaimState::Holds { time } => now >= time + longest,
                         ClaimState::Ended => true,
-                        ClaimState::NotHere => false,
+                        ClaimState::NotHere | ClaimState::Unread => false,
                     }
             })
             .map(|(&claim, _)| claim)
@@ -574,10 +638,13 @@ where
     /// Keeps when each claim of another device that holds on main was first seen holding, and forgets those that no
     /// longer hold.
     fn see_claims(&mut self, now: u64) {
+        if self.signed_in().is_none() {
+            // Those seen before stay seen since then.
+            return;
+        }
         let opening = self.folder.opening();
         let holding: BTreeMap<Dot, u64> = self
-            .replica
-            .claims(&Branch::Main)
+            .claims_on_main()
             .into_iter()
             .filter(|claim| claim.id.opening != opening)
             .map(|claim| (claim.id, claim.time))
@@ -705,6 +772,17 @@ enum ClaimState {
     Ended,
     /// It has not come yet.
     NotHere,
+    /// It is here, and the document is locked: how it stands can't be told.
+    Unread,
+}
+
+/// A body that is none (D3163).
+#[derive(Debug, Clone, Copy)]
+struct Malformed;
+
+/// The numbers of the windows that a presence, `read`, places.
+fn windows_of(read: Option<&PresenceBody>) -> Vec<u64> {
+    read.map_or_default(|read| read.windows.iter().map(|place| place.window).collect())
 }
 
 /// The colour `read`'s author is drawn in: the one their presence gives, when it is `#rrggbb`, as D3175 has it;

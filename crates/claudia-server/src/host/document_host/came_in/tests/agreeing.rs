@@ -41,7 +41,7 @@ fn event() -> impl Strategy<Value = Event> {
 /// The main text, with all it is made of, as every device where its user counts has it.
 fn main_of(device: &mut Device) -> MainFingerprint {
     device.text();
-    device.host.main_fingerprint()
+    device.host.main_fingerprint().unwrap()
 }
 
 /// Everybody passes everything on, until nobody has anything new: Ana's devices say who came in meanwhile.
@@ -117,7 +117,7 @@ proptest! {
             prop_assert_eq!(&device.host.listed_people(), &people, "{}", number);
             if device.host.why_out().is_none() {
                 prop_assert_eq!(&main_of(device), &main, "{}", number);
-                prop_assert_eq!(device.host.replica.claims(&Branch::Main), [] as [&_; 0]);
+                prop_assert_eq!(device.host.replica().unwrap().claims(&Branch::Main), [] as [&_; 0]);
             }
         }
     }

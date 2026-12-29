@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKeys, Role, ToDecide};
-use claudia_core::replication::{AuthorId, OpeningId};
+use claudia_core::replication::{AuthorId, OpeningId, Replica};
 use claudia_core::storage::{KeySlotHash, PeopleRecordId, SealedKeySlot, Store};
 use claudia_encrypt::{compared_name, cost_of, sha256, unused_beside, unused_key_slot};
 
@@ -152,7 +152,7 @@ where
 
     /// `change` as a record of the owner who is signed in, that builds on every record of an owner's here.
     fn signed_by_the_owner(&self, change: PeopleChange) -> Result<Vec<u8>, Error> {
-        let signed_in = self.signed_in.as_ref().ok_or(Error::NotAllowed)?;
+        let signed_in = self.signed_in().ok_or(Error::NotAllowed)?;
         let signing = signed_in.signing.as_ref().ok_or(Error::NotAllowed)?;
         let record = PeopleRecord {
             signer: people_records::public_key(signing),
@@ -221,12 +221,8 @@ where
     /// The last claim or release of `user` here, for each opening of theirs.
     fn last_lock_entries_of(&self, user: AuthorId) -> BTreeMap<OpeningId, u64> {
         let mut last = BTreeMap::new();
-        for entry in self
-            .replica
-            .lock_entries()
-            .into_iter()
-            .filter(|entry| entry.author == user)
-        {
+        let entries = self.replica().map_or_default(Replica::lock_entries);
+        for entry in entries.into_iter().filter(|entry| entry.author == user) {
             let known = last.entry(entry.id.opening).or_default();
             *known = entry.id.counter.max(*known);
         }
@@ -237,7 +233,7 @@ where
     /// of 8 with unused ones (D3194): their numbers go up with the slots the records ever named, so that every device has the
     /// same, and one dropped is never needed again.
     fn tidy_key_slots(&mut self, news: &mut PeopleBytes) -> Result<(), S::Error> {
-        let kept = self.replica.store().people()?;
+        let kept = self.store().people()?;
         let Some(people) = self.people() else {
             return Ok(());
         };
@@ -266,11 +262,11 @@ where
             to_add.extend((from..from + unused_beside(of_use)).map(unused));
         }
         if !to_drop.is_empty() {
-            self.replica.drop_key_slots(&to_drop)?;
+            self.keeper_mut().drop_key_slots(&to_drop)?;
         }
         for slot in to_add {
             let bytes = slot.bytes.clone();
-            if self.replica.add_key_slot(slot)? {
+            if self.keeper_mut().add_key_slot(slot)? {
                 news.key_slots.push(bytes);
             }
         }
