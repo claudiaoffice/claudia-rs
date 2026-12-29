@@ -5,6 +5,16 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### Only the people I choose can read my document (E18.9)
+
+- **Protocol between devices 1.0** (D3187, D3272, #1229): everything two devices send each other goes through TLS 1.3, in which each proves its
+  device key. The preamble has no random bytes any more, and `hello` and `device hello` no `device`: the id is that of the proved key. The tags
+  of documents are made with TLS's exported secret. The 5 seconds for the hello are for TLS too.
+- **A claudia of an earlier version is refused**, whichever of the two dials: it is told version 1.0 and ends with the reason "version", and the
+  log of the newer one says that the device needs this version too. Both devices have to be updated.
+- "A different device answers" at a place's address now rests on the proved key (D3273).
+- The log no longer warns that what is sent between devices isn't encrypted.
+
 ### Import (E18.10)
 
 - Document file: the creating step of an imported document may set the registers `import-format`, `import-file` and
@@ -41,8 +51,7 @@ the document file (CONTRIBUTING rule 5). Newest first.
   the person there accepts or declines in any of their windows. Once accepted, the two are places of each other, and what both have
   is kept the same by itself, also after a restart.
 - **claudia is reached on the network from the start**, at port 8766 of its IPv4 addresses (D3212). `listen = false` in
-  `settings.toml` turns it off; `--listen` wins over the settings. Nothing sent between devices is encrypted yet, and no device
-  proves who it is.
+  `settings.toml` turns it off; `--listen` wins over the settings.
 - **Places on the front page** (D3215, #1217). Each device one has met is in the list, also after a restart, with whether it is online
   and the documents both have. Connect tries at once; the pencil renames the place on this device or changes its address, and removes
   it. The pencil under "This place" renames this device. If a different device answers at a place's address, the page says so and no

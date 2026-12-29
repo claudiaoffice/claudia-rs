@@ -4,8 +4,8 @@ How to try it yourself: Ana and Ben, each with a claudia of their own. Ana sends
 type in it together, write on while apart, and lose nothing when a claudia is killed. The scenarios are
 `doc/specs/e18-14/sharing.feature` and `doc/specs/p2p-cut/two-devices.feature`; `tests/e2e/devices/two-devices/` runs them.
 
-Nothing sent between devices is encrypted yet, and no device proves who it is (D3212): use a network you trust, and data folders
-that hold no documents of your own.
+What the devices send each other is encrypted (#1229), but the files are not yet: use data folders that hold no documents of your own.
+Both need the same version of claudia.
 
 ## Build
 

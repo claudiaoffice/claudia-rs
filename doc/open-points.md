@@ -247,17 +247,28 @@ brings the owner only the points that the story touches. Rules:
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
   long to open.
 - **Devices reach each other over IPv4 only.** Where a network has no IPv4, they don't, and Send Document… says that an IPv6
-  address is none it uses. IPv6 addresses are often reached from the whole internet, so claudia doesn't listen there while no
-  device proves who it is. *Matters when* devices do, E18.9: then listen on both, and count strangers by /64, not by address. (#1216)
+  address is none it uses. IPv6 addresses are often reached from the whole internet, so claudia didn't listen there while no
+  device proved who it is. They do now (#1229): it could listen on both, and count strangers by /64, not by address. *Matters when*
+  somebody's network has no IPv4. (#1216)
 - **Who has many addresses can fill the hellos.** Only 8 devices may be in their hello, and one address pushes out only its own
-  (D3213), but eight addresses with one connection each can still push out an honest device, which tries again. *Matters when*
-  devices prove who they are, E18.9, or claudia is used in networks of strangers. (#1216)
+  (D3213), but eight addresses with one connection each can still push out an honest device, which tries again. Each can also make
+  this device begin TLS, about 1 ms of work, as often as it connects. A place could be let in first, but it proves who it is only once
+  that work is done. *Matters when* claudia is used in networks of strangers. (#1216, #1229)
+- **The first document sent to an address trusts who answers.** Somebody between the two devices at that moment could pass for each to the
+  other (D3273). Comparing a few words on both screens would close it. Needs a mock. *Matters when* people send documents over networks they
+  don't trust. (#1229)
+- **Nobody is told that the other claudia is older.** A device with a claudia before 1.0 is refused and the log says so, but a place
+  shows "not online", and a document sent to its address "not reached". The page could say that the other device needs a newer
+  claudia. Needs words and a mock. *Matters when* people other than us update claudia at different times. (#1229)
+- **The tests' faulty link names documents by their id.** `readable_link` finds a document's access key from its id. *Matters when* each
+  epoch has an access key of its own, #1226: the tests then have to give it the keys. (#1229)
 - **Catching up is slow on a slow disk.** Each step that comes is flushed to the disk on its own: 240 steps take 19 seconds where a
   flush takes 80 ms, and the document passes nothing on meanwhile. The steps that come together could be flushed together.
   *Matters when* people send long documents, or use claudia on old disks or USB sticks. (#1216)
 - **A place that knows this device while this one doesn't.** It happens when claudia stops in the moment between accepting and
   naming the document. Its page says "not online", as after being removed: the two can't be told apart without telling whoever was
-  removed (D3215). The next document sent either way heals it. *Matters when* devices prove who they are, E18.9. (#1216, #1217)
+  removed (D3215). The next document sent either way heals it. Devices prove who they are now (#1229), so a place could be told more than a
+  stranger, but the one that lacks the place takes the other for a stranger. *Matters when* it happens to somebody. (#1216, #1217)
 - **A document waits for a place that no longer has it.** Ben deleted his copy of "Thesis", and his laptop stays Ana's place: her window
   goes on saying "Not connected to other devices", until she removes the place. The same after a backup of the file is put back
   (D3218). *Matters when* people delete shared documents. (#1246)
