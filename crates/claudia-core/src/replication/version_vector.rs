@@ -73,6 +73,17 @@ mod tests {
     use crate::replication::{Dot, OpeningId};
 
     #[test]
+    fn a_vector_is_made_again_of_the_last_of_each_opening() {
+        let last = |opening, counter| Dot {
+            opening: OpeningId::from_random(opening),
+            counter,
+        };
+        let vector: VersionVector = [last(1, 2), last(2, 3), last(1, 5)].into_iter().collect();
+        assert_eq!(vector.lasts().collect::<Vec<_>>(), [last(1, 5), last(2, 3)]);
+        assert_eq!(vector.lasts().collect::<VersionVector>(), vector);
+    }
+
+    #[test]
     fn the_total_adds_up_every_openings_last_counter_and_does_not_overflow() {
         let mut vector = VersionVector::default();
         assert_eq!(vector.total(), 0);
