@@ -1,7 +1,7 @@
 # E18.9 · Connections over TLS
 
 Step 2, track B of `doc/notes/e18-9-architecture.md`, for #1229: what two devices send each other can't be read or changed in between, and each
-proves which device it is. The decisions are D3187, and D3272 and D3273, which the owner has not agreed to yet.
+proves which device it is. The decisions are D3187, and D3272 and D3273, agreed with the owner on 2026-12-29.
 
 | Item | Where in `crates/claudia-server/src/connection` | What it is |
 | --- | --- | --- |

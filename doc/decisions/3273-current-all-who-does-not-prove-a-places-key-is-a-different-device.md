@@ -1,7 +1,7 @@
 ---
 id: D3273
 title: "Who answers at a place's address without proving its key is a different device, and the first offer trusts who answers"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 2, track B (Taiga #1229)"
@@ -35,3 +35,4 @@ other device gives itself, which anybody can choose.
 **Notes.** *Example.* Ana types `192.168.1.23`, but the café's router sends her to Mallory's laptop, which calls itself "Ben's laptop". If
 Mallory accepts, he has the document. Once #1226 is built, he can't open it without Ben's one-time code. *Left open:* comparing a few words or
 digits on both screens at the first meeting would close this; it needs a mock and the owner's word. Second opinion: Fable, who raised it.
+Agreed with the owner on 2026-12-29.

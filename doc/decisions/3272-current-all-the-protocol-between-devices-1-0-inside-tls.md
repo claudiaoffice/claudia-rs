@@ -1,7 +1,7 @@
 ---
 id: D3272
 title: "The protocol between devices, 1.0: inside TLS, for the same version only, and an older claudia is told so in the clear"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 2, track B (Taiga #1229)"
@@ -31,4 +31,5 @@ The log says, once a minute at most, that a device with an older claudia was ref
 a new major version for each later break, as 1.0 promises nobody anything yet; and to let TLS refuse an older claudia, which would take TLS's
 answer for something that is no claudia. Somebody in between can still pretend that the other end is older, and so keep two devices apart, which
 they could do anyway. *What a person sees* is not settled: a place with an older claudia shows "not online" (`doc/open-points.md`). Second
-opinion: Fable. Supersedes in part, once agreed: D3160, D3163, D3202.
+opinion: Fable. Supersedes in part: D3160, D3163, D3202. Agreed with the owner on
+2026-12-29.
