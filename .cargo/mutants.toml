@@ -89,11 +89,11 @@ exclude_re = [
     # The warning for a connection the listener refused (D3186, Taiga #1131): no test captures `tracing` output yet.
     # Goes away with a test that reads the log. See doc/implementation-notes/e18-9-listener-caps.md.
     "replace log_refusal with \\(\\)",
-    # A refusal reads what the other end sends until it closes, so that a reset does not take the closing (D3186):
+    # A refusal reads what the other end sends until it closes, so that a reset does not take what was said last (D3186):
     # reading less or longer changes only whether a reset may come, and how long the refusal holds its room, within
     # 1 s; neither shows on loopback without the wall clock in a test (coding standards §2). See
     # doc/implementation-notes/e18-9-listener-caps.md.
-    "replace > with (==|<|>=) in refuse",
+    "replace > with (==|<|>=) in say_and_let_go",
     # Five bits joined one by one never overlap: `|` and `^` give the same value there.
     "replace \\| with \\^ in RecoveryKey::to_text",
     # Another empty list is still an empty list.
