@@ -16,7 +16,7 @@ use super::{
     AuthorBranchView, AuthorId, Branch, BranchView, Content, Dot, Footprint, History, LockEntry, OpeningId, Primitives,
     Rights, Stacks, Step, Undone, VersionVector,
 };
-use crate::storage::{BlobAddress, KeepError, Keeper, MemoryStore, OverLimit, SealedStep, StepEnvelope, Store, unseal};
+use crate::storage::{BlobAddress, Envelope, KeepError, Keeper, MemoryStore, OverLimit, SealedStep, Store, unseal};
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
 /// the content their applied steps make, and the keeper of the store it keeps its steps in. Every step is kept before it is
@@ -70,7 +70,7 @@ impl<S: Store> Replica<S> {
         keeper: Keeper<S>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Self, Box<NotUnlocked<S>>> {
-        match Self::replicated_from(opening, keeper.store(), rights) {
+        match Self::replicated_from(opening, &keeper, rights) {
             Ok(replicated) => Ok(Self { replicated, keeper }),
             Err(error) => Err(Box::new(NotUnlocked { keeper, error })),
         }
@@ -82,29 +82,32 @@ impl<S: Store> Replica<S> {
         self.keeper
     }
 
-    /// What `store` has, to be read and dropped again: a replica that keeps nothing there of what is done with it.
+    /// What `keeper` keeps, to be read and dropped again: a replica that keeps nothing there of what is done with it.
     ///
     /// # Errors
     ///
     /// As [`Replica::open`].
-    pub fn to_read(store: &S, rights: &impl Rights<Primitives>) -> Result<Replica, OpenError<S::Error>> {
+    pub fn to_read(keeper: &Keeper<S>, rights: &impl Rights<Primitives>) -> Result<Replica, OpenError<S::Error>> {
         // It makes nothing that anybody sees, so which opening it is does not matter.
-        let replicated = Self::replicated_from(OpeningId::from_random(0), store, rights)?;
+        let replicated = Self::replicated_from(OpeningId::from_random(0), keeper, rights)?;
         Ok(Replica {
             replicated,
             keeper: Keeper::default(),
         })
     }
 
-    /// What the steps and lock entries in `store` make, opened as `opening`.
+    /// What the steps and lock entries that `keeper` keeps make, opened as `opening`.
     fn replicated_from(
         opening: OpeningId,
-        store: &S,
+        keeper: &Keeper<S>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Replicated, OpenError<S::Error>> {
-        let sealed = store
+        let store = keeper.store();
+        let mut sealed = store
             .missing_from(&VersionVector::default())
             .map_err(OpenError::Store)?;
+        // What was taken back may still be there.
+        sealed.retain(|sealed| keeper.steps().contains(sealed.id));
         let mut steps = Vec::with_capacity(sealed.len());
         for sealed in sealed {
             let step = sealed
@@ -114,18 +117,22 @@ impl<S: Store> Replica<S> {
         }
         let mut history = History::replay(opening, steps, rights).map_err(OpenError::Replay)?;
         history.hold_none();
-        let locks = Self::open_locks(store, &history, rights)?;
+        let locks = Self::open_locks(keeper, &history, rights)?;
         Ok(Replicated::open(history, locks))
     }
 
-    /// The lock stream kept in `store`, after `history`'s steps, counting its pruned entries as delivered.
+    /// The lock stream that `keeper` keeps, after `history`'s steps, counting its pruned entries as delivered.
     fn open_locks(
-        store: &S,
+        keeper: &Keeper<S>,
         history: &History<Primitives>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Locks, OpenError<S::Error>> {
+        let store = keeper.store();
         let mut entries = Vec::new();
         for sealed in store.locks().map_err(OpenError::Store)? {
+            if !keeper.locks().contains(sealed.id) {
+                continue;
+            }
             let entry = sealed
                 .unseal()
                 .map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
@@ -348,7 +355,7 @@ impl<S: Store> Replica<S> {
         let sealed = SealedStep::seal(&step);
         OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
         self.keeper
-            .keep_made(StepEnvelope::of(&step), sealed)
+            .keep_made(Envelope::of_step(&step), sealed)
             .map_err(MakeError::Store)?;
         Ok(self.replicated.deliver_made(step, rights))
     }
@@ -389,7 +396,7 @@ impl<S: Store> Replica<S> {
         {
             return Ok(Received::default());
         }
-        let kept = self.keeper.keep_step(StepEnvelope::of(&step), sealed);
+        let kept = self.keeper.keep_step(Envelope::of_step(&step), sealed);
         self.deliver_kept(kept, Came::Step(step), rights)
     }
 

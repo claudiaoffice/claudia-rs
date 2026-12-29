@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use claudia_core::replication::Dot;
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::{
-    BlobAddress, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep,
+    BlobAddress, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
 };
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +63,17 @@ pub(crate) enum Record {
     Step(SealedStep),
     /// A sealed lock claim or release.
     Lock(SealedLock),
+    /// Who opened a replica (D3196).
+    Opening(SealedOpening),
+    /// What an opening made from some counter on, before this line, is not here (D3274).
+    TakeBack {
+        /// The opening.
+        opening: OpeningId,
+        /// The counter of the first step that is not here.
+        step: Option<u64>,
+        /// The counter of the first lock entry that is not here.
+        lock: Option<u64>,
+    },
     /// The lock entries named, forgotten, and the floor kept in place of the one before.
     Prune {
         /// The entries forgotten, of those before this line.
@@ -95,6 +106,15 @@ pub(crate) fn line(record: &Record) -> Vec<u8> {
         Record::Lock(entry) => Fields::Lock {
             id: Id::of(entry.id),
             b: base64::encode(&entry.bytes),
+        },
+        Record::Opening(record) => Fields::Opening {
+            id: format!("{:x}", record.id),
+            b: base64::encode(&record.bytes),
+        },
+        Record::TakeBack { opening, step, lock } => Fields::TakeBack {
+            o: format!("{opening:x}"),
+            step: *step,
+            lock: *lock,
         },
         Record::Prune { ids, floor } => Fields::Prune {
             ids: ids.iter().copied().map(Id::of).collect(),
@@ -143,6 +163,15 @@ pub(crate) fn parse(line: &[u8]) -> Option<Record> {
             id: id.dot()?,
             bytes: base64::decode(&b)?,
         }),
+        Fields::Opening { id, b } => Record::Opening(SealedOpening {
+            id: id.parse().ok()?,
+            bytes: base64::decode(&b)?,
+        }),
+        Fields::TakeBack { o, step, lock } => Record::TakeBack {
+            opening: o.parse().ok()?,
+            step,
+            lock,
+        },
         Fields::Prune { ids, floor } => Record::Prune {
             ids: ids.iter().map(Id::dot).collect::<Option<_>>()?,
             floor: base64::decode(&floor)?,
@@ -178,13 +207,44 @@ const CRC_SUFFIX: usize = CRC_FIELD.len() + 8 + 2;
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "kebab-case", deny_unknown_fields)]
 enum Fields {
-    Step { id: Id, b: String },
-    Lock { id: Id, b: String },
-    Prune { ids: Vec<Id>, floor: String },
-    Blob { address: String, b: String },
-    People { id: String, b: String },
-    KeySlot { hash: String, b: String },
-    DropKeySlots { hashes: Vec<String> },
+    Step {
+        id: Id,
+        b: String,
+    },
+    Lock {
+        id: Id,
+        b: String,
+    },
+    Opening {
+        id: String,
+        b: String,
+    },
+    TakeBack {
+        o: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lock: Option<u64>,
+    },
+    Prune {
+        ids: Vec<Id>,
+        floor: String,
+    },
+    Blob {
+        address: String,
+        b: String,
+    },
+    People {
+        id: String,
+        b: String,
+    },
+    KeySlot {
+        hash: String,
+        b: String,
+    },
+    DropKeySlots {
+        hashes: Vec<String>,
+    },
 }
 
 /// A dot as a line writes it: the opening id as 32 hexadecimal digits, as JSON's numbers stop at 2⁵³, and the counter.
@@ -238,13 +298,11 @@ fn lower_hex(digits: &[u8], length: usize) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
-    use claudia_core::replication::OpeningId;
-
     use super::*;
 
     const ANA: OpeningId = OpeningId::from_random(0x00ab_cdef_0123_4567);
 
-    fn records() -> [Record; 7] {
+    fn records() -> [Record; 9] {
         let id = Dot {
             opening: ANA,
             counter: 17,
@@ -255,6 +313,15 @@ mod tests {
                 bytes: vec![1, 2, 3],
             }),
             Record::Lock(SealedLock { id, bytes: vec![] }),
+            Record::Opening(SealedOpening {
+                id: ANA,
+                bytes: vec![4, 5],
+            }),
+            Record::TakeBack {
+                opening: ANA,
+                step: Some(17),
+                lock: None,
+            },
             Record::Prune {
                 ids: vec![
                     id,

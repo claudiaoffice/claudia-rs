@@ -4,7 +4,8 @@ use std::cell::Cell;
 
 use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
+    SealedStep, Store,
 };
 
 use super::document;
@@ -69,6 +70,21 @@ impl Store for Flaky {
         }
         let Ok(steps) = self.inner.missing_from(version_vector);
         Ok(steps)
+    }
+
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Failed> {
+        let Ok(()) = self.inner.add_opening(record);
+        Ok(())
+    }
+
+    fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
+        let Ok(openings) = self.inner.openings();
+        Ok(openings)
+    }
+
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Failed> {
+        let Ok(()) = self.inner.take_back(opening, step, lock);
+        Ok(())
     }
 
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {

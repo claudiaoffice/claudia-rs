@@ -146,7 +146,11 @@ where
                     .receive_lock_as_it_came(entry, sealed.clone(), &counts);
                 result.map_err(|error| error.received)
             } else {
-                only_kept(self.keeper_mut().keep_lock(sealed.clone()))
+                match self.keeper().read_lock(sealed) {
+                    Ok(envelope) => only_kept(self.keeper_mut().keep_lock(envelope, sealed.clone())),
+                    // Each was read before.
+                    Err(_) => continue,
+                }
             };
             let failed = result.is_err();
             let received = result.unwrap_or_else(|received| received);

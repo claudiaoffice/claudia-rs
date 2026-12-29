@@ -1,8 +1,9 @@
 //! A store in memory for the tests, which fails or panics where a test wants it to.
 
-use claudia_core::replication::{AuthorId, Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
+    SealedStep, Store,
 };
 
 /// A store in memory whose appends fail, or panic, from a given one on; and whose lock entries and saved sessions
@@ -110,6 +111,17 @@ impl Store for FailingStore {
     }
     fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Failed> {
         Ok(kept(self.store.missing_from(version_vector)))
+    }
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Failed> {
+        kept(self.store.add_opening(record));
+        Ok(())
+    }
+    fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
+        Ok(kept(self.store.openings()))
+    }
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Failed> {
+        kept(self.store.take_back(opening, step, lock));
+        Ok(())
     }
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {
         kept(self.store.put_blob(address, bytes));

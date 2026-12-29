@@ -4,7 +4,7 @@ use super::{Came, MakeError, ReceiveError, Received, Replica};
 use crate::replication::{
     Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes, Primitives, Rights,
 };
-use crate::storage::{OverLimit, SealedLock, Store, seal};
+use crate::storage::{Envelope, OverLimit, SealedLock, Store, seal};
 
 /// Where the lock entries of an opening begin at one moment ([`Replica::lock_mark`]): the id the next one takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +74,9 @@ impl<S: Store> Replica<S> {
         OverLimit::check_parents(entry.parents.len()).map_err(MakeError::Limit)?;
         let sealed = SealedLock::seal(&entry);
         OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
-        self.keeper.keep_made_lock(sealed).map_err(MakeError::Store)?;
+        self.keeper
+            .keep_made_lock(Envelope::of_lock(entry.id), sealed)
+            .map_err(MakeError::Store)?;
         self.replicated.deliver_made_lock(entry).ok_or(MakeError::NotHeld)
     }
 
@@ -114,7 +116,7 @@ impl<S: Store> Replica<S> {
         if of_this_opening && !self.replicated.can_deliver_lock(&entry) || names_what_is_not_made {
             return Ok(Received::default());
         }
-        let kept = self.keeper.keep_lock(sealed);
+        let kept = self.keeper.keep_lock(Envelope::of_lock(entry.id), sealed);
         self.deliver_kept(kept, Came::Lock(entry), rights)
     }
 

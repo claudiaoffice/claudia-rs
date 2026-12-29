@@ -179,7 +179,7 @@ fn a_step_already_here_is_not_appended_again() {
     assert!(
         error
             .to_string()
-            .ends_with("a step is stored already; the file is as it was")
+            .ends_with("a step is kept twice; the file is as it was")
     );
     drop(store);
     assert_eq!(steps(&folder.open()), 1);

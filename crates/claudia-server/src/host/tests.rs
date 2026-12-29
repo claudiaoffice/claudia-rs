@@ -4,7 +4,8 @@ use claudia_core::replication::{
 
 use claudia_core::replication::Step;
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep,
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
+    SealedStep,
 };
 use tokio::sync::mpsc::error::TryRecvError;
 
@@ -312,6 +313,17 @@ impl Store for LocksFail {
     }
     fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, LockFailed> {
         Ok(kept(self.0.missing_from(version_vector)))
+    }
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), LockFailed> {
+        kept(self.0.add_opening(record));
+        Ok(())
+    }
+    fn openings(&self) -> Result<Vec<SealedOpening>, LockFailed> {
+        Ok(kept(self.0.openings()))
+    }
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), LockFailed> {
+        kept(self.0.take_back(opening, step, lock));
+        Ok(())
     }
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), LockFailed> {
         kept(self.0.put_blob(address, bytes));

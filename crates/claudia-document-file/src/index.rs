@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Read};
 use std::path::Path;
 
-use claudia_core::replication::Dot;
+use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::{BlobAddress, KeySlotHash, PeopleRecordId};
 
 use crate::record::{self, Record};
@@ -23,6 +23,8 @@ pub(crate) struct Place {
 /// The lines of a file that are live, by what they hold.
 #[derive(Debug, Default)]
 pub(crate) struct Index {
+    /// Each opening's record, in the order added.
+    pub(crate) openings: Vec<(OpeningId, Place)>,
     /// Each step's id and line, in the order appended.
     pub(crate) steps: Vec<(Dot, Place)>,
     /// The number of each step in `steps`.
@@ -44,7 +46,7 @@ pub(crate) struct Index {
     /// Whether the line of a dropped key slot is still in the file: it is compacted at the next opening, whatever its
     /// size, as an old password or a used code opens that slot (D3203).
     pub(crate) holds_a_dropped_key_slot: bool,
-    /// How many bytes of the file are dead: pruned lock entries, and prunes a later one replaced. A dropped key slot needs
+    /// How many bytes of the file are dead: pruned lock entries, prunes a later one replaced, and what was taken back. A dropped key slot needs
     /// no counting, as one is enough to compact the file.
     pub(crate) dead: u64,
 }
@@ -54,6 +56,9 @@ impl Index {
     pub(crate) fn refuses(&self, record: &Record) -> Option<&'static str> {
         match record {
             Record::Step(step) if self.numbers.contains_key(&step.id) => Some("a step is kept twice"),
+            Record::Opening(record) if self.openings.iter().any(|(id, _)| *id == record.id) => {
+                Some("an opening is kept twice")
+            }
             Record::Blob { address, .. } if self.blobs.contains_key(address) => Some("a blob is kept twice"),
             Record::People(record) if self.people.iter().any(|(id, _)| *id == record.id) => {
                 Some("a people record is kept twice")
@@ -63,6 +68,8 @@ impl Index {
                 Some("a key slot is kept after it was dropped")
             }
             Record::Step(_)
+            | Record::Opening(_)
+            | Record::TakeBack { .. }
             | Record::Blob { .. }
             | Record::People(_)
             | Record::KeySlot(_)
@@ -80,6 +87,8 @@ impl Index {
                 self.steps.push((step.id, place));
             }
             Record::Lock(entry) => self.locks.push((entry.id, place)),
+            Record::Opening(record) => self.openings.push((record.id, place)),
+            Record::TakeBack { opening, step, lock } => self.take_back(*opening, *step, *lock, place),
             Record::Prune { ids, .. } => {
                 let ids: BTreeSet<&Dot> = ids.iter().collect();
                 let dead = &mut self.dead;
@@ -113,9 +122,28 @@ impl Index {
         }
     }
 
+    /// Forgets what `opening` made from the counters `step` and `lock` on, as the line at `place` says. That line is dead with them: it is
+    /// about lines before it only.
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>, place: Place) {
+        self.dead += place.length;
+        let dead = &mut self.dead;
+        let mut stays = |(id, line): &(Dot, Place), first: Option<u64>| {
+            let gone = id.opening == opening && first.is_some_and(|first| id.counter >= first);
+            if gone {
+                *dead += line.length;
+            }
+            !gone
+        };
+        self.steps.retain(|kept| stays(kept, step));
+        self.locks.retain(|kept| stays(kept, lock));
+        let numbers = self.steps.iter().enumerate();
+        self.numbers = numbers.map(|(number, (id, _))| (*id, number)).collect();
+    }
+
     /// Every live line, in the order of the file.
     pub(crate) fn live(&self) -> Vec<Place> {
         let mut live: Vec<Place> = self.steps.iter().chain(&self.locks).map(|&(_, place)| place).collect();
+        live.extend(self.openings.iter().map(|&(_, place)| place));
         live.extend(self.floor);
         live.extend(self.blobs.values());
         live.extend(self.people.iter().map(|&(_, place)| place));

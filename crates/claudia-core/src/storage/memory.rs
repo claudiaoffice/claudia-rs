@@ -3,12 +3,16 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use super::{BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store};
-use crate::replication::{AuthorId, Dot, VersionVector};
+use super::{
+    BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
+    Store,
+};
+use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
 /// A store that keeps everything in memory and never fails. What it holds is gone when it is dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MemoryStore {
+    openings: Vec<SealedOpening>,
     steps: Vec<SealedStep>,
     places: BTreeMap<Dot, usize>,
     blobs: BTreeMap<BlobAddress, Vec<u8>>,
@@ -40,6 +44,24 @@ impl Store for MemoryStore {
             .filter(|step| !version_vector.contains(step.id))
             .cloned()
             .collect())
+    }
+
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Infallible> {
+        self.openings.push(record);
+        Ok(())
+    }
+
+    fn openings(&self) -> Result<Vec<SealedOpening>, Infallible> {
+        Ok(self.openings.clone())
+    }
+
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Infallible> {
+        let is_from =
+            |id: Dot, first: Option<u64>| id.opening == opening && first.is_some_and(|first| id.counter >= first);
+        self.steps.retain(|kept| !is_from(kept.id, step));
+        self.locks.retain(|kept| !is_from(kept.id, lock));
+        self.places = self.steps.iter().enumerate().map(|(at, kept)| (kept.id, at)).collect();
+        Ok(())
     }
 
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Infallible> {

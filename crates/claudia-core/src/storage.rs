@@ -7,20 +7,22 @@
 //! saved lock session (D3028).
 //! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
+mod checks;
 mod keeper;
 mod limits;
 mod memory;
 mod people;
 mod sealed;
 
-pub use keeper::{KeepError, Keeper, StepEnvelope};
+pub use checks::{Checks, EntryHash, Envelope, OpeningMark, Plain, SealedOpening};
+pub use keeper::{Checked, KeepError, Keeper, TakenBack};
 pub use limits::{OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
 pub use people::{EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 
-use crate::replication::{AuthorId, Dot, VersionVector};
+use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
 /// Where a replica keeps its document. A step is appended before anyone is told of it: when `append` returns, the
 /// step is durable. Steps come back in the order they were appended, in which each follows the one before it in its opening,
@@ -53,6 +55,28 @@ pub trait Store {
     ///
     /// When the store could not be read.
     fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Self::Error>;
+
+    /// Keeps the record of an opening whose id is not in the store yet, durably, as `append` keeps a step.
+    ///
+    /// # Errors
+    ///
+    /// When the record could not be kept durably.
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Self::Error>;
+
+    /// The records of openings here, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn openings(&self) -> Result<Vec<SealedOpening>, Self::Error>;
+
+    /// Forgets the steps of `opening` from the counter `step` on, and its lock entries from the counter `lock` on; `None` leaves them as
+    /// they are. Others can take their ids: a file was changed, and other devices send again what was there (D3274).
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Self::Error>;
 
     /// Keeps `bytes` under `address`, durably. A blob already at `address` stays as it is: the address names its
     /// content.

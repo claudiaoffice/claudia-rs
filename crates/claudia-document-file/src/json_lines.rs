@@ -4,9 +4,10 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{AuthorId, Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
+    Store,
 };
 
 use crate::guard::Guard;
@@ -175,11 +176,11 @@ impl JsonLinesStore {
 
     /// Writes `record` as the next line, and takes it in.
     fn write(&mut self, record: &Record) -> Result<(), Error> {
-        // What else is here already is passed over before: only a step comes here twice.
-        if self.index.refuses(record).is_some() {
+        // What else is here already is passed over before.
+        if let Some(reason) = self.index.refuses(record) {
             return Err(Error::Refused {
                 path: self.path.clone(),
-                reason: "a step is stored already",
+                reason,
             });
         }
         if self.failed {
@@ -295,6 +296,25 @@ impl Store for JsonLinesStore {
             .filter(|(id, _)| !version_vector.contains(*id))
             .map(|&(_, place)| self.read_step(place))
             .collect()
+    }
+
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Error> {
+        self.write(&Record::Opening(record))
+    }
+
+    fn openings(&self) -> Result<Vec<SealedOpening>, Error> {
+        let records = self.index.openings.iter().map(|&(_, place)| {
+            self.read(place, |record| match record {
+                Record::Opening(record) => Some(record),
+                _ => None,
+            })
+        });
+        records.collect()
+    }
+
+    /// One line says it, so that the steps and the lock entries go together or not at all.
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Error> {
+        self.write(&Record::TakeBack { opening, step, lock })
     }
 
     /// A blob at an address already here is passed over: it is on the disk already.

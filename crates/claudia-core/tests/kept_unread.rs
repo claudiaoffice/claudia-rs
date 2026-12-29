@@ -11,7 +11,7 @@ use claudia_core::replication::{
     AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, LockKind, OpenError, OpeningId, Primitive, Primitives,
     Replica, Step,
 };
-use claudia_core::storage::{Keeper, MemoryStore, PARENTS_LIMIT, SealedLock, SealedStep, StepEnvelope, Store};
+use claudia_core::storage::{Keeper, MemoryStore, PARENTS_LIMIT, SealedLock, SealedStep, Store};
 use proptest::prelude::*;
 
 const READER: OpeningId = OpeningId::from_random(0x9ead);
@@ -58,6 +58,14 @@ fn made(rounds: usize) -> Vec<Came> {
     all
 }
 
+fn keep_step(keeper: &mut Keeper<MemoryStore>, sealed: SealedStep) -> Vec<Dot> {
+    keeper.keep_step(keeper.read_step(&sealed).unwrap(), sealed).unwrap()
+}
+
+fn keep_lock(keeper: &mut Keeper<MemoryStore>, sealed: SealedLock) -> Vec<Dot> {
+    keeper.keep_lock(keeper.read_lock(&sealed).unwrap(), sealed).unwrap()
+}
+
 /// The reader's document: read, or only kept.
 enum Document {
     Read(Box<Replica>),
@@ -86,9 +94,9 @@ impl Document {
             }
             (Self::Kept(keeper), Came::Step(step)) => {
                 let sealed = SealedStep::seal(step);
-                keeper.keep_step(StepEnvelope::read(&sealed).unwrap(), sealed).unwrap()
+                keep_step(keeper, sealed)
             }
-            (Self::Kept(keeper), Came::Lock(entry)) => keeper.keep_lock(SealedLock::seal(entry)).unwrap(),
+            (Self::Kept(keeper), Came::Lock(entry)) => keep_lock(keeper, SealedLock::seal(entry)),
         }
     }
 
@@ -119,7 +127,7 @@ proptest! {
             prop_assert_eq!((one.steps(), one.locks()), (other.steps(), other.locks()));
             prop_assert_eq!((one.waiting(), one.locks_waiting()), (other.waiting(), other.locks_waiting()));
         }
-        let to_read = Replica::to_read(at_times.keeper().store(), &AllowAll).unwrap();
+        let to_read = Replica::to_read(at_times.keeper(), &AllowAll).unwrap();
         let (Document::Read(at_times), Document::Read(read)) = (at_times.locked(false), read) else {
             return Err(TestCaseError::fail("both are read"));
         };
@@ -139,7 +147,7 @@ fn a_document_that_cannot_be_read_goes_on_being_kept_with_what_waited() {
     let [Came::Step(first), Came::Lock(claim), Came::Lock(release), ..] = &all[..] else {
         unreachable!("a step, its claim and the release");
     };
-    keeper.keep_lock(SealedLock::seal(release)).unwrap();
+    keep_lock(&mut keeper, SealedLock::seal(release));
     let no_lock = SealedLock {
         id: Dot {
             opening: opening(5),
@@ -147,18 +155,14 @@ fn a_document_that_cannot_be_read_goes_on_being_kept_with_what_waited() {
         },
         bytes: vec![0xff],
     };
-    keeper.keep_lock(no_lock.clone()).unwrap();
+    keep_lock(&mut keeper, no_lock.clone());
     let not_unlocked = Replica::unlock(READER, keeper, &AllowAll).unwrap_err();
     assert!(matches!(not_unlocked.error, OpenError::Unseal { step, .. } if step == no_lock.id));
     let mut keeper = not_unlocked.keeper;
     assert!(keeper.locks().contains(no_lock.id));
-    assert_eq!(
-        keeper.keep_lock(SealedLock::seal(claim)).unwrap(),
-        [claim.id, release.id]
-    );
+    assert_eq!(keep_lock(&mut keeper, SealedLock::seal(claim)), [claim.id, release.id]);
     let sealed = SealedStep::seal(first);
-    let envelope = StepEnvelope::read(&sealed).unwrap();
-    assert_eq!(keeper.keep_step(envelope, sealed).unwrap(), [first.id]);
+    assert_eq!(keep_step(&mut keeper, sealed), [first.id]);
 }
 
 /// Before a step is read, nobody can tell how many it follows (D3163): so nobody refuses it, and it is delivered nowhere.

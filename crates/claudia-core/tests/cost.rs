@@ -10,7 +10,8 @@ use claudia_core::replication::{
     VersionVector,
 };
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
+    SealedStep, Store,
 };
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -53,6 +54,18 @@ impl Store for Counting {
         let steps = self.inner.missing_from(version_vector)?;
         self.steps_read.set(self.steps_read.get() + steps.len());
         Ok(steps)
+    }
+
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Infallible> {
+        self.inner.add_opening(record)
+    }
+
+    fn openings(&self) -> Result<Vec<SealedOpening>, Infallible> {
+        self.inner.openings()
+    }
+
+    fn take_back(&mut self, opening: OpeningId, step: Option<u64>, lock: Option<u64>) -> Result<(), Infallible> {
+        self.inner.take_back(opening, step, lock)
     }
 
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Infallible> {

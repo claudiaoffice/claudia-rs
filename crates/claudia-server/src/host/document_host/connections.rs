@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use claudia_core::people::Writers;
 use claudia_core::replication::{Dot, ReceiveError, Received, Replica};
-use claudia_core::storage::{KeepError, SealedLock, SealedStep, StepEnvelope, Store};
+use claudia_core::storage::{KeepError, SealedLock, SealedStep, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
@@ -324,7 +324,7 @@ where
             let received = signed_in.replica.receive_as_it_came(step, sealed.clone(), &counts);
             received.map_err(|ReceiveError { received, .. }| received)
         } else {
-            let envelope = StepEnvelope::read(sealed).map_err(malformed)?;
+            let envelope = self.keeper().read_step(sealed).map_err(malformed)?;
             self.keep_the_meeting_of(envelope.id);
             if self.write_failed {
                 // Nothing would say who brought it.

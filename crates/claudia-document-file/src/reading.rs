@@ -30,15 +30,18 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
     };
     let mut store = MemoryStore::default();
     let kept = index.steps.iter().chain(&index.locks).map(|&(_, place)| place);
+    let openings = index.openings.iter().map(|&(_, place)| place);
     let people = index.people.iter().map(|&(_, place)| place);
     let people = people.chain(index.key_slots.into_values()).chain(index.drops);
-    for place in kept.chain(index.floor).chain(people) {
+    for place in openings.chain(kept).chain(index.floor).chain(people) {
         // A store in memory refuses nothing.
         let Ok(()) = match record_at(place)? {
             Record::Step(step) => store.append(step),
             Record::Lock(entry) => store.append_lock(entry),
             Record::Prune { floor, .. } => store.prune_locks(&[], &floor),
-            Record::Blob { .. } => Ok(()),
+            Record::Opening(record) => store.add_opening(record),
+            // No line that lives.
+            Record::TakeBack { .. } | Record::Blob { .. } => Ok(()),
             Record::People(record) => store.add_people_record(record).map(drop),
             Record::KeySlot(slot) => store.add_key_slot(slot).map(drop),
             Record::DropKeySlots(hashes) => store.drop_key_slots(&hashes),
