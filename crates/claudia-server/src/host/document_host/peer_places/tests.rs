@@ -393,7 +393,7 @@ fn a_preview_whose_claim_is_not_here_stays_the_longest_session_time_also_when_it
     let came_on = connection(&mut host);
     host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
     assert_eq!(previews(&host.forget_places_of(came_on, at(1)), window.window), None);
-    let longest = host.replica.lock_times().longest;
+    let longest = host.replica().unwrap().lock_times().longest;
     assert_eq!(host.deadline(), Some(at(longest)));
     assert_eq!(previews(&host.tick(at(longest - 1)), window.window), None);
     assert_eq!(previews(&host.tick(at(longest)), window.window), Some(vec![]));
@@ -494,7 +494,7 @@ fn the_words_another_device_holds_are_shown_held_by_its_author_as_its_preview_pl
         "shown already from the text, where the preview places them too"
     );
     assert_eq!(host.attach(at(10)).unwrap().0.welcome.held, [bens_words]);
-    let longest = host.replica.lock_times().longest;
+    let longest = host.replica().unwrap().lock_times().longest;
     assert_eq!(host.deadline().map(|due| due.wall_seconds), Some(10 + PRESENCE_RESENT));
     host.peer_place(came_on, &bens_presence(2, PresenceBranch::Main), at(longest + 9));
     assert_eq!(held(&host.tick(at(longest + 9)), window.window), Vec::<Vec<_>>::new());
@@ -793,7 +793,7 @@ fn held_words_and_their_preview_go_the_longest_time_after_the_claim_was_made_whe
     let came_on = connection(&mut host);
     let (_, claim) = bens_replica_with_claim(&mut host, 0, 10);
     host.peer_place(came_on, &bens_held_preview(claim.id, 1, "fax"), at(10));
-    let longest = host.replica.lock_times().longest;
+    let longest = host.replica().unwrap().lock_times().longest;
     assert_eq!(shown_to_a_new_window(&mut host, 10), (vec!["fax".to_owned()], 1));
     assert_eq!(
         shown_to_a_new_window(&mut host, longest - 1),
@@ -809,7 +809,7 @@ fn held_words_and_their_preview_go_the_longest_time_after_the_claim_was_first_se
     let came_on = connection(&mut host);
     let (_, claim) = bens_replica_with_claim(&mut host, 20, 10);
     host.peer_place(came_on, &bens_held_preview(claim.id, 1, "fax"), at(15));
-    let longest = host.replica.lock_times().longest;
+    let longest = host.replica().unwrap().lock_times().longest;
     assert_eq!(
         shown_to_a_new_window(&mut host, longest + 9),
         (vec!["fax".to_owned()], 1)
@@ -997,7 +997,7 @@ fn the_words_another_device_holds_are_shown_from_the_text_while_its_preview_is_n
     };
     assert_eq!(shown_to_a_new_window(&mut host, 0), (vec![], 1));
     assert_eq!(host.attach(at(0)).unwrap().0.welcome.held, [unnamed]);
-    let longest = host.replica.lock_times().longest;
+    let longest = host.replica().unwrap().lock_times().longest;
     assert_eq!(host.deadline(), Some(at(longest)), "the claim's longest time");
     assert_eq!(held(&host.tick(at(longest - 1)), window.window), Vec::<Vec<_>>::new());
     assert_eq!(held(&host.tick(at(longest)), window.window), [vec![]]);

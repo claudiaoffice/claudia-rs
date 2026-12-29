@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::{
     Attached, AttachedWindow, HistoryLine, Invitee, KnownBranches, ListedPerson, MadeInvitation, WINDOW_EVENTS,
-    WindowCharId, WindowEvent, WindowGone, WindowRequest,
+    WindowCharId, WindowEvent, WindowGone, WindowId, WindowRequest,
 };
 use crate::Error;
 use crate::program::DocumentId;
@@ -48,7 +48,8 @@ impl AttachedWindow {
     /// Sent at once, the answer borrowing nothing.
     pub fn branches(&self) -> impl Future<Output = Option<KnownBranches>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
-        let _ = self.requests.send(WindowRequest::Branches { answer });
+        let window = self.window;
+        let _ = self.requests.send(WindowRequest::Branches { window, answer });
         async move { answered.await.ok() }
     }
 
@@ -65,7 +66,8 @@ impl AttachedWindow {
     /// document host has ended. Sent at once, the answer borrowing nothing.
     pub fn listed_people(&self) -> impl Future<Output = Option<Vec<ListedPerson>>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
-        let _ = self.requests.send(WindowRequest::ListedPeople { answer });
+        let window = self.window;
+        let _ = self.requests.send(WindowRequest::ListedPeople { window, answer });
         async move { answered.await.ok() }
     }
 
@@ -73,6 +75,7 @@ impl AttachedWindow {
     #[must_use]
     pub fn people_requests(&self) -> PeopleRequests {
         PeopleRequests {
+            window: self.window,
             document: self.document,
             requests: self.requests.clone(),
         }
@@ -82,14 +85,18 @@ impl AttachedWindow {
     /// has ended. Sent at once, the answer borrowing nothing.
     pub fn history_lines(&self, limit: usize) -> impl Future<Output = Option<Vec<HistoryLine>>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
-        let _ = self.requests.send(WindowRequest::HistoryLines { limit, answer });
+        let window = self.window;
+        let _ = self
+            .requests
+            .send(WindowRequest::HistoryLines { window, limit, answer });
         async move { answered.await.ok() }
     }
 
     /// What the replica has now; `None` when the document host has ended. Sent at once, the answer borrowing nothing.
     pub fn version_vector_now(&self) -> impl Future<Output = Option<VersionVector>> + Send + use<> {
         let (answer, answered) = oneshot::channel();
-        let _ = self.requests.send(WindowRequest::VersionVectorNow { answer });
+        let window = self.window;
+        let _ = self.requests.send(WindowRequest::VersionVectorNow { window, answer });
         async move { answered.await.ok() }
     }
 
@@ -128,6 +135,7 @@ impl AttachedWindow {
 /// a code is made.
 #[derive(Debug, Clone)]
 pub struct PeopleRequests {
+    window: WindowId,
     document: DocumentId,
     requests: mpsc::UnboundedSender<WindowRequest>,
 }
@@ -139,12 +147,25 @@ impl PeopleRequests {
 
     /// Whether `invitee` can be invited now: see [`DocumentHost::may_invite`](super::DocumentHost::may_invite).
     pub(crate) async fn may_invite(&self, invitee: Invitee) -> Result<(String, PeopleRecordId), Error> {
-        self.ask(|answer| WindowRequest::MayInvite { invitee, answer }).await
+        let window = self.window;
+        self.ask(|answer| WindowRequest::MayInvite {
+            window,
+            invitee,
+            answer,
+        })
+        .await
     }
 
     /// Invites `invitee` with what was `made` for them: see [`DocumentHost::invite`](super::DocumentHost::invite).
     pub(crate) async fn invite(&self, invitee: Invitee, made: MadeInvitation) -> Result<(), Error> {
-        self.ask(|answer| WindowRequest::Invite { invitee, made, answer }).await
+        let window = self.window;
+        self.ask(|answer| WindowRequest::Invite {
+            window,
+            invitee,
+            made,
+            answer,
+        })
+        .await
     }
 
     async fn ask<T>(

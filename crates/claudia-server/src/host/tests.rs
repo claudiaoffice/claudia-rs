@@ -377,7 +377,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     let _ = std::fs::remove_dir_all(&path);
     // An opening that crashed in a lock session on "Hi": its session is saved, its claim stored.
     let mut crashed = DocumentFolder::open(&path, path.join("Letter.claudia")).expect("the folder opens");
-    crashed.add_this_opening().expect("the list is written");
+    crashed.opens().expect("the list is written");
     let ana = crate::signed_in::author_called("Ana");
     crashed.signed_in(ana).expect("the list is written");
     let mut replica = Replica::new(crashed.opening());
@@ -399,7 +399,7 @@ async fn a_store_that_fails_while_recovering_closes_the_document_before_serving_
     let (_stopping, stopping) = watch::channel(false);
     let (answer, answered) = oneshot::channel();
     windows
-        .send(WindowRequest::VersionVectorNow { answer })
+        .send(WindowRequest::Overview { answer })
         .expect("the document host takes requests");
     let folder = path.clone();
     let open = move || {

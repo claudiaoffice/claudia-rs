@@ -27,8 +27,11 @@ fn must_not_break_what_ben_writes_where_someone_was_typing_in_his_copy_shows_on_
         pair.link();
         assert_eq!(pair.text(Who::Ben), BENS, "after he met Ana, {later} s later");
         assert_eq!(pair.text(Who::Ana), BENS);
-        assert_eq!(pair.ana.host().main_fingerprint().pending.len(), 0);
-        assert_eq!(pair.ana.host().main_fingerprint(), pair.ben.host().main_fingerprint());
+        assert_eq!(pair.ana.host().main_fingerprint().unwrap().pending.len(), 0);
+        assert_eq!(
+            pair.ana.host().main_fingerprint().unwrap(),
+            pair.ben.host().main_fingerprint().unwrap()
+        );
         // And nothing is held any more.
         pair.types_after(Who::Ana, "quick", " slow");
         assert!(pair.text(Who::Ben).starts_with("The quick slow brown red"));

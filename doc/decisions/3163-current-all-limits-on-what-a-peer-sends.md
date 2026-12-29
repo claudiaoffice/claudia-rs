@@ -70,3 +70,6 @@ known (M9). Dishonest steps within the limits are Taiga #1030's.
 Superseded in part by D3272, agreed with the owner on 2026-12-29: the 5 seconds are for TLS as well. What stands: everything else.
 
 Changed in part by D3265 (2026-12-29): a buffer share counts only what waits for the one before it in its opening.
+
+Changed in part by D3267 (2026-12-29): a step or lock entry with more parents than the limit is no longer refused. It is kept, passed on
+and delivered nowhere.

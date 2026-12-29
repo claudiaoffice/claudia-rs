@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use super::{SealedLock, SealedStep, Store, UnsealError};
-use crate::replication::{Dot, Primitives, Step, VersionVector};
+use super::{KeySlotHash, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store, UnsealError, unseal};
+use crate::replication::{Dot, LockFloor, OpenError, Primitives, ReplayError, Step, VersionVector};
 
 /// What the keeper has to know of a step, and all it may: which dots it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,16 +58,46 @@ pub struct Keeper<S> {
 }
 
 impl<S: Store> Keeper<S> {
-    /// The keeper of `store`, which has the steps on which `order` stands, in its order, and the lock entries `locks` counts.
-    pub(crate) fn new(store: S, order: Vec<StepEnvelope>, locks: VersionVector) -> Self {
-        Self {
+    /// The keeper of what `store` has. Of a step it reads what stands on it, of a lock entry only the id.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails, or a step cannot be unsealed; when a step or lock entry comes before the one before it in its
+    /// opening, or a second time.
+    pub fn open(store: S) -> Result<Self, OpenError<S::Error>> {
+        let out_of_place = |step| OpenError::Replay(ReplayError { step });
+        let mut steps = VersionVector::default();
+        let mut order = Vec::new();
+        for sealed in store.missing_from(&steps).map_err(OpenError::Store)? {
+            let envelope = StepEnvelope::read(&sealed).map_err(|error| OpenError::Unseal { step: sealed.id, error })?;
+            if envelope.id.counter != steps.last(envelope.id.opening) + 1 {
+                return Err(out_of_place(envelope.id));
+            }
+            steps.advance_to(envelope.last);
+            order.push(envelope);
+        }
+        let floor = store.lock_floor().map_err(OpenError::Store)?;
+        let floor = floor.map(|bytes| unseal::<LockFloor>(&bytes)).transpose();
+        let pruned = floor.map_err(OpenError::Floor)?.map(|floor| floor.version_vector);
+        let pruned = pruned.unwrap_or_default();
+        let mut locks = pruned.clone();
+        for SealedLock { id, .. } in store.locks().map_err(OpenError::Store)? {
+            if pruned.contains(id) {
+                continue;
+            }
+            if id.counter != locks.last(id.opening) + 1 {
+                return Err(out_of_place(id));
+            }
+            locks.advance_to(id);
+        }
+        Ok(Self {
             store,
-            steps: order.iter().map(|envelope| envelope.last).collect(),
+            steps,
             order,
             locks,
             waiting_steps: BTreeMap::new(),
             waiting_locks: BTreeMap::new(),
-        }
+        })
     }
 
     /// Keeps `sealed`, on which `envelope` stands, and what waited for it. Returns the ids of what is kept now and was not
@@ -145,6 +175,12 @@ impl<S: Store> Keeper<S> {
         self.order.push(envelope);
     }
 
+    /// How many steps are kept.
+    #[must_use]
+    pub fn number_kept(&self) -> usize {
+        self.order.len()
+    }
+
     /// How many steps were kept when it had the steps `steps`, which it once did.
     #[must_use]
     pub fn number_kept_at(&self, steps: &VersionVector) -> usize {
@@ -157,6 +193,12 @@ impl<S: Store> Keeper<S> {
     pub fn steps_when(&self, number: usize) -> VersionVector {
         let first = self.order.iter().take(number);
         first.map(|envelope| envelope.last).collect()
+    }
+
+    /// The id of the step kept first: the document's creating step, if nothing came before it.
+    #[must_use]
+    pub fn first_step(&self) -> Option<Dot> {
+        self.order.first().map(|envelope| envelope.id)
     }
 
     /// The id of the step kept last.
@@ -210,6 +252,33 @@ impl<S: Store> Keeper<S> {
     /// Drops the lock entries `ids` that wait, as [`Keeper::drop_waiting`] drops steps.
     pub fn drop_waiting_locks(&mut self, ids: &[Dot]) -> usize {
         ids.iter().filter(|id| self.waiting_locks.remove(id).is_some()).count()
+    }
+
+    /// Keeps a people record, and says whether it is new (D3203). The kernel does not read it.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, S::Error> {
+        self.store.add_people_record(record)
+    }
+
+    /// Keeps a key slot, and says whether it is new: not one that was dropped (D3203).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, S::Error> {
+        self.store.add_key_slot(slot)
+    }
+
+    /// Drops key slots, for good (D3203).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), S::Error> {
+        self.store.drop_key_slots(dropped)
     }
 
     /// The store it keeps everything in.

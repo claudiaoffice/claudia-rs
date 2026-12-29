@@ -113,7 +113,7 @@ fn must_not_break_a_claim_from_another_device_holds_here_and_passes_on_to_the_ot
     let output = host
         .receive_locks(Some(keys[0]), &entries(&[&peer.claim]), NOW)
         .unwrap();
-    assert_eq!(host.replica.claims(&Branch::Main).len(), 1, "it holds here");
+    assert_eq!(host.replica().unwrap().claims(&Branch::Main).len(), 1, "it holds here");
     assert_eq!(locks_to(&output.connections, keys[1]), [peer.claim.id], "passed on");
     assert_eq!(locks_to(&output.connections, keys[0]), [], "not back");
     assert!(host.have().locks.contains(peer.claim.id));
@@ -135,9 +135,13 @@ fn an_entry_goes_on_at_once_and_is_delivered_with_its_step() {
     assert_eq!(locks_to(&output.connections, keys[1]), [peer.claim.id]);
     assert_eq!(locks_to(&output.connections, keys[0]), []);
     assert!(host.have().locks.contains(peer.claim.id), "kept");
-    assert_eq!(host.replica.lock_entries().len(), 0, "not delivered");
+    assert_eq!(host.replica().unwrap().lock_entries().len(), 0, "not delivered");
     let step = host.receive(Some(keys[0]), &peer.steps[0], NOW).unwrap();
-    assert_eq!(host.replica.lock_entries().len(), 1, "delivered with its step");
+    assert_eq!(
+        host.replica().unwrap().lock_entries().len(),
+        1,
+        "delivered with its step"
+    );
     for key in &keys {
         assert_eq!(locks_to(&step.connections, *key), [], "passed on once");
     }
@@ -161,7 +165,7 @@ fn bytes_that_are_no_lock_entry_are_refused_and_nothing_is_taken_in() {
         host.receive_locks(Some(keys[0]), &entries(&[&peer.claim, &broken]), NOW),
         Err(StepRefusal::Malformed)
     );
-    assert_eq!(host.replica.lock_entries().len(), 0);
+    assert_eq!(host.replica().unwrap().lock_entries().len(), 0);
 }
 
 /// Catch-up sends the lock entries the other lacks, in the order kept, and every acknowledgement known (D3162).
@@ -229,10 +233,10 @@ fn peer_release_of_another_claim(
     now: HostNow,
 ) -> Vec<Acknowledgement> {
     let mut third = Replica::new(OpeningId::from_random(79));
-    for entry in host.replica.history().steps().to_vec() {
+    for entry in host.replica().unwrap().history().steps().to_vec() {
         third.receive(entry, &AllowAll).unwrap();
     }
-    let creating = host.replica.history().steps()[0].id;
+    let creating = host.replica().unwrap().history().steps()[0].id;
     let claim = third
         .claim(AuthorId(9), 0, &Branch::Main, vec![DotRange::of(creating)])
         .unwrap()
@@ -297,14 +301,14 @@ fn lock_entries_that_wait_fill_the_buffer_share_and_are_dropped_and_asked_anew()
         assert_eq!(output.connections, []);
     }
     assert_eq!(host.buffer_shares.share_of(keys[0]).0, waiting.len());
-    assert_eq!(host.replica.keeper().locks_waiting(), waiting.len());
+    assert_eq!(host.replica().unwrap().keeper().locks_waiting(), waiting.len());
     let output = host.receive_locks(Some(keys[0]), &entries(&[last]), NOW).unwrap();
     assert!(
         matches!(output.connections.as_slice(), [(key, ConnectionEvent::AskAnew(_))] if *key == keys[0]),
         "{:?}",
         output.connections
     );
-    assert_eq!(host.replica.keeper().locks_waiting(), 0, "dropped");
+    assert_eq!(host.replica().unwrap().keeper().locks_waiting(), 0, "dropped");
     assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0));
 }
 
@@ -326,7 +330,7 @@ fn lock_entries_kept_leave_the_share_and_one_brought_again_counts_once() {
     );
     host.receive_locks(Some(keys[1]), &entries(&[&sealed[0]]), NOW).unwrap();
     assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0), "kept");
-    assert_eq!(host.replica.keeper().locks_waiting(), 0);
+    assert_eq!(host.replica().unwrap().keeper().locks_waiting(), 0);
 }
 
 /// Steps and lock entries are numbered apart, so one of each can have the same dot: each counts in its own bringer's
@@ -355,10 +359,10 @@ fn a_waiting_step_and_a_waiting_entry_of_the_same_dot_are_kept_apart() {
     assert_eq!(host.buffer_shares.share_of(keys[1]).0, 1);
     host.detach_connection(keys[1]);
     assert!(
-        host.replica.keeper().is_lock_waiting(release.id),
+        host.replica().unwrap().keeper().is_lock_waiting(release.id),
         "the entry waits still"
     );
-    assert_eq!(host.replica.keeper().waiting(), 0, "the step does not");
+    assert_eq!(host.replica().unwrap().keeper().waiting(), 0, "the step does not");
     assert_eq!(host.buffer_shares.share_of(keys[0]).0, 1);
     host.receive(Some(keys[0]), &SealedStep::seal(&creating), NOW).unwrap();
     host.receive_locks(Some(keys[0]), &entries(&[&claim]), NOW).unwrap();
@@ -378,9 +382,9 @@ fn an_entry_twice_in_one_frame_counts_once() {
     assert_eq!(host.buffer_shares.share_of(keys[0]), (0, 0));
 }
 
-/// D3163's limit on parents holds for lock entries as for steps: one over it is refused, with nothing of its frame.
+/// D3163's limit on parents holds for lock entries as for steps: one over it is kept and delivered nowhere (D3267).
 #[test]
-fn an_entry_with_more_parents_than_the_limit_is_refused_and_nothing_is_taken_in() {
+fn an_entry_with_more_parents_than_the_limit_is_kept_and_holds_nothing() {
     let scratch = Scratch::new("parents");
     let peer = peer();
     let (mut host, keys) = scratch.host(&peer.steps, 1);
@@ -392,9 +396,9 @@ fn an_entry_with_more_parents_than_the_limit_is_refused_and_nothing_is_taken_in(
         })
         .collect();
     let over = SealedLock::seal(&over);
-    let taken = host.receive_locks(Some(keys[0]), &entries(&[&peer.release, &over]), NOW);
-    assert_eq!(taken.err(), Some(StepRefusal::Limit));
-    assert_eq!(host.replica.lock_entries().len(), 0);
+    host.receive_locks(Some(keys[0]), &entries(&[&over]), NOW).unwrap();
+    assert!(host.have().locks.contains(over.id));
+    assert_eq!(host.replica().unwrap().lock_entries().len(), 0);
 }
 
 /// Catch-up's lock entries go in parts, as steps do, so that no frame grows past the limit as the stream grows
@@ -436,7 +440,7 @@ fn a_floor_that_comes_is_passed_over_and_its_entries_are_taken_in() {
         floor: Some(vec![1, 2, 3]),
     };
     host.receive_locks(Some(keys[0]), &locks, NOW).unwrap();
-    assert_eq!(host.replica.claims(&Branch::Main).len(), 1);
+    assert_eq!(host.replica().unwrap().claims(&Branch::Main).len(), 1);
     let mut theirs = host.have();
     theirs.locks = claudia_core::replication::VersionVector::default();
     let (parts, _) = host.lock_catch_up(&theirs).unwrap();

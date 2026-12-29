@@ -191,9 +191,10 @@ mod tests {
     use claudia_encrypt::PasswordCost;
 
     use super::*;
-    use crate::host::WindowGone;
+    use crate::host::{WindowGone, window_channels};
     use crate::new_document::new_document;
     use crate::program::DataFolder;
+    use crate::sign_in::Founder;
 
     /// Every way a document's file can stand, after a look, with every way its document host can (D3225, D3229).
     #[test]
@@ -287,10 +288,13 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         };
+        let ben = Founder::of(id, "Ben", "Garden-2028", PasswordCost::cheap()).unwrap();
+        let (channels, _ends) = window_channels();
         let (answer, answered) = oneshot::channel();
-        windows.send(WindowRequest::ListedPeople { answer }).unwrap();
-        let users: Vec<_> = answered.await.unwrap().into_iter().map(|user| user.name).collect();
-        assert_eq!(users, ["Ana"]);
+        let user = ben.holder();
+        windows.send(WindowRequest::Attach { user, channels, answer }).unwrap();
+        let refused = answered.await.unwrap();
+        assert!(matches!(refused, Err(Error::SignedInAsAnother(name)) if name.0 == "Ana"));
         documents.stop().await;
         std::fs::remove_dir_all(&folder).unwrap();
     }

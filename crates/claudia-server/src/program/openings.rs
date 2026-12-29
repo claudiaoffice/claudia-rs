@@ -16,7 +16,7 @@ pub(super) const OPENINGS: &str = "openings.toml";
 /// How many openings that closed cleanly are kept: far more than were made since any device was last connected.
 const CLOSED_KEPT: usize = 1000;
 
-/// How an opening made here stands.
+/// How an opening made here stands. A document opens locked, which begins none (D3267): each begins as somebody signs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum State {
@@ -32,7 +32,7 @@ enum State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Opening {
     id: OpeningId,
-    /// Who signed in in it; none while the document was locked, in which case it made nothing.
+    /// Whose it is; none for the one that is to create the document, until its founder signs in (D3112).
     user: Option<AuthorId>,
     state: State,
 }
@@ -42,12 +42,16 @@ struct Opening {
 pub(super) struct Openings {
     path: PathBuf,
     list: Vec<Opening>,
+    /// Whether the document is open, or was as the program crashed: also while nobody is signed in.
+    open: bool,
 }
 
 /// The file: each opening with its ids as 16 hexadecimal digits, as TOML's integers stop at 2⁶³.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OpeningsFile {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    open: bool,
     #[serde(default)]
     openings: Vec<OpeningFile>,
     /// What the list was before a document had users (D3206): passed over, as nobody can sign in to such a document, which is
@@ -71,8 +75,8 @@ impl Openings {
     pub(super) fn read(folder: &Path) -> Result<Self, Error> {
         let path = folder.join(OPENINGS);
         let file = versioned::read::<OpeningsFile>(&path)?;
-        let list = file
-            .map_or_else(Vec::new, |file| file.openings)
+        let (open, openings) = file.map_or_default(|file| (file.open, file.openings));
+        let list = openings
             .into_iter()
             .map(|opening| {
                 Ok(Opening {
@@ -85,7 +89,7 @@ impl Openings {
                 })
             })
             .collect::<Result<_, Error>>()?;
-        Ok(Self { path, list })
+        Ok(Self { path, list, open })
     }
 
     /// Whether `opening` was made here.
@@ -110,11 +114,14 @@ impl Openings {
         self.ids(|made| made.state == State::Crashed && made.user == Some(user))
     }
 
-    /// Whether one other than `this` crashed since an opening last noticed.
-    pub(super) fn just_crashed(&self, this: OpeningId) -> bool {
-        self.list
-            .iter()
-            .any(|made| made.state == State::Running && made.id != this)
+    /// Whether the document was open as the program crashed, and it was not opened since.
+    pub(super) fn was_left_open(&self) -> bool {
+        self.open || self.list.iter().any(|made| made.state == State::Running)
+    }
+
+    /// Whether `opening` is some user's.
+    pub(super) fn is_somebodys(&self, opening: OpeningId) -> bool {
+        self.list.iter().any(|made| made.id == opening && made.user.is_some())
     }
 
     fn ids(&self, which: impl Fn(&Opening) -> bool) -> Vec<OpeningId> {
@@ -125,26 +132,32 @@ impl Openings {
             .collect()
     }
 
-    /// Adds `opening`, which runs, and is nobody's yet. Adding it again changes nothing.
-    pub(super) fn add(&mut self, opening: OpeningId) -> Result<(), Error> {
-        if self.has(opening) {
-            return Ok(());
-        }
+    /// The document is open from now on, and `creates`, if any, is the opening that is to create it, nobody's yet.
+    pub(super) fn opens(&mut self, creates: Option<OpeningId>) -> Result<(), Error> {
         let mut list = self.list.clone();
-        list.push(Opening {
-            id: opening,
+        list.extend(creates.filter(|&id| !self.has(id)).map(|id| Opening {
+            id,
             user: None,
             state: State::Running,
-        });
-        self.keep(list)
+        }));
+        self.keep(true, list)
     }
 
-    /// `user` signed in in `opening`.
+    /// The document could not be opened: it is open no more, or as it was `left_open`, and `created`, which was to create it, made
+    /// nothing.
+    pub(super) fn did_not_open(&mut self, left_open: bool, created: Option<OpeningId>) -> Result<(), Error> {
+        self.keep(left_open, self.without(created))
+    }
+
+    /// `user` signs in: `opening` is theirs, and runs.
     pub(super) fn signed_in(&mut self, opening: OpeningId, user: AuthorId) -> Result<(), Error> {
-        self.change(|made| Opening {
-            user: if made.id == opening { Some(user) } else { made.user },
-            ..made
-        })
+        let mut list = self.without(Some(opening));
+        list.push(Opening {
+            id: opening,
+            user: Some(user),
+            state: State::Running,
+        });
+        self.keep(self.open, list)
     }
 
     /// Takes notice of those other than `this` that crashed: they wait for their users.
@@ -171,24 +184,42 @@ impl Openings {
         })
     }
 
+    /// The document closes cleanly, and with it `opening`, if somebody was signed in.
+    pub(super) fn closes(&mut self, opening: Option<OpeningId>) -> Result<(), Error> {
+        let list = self.changed(|made| Opening {
+            state: if Some(made.id) == opening {
+                State::Closed
+            } else {
+                made.state
+            },
+            ..made
+        });
+        self.keep(false, list)
+    }
+
     /// Forgets `opening`, which made nothing.
     pub(super) fn forget(&mut self, opening: OpeningId) -> Result<(), Error> {
-        let list = self.list.iter().copied().filter(|made| made.id != opening).collect();
-        self.keep(list)
+        self.keep(self.open, self.without(Some(opening)))
     }
 
-    /// Changes each as `changed` says. One that is nobody's and runs no more made nothing, and goes.
+    fn without(&self, gone: Option<OpeningId>) -> Vec<Opening> {
+        self.list.iter().copied().filter(|made| Some(made.id) != gone).collect()
+    }
+
     fn change(&mut self, changed: impl Fn(Opening) -> Opening) -> Result<(), Error> {
-        let list = self.list.iter().copied().map(changed);
-        self.keep(
-            list.filter(|made| made.user.is_some() || made.state == State::Running)
-                .collect(),
-        )
+        self.keep(self.open, self.changed(changed))
     }
 
-    /// Keeps `list` once it is on the disk, without the oldest of those closed when they are too many. The same list is not
+    /// Each as `changed` says. One that is nobody's and runs no more made nothing, and goes.
+    fn changed(&self, changed: impl Fn(Opening) -> Opening) -> Vec<Opening> {
+        let list = self.list.iter().copied().map(changed);
+        list.filter(|made| made.user.is_some() || made.state == State::Running)
+            .collect()
+    }
+
+    /// Keeps whether the document is `open`, and `list`, once both are on the disk, without the oldest of those closed when they are too many. The same is not
     /// written again.
-    fn keep(&mut self, mut list: Vec<Opening>) -> Result<(), Error> {
+    fn keep(&mut self, open: bool, mut list: Vec<Opening>) -> Result<(), Error> {
         let closed = list.iter().filter(|made| made.state == State::Closed).count();
         let mut too_many = closed.saturating_sub(CLOSED_KEPT);
         list.retain(|made| {
@@ -196,7 +227,7 @@ impl Openings {
             too_many -= usize::from(goes);
             !goes
         });
-        if list == self.list {
+        if (open, &list) == (self.open, &self.list) {
             return Ok(());
         }
         let openings = list
@@ -208,11 +239,12 @@ impl Openings {
             })
             .collect();
         let file = OpeningsFile {
+            open,
             openings,
             _of_an_older_version: Vec::new(),
         };
         versioned::write(&self.path, &file)?;
-        self.list = list;
+        (self.open, self.list) = (open, list);
         Ok(())
     }
 }
@@ -251,17 +283,14 @@ mod tests {
     fn an_opening_that_crashed_waits_for_its_user_and_one_nobody_signed_in_goes() {
         let folder = Folder::new("crashed");
         let mut list = folder.list();
-        list.add(opening(1)).unwrap();
+        list.opens(Some(opening(2))).unwrap();
         list.signed_in(opening(1), ANA).unwrap();
         let mut list = folder.list();
-        list.add(opening(2)).unwrap();
-        let mut list = folder.list();
-        list.add(opening(3)).unwrap();
-        assert!(list.just_crashed(opening(3)));
+        list.opens(Some(opening(3))).unwrap();
+        assert!(list.was_left_open());
         assert_eq!(list.crashed_of(ANA), []);
         list.notice_crashed(opening(3)).unwrap();
         let mut list = folder.list();
-        assert!(!list.just_crashed(opening(3)));
         assert_eq!(list.crashed_of(ANA), [opening(1)]);
         assert_eq!(list.crashed_of(AuthorId(8)), []);
         assert_eq!(list.not_closed(), [opening(1), opening(3)]);
@@ -270,6 +299,41 @@ mod tests {
         assert_eq!(list.not_closed(), [opening(3)]);
         assert!(list.has_of(opening(1), ANA) && !list.has_of(opening(1), AuthorId(8)));
         assert!(!list.has(opening(2)));
+    }
+
+    /// A document that is only passed on begins no opening, and that it crashed is known all the same.
+    #[test]
+    fn a_document_that_crashed_while_locked_was_left_open_until_it_closes_cleanly() {
+        let folder = Folder::new("left-open");
+        let mut list = folder.list();
+        assert!(!list.was_left_open());
+        list.opens(None).unwrap();
+        let mut list = folder.list();
+        assert!(list.was_left_open() && list.not_closed().is_empty());
+        list.did_not_open(true, None).unwrap();
+        assert!(folder.list().was_left_open(), "as it was");
+        list.closes(None).unwrap();
+        let mut list = folder.list();
+        assert!(!list.was_left_open());
+        list.opens(Some(opening(1))).unwrap();
+        list.did_not_open(false, Some(opening(1))).unwrap();
+        let mut list = folder.list();
+        assert!(!list.was_left_open() && !list.has(opening(1)));
+        list.opens(None).unwrap();
+        list.signed_in(opening(2), ANA).unwrap();
+        list.closes(Some(opening(2))).unwrap();
+        let list = folder.list();
+        assert!(!list.was_left_open() && list.has_of(opening(2), ANA));
+    }
+
+    /// A program before D3267 kept no mark: a running opening says it.
+    #[test]
+    fn a_list_without_the_mark_tells_a_crash_by_an_opening_that_runs() {
+        let folder = Folder::new("no-mark");
+        std::fs::create_dir_all(&folder.0).unwrap();
+        let running = "format = 1\n[[openings]]\nid = \"0000000000000012\"\nstate = \"running\"\n";
+        std::fs::write(folder.0.join(OPENINGS), running).unwrap();
+        assert!(folder.list().was_left_open());
     }
 
     #[test]
@@ -281,7 +345,7 @@ mod tests {
             user: Some(ANA),
             state: if number == 1 { State::Crashed } else { State::Closed },
         };
-        list.keep((1..=1003).map(made).collect()).unwrap();
+        list.keep(false, (1..=1003).map(made).collect()).unwrap();
         let list = folder.list();
         assert_eq!(list.list.len(), 1001);
         assert!(list.has(opening(1)) && !list.has(opening(3)) && list.has(opening(4)));

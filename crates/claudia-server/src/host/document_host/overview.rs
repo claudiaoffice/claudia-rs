@@ -8,6 +8,7 @@ use claudia_core::storage::Store;
 use super::DocumentHost;
 use super::creating::name_in;
 use crate::Error;
+use crate::host::{Have, MainFingerprint};
 use crate::program::DocumentId;
 
 /// What the list of documents says of one.
@@ -35,12 +36,49 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// The document as the list of documents shows it now.
-    pub(crate) fn overview(&self) -> DocumentOverview {
-        DocumentOverview {
-            windows: self.windows.len(),
-            ..overview_of(&self.replica)
+    /// The document as the list of documents shows it now. A locked one is read for it and what was read dropped again, but for what
+    /// the list shows, which is kept until something comes.
+    ///
+    /// # Errors
+    ///
+    /// When a locked document cannot be read.
+    pub(crate) fn overview(&mut self) -> Result<DocumentOverview, Error> {
+        if let Some(replica) = self.replica() {
+            return Ok(DocumentOverview {
+                windows: self.windows.len(),
+                ..overview_of(replica)
+            });
         }
+        let have = self.have();
+        if let Some((_, overview)) = self.read_while_locked.as_ref().filter(|(of, _)| *of == have) {
+            return Ok(overview.clone());
+        }
+        let overview = overview_of(&self.to_read()?);
+        self.read_while_locked = Some((have, overview.clone()));
+        Ok(overview)
+    }
+
+    /// Whether [`overview`](Self::overview) has to read the whole document.
+    pub(crate) fn overview_reads(&self) -> bool {
+        let is_read = |(of, _): &(Have, DocumentOverview)| *of == self.have();
+        self.signed_in().is_none() && !self.read_while_locked.as_ref().is_some_and(is_read)
+    }
+
+    /// Main's fingerprint (D3100), for the debug route: of a locked document, read for it.
+    ///
+    /// # Errors
+    ///
+    /// When a locked document cannot be read.
+    pub fn main_fingerprint(&self) -> Result<MainFingerprint, Error> {
+        self.replica().map_or_else(
+            || self.to_read().map(|replica| MainFingerprint::of(&replica)),
+            |replica| Ok(MainFingerprint::of(replica)),
+        )
+    }
+
+    /// The locked document, read as it is, everybody's steps counting, to be dropped again.
+    fn to_read(&self) -> Result<Replica, Error> {
+        Replica::to_read(self.store(), &AllowAll).map_err(|error| Error::Document(Box::new(error)))
     }
 }
 

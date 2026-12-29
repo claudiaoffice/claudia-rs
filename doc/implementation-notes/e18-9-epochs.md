@@ -7,7 +7,8 @@ writes. The decision is D3264. Nothing makes such records yet, so nothing change
 | --- | --- | --- |
 | `PeopleChange::EpochBegun`, `EpochShared` | `../people.rs` | The two records |
 | `Epochs` | `epochs.rs` | All epochs, worked out from the records; apart from `People`, as it takes longer |
-| `Epochs::for_writing` | `epochs.rs` | Use, share, ask or begin |
+| `Epochs::for_writing` | `epochs.rs` | Use, share or begin |
+| `Epochs::to_give` | `epochs.rs` | Whether to give keys to somebody who lacks them, also when there is an epoch to write with (D3276) |
 | `KeyHolders`, `EpochAccess` | `epochs.rs` | Who has which keys |
 
 ## What #1226 (the file) has to do
@@ -18,9 +19,9 @@ writes. The decision is D3264. Nothing makes such records yet, so nothing change
   than they had. The code's entry goes with the epoch that begins at the confirmation.
 - *Reading the first time:* the record of an epoch is sealed with the keys of those it follows, but holds the hashes its own keys are checked
   by. A new user has only the newest keys, so they open the older ones with them first, and check after.
-- *Who asks for the keys of an epoch they lack* gets what `Epochs::lacking` says, and always with an `EpochShared` record.
-- *Waiting a random time* before sharing or beginning (D3260), and how long to wait after asking, is the device's.
-- *When it may write nothing* (`None`), the step is kept on the device.
+- *Nobody asks for keys* (D3276): the device calls `Epochs::to_give` after every change of the people, until it says nothing more.
+- *Waiting a random time* before sharing or beginning (D3260) is the device's.
+- *When it may write nothing* (`None`), nobody can type, and the window says why (D3276).
 
 ## What comes with later steps
 

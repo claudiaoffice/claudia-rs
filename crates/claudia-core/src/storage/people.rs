@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PeopleRecordId(pub [u8; 32]);
 
+/// The SHA-256 of the bytes of a line that holds an epoch's keys, sealed for some who may have them, by which the people records
+/// name it (D3275).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct EpochKeysHash(pub [u8; 32]);
+
 /// The SHA-256 of a key slot's bytes, by which the people records name it (D3194).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct KeySlotHash(pub [u8; 32]);

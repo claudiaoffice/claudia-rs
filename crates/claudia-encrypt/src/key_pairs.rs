@@ -29,6 +29,8 @@ pub type PrivateKeyBytes = Zeroizing<[u8; PRIVATE_KEY]>;
 pub enum SignedKind {
     /// A people record (D3197).
     PeopleRecord,
+    /// For which epochs a people record was sealed, by who made it (D3275).
+    PeopleRecordSealed,
     /// The id of an invitation, by whom it let in (D3208).
     Acceptance,
     /// An opening record, as its opening signs it.
@@ -54,6 +56,7 @@ impl SignedKind {
     fn label(self) -> &'static [u8] {
         match self {
             Self::PeopleRecord => b"claudia 1 people record\0",
+            Self::PeopleRecordSealed => b"claudia 1 people record sealed\0",
             Self::Acceptance => b"claudia 1 acceptance\0",
             Self::OpeningRecord => b"claudia 1 opening record\0",
             Self::OpeningUser => b"claudia 1 opening user\0",

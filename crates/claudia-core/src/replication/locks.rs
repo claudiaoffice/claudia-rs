@@ -19,6 +19,7 @@ pub(crate) use rule::Attempt;
 
 use super::undelivered::{Missing, Readiness, Source, Undelivered};
 use super::{Branch, Dot, History, LockEntry, LockKind, OpeningId, Primitives, ReplayError, Rights, VersionVector};
+use crate::storage::OverLimit;
 
 /// A claim or release delivered, with the branch it covers.
 #[derive(Debug, Clone)]
@@ -117,6 +118,9 @@ impl Locks {
                 opening: entry.id.opening,
                 counter: entry.id.counter - 1,
             }));
+        }
+        if OverLimit::check_parents(entry.parents.len()).is_err() {
+            return Readiness::Never;
         }
         let steps = history.version_vector();
         if let Some(&parent) = entry.parents.iter().find(|&&parent| !steps.contains(parent)) {

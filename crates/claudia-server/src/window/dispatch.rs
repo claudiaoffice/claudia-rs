@@ -144,7 +144,7 @@ pub(super) async fn awaiting<T>(
             biased;
             event = window.next_event() => match event {
                 Some(event) => self::event(socket, &author, event).await?,
-                // The document host has ended: the answer comes at once, and the window then sees its events end.
+                // The window is let go: nothing is answered for it any more, and it then sees its events end.
                 None => return Ok(answer.await),
             },
             done = &mut answer => {

@@ -27,8 +27,20 @@ pub fn signed(record: &PeopleRecord, signer: &SigningKeyPair) -> Result<Vec<u8>,
 pub fn read(bytes: &[u8]) -> Option<PeopleRecord> {
     let (signature, body) = bytes.split_at_checked(SIGNATURE)?;
     let record = PeopleRecord::of_bytes(body)?;
-    let signer = VerifyingKey(record.signer.0.as_slice().try_into().ok()?);
-    (is_sound(&record.change) && signer.verifies(SignedKind::PeopleRecord, body, signature)).then_some(record)
+    (is_sound(&record.change) && is_signed(&record, body, signature)).then_some(record)
+}
+
+/// Whether `bytes` are a record this version knows, that whoever it names as its signer didn't sign: so no version will take it.
+#[must_use]
+pub fn is_falsely_signed(bytes: &[u8]) -> bool {
+    bytes.split_at_checked(SIGNATURE).is_some_and(|(signature, body)| {
+        PeopleRecord::of_bytes(body).is_some_and(|record| !is_signed(&record, body, signature))
+    })
+}
+
+fn is_signed(record: &PeopleRecord, body: &[u8], signature: &[u8]) -> bool {
+    let signer = record.signer.0.as_slice().try_into().map(VerifyingKey);
+    signer.is_ok_and(|signer| signer.verifies(SignedKind::PeopleRecord, body, signature))
 }
 
 /// Whether what `change` says can be: names and keys of a length they have, a user whose id is that of their key, and one who
@@ -56,6 +68,14 @@ fn is_sound(change: &PeopleChange) -> bool {
             let key = keys.signing.0.as_slice().try_into();
             *user == user_of(&keys.signing) && are_keys(keys) && key.is_ok_and(holds_the_key)
         }
+        PeopleChange::CoverSet { cover, .. } => {
+            let short = |words: &str, most: usize| words.chars().count() <= most;
+            short(&cover.title, LONGEST_NAME)
+                && short(&cover.description, LONGEST_DESCRIPTION)
+                && cover.keywords.len() <= MOST_KEYWORDS
+                && cover.keywords.iter().all(|word| short(word, LONGEST_NAME))
+        }
+        PeopleChange::DeviceNamed { receiving, .. } => receiving.0.len() == PUBLIC_KEY,
         PeopleChange::KeySlotMade { .. }
         | PeopleChange::Confirmed { .. }
         | PeopleChange::Voided { .. }
@@ -66,6 +86,12 @@ fn is_sound(change: &PeopleChange) -> bool {
 
 /// The most characters the name of a user has.
 pub const LONGEST_NAME: usize = 200;
+
+/// The most characters a document's description has.
+pub const LONGEST_DESCRIPTION: usize = 2000;
+
+/// The most keywords a document has.
+pub const MOST_KEYWORDS: usize = 50;
 
 /// Whether somebody can be called `name` in a document.
 #[must_use]
@@ -320,6 +346,52 @@ mod tests {
         assert!(!taken(accepted(&keys, user, &ana)), "without the key it names");
         assert!(!taken(accepted(&keys, AuthorId(7), &ben)));
         assert!(!taken(accepted(&short, user, &ben)));
+    }
+
+    #[test]
+    fn a_device_that_can_receive_no_keys_is_passed_over() {
+        let ana = SigningKeyPair::draw().unwrap();
+        let taken = |length: usize| {
+            let change = PeopleChange::DeviceNamed {
+                device: [1; 32],
+                receiving: PublicKey(vec![4; length]),
+            };
+            read(&record_of(change, &ana).bytes).is_some()
+        };
+        assert_eq!(
+            [PUBLIC_KEY - 1, PUBLIC_KEY, PUBLIC_KEY + 1].map(taken),
+            [false, true, false]
+        );
+    }
+
+    #[test]
+    fn a_cover_that_is_too_long_is_passed_over() {
+        let ana = SigningKeyPair::draw().unwrap();
+        let taken = |title: usize, description: usize, keywords: Vec<String>| {
+            let cover = claudia_core::people::Cover {
+                title: "ä".repeat(title),
+                description: "ä".repeat(description),
+                keywords,
+                app: claudia_core::people::DocumentApp::Composes,
+                created: 1,
+            };
+            let change = PeopleChange::CoverSet {
+                cover,
+                replaces: [].into(),
+            };
+            read(&record_of(change, &ana).bytes).is_some()
+        };
+        let word = |length: usize| "ä".repeat(length);
+        assert!(taken(0, 0, vec![]));
+        assert!(taken(
+            LONGEST_NAME,
+            LONGEST_DESCRIPTION,
+            vec![word(LONGEST_NAME); MOST_KEYWORDS]
+        ));
+        assert!(!taken(LONGEST_NAME + 1, 0, vec![]));
+        assert!(!taken(0, LONGEST_DESCRIPTION + 1, vec![]));
+        assert!(!taken(0, 0, vec![word(1); MOST_KEYWORDS + 1]));
+        assert!(!taken(0, 0, vec![word(1), word(LONGEST_NAME + 1)]));
     }
 
     #[test]

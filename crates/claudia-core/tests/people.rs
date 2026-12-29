@@ -24,15 +24,15 @@ fn a_replica_keeps_people_records_and_key_slots_once_each_and_a_dropped_slot_nev
     let mut replica = Replica::new(OpeningId::from_random(1));
     let Ok(nobody) = replica.store().people();
     assert_eq!(nobody, KeptPeople::default());
-    assert_eq!(replica.add_people_record(record(9)), Ok(true));
-    assert_eq!(replica.add_people_record(record(2)), Ok(true));
-    assert_eq!(replica.add_people_record(record(9)), Ok(false));
+    assert_eq!(replica.keeper_mut().add_people_record(record(9)), Ok(true));
+    assert_eq!(replica.keeper_mut().add_people_record(record(2)), Ok(true));
+    assert_eq!(replica.keeper_mut().add_people_record(record(9)), Ok(false));
     for hash in [7, 3, 5] {
-        assert_eq!(replica.add_key_slot(key_slot(hash)), Ok(true));
+        assert_eq!(replica.keeper_mut().add_key_slot(key_slot(hash)), Ok(true));
     }
-    assert_eq!(replica.add_key_slot(key_slot(3)), Ok(false));
-    assert_eq!(replica.drop_key_slots(&[KeySlotHash([5; 32])]), Ok(()));
-    assert_eq!(replica.add_key_slot(key_slot(5)), Ok(false));
+    assert_eq!(replica.keeper_mut().add_key_slot(key_slot(3)), Ok(false));
+    assert_eq!(replica.keeper_mut().drop_key_slots(&[KeySlotHash([5; 32])]), Ok(()));
+    assert_eq!(replica.keeper_mut().add_key_slot(key_slot(5)), Ok(false));
     let Ok(people) = replica.store().people();
     assert_eq!(
         people,

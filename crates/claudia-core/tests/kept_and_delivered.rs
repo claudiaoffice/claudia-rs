@@ -325,6 +325,8 @@ fn the_keeper_knows_how_far_it_had_the_steps_when_fewer_were_kept_also_when_open
         had.push(reader.keeper().steps().clone());
     }
     for keeper in [reader.keeper(), opened_again(&reader).keeper()] {
+        assert_eq!(keeper.number_kept(), 3);
+        assert_eq!(keeper.first_step(), Some(document::creating_step().id));
         for (more, steps) in had.iter().enumerate() {
             assert_eq!(keeper.number_kept_at(steps), more + 1);
             assert_eq!(&keeper.steps_when(more + 1), steps);

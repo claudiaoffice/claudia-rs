@@ -63,32 +63,32 @@ in_vm() {
 }
 
 cut() {
-  read_ssh_settings a b
-  in_vm a "sudo bash $checkout/tests/vm/provision/network.sh cut $address_b"
-  in_vm b "sudo bash $checkout/tests/vm/provision/network.sh cut $address_a"
+  read_ssh_settings vm-a vm-b
+  in_vm vm-a "sudo bash $checkout/tests/vm/provision/network.sh cut $address_b"
+  in_vm vm-b "sudo bash $checkout/tests/vm/provision/network.sh cut $address_a"
 }
 
 mend() {
-  read_ssh_settings a b
-  in_vm a "sudo bash $checkout/tests/vm/provision/network.sh mend"
-  in_vm b "sudo bash $checkout/tests/vm/provision/network.sh mend"
+  read_ssh_settings vm-a vm-b
+  in_vm vm-a "sudo bash $checkout/tests/vm/provision/network.sh mend"
+  in_vm vm-b "sudo bash $checkout/tests/vm/provision/network.sh mend"
 }
 
 logs() {
   case ${1:-} in
     # A terminal, so that Ctrl-C ends the tail in the VM as well.
-    a | b) in_vm "$1" "tail -n 100 -F $log" -t ;;
+    a | b) in_vm "vm-$1" "tail -n 100 -F $log" -t ;;
     *) usage ;;
   esac
 }
 
 # The documents of VM $1, one a line: the id, a tab, and the name of the claudia file in the working folder. A document's
-# id is its first step's, in the file's second line (D3110).
+# id is its first step's (D3110), which stands after the lines on its people (E18.14).
 documents_of() {
   in_vm "$1" "cd $working 2>/dev/null || exit 0
     for file in *.claudia; do
       [ -f \"\$file\" ] || continue
-      id=\$(sed -nE '2s/^\{\"t\":\"step\",\"id\":\{\"o\":\"([0-9a-f]{16})\",\"n\":([0-9]+)\}.*/\1-\2/p' \"\$file\")
+      id=\$(sed -nE '/^\{\"t\":\"step\",\"id\":\{\"o\":\"([0-9a-f]{16})\",\"n\":([0-9]+)\}.*/{s//\1-\2/p;q}' \"\$file\")
       [ -z \"\$id\" ] || printf '%s\t%s\n' \"\$id\" \"\$file\"
     done"
 }
@@ -100,7 +100,7 @@ document_to_copy() {
     return
   fi
   local ids count
-  ids=$(documents_of a | command cut -f1)
+  ids=$(documents_of vm-a | command cut -f1)
   count=$(grep -c . <<<"$ids" || true)
   case $count in
     0) echo "A has no document yet: create one in A's window first" >&2 ;;
@@ -112,8 +112,8 @@ document_to_copy() {
 
 # Starts claudia in both VMs again; at the end of copy-doc, whether it copied or failed on the way.
 start_claudias() {
-  in_vm a "sudo systemctl start claudia.service" || true
-  in_vm b "sudo systemctl start claudia.service" || true
+  in_vm vm-a "sudo systemctl start claudia.service" || true
+  in_vm vm-b "sudo systemctl start claudia.service" || true
 }
 
 # Copies the document's file (D3220) into B's working folder, under the same name. Both claudias are stopped meanwhile:
@@ -122,7 +122,7 @@ start_claudias() {
 copy_doc() {
   local id name to there
   id=$(document_to_copy "${1:-}")
-  name=$(documents_of a | awk -F '\t' -v id="$id" '$1 == id { print $2; exit }')
+  name=$(documents_of vm-a | awk -F '\t' -v id="$id" '$1 == id { print $2; exit }')
   if [[ -z $name ]]; then
     echo "A has no document $id" >&2
     exit 1
@@ -131,24 +131,24 @@ copy_doc() {
   to=$(printf '%q' "$working/$name")
   # B's replica may hold steps that A's has not: it is never overwritten.
   # Asked first, on its own: when B cannot be asked, nothing is copied.
-  there=$(documents_of b | command cut -f1)
-  if grep -qxF -- "$id" <<<"$there" || in_vm b "test -e $to"; then
+  there=$(documents_of vm-b | command cut -f1)
+  if grep -qxF -- "$id" <<<"$there" || in_vm vm-b "test -e $to"; then
     echo "B has document $id, or a file of that name, already; it is left as it is" >&2
     exit 1
   fi
-  read_ssh_settings a b
+  read_ssh_settings vm-a vm-b
   trap 'start_claudias; rm -f "$ssh_config" "$copied"' EXIT
-  in_vm b "sudo systemctl stop claudia.service"
-  in_vm a "sudo systemctl stop claudia.service"
-  in_vm a "cat $to" >"$copied"
-  in_vm b "mkdir -p $working && cat >$working/.copied-document && mv $working/.copied-document $to" <"$copied"
+  in_vm vm-b "sudo systemctl stop claudia.service"
+  in_vm vm-a "sudo systemctl stop claudia.service"
+  in_vm vm-a "cat $to" >"$copied"
+  in_vm vm-b "mkdir -p $working && cat >$working/.copied-document && mv $working/.copied-document $to" <"$copied"
   echo "copied document $id from A to B; claudia starts again in both"
 }
 
 # Runs Taiga #1106's check (tests/e2e/devices/two-vms/) from the host, which reaches each VM's claudia through an SSH
 # tunnel with Vagrant's settings, and cuts and mends the network itself. Further arguments go to Playwright.
 check() {
-  read_ssh_settings a b
+  read_ssh_settings vm-a vm-b
   local harness
   harness=$(cd "$VAGRANT_CWD/../e2e/devices" && pwd)
   if [[ ! -d $harness/node_modules ]]; then

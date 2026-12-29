@@ -43,7 +43,7 @@ impl VersionVector {
     }
 
     /// Takes in that everything `other` has is here too.
-    pub(crate) fn join(&mut self, other: &Self) {
+    pub fn join(&mut self, other: &Self) {
         for (&opening, &last) in &other.0 {
             let here = self.0.entry(opening).or_default();
             *here = (*here).max(last);

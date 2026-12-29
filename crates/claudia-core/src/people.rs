@@ -7,14 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::replication::{AuthorId, Dot, OpeningId};
-use crate::storage::{KeySlotHash, PeopleRecordId};
+use crate::storage::{EpochKeysHash, KeySlotHash, PeopleRecordId};
 
 mod came_in;
+mod cover;
 mod epochs;
 mod list;
 mod writers;
 
 pub use came_in::{CodeState, InvitationState, InvitedPerson, ToDecide, WhyOut};
+pub use cover::{Cover, DEVICES_OF_A_USER, Devices, DocumentApp};
 pub use epochs::{Epoch, EpochAccess, EpochForWriting, Epochs, KeyHolders};
 pub use list::{People, User};
 pub use writers::Writers;
@@ -136,11 +138,37 @@ pub enum PeopleChange {
         follows: BTreeSet<PeopleRecordId>,
         /// The hashes of its keys, for the parts people, view, steps and chat.
         key_hashes: [[u8; 32]; 4],
+        /// The hash of its access key, by which devices find the document while the epoch lasts (D3187).
+        access_key_hash: [u8; 32],
+        /// The keys themselves, sealed for those who are to have them. Named here, so that nobody can pass off others as these.
+        keys: EpochKeysHash,
+        /// What the entries there are marked with, so that everybody finds theirs.
+        marks: [u8; 32],
     },
     /// The keys of an epoch are now also sealed for those who count by the records this one builds on, and lacked them (D3264).
     EpochShared {
         /// The epoch.
         epoch: PeopleRecordId,
+        /// The keys, sealed for them.
+        keys: EpochKeysHash,
+        /// As in [`EpochBegun`](Self::EpochBegun).
+        marks: [u8; 32],
+    },
+    /// What the document is called and what is said about it, by somebody who may edit (D3277). What everybody can read of it stands
+    /// outside, and is made from this.
+    CoverSet {
+        /// The cover.
+        cover: Cover,
+        /// The covers its maker knew, by the records that set them, of which none replaces another.
+        replaces: BTreeSet<PeopleRecordId>,
+    },
+    /// A user signed in on a device for the first time, so that it gets the access keys of later epochs, also while the document is
+    /// locked there (D3187).
+    DeviceNamed {
+        /// The device's id.
+        device: [u8; 32],
+        /// What it receives keys with.
+        receiving: PublicKey,
     },
 }
 
@@ -156,6 +184,8 @@ impl std::fmt::Debug for PeopleChange {
             Self::Voided { .. } => "Voided",
             Self::EpochBegun { .. } => "EpochBegun",
             Self::EpochShared { .. } => "EpochShared",
+            Self::CoverSet { .. } => "CoverSet",
+            Self::DeviceNamed { .. } => "DeviceNamed",
         })
     }
 }

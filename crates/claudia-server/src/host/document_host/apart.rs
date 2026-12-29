@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, MakeError, Primitives, VersionVector};
 use claudia_core::storage::Store;
 
+use super::document::Document;
+use super::signing_in::SignedIn;
+use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{ConnectionKey, FirstHaves};
 use crate::host::{KnownBranches, OtherWrote, WindowEvent};
@@ -48,8 +51,7 @@ where
     /// closes, as when its store fails (D3093): a device that went apart without it would forget its branch at a kill.
     pub fn device_apart(&mut self, now: HostNow) -> HostOutput {
         let mut output = HostOutput::default();
-        let last = self.replica.history().steps().last().map(|step| step.id);
-        let (Some(mut place), Some(after)) = (self.place().cloned(), last) else {
+        let (Some(mut place), Some(after)) = (self.place().cloned(), self.last_delivered()) else {
             return output;
         };
         if place.apart.is_some() {
@@ -79,14 +81,25 @@ where
     /// pending there. The branch waiting to be merged is in the new one too, so that its words stay shown and the merge
     /// at the next meeting brings both in.
     fn offline_start(&mut self) -> BTreeSet<Dot> {
-        let Some(signed_in) = &self.signed_in else {
+        let Some(SignedIn {
+            sessions,
+            replica,
+            place,
+            ..
+        }) = self.signed_in_mut()
+        else {
             return BTreeSet::new();
         };
-        let mut from = signed_in.sessions.offline_heads(&mut self.replica);
-        if let PlaceBranch::Merging { offline } = signed_in.place.branch {
-            from.extend(self.replica.branch(&Branch::Id(offline)).heads().iter().copied());
+        let mut from = sessions.offline_heads(replica);
+        if let PlaceBranch::Merging { offline } = place.branch {
+            from.extend(replica.branch(&Branch::Id(offline)).heads().iter().copied());
         }
         from
+    }
+
+    /// The step delivered last.
+    fn last_delivered(&self) -> Option<Dot> {
+        self.replica()?.history().steps().last().map(|step| step.id)
     }
 
     /// A connection caught up at `now`: the document has met another device (Q1), and the device is connected
@@ -97,12 +110,14 @@ where
         let mut met = self.met.clone();
         met.has_met = true;
         if met.came_as_a_file && self.first_haves(connection).is_some() {
-            met.to_let_go = self.claims_that_came_with_the_file();
+            self.let_go_what_came_with_the_file(&mut met);
             met.came_as_a_file = false;
         }
         if self.is_alone() {
-            self.end_alone(&mut met);
+            met.alone = false;
+            met.together_once = Some(self.keeper().number_kept());
         }
+        self.work_out_what_was_met(&mut met);
         self.keep_met_or_close(met);
         if self.write_failed || self.user().is_none() {
             return output;
@@ -213,25 +228,20 @@ where
 
     /// Keeps in the place which branch another device wrote on without having seen what was written here on main, as in the
     /// grace, while this one is apart, as the last `delivered` steps came (D3207): the connection that brought them may go before
-    /// it is caught up, and by the next one's first haves neither end lacks anything (Taiga #1248). While the document is locked
-    /// nothing is kept, nor is main: what is written there she finds in her text, at the latest after a restart.
+    /// it is caught up, and by the next one's first haves neither end lacks anything (Taiga #1248). Not main: what is written there
+    /// she finds in her text, at the latest after a restart. Nor is what came while the document was locked, as decided (D3207).
     pub(super) fn keep_who_also_wrote_apart(&mut self, delivered: usize) {
+        let steps = self.replica().map_or(0, |replica| replica.history().steps().len());
+        let main = self.main();
         let Some(mut place) = self.place().cloned() else {
             return;
         };
-        let Some(ApartBranch::FromMain { also_wrote, .. }) = &mut place.apart else {
-            return;
-        };
-        let here = |step: Dot| {
-            let by_another = !self.folder.made_here(step.opening);
-            by_another
-                .then(|| self.as_met(step).map(|first| first.ours.steps))
-                .flatten()
-        };
-        let main = self.replica.history().creating_step();
-        *also_wrote = self
-            .first_to_write_beside_main(*also_wrote, delivered, here)
-            .filter(|&(branch, _)| Some(branch) != main);
+        if let Some(ApartBranch::FromMain { also_wrote, .. }) = &mut place.apart {
+            let meetings = Meetings::as_steps_come(false, self);
+            *also_wrote = self
+                .first_to_write_beside_main(*also_wrote, steps - delivered, meetings)
+                .filter(|&(branch, _)| Some(branch) != main);
+        }
         if self.place() != Some(&place) {
             self.keep_place(place);
         }
@@ -246,7 +256,7 @@ where
         together: bool,
         place: &mut AuthorPlace,
     ) -> Option<WindowEvent> {
-        if place.is_on_main() && Some(branch) == self.replica.history().creating_step() && !together {
+        if place.is_on_main() && Some(branch) == self.main() && !together {
             return None;
         }
         let other = OtherBranch {
@@ -277,8 +287,11 @@ where
     /// Notes the branches off main that `counts_now` wrote on, who count from now on and did not as the devices met: nobody was
     /// told of them then (D3209). One merged into main meanwhile is none of them.
     pub(super) fn note_branches_of(&mut self, counts_now: &BTreeSet<AuthorId>, output: &mut HostOutput) {
-        let main = self.replica.history().creating_step();
-        let (history, view) = self.replica.history_and_branch(&Branch::Main);
+        let main = self.main();
+        let Some(replica) = self.replica_mut() else {
+            return;
+        };
+        let (history, view) = replica.history_and_branch(&Branch::Main);
         let steps = history.steps().iter().enumerate();
         let apart = steps.filter(|(number, step)| {
             Some(step.branch) != main && counts_now.contains(&step.author) && !view.shows(*number)
@@ -299,13 +312,13 @@ where
         let came = |&step: &Dot| first.ours.steps.contains(step) || first.theirs.steps.contains(step);
         let came: BTreeSet<Dot> = self.steps_of_others_since(after).filter(came).collect();
         let wrote = self.what_others_wrote(|step| came.contains(&step));
-        let main = self.replica.history().creating_step();
+        let main = self.main();
         wrote.off_main.or(main.zip(wrote.on_main))
     }
 
     /// The steps that came from other devices after `after`.
     pub(super) fn steps_of_others_since(&self, after: Dot) -> impl Iterator<Item = Dot> + '_ {
-        let steps = self.replica.history().steps();
+        let steps = self.replica().map_or(&[][..], |replica| replica.history().steps());
         let from = steps.iter().position(|step| step.id == after).map_or(0, |at| at + 1);
         let since = steps[from..].iter().map(|step| step.id);
         since.filter(|step| !self.folder.made_here(step.opening))
@@ -313,8 +326,11 @@ where
 
     /// The first of the steps that `came` and that main does not have, and the first that it has, made there or merged since.
     pub(super) fn what_others_wrote(&mut self, came: impl Fn(Dot) -> bool) -> OthersWrote {
-        let (history, view) = self.replica.history_and_branch(&Branch::Main);
         let mut wrote = OthersWrote::default();
+        let Some(replica) = self.replica_mut() else {
+            return wrote;
+        };
+        let (history, view) = replica.history_and_branch(&Branch::Main);
         let counted = |step: Dot| came(step) && !history.is_refused(step);
         for (number, step) in (history.steps().iter().enumerate()).filter(|(_, step)| counted(step.id)) {
             // One made on main that waits for a claim is of main all the same.
@@ -350,7 +366,7 @@ where
         OtherWrote {
             branch: other.branch,
             author_name: other.author_name.clone(),
-            on_main: self.replica.history().creating_step() == Some(other.branch),
+            on_main: self.main() == Some(other.branch),
             together: other.together,
         }
     }
@@ -366,7 +382,10 @@ where
             return;
         };
         let offline = *offline;
-        let merged = self.replica.merge(
+        let Document::Unlocked(signed_in) = &mut self.document else {
+            return;
+        };
+        let merged = signed_in.replica.merge(
             user,
             now.wall_seconds,
             &Branch::Main,
@@ -429,8 +448,7 @@ where
             if started.is_none() {
                 *from = self.offline_start();
                 // What came while the document was locked is on main as they find it now, unless the meeting is decided next.
-                let last = self.replica.history().steps().last().map(|step| step.id);
-                if let Some(last) = last.filter(|_| !self.connected()) {
+                if let Some(last) = self.last_delivered().filter(|_| !self.connected()) {
                     *after = last;
                 }
             }
@@ -454,7 +472,7 @@ where
     /// starts a branch of its own on exactly those heads.
     fn started_from(&self, from: &BTreeSet<Dot>) -> Option<Dot> {
         let user = self.user()?;
-        self.replica
+        self.replica()?
             .history()
             .steps()
             .iter()
@@ -498,7 +516,7 @@ where
 
     /// Takes in `place`, which the folder keeps, as where who is signed in works.
     fn set_place(&mut self, place: AuthorPlace) {
-        if let Some(signed_in) = &mut self.signed_in {
+        if let Some(signed_in) = self.signed_in_mut() {
             signed_in.place = place;
         }
     }

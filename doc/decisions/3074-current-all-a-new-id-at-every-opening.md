@@ -61,3 +61,5 @@ device. Agreed with the owner on 2026-12-17 (Taiga #1078, #1087).
 Superseded in part, 2026-12-26, by D3196: the opening id is no longer drawn but taken from the opening's public key, and
 has 128 bits; a release counts only if the user of its opening is the claim's user or an owner. That each opening has an
 id of its own, never used again, stands.
+
+Changed in part by D3267 (2026-12-29): an opening begins as somebody signs in, not as the document opens.
