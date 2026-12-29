@@ -1,7 +1,7 @@
 # E18.10 · A person imports and exports OpenDocument texts
 
 Slice K of `doc/notes/e18-10-build-plan.md` (Taiga #1234, #1235), over the mapping (`e18-10-odt-mapping.md`), in the dialogs of slices F and H. The decision
-is D3286, how a file is refused when there are several formats; it is undecided. D3287 is not used.
+is D3286, how a file is refused when there are several formats; it is undecided.
 
 | Where | What |
 | --- | --- |
