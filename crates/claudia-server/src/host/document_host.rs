@@ -5,15 +5,17 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use claudia_core::replication::{AllowAll, Dot, LockKind, Replica};
-use claudia_core::storage::Store;
+use claudia_core::replication::{Dot, LockKind, LockTimes, Replica, VersionVector};
+use claudia_core::storage::{Keeper, Store};
 use claudia_document_file::{FileAt, FileState};
 
-use super::{Attached, MainFingerprint, RequestToken, WindowGone, WindowId};
+use super::connections::{ConnectionKey, Have};
+use super::{Attached, RequestToken, WindowGone, WindowId};
 use crate::Error;
 use crate::people_records::CheckedRecords;
 use crate::program::{DocumentFolder, Met, Settings};
 
+mod document;
 mod history_lines;
 mod peer_places;
 mod presence;
@@ -22,6 +24,7 @@ mod sessions;
 mod shown_text;
 mod windows_shown;
 
+use document::Document;
 pub use history_lines::HistoryLine;
 use history_lines::ListedSteps;
 use presence::Presences;
@@ -72,18 +75,21 @@ pub struct HostClosed {
     pub output: HostOutput,
 }
 
-/// The core of one document host: the replica of one open document, its store in it, and the windows attached.
+/// The core of one document host: one open document, locked or read for who is signed in, and the windows and connections attached.
 #[derive(Debug)]
 pub struct DocumentHost<S> {
     folder: DocumentFolder,
-    replica: Replica<S>,
+    /// The document, and who is signed in while it is not locked (D3188, D3267).
+    document: Document<S>,
     windows: BTreeSet<WindowId>,
     /// The id the next window attached gets: ids are never given twice in one document host.
     next_window: u64,
     /// A write to the store failed in this opening, so it does not close cleanly (D3074, Taiga #1088).
     write_failed: bool,
-    /// Who signed in, and what is theirs; `None` while the document is locked (D3188).
-    signed_in: Option<signing_in::SignedIn>,
+    /// What the list of documents shows of it, as it was last read for that while locked, and what was kept then.
+    read_while_locked: Option<(Have, overview::DocumentOverview)>,
+    /// How long lock sessions last, by the settings (D3028).
+    lock_times: LockTimes,
     /// The people records of the document as they were checked, each once.
     checked_records: CheckedRecords,
     /// How many words on each side of the caret a lock session holds, by the settings.
@@ -106,6 +112,9 @@ pub struct DocumentHost<S> {
     acknowledgements: acknowledgements::Acknowledgements,
     /// What this device knows of the document meeting others, as its folder keeps it.
     met: Met,
+    /// The meetings going on that are kept to be judged (D3266), each by the connection that judges it, and whether it is a first
+    /// one: not to be looked for again with each step.
+    meetings_kept: BTreeSet<(ConnectionKey, bool)>,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
     /// How the store says how the document's file stands (D3225).
@@ -118,44 +127,44 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Opens the replica of the document in `folder` from the store `open_store` opens, with the lock times and the
-    /// radius of `settings` (D3028, D3069), locked: it takes in, stores and passes on what comes, and makes nothing until
-    /// somebody [signs in](Self::sign_in) (D3188). This opening goes on the document's list of openings first, on the disk
-    /// before the store is opened (D3074, D3090); it comes off again if the store or the replica cannot be opened, as it made
-    /// nothing. What the device keeps beside the file is made to fit it (D3227).
+    /// Opens the document in `folder` from the store `open_store` opens, with the lock times and the
+    /// radius of `settings` (D3028, D3069), locked: it takes in, stores and passes on what comes, unread, and makes nothing until
+    /// somebody [signs in](Self::sign_in) (D3188), when an opening begins (D3267). That it is open is kept first, on the disk
+    /// before the store is opened (D3090), and is taken back if it cannot be opened. What the device keeps beside the file is made
+    /// to fit it (D3227).
     ///
     /// # Errors
     ///
-    /// When the list cannot be written, the store cannot be opened, or the replica cannot be opened from it.
+    /// When that cannot be written, or the store cannot be opened, is damaged or holds another document.
     pub fn open(
         mut folder: DocumentFolder,
         settings: &Settings,
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<Self, Error> {
-        folder.add_this_opening()?;
+        folder.opens()?;
         let opened = folder.met().and_then(|met| {
             let store = open_store(&folder)?;
-            let replica =
-                Replica::open(folder.opening(), store, &AllowAll).map_err(|error| Error::Document(Box::new(error)))?;
-            Ok((met, creating::named_by_its_folder(&folder, replica)?))
+            let keeper = Keeper::open(store).map_err(|error| Error::Document(Box::new(error)))?;
+            creating::check_named_by_its_folder(&folder, &keeper)?;
+            Ok((met, keeper))
         });
-        let (met, mut replica) = match opened {
+        let (met, keeper) = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                if folder.forget_this_opening().is_err() {
+                if folder.did_not_open().is_err() {
                     tracing::warn!("{LIST_NOT_WRITTEN}");
                 }
                 return Err(error);
             }
         };
-        replica.set_lock_times(settings.lock_times());
         let mut host = Self {
             folder,
-            replica,
+            document: Document::Locked(keeper),
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
-            signed_in: None,
+            read_while_locked: None,
+            lock_times: settings.lock_times(),
             checked_records: CheckedRecords::default(),
             radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
             presences: Presences::default(),
@@ -167,12 +176,12 @@ where
             asking: asking::Asking::default(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
             met,
+            meetings_kept: BTreeSet::new(),
             places: peer_places::PeerPlaces::default(),
             file_state: |_| FileState::AsItWas,
             file_at: |_, _| None,
         };
         host.fit_to_the_file()?;
-        host.forget_meetings_judged();
         host.keep_last_entries();
         Ok(host)
     }
@@ -197,14 +206,14 @@ where
 
     /// Whether the document's file is still where it was, as this document host left it (D3225).
     pub(crate) fn has_its_file(&self) -> bool {
-        self.folder.file().exists() && (self.file_state)(self.replica.store()) == FileState::AsItWas
+        self.folder.file().exists() && (self.file_state)(self.store()) == FileState::AsItWas
     }
 
     /// What the windows are told as the document's file is no longer as this document host left it (D3230). A look found the
     /// document in the file at `found`, or in none.
     pub(crate) fn why_its_file_left(&self, found: Option<&Path>) -> WindowGone {
         let own = self.folder.file();
-        let at = |path: &Path| (self.file_at)(self.replica.store(), path);
+        let at = |path: &Path| (self.file_at)(self.store(), path);
         match (found, at(&own)) {
             // Only renamed: they connect again by themselves, to the document opened again.
             (Some(path), _) if at(path) == Some(FileAt::Own) => WindowGone::HostEnded,
@@ -227,7 +236,7 @@ where
         self.windows.insert(window);
         let attached = Attached {
             window,
-            version_vector: self.replica.history().version_vector().clone(),
+            version_vector: self.version_vector().clone(),
             welcome: self.welcome(window)?,
         };
         let output = self.finish(HostOutput::default(), now, ShownTextChange::OnlyByWhatIsMade);
@@ -322,8 +331,8 @@ where
     /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201).
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
-        let signed_in = self.signed_in.as_ref();
-        let sessions = signed_in.and_then(|signed_in| signed_in.sessions.deadline(&self.replica));
+        let signed_in = self.signed_in();
+        let sessions = signed_in.and_then(|signed_in| signed_in.sessions.deadline(&signed_in.replica));
         let acknowledgement = self.acknowledgements.deadline();
         let places = self.places_deadline();
         let asking = self
@@ -382,16 +391,11 @@ where
         output
     }
 
-    /// What the replica has now.
+    /// What the document's text and history count now; what is kept while it is locked.
     #[must_use]
-    pub fn version_vector(&self) -> &claudia_core::replication::VersionVector {
-        self.replica.history().version_vector()
-    }
-
-    /// Main's fingerprint (D3100), for the debug route.
-    #[must_use]
-    pub fn main_fingerprint(&self) -> MainFingerprint {
-        MainFingerprint::of(&self.replica)
+    pub fn version_vector(&self) -> &VersionVector {
+        self.replica()
+            .map_or_else(|| self.keeper().steps(), |replica| replica.history().version_vector())
     }
 
     /// Whether a write to the store failed in this opening: the document then closes until the program restarts
@@ -400,22 +404,12 @@ where
         self.write_failed
     }
 
-    /// Closes the replica and its store, the live session ended first. A clean close takes this opening off the list
-    /// of openings not closed cleanly; any other leaves it there, for crash recovery (Taiga #1045). Returns what ending
-    /// the session made, and whether a write to the store failed in this opening, that ending included (D3093).
+    /// Closes the document and its store, the live session ended first. A clean close closes this opening too, if one runs; any
+    /// other leaves it to crash recovery (Taiga #1045), and what is kept beside the file to be made to fit it. Returns what ending
+    /// the session made, and whether a write to the store failed in this document host, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
-        // Every window is let go: none is told what the ending changes in its text, its previews, or in what it is
-        // shown of the others.
-        self.shown = WindowsShown::default();
-        self.previews = previews::Previews::default();
-        self.forget_windows();
-        let ended = self
-            .parts()
-            .map(|(sessions, mut parts)| sessions.close(&mut parts, now));
-        let output = ended.unwrap_or_default();
-        let output = self.finish(output, now, ShownTextChange::OnlyByWhatIsMade);
-        let opening = self.folder.opening();
-        if closes_cleanly(&self.replica, self.write_failed) && self.folder.close_openings(&[opening]).is_err() {
+        let output = self.end_what_is_signed_in(now);
+        if self.closes_cleanly() && self.folder.closes().is_err() {
             // It counts as crashed, and recovery releases nothing for it.
             tracing::warn!("{LIST_NOT_WRITTEN}");
         }
@@ -423,19 +417,55 @@ where
         self.keep_last_entries();
         HostClosed {
             store_failed: self.write_failed,
-            file: (self.file_state)(self.replica.store()),
-            file_replaced: (self.file_at)(self.replica.store(), &self.folder.file()) == Some(FileAt::Other),
+            file: (self.file_state)(self.store()),
+            file_replaced: (self.file_at)(self.store(), &self.folder.file()) == Some(FileAt::Other),
             output,
         }
     }
+
+    /// Locks the document at `now` (D3188): the live session ends and every window is let go, which the caller tells them; then the
+    /// opening is closed, and only the keeper stays, with every connection. Returns what ending the session made. When a write
+    /// fails, the document is not locked: it closes (D3093). Locked already, nothing happens.
+    pub fn lock(&mut self, now: HostNow) -> HostOutput {
+        let output = self.end_what_is_signed_in(now);
+        if self.write_failed {
+            return output;
+        }
+        // One with a claim left is recovered as its user signs in again.
+        if self.closes_cleanly() && self.folder.close_openings(&[self.folder.opening()]).is_err() {
+            tracing::warn!("{LIST_NOT_WRITTEN}");
+        }
+        self.document = Document::Locked(self.document.take().into_keeper());
+        self.presences = Presences::default();
+        self.listed = ListedSteps::default();
+        self.places.locked();
+        self.acknowledgements.locked();
+        self.asking.end();
+        self.keep_last_entries();
+        output
+    }
+
+    /// Lets every window go and ends the live session at `now`: no window is told what that changes in its text, its previews, or
+    /// in what it is shown of the others.
+    fn end_what_is_signed_in(&mut self, now: HostNow) -> HostOutput {
+        self.shown = WindowsShown::default();
+        self.previews = previews::Previews::default();
+        self.forget_windows();
+        let ended = self
+            .parts()
+            .map(|(sessions, mut parts)| sessions.close(&mut parts, now));
+        self.finish(ended.unwrap_or_default(), now, ShownTextChange::OnlyByWhatIsMade)
+    }
+
+    /// Whether what was done here closes cleanly (D3074, Taiga #1088): no write to the store failed, and every claim the opening that
+    /// runs made has a release.
+    fn closes_cleanly(&self) -> bool {
+        !self.write_failed && self.replica().is_none_or(every_claim_is_released)
+    }
 }
 
-/// Whether the opening of `replica` closes cleanly (D3074, Taiga #1088): no write to its store failed, and every claim
-/// it made has a release.
-fn closes_cleanly<S: Store>(replica: &Replica<S>, write_failed: bool) -> bool {
-    if write_failed {
-        return false;
-    }
+/// Whether every claim that the opening of `replica` made has a release.
+fn every_claim_is_released<S: Store>(replica: &Replica<S>) -> bool {
     let opening = replica.history().opening();
     let entries = replica.lock_entries();
     let released: BTreeSet<Dot> = entries

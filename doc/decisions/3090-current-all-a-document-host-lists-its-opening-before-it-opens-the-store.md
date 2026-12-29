@@ -30,3 +30,6 @@ sequence. Second opinion (Fable): agreed, and added taking the opening off again
 file opened again and again does not grow the list.
 
 Agreed by the owner on 2026-12-19, as written (decisions review, D3090–D3093 together: "Agree all four").
+
+Changed in part by D3267 (2026-12-29): the opening goes on the list as somebody signs in, before it makes anything. As the document
+opens, only a mark is set that it is open.

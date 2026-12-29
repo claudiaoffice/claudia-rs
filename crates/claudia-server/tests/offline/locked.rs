@@ -1,7 +1,6 @@
 //! Devices that meet while nobody has signed in on one of them (D3188, D3207): after every start they are connected before
 //! anybody could. Nothing is made there until then, and then the meeting ends as if she had been there.
 
-use claudia_core::replication::AuthorId;
 use claudia_server::Error;
 use claudia_server::host::{EditRefusal, Have, HostOutput, KnownBranches, RequestToken, TextEdit, WindowEvent};
 use claudia_server::program::{AuthorPlace, PlaceBranch};
@@ -176,7 +175,11 @@ fn what_the_first_meeting_of_a_copy_leaves_to_do_waits_until_ben_signs_in() {
         pair.link();
         let met = pair.ben.met();
         assert!(met.has_met && !met.came_as_a_file);
-        assert_eq!(met.to_let_go.len(), 1, "{met:?}");
+        assert_eq!(
+            met.let_go_up_to.lasts().count(),
+            1,
+            "which are claims nobody released is not known: {met:?}"
+        );
         if again {
             pair.unlink();
             pair.start_again_locked(Who::Ben);
@@ -199,8 +202,12 @@ fn that_ben_wrote_in_a_copy_is_told_once_ana_signs_in() {
     pair.start_again_locked(Who::Ana);
     pair.link();
     pair.unlink();
-    let wrote = pair.ana.met().also_wrote;
-    assert!(wrote.is_some_and(|(_, author)| author != AuthorId(0)), "{wrote:?}");
+    let met = pair.ana.met();
+    assert_eq!(
+        (met.also_wrote, met.unjudged.len()),
+        (None, 1),
+        "what came is not read yet"
+    );
     pair.start_again_locked(Who::Ana);
     pair.signs_in(Who::Ana);
     assert_eq!(pair.ana.met().also_wrote, None);

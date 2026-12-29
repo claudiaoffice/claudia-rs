@@ -60,6 +60,11 @@ impl Acknowledgements {
         self.own_due = false;
     }
 
+    /// The document is locked: nobody is there whose acknowledgement could be due.
+    pub(super) fn locked(&mut self) {
+        self.own_due = false;
+    }
+
     /// Keeps that a release was taken in at `now`, and says whether its own acknowledgement is to be sent now; if not,
     /// it is due at [`Acknowledgements::deadline`].
     pub(super) fn release_taken_in(&mut self, now: HostNow) -> bool {

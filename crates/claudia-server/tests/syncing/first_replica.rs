@@ -227,7 +227,7 @@ async fn a_document_deleted_here_comes_again_from_another_device() {
     assert!(claudia_files(b.data()).contains(&"Thesis.claudia".to_owned()));
     let still = std::fs::read_to_string(folder.join("openings.toml")).unwrap();
     assert!(
-        still.starts_with(&openings),
+        still.contains(openings.split_once("[[openings]]").unwrap().1),
         "what was made here is still known: {still}"
     );
     assert_ne!(std::fs::read(folder.join("replica.toml")).unwrap(), replica);

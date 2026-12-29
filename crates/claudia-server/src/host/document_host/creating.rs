@@ -2,7 +2,7 @@
 //! document starts with, whatever its app; and the check, as a document opens, that its file holds the document its folder names.
 
 use claudia_core::replication::{AllowAll, Key, Primitive, Primitives, Replica, Value};
-use claudia_core::storage::{SealedStep, Store};
+use claudia_core::storage::{Keeper, SealedStep, Store};
 
 use super::DocumentHost;
 use crate::Error;
@@ -52,7 +52,8 @@ where
         }
         // Only who signed in makes something.
         let user = self.user().ok_or(Error::WrongNameOrPassword)?;
-        self.replica
+        let replica = self.replica_mut().ok_or(Error::WrongNameOrPassword)?;
+        replica
             .create(user, time, Primitives(primitives), &AllowAll)
             .map_err(|error| Error::Document(Box::new(error)))?;
         self.list_steps();
@@ -61,7 +62,7 @@ where
 
     /// What the document is called, on main (D3097); `None` when it has no name. Never log it (coding standards §6).
     pub(crate) fn document_name(&self) -> Option<&str> {
-        name_in(&self.replica)
+        name_in(self.replica()?)
     }
 }
 
@@ -73,20 +74,19 @@ pub(super) fn name_in<S: Store>(replica: &Replica<S>) -> Option<&str> {
     }
 }
 
-/// `replica`, if the document it holds is the one `folder` names: a folder copied or named anew must not serve one
+/// Whether the document `keeper` keeps is the one `folder` names, by its first step: a folder copied or named anew must not serve one
 /// document under another's id, which peers ask for it by (D3110, D3161); and a create that did not finish must not
-/// be served as a document (D3112). A replica with no creating step otherwise, as a first replica's, or a folder
-/// opened by no id, passes.
-pub(super) fn named_by_its_folder<S: Store>(folder: &DocumentFolder, replica: Replica<S>) -> Result<Replica<S>, Error> {
-    let creating_step = replica.history().creating_step();
-    match (folder.id(), creating_step) {
+/// be served as a document (D3112). One with no step otherwise, as a first replica's, or a folder opened by no id, passes. That
+/// the first step is a creating step is known once it is read.
+pub(super) fn check_named_by_its_folder<S: Store>(folder: &DocumentFolder, keeper: &Keeper<S>) -> Result<(), Error> {
+    match (folder.id(), keeper.first_step()) {
         (Some(id), Some(step)) if id.creating_step() != step => Err(Error::OtherDocument),
         (Some(id), None) if create_not_finished(folder, id) => {
             // Not the id, which names the document (coding standards §6).
             tracing::warn!("a document whose create did not finish is refused until its folder is removed");
             Err(Error::UnfinishedDocument)
         }
-        _ => Ok(replica),
+        _ => Ok(()),
     }
 }
 

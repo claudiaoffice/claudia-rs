@@ -7,6 +7,7 @@ use claudia_composes::StepDescription;
 use claudia_core::replication::{AuthorId, Dot, Sequence};
 use claudia_core::storage::Store;
 
+use super::document::Document;
 use super::{DocumentHost, HostOutput};
 use crate::host::{RequestToken, WindowEvent, WindowId};
 
@@ -83,7 +84,10 @@ where
     /// Gives each step the author's branch shows now its line, with nobody told. Returns how many had one before.
     pub(super) fn list_steps(&mut self) -> usize {
         let branch = self.branch().clone();
-        let (history, view) = self.replica.history_and_branch(&branch);
+        let Document::Unlocked(signed_in) = &mut self.document else {
+            return 0;
+        };
+        let (history, view) = signed_in.replica.history_and_branch(&branch);
         let steps = history.steps();
         self.listed.list(steps.len(), |number| {
             view.shows(number) && !history.is_refused(steps[number].id)
@@ -92,7 +96,10 @@ where
 
     /// Takes the lines of steps that don't count any more off the list: they get one again when they do.
     pub(super) fn list_no_refused_steps(&mut self) {
-        let history = self.replica.history();
+        let Document::Unlocked(signed_in) = &self.document else {
+            return;
+        };
+        let history = signed_in.replica.history();
         let listed = std::mem::take(&mut self.listed.listed);
         let (refused, stay) = listed
             .into_iter()
@@ -124,7 +131,10 @@ where
     /// tombstones, and its author may be known by now.
     fn lines_from(&mut self, from: usize) -> Vec<HistoryLine> {
         let branch = self.branch().clone();
-        let (history, view) = self.replica.history_and_branch(&branch);
+        let Document::Unlocked(signed_in) = &mut self.document else {
+            return Vec::new();
+        };
+        let (history, view) = signed_in.replica.history_and_branch(&branch);
         let key = claudia_composes::body_key();
         let no_text = Sequence::default();
         let text = view.content().text(&key).unwrap_or(&no_text);

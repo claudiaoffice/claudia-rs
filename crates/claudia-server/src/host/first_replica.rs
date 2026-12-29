@@ -192,7 +192,7 @@ where
         Err(end) => return end,
     };
     awaiting.hand_over(&mut task, frame);
-    serve_until_stopped(&mut task, &mut requests).await;
+    let task = serve_until_stopped(task, &mut requests).await;
     close(task, requests)
 }
 

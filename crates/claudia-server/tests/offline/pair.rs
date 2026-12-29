@@ -302,6 +302,26 @@ impl Pair {
         self.tick(3);
     }
 
+    /// `who` takes `text` away again, which stands right after `words`.
+    pub(crate) fn removes_after(&mut self, who: Who, words: &str, text: &str) {
+        let now = self.time();
+        let side = self.side(who);
+        let first = side.after(&format!("{words}{}", &text[..1]), now);
+        let last = side.after(&format!("{words}{text}"), now);
+        let edit = TextEdit {
+            after: None,
+            remove: Some((first, last)),
+            text: String::new(),
+        };
+        let window = side.window;
+        let (done, output) = side
+            .host()
+            .replace_text(window, RequestToken("1".to_owned()), edit, now);
+        assert!(done.is_ok(), "{done:?}");
+        self.route(who, output);
+        self.tick(3);
+    }
+
     /// `who` types `text` right after `words` in their window, in a lock session that stays live.
     pub(crate) fn types_live(&mut self, who: Who, words: &str, text: &str) {
         let now = self.time();
@@ -384,6 +404,19 @@ impl Pair {
         let folder = document_folder(side.scratch.path()).unwrap();
         let open_store = |folder: &DocumentFolder| Ok(open(folder.file(), folder.session()));
         side.host = Some(DocumentHost::open(folder, &settings(&side.scratch), open_store).unwrap());
+    }
+
+    /// `who`'s document is locked as it runs: its connections stay.
+    pub(crate) fn locks(&mut self, who: Who) {
+        let now = self.time();
+        let output = self.side(who).host().lock(now);
+        self.route(who, output);
+        assert_eq!(self.side(who).host().user(), None);
+    }
+
+    /// Whether the link is up.
+    pub(crate) fn is_linked(&self) -> bool {
+        self.ana.link.is_some()
     }
 
     /// `who`'s device is killed and started again, and nobody signs in yet.

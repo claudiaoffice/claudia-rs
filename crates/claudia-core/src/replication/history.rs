@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::undelivered::{Missing, Readiness, Source, Undelivered};
 use super::{AuthorId, Branch, Dot, LockEntry, OpeningId, Payload, Step, VersionVector};
+use crate::storage::OverLimit;
 
 /// The rights check on receipt (D3038): was the author allowed to make this step, or this claim or release? The step names
 /// its author, its payload and, by its parents, its causal past. What is refused is kept and passed on but never applied,
@@ -23,7 +24,7 @@ pub trait Rights<P> {
     }
 }
 
-/// Allows everything: for tests, and for a document whose people are not known, as while it is locked (D3206).
+/// Allows everything: for tests, and for a document that is only looked at, with nobody signed in.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AllowAll;
 
@@ -443,6 +444,9 @@ impl<P: Payload> History<P> {
             } else {
                 Readiness::Never
             };
+        }
+        if OverLimit::check_parents(step.parents.len()).is_err() {
+            return Readiness::Never;
         }
         let missing = step
             .parents

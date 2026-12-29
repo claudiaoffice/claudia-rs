@@ -241,7 +241,7 @@ fn receiving_a_step_asks_the_same_however_long_the_history_and_a_duplicate_asks_
 }
 
 #[test]
-fn opening_reads_the_store_once_and_checks_each_step_once() {
+fn opening_reads_the_store_once_to_keep_it_and_once_to_read_it_and_checks_each_step_once() {
     for steps in [10, 100] {
         let rights = CountingRights::default();
         let ana = ana_with(steps, &rights);
@@ -254,9 +254,10 @@ fn opening_reads_the_store_once_and_checks_each_step_once() {
         assert_eq!(
             work(&opened, &rights),
             Work {
-                // The steps, the floor of the lock stream and its entries: each read once; the creating step too.
-                reads: 3,
-                steps_read: steps + 1,
+                // The steps, the floor of the lock stream and its entries, each read by the keeper, which a locked document
+                // has alone, and again as the document is read; the creating step too.
+                reads: 2 * 3,
+                steps_read: 2 * (steps + 1),
                 checks: steps + 1,
                 ..Work::default()
             }

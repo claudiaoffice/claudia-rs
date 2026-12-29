@@ -25,7 +25,7 @@ fn must_not_break_a_restart_draws_a_new_opening() {
 fn must_not_break_an_opening_not_closed_cleanly_is_listed_after_a_restart() {
     let scratch = Scratch::new("listed");
     let mut crashed = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    crashed.add_this_opening().unwrap();
+    crashed.signed_in(ANA).unwrap();
     drop(crashed);
     let next = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
     let again = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
@@ -35,13 +35,16 @@ fn must_not_break_an_opening_not_closed_cleanly_is_listed_after_a_restart() {
 }
 
 #[test]
-fn an_opening_is_listed_only_once() {
+fn an_opening_is_listed_only_once_and_the_next_gets_an_id_of_its_own() {
     let scratch = Scratch::new("once");
     let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    folder.add_this_opening().unwrap();
-    folder.add_this_opening().unwrap();
+    let first = folder.next_opening().unwrap();
+    assert_eq!(folder.next_opening().unwrap(), first, "nobody signed in yet");
+    folder.signed_in(ANA).unwrap();
+    folder.signed_in(ANA).unwrap();
     let next = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    assert_eq!(next.not_closed_cleanly(), [folder.opening()]);
+    assert_eq!(next.not_closed_cleanly(), [first]);
+    assert_ne!(folder.next_opening().unwrap(), first);
 }
 
 /// Ben, who signs in after Ana's crash, recovers nothing of hers: it waits for her (D3188).
@@ -50,7 +53,7 @@ fn openings_that_crashed_wait_for_their_user_and_stay_closed_once_recovered() {
     let scratch = Scratch::new("removed");
     let open = || {
         let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-        folder.add_this_opening().unwrap();
+        folder.opens().unwrap();
         folder
     };
     let mut first = open();
@@ -60,7 +63,7 @@ fn openings_that_crashed_wait_for_their_user_and_stay_closed_once_recovered() {
     second.notice_crashes().unwrap();
     second.signed_in(AuthorId(8)).unwrap();
     assert_eq!(second.crashed_openings_of(AuthorId(8)), []);
-    second.close_openings(&[second.opening()]).unwrap();
+    second.closes().unwrap();
     let mut third = open();
     assert!(!third.is_after_a_crash(), "that was noticed");
     assert_eq!(third.crashed_openings_of(ANA), [first.opening()]);
@@ -71,15 +74,15 @@ fn openings_that_crashed_wait_for_their_user_and_stay_closed_once_recovered() {
     assert!(!third.made_here_by(second.opening(), ANA));
 }
 
-/// An opening in which nobody signed in made nothing, and is of no use to anybody once it closed.
+/// A document that was only passed on begins no opening, which would be of no use to anybody (D3267).
 #[test]
-fn an_opening_nobody_signed_in_to_is_forgotten_as_it_closes() {
+fn a_document_nobody_signed_in_to_has_no_opening() {
     let scratch = Scratch::new("nobodys");
     let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    folder.add_this_opening().unwrap();
-    folder.close_openings(&[folder.opening()]).unwrap();
+    folder.opens().unwrap();
+    folder.closes().unwrap();
     let next = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    assert!(!next.made_here(folder.opening()) && next.made_here(next.opening()));
+    assert!(!next.made_here(folder.opening()) && !next.is_after_a_crash());
 }
 
 /// The document's store is one file, the one that travels; its saved session is a file beside it (D3086, D3088).
@@ -147,13 +150,15 @@ fn a_file_the_program_did_not_write_is_refused() {
 fn the_files_are_readable_text() {
     let scratch = Scratch::new("text");
     let mut folder = DocumentFolder::open(scratch.path(), scratch.path().join("Letter.claudia")).unwrap();
-    folder.add_this_opening().unwrap();
+    folder.opens().unwrap();
     folder.signed_in(ANA).unwrap();
     let openings = std::fs::read_to_string(scratch.path().join("openings.toml")).unwrap();
     let digits = format!("{:016x}", u64::from_be_bytes(folder.opening().to_bytes()));
     assert_eq!(
         openings,
-        format!("format = 1\n[[openings]]\nid = \"{digits}\"\nuser = \"0000000000000007\"\nstate = \"running\"\n")
+        format!(
+            "format = 1\nopen = true\n\n[[openings]]\nid = \"{digits}\"\nuser = \"0000000000000007\"\nstate = \"running\"\n"
+        )
     );
 }
 

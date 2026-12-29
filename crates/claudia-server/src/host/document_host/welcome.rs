@@ -76,7 +76,7 @@ where
     /// The welcome for `window`, attached now: the text it is shown, which it holds from now on. `None` while the document is
     /// locked: no window is shown anything.
     pub(super) fn welcome(&mut self, window: WindowId) -> Option<Welcome> {
-        let signed_in = self.signed_in.as_ref()?;
+        let signed_in = self.signed_in()?;
         let author = signed_in.user;
         let user = self.own()?;
         let (author_name, role) = (user.name.clone(), user.role);
@@ -88,7 +88,7 @@ where
             windows: self.windows.iter().copied().collect(),
         }];
         let locks = self
-            .replica
+            .replica()?
             .claims(&Branch::Main)
             .into_iter()
             .map(|claim| TextLock {

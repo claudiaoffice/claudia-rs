@@ -378,12 +378,20 @@ pub(crate) async fn serve<S: Store + Send + 'static>(
 where
     S::Error: Send + Sync + 'static,
 {
-    let mut task = match open_core(open, clock).await {
+    let task = match open_core(open, clock).await {
         Ok(task) => task,
         Err(end) => return end,
     };
-    serve_until_stopped(&mut task, &mut requests).await;
+    let task = serve_until_stopped(task, &mut requests).await;
     close(task, requests)
+}
+
+/// What `work` gives, done on a thread for blocking work. A panic there is this document host's, as one in it would be.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(done) => done,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
 }
 
 /// Opens a document host's core with `open`, on a thread for blocking work, and sends what that made; the core
@@ -396,11 +404,8 @@ where
     S::Error: Send + Sync + 'static,
 {
     // Opening reads the whole file, and may compact it: on a thread for blocking work, so that it holds up no other
-    // document (coding standards §14). A panic there is this document host's, as one in it would be.
-    let opened = match tokio::task::spawn_blocking(open).await {
-        Ok(opened) => opened,
-        Err(error) => std::panic::resume_unwind(error.into_panic()),
-    };
+    // document (coding standards §14).
+    let opened = blocking(open).await;
     let (host, recovered) = match opened {
         Ok(opened) => opened,
         Err(Error::FileChanging) => return Err(HostEnd::FileChanged),
@@ -418,21 +423,27 @@ where
 
 /// Serves `task`'s requests, the windows' first, then the connections' presence, then their other requests (D3162),
 /// the times due and the grace before going apart (Taiga #1063),
-/// until the program stops, a write to the store fails (D3093) or the document's file is no longer as it was (D3225).
-async fn serve_until_stopped<S: Store>(task: &mut HostTask<S>, requests: &mut HostRequests)
+/// until the program stops, a write to the store fails (D3093) or the document's file is no longer as it was (D3225). Returns the
+/// task as it is then. A request for which the whole document is read is served on a thread for blocking work, as opening is: what
+/// comes meanwhile waits (D3267).
+async fn serve_until_stopped<S: Store + Send + 'static>(
+    mut task: HostTask<S>,
+    requests: &mut HostRequests,
+) -> HostTask<S>
 where
     S::Error: Send + Sync + 'static,
 {
     // A store that failed while recovering closes the document before anything is served (D3093).
     let mut grace = Grace::default();
-    while !task.host.store_failed() && task.file_left.is_none() && !task.makes_way {
+    while !task.host.store_failed() && task.file_left.is_none() {
         let deadline = task.host.deadline();
         grace.keep(task.host.waits_to_go_apart());
+        let mut asked = None;
         tokio::select! {
             biased;
             // Fails when the program's documents are gone, which stops the document host as well.
             _ = requests.stopping.wait_for(|stopping| *stopping) => break,
-            Some(request) = requests.windows.recv() => task.serve_window(request),
+            Some(request) = requests.windows.recv() => asked = Some(request),
             Some(request) = requests.presence.recv() => task.serve_presence(request),
             // A frame of steps is taken in one by one, windows served between (D3162).
             () = std::future::ready(()), if task.connections.has_incoming() => task.take_one_step(),
@@ -441,21 +452,21 @@ where
                 let output = task.host.tick(task.clock.now());
                 task.send(output);
             }
-            () = first_replica::WaitingWindows::next_due(task.waiting.as_ref()) => {
-                if let Some(waiting) = &mut task.waiting {
-                    waiting.refuse_due();
-                }
-            }
+            () = first_replica::WaitingWindows::next_due(task.waiting.as_ref()) => task.refuse_who_waited(),
             () = grace.over() => {
                 let output = task.host.grace_over(task.clock.now());
                 task.send(output);
             }
+        }
+        if let Some(request) = asked {
+            task = task.served(request).await;
         }
         task.welcome_if_caught_up();
         // Others' turn after each request or step: the windows' and connections' tasks drain their channels, which a
         // burst of steps delivered one after the other would otherwise fill, dropping them as fallen behind (D3081).
         tokio::task::yield_now().await;
     }
+    task
 }
 
 /// Closes `task`'s core, then its channels, and says how the document host ended.
@@ -471,7 +482,6 @@ where
         connections,
         clock,
         file_left,
-        makes_way,
         ..
     } = task;
     let closed = host.close(clock.now());
@@ -487,7 +497,6 @@ where
         // Gone, or only renamed: a look finds out, and the windows ask again until then.
         (FileState::Changed, None) if closed.store_failed => (HostEnd::FileChanged, WindowGone::HostEnded),
         _ if closed.store_failed => (HostEnd::StoreFailed, WindowGone::Refused),
-        _ if makes_way => (HostEnd::Closed, WindowGone::HostEnded),
         _ => (HostEnd::Closed, WindowGone::Stopping),
     };
     let_windows_go(windows, why);
@@ -495,6 +504,14 @@ where
     drop(requests);
     drop(connections);
     end
+}
+
+/// Sends `read`, what was read of the document, on `answer`; dropping it says that the document can't be read.
+fn answer_if_read<T>(answer: oneshot::Sender<T>, read: Result<T, Error>) {
+    if let Ok(read) = read {
+        // Whoever asked stopped waiting: nothing to do.
+        let _ = answer.send(read);
+    }
 }
 
 /// Tells each window `why` the document host lets it go as it closes, before its
@@ -516,8 +533,6 @@ struct HostTask<S> {
     waiting: Option<first_replica::WaitingWindows>,
     /// Set once the document's file is no longer the one opened, with what the windows are told: the document host ends.
     file_left: Option<WindowGone>,
-    /// Set once the document host ends for another that is somebody else's, as who is signed in is out (D3195).
-    makes_way: bool,
     /// The wall clock the core is told the time from.
     clock: WallClock,
 }
@@ -534,8 +549,33 @@ where
             connections: ConnectionChannels::reading(clock),
             waiting: None,
             file_left: None,
-            makes_way: false,
             clock,
+        }
+    }
+
+    /// The task once it served the window's `request`: on a thread for blocking work if the document is read for it.
+    async fn served(mut self, request: WindowRequest) -> Self
+    where
+        S: Send + 'static,
+    {
+        if !self.reads_the_document_for(&request) {
+            self.serve_window(request);
+            return self;
+        }
+        blocking(move || {
+            self.serve_window(request);
+            self
+        })
+        .await
+    }
+
+    /// Whether serving `request` reads the whole document: signing in to it does while it is locked, and what is asked of a locked one.
+    fn reads_the_document_for(&self, request: &WindowRequest) -> bool {
+        match request {
+            WindowRequest::Attach { user, .. } => self.host.user().is_none() || self.host.makes_way_for(user),
+            WindowRequest::Overview { .. } => self.host.overview_reads(),
+            WindowRequest::DebugFingerprint { .. } => self.host.user().is_none(),
+            _ => false,
         }
     }
 
@@ -628,8 +668,7 @@ where
                 self.send(output);
             }
             WindowRequest::Overview { answer } => {
-                // The front page stopped waiting: nothing to do.
-                let _ = answer.send(self.host.overview());
+                answer_if_read(answer, self.host.overview());
             }
             WindowRequest::CheckFile { file, answer } => match file {
                 // Whoever asked stopped waiting: asked again at the next look.
@@ -651,8 +690,7 @@ where
             }
             WindowRequest::NoPlaceLeft { answer } => self.no_place_left(answer),
             WindowRequest::DebugFingerprint { answer } => {
-                // The debug route stopped waiting: nothing to do.
-                let _ = answer.send(self.host.main_fingerprint());
+                answer_if_read(answer, self.host.main_fingerprint());
             }
         }
     }
@@ -671,9 +709,13 @@ where
     fn attach(&mut self, user: SlotHolder, channels: WindowChannels, answer: oneshot::Sender<Result<Attached, Error>>) {
         let now = self.clock.now();
         if self.host.makes_way_for(&user) {
-            // Dropping the answer has it asked again, of the next document host.
-            self.makes_way = true;
-            return;
+            let output = self.host.lock(now);
+            self.send(output);
+            // They ask again, and are told who is signed in.
+            let_windows_go(std::mem::take(&mut self.windows), WindowGone::HostEnded);
+            if self.host.store_failed() {
+                return;
+            }
         }
         match self.host.sign_in(user, now) {
             Ok(output) => self.send(output),
@@ -695,6 +737,13 @@ where
         self.send(output);
         // A window that stopped waiting has dropped its channel of events: the first event detaches it.
         let _ = answer.send(Ok(attached));
+    }
+
+    /// Refuses the windows of a first replica that waited for as long as they may.
+    fn refuse_who_waited(&mut self) {
+        if let Some(waiting) = &mut self.waiting {
+            waiting.refuse_due();
+        }
     }
 
     fn serve_connection(&mut self, request: ConnectionRequest) {

@@ -20,7 +20,7 @@ where
     ///
     /// When the store cannot be read.
     pub fn people_have(&self) -> Result<PeopleHave, S::Error> {
-        Ok(PeopleHave::of(&self.replica.store().people()?))
+        Ok(PeopleHave::of(&self.store().people()?))
     }
 
     /// The people records and key slots the other end of `connection`, which has `theirs`, lacks, in parts. From now on the
@@ -34,7 +34,7 @@ where
         connection: ConnectionKey,
         theirs: &PeopleHave,
     ) -> Result<Vec<PeopleBytes>, S::Error> {
-        let lacking = theirs.lacks(self.replica.store().people()?);
+        let lacking = theirs.lacks(self.store().people()?);
         self.connections.subscribe_to_people(connection);
         Ok(lacking)
     }
@@ -62,7 +62,7 @@ where
         } else {
             Most::ANY
         };
-        let before = self.signed_in.as_ref().map(|signed_in| signed_in.people.clone());
+        let before = self.people().cloned();
         let mut news = PeopleBytes::default();
         let kept = self.keep_people(people, most, &mut news);
         self.close_if_not_kept(&kept);
@@ -113,7 +113,7 @@ where
         most: Most,
         news: &mut PeopleBytes,
     ) -> Result<(), S::Error> {
-        let kept = self.replica.store().people()?;
+        let kept = self.store().people()?;
         let (mut records_here, mut slots_here) = (kept.records.len(), kept.key_slots.len());
         let (records, key_slots) = people.named();
         for record in records {
@@ -122,7 +122,7 @@ where
                 continue;
             }
             let bytes = record.bytes.clone();
-            if self.replica.add_people_record(record)? {
+            if self.keeper_mut().add_people_record(record)? {
                 records_here += 1;
                 news.records.push(bytes);
             }
@@ -136,7 +136,7 @@ where
                 continue;
             }
             let bytes = slot.bytes.clone();
-            if self.replica.add_key_slot(slot)? {
+            if self.keeper_mut().add_key_slot(slot)? {
                 slots_here += 1;
                 news.key_slots.push(bytes);
             }
@@ -164,7 +164,7 @@ where
             return;
         };
         if let Ok(Some(people)) = self.people_since(first)
-            && let Some(signed_in) = &mut self.signed_in
+            && let Some(signed_in) = self.signed_in_mut()
         {
             signed_in.people = people;
         }
@@ -176,7 +176,7 @@ where
     ///
     /// When the store cannot be read.
     pub(crate) fn kept_people(&self) -> Result<KeptPeople, S::Error> {
-        self.replica.store().people()
+        self.store().people()
     }
 }
 

@@ -1,15 +1,18 @@
 //! The document host's core, for connections to other devices (Taiga #1059, D3162): attaching one, catch-up in parts
-//! from the store, taking in steps it unseals (D3160), and passing on what was delivered, and so stored (D3050), to
+//! from the store, taking in steps, and passing on what was kept (D3265), read or not, to
 //! every other connection subscribed (P2P design, decision 7). What "connected" or "apart" means is not decided here
 //! (Taiga #1063): the core keeps each connection's two first haves and whether the other said caught up.
 
-use claudia_core::replication::{Dot, ReceiveError, Received};
-use claudia_core::storage::{OverLimit, SealedLock, SealedStep, Store};
+use std::collections::BTreeSet;
+
+use claudia_core::people::Writers;
+use claudia_core::replication::{Dot, ReceiveError, Received, Replica};
+use claudia_core::storage::{KeepError, SealedLock, SealedStep, StepEnvelope, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
 use super::buffer_shares::Waiting;
-use super::who_writes::Counts;
+use super::document::Document;
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{
     CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES, PART_STEPS, StepRefusal,
@@ -28,7 +31,7 @@ where
     /// What this end keeps (D3265), delivered or not: its steps, and its lock entries, pruned ones included.
     #[must_use]
     pub fn have(&self) -> Have {
-        let keeper = self.replica.keeper();
+        let keeper = self.keeper();
         Have {
             steps: keeper.steps().clone(),
             locks: keeper.locks().clone(),
@@ -132,7 +135,8 @@ where
     /// How many steps wait, for the one before them in their opening or, kept, for others they follow.
     #[cfg(test)]
     pub(crate) fn waiting_steps(&self) -> usize {
-        self.replica.keeper().waiting() + self.replica.history().buffered()
+        let undelivered = self.replica().map_or(0, |replica| replica.history().buffered());
+        self.keeper().waiting() + undelivered
     }
 
     /// How many connections are attached.
@@ -166,7 +170,7 @@ where
         if taken.steps.is_empty() && taken.locks.is_empty() {
             return Vec::new();
         }
-        let keeper = self.replica.keeper_mut();
+        let keeper = self.keeper_mut();
         keeper.drop_waiting(&taken.steps);
         keeper.drop_waiting_locks(&taken.locks);
         self.ask_anew(taken.ask_anew)
@@ -205,7 +209,7 @@ where
     ///
     /// When the store cannot be read.
     pub fn catch_up(&mut self, connection: ConnectionKey, theirs: &Have, sent: usize) -> Result<CatchUpPart, S::Error> {
-        let lacking = self.replica.store().missing_from(&theirs.steps)?;
+        let lacking = self.store().missing_from(&theirs.steps)?;
         let mut rest = lacking.into_iter().skip(sent).peekable();
         let mut part: Vec<SealedStep> = Vec::new();
         let mut bytes = 0;
@@ -230,46 +234,30 @@ where
     /// connection subscribed, after the steps passed on. When the store fails part way, the steps kept before
     /// still go out, the opening no longer closes cleanly, and the document closes (D3093).
     ///
+    /// While the document is locked, the steps are kept and passed on unread, and nothing else happens (D3188).
+    ///
     /// A step that waits for the one before it in its opening counts in the buffer share of the connection that brought it
     /// first; one from no connection counts in none. When a connection's buffer share is full, what it brought that waits is
     /// dropped and it is asked anew (D3163), as are the connections that brought one of those steps again.
     ///
     /// # Errors
     ///
-    /// When the bytes are not a step this build reads, or it has more parents than the limit (D3163): nothing goes
-    /// out.
+    /// When the bytes are not a step this build reads: nothing goes out. How many parents one has is no reason, as a locked
+    /// document can't tell: one with more than the limit is delivered nowhere (D3267).
     pub fn receive(
         &mut self,
         from: Option<ConnectionKey>,
         sealed: &SealedStep,
         now: HostNow,
     ) -> Result<HostOutput, StepRefusal> {
-        let Ok(step) = sealed.unseal() else {
-            // Untrusted input (coding standards §6): said without its bytes.
-            tracing::warn!("a step from another device could not be unsealed and is refused");
-            return Err(StepRefusal::Malformed);
-        };
-        if OverLimit::check_parents(step.parents.len()).is_err() {
-            tracing::warn!("a step from another device has more parents than the limit and is refused");
-            return Err(StepRefusal::Limit);
-        }
-        if !self.replica.can_deliver(&step) {
-            self.keep_the_meeting_of(step.id);
-        }
-        let waited = self.replica.keeper().is_waiting(step.id);
-        let counts = Counts::of(self.signed_in.as_ref());
-        let received = self.replica.receive_as_it_came(step, sealed.clone(), &counts);
+        let waited = self.keeper().is_waiting(sealed.id);
         let Received {
             kept,
             delivered,
             locks_delivered,
-        } = received.unwrap_or_else(|ReceiveError { received, .. }| {
-            // Neither the error nor the document is logged: the error names the document's file (§6).
-            tracing::warn!("a step from another device could not be stored; the document closes");
-            self.write_failed = true;
-            received
-        });
-        self.ask_for_what_waits(kept.iter().any(|&id| self.replica.history().is_undelivered(id)), now);
+        } = self.take_in(sealed)?;
+        let waits = |replica: &Replica<S>| kept.iter().any(|&id| replica.history().is_undelivered(id));
+        self.ask_for_what_waits(self.replica().is_some_and(waits), now);
         self.keep_who_also_wrote(delivered.len());
         self.keep_who_also_wrote_apart(delivered.len());
         let bringers: Vec<Vec<ConnectionKey>> = kept
@@ -285,7 +273,7 @@ where
         self.buffer_shares.kept(kept.iter().copied().map(Waiting::Step));
         // A connection detached has no buffer share: what it brought waits for no one, as from no connection.
         let asked_anew = match from {
-            Some(from) if self.is_attached(from) && self.replica.keeper().is_waiting(sealed.id) => {
+            Some(from) if self.is_attached(from) && self.keeper().is_waiting(sealed.id) => {
                 self.keep_waiting(from, Waiting::Step(sealed.id), sealed.bytes.len(), waited, now)
             }
             _ => Vec::new(),
@@ -309,6 +297,37 @@ where
         Ok(output)
     }
 
+    /// Takes in the step `sealed`: read, as somebody is signed in, or only kept. When the store fails, the document closes.
+    fn take_in(&mut self, sealed: &SealedStep) -> Result<Received, StepRefusal> {
+        // Untrusted input (coding standards §6): said without its bytes.
+        let malformed = |_| {
+            tracing::warn!("a step from another device could not be unsealed and is refused");
+            StepRefusal::Malformed
+        };
+        let received = if let Some(replica) = self.replica() {
+            let step = sealed.unseal().map_err(malformed)?;
+            if !replica.can_deliver(&step) {
+                self.keep_the_meeting_of(step.id);
+            }
+            let Document::Unlocked(signed_in) = &mut self.document else {
+                return Ok(Received::default());
+            };
+            let counts = Writers::new(&signed_in.people, Some(signed_in.user));
+            let received = signed_in.replica.receive_as_it_came(step, sealed.clone(), &counts);
+            received.map_err(|ReceiveError { received, .. }| received)
+        } else {
+            let envelope = StepEnvelope::read(sealed).map_err(malformed)?;
+            self.keep_the_meeting_of(envelope.id);
+            only_kept(self.keeper_mut().keep_step(envelope, sealed.clone()))
+        };
+        Ok(received.unwrap_or_else(|received| {
+            // Neither the error nor the document is logged: the error names the document's file (§6).
+            tracing::warn!("a step from another device could not be stored; the document closes");
+            self.write_failed = true;
+            received
+        }))
+    }
+
     /// Follows, at `now`, whether anything kept waits for what it follows, and whether some of it is `new`.
     pub(super) fn ask_for_what_waits(&mut self, new: bool, now: HostNow) {
         if self.not_delivered() == 0 {
@@ -325,9 +344,17 @@ where
         }
     }
 
-    /// How many steps and lock entries are kept and wait for what they follow.
+    /// How many steps and lock entries are kept and wait for what they follow, as far as is known: while the document is locked,
+    /// nothing is.
     pub(super) fn not_delivered(&self) -> usize {
-        self.replica.history().buffered() + self.replica.locks_buffered()
+        self.replica()
+            .map_or(0, |replica| replica.history().buffered() + replica.locks_buffered())
+    }
+
+    /// The lock entries that are kept and wait for what they follow, as [`not_delivered`](Self::not_delivered) counts them.
+    pub(super) fn undelivered_locks(&self) -> BTreeSet<Dot> {
+        self.replica()
+            .map_or_default(|replica| replica.undelivered_locks().collect())
     }
 
     /// Keeps that `from` brought the step or lock entry `id` of `bytes` sealed bytes, which waits for the one before it in its
@@ -440,11 +467,23 @@ where
 
     /// The step `id`, sealed as the store keeps it; said and `None` when the store cannot give it.
     fn stored(&self, id: Dot) -> Option<SealedStep> {
-        let stored = self.replica.store().step(id).ok().flatten();
+        let stored = self.store().step(id).ok().flatten();
         if stored.is_none() {
             tracing::warn!("a step could not be read from the store to be passed on");
         }
         stored
+    }
+}
+
+/// What the keeper alone `kept`, as a replica says it: nothing is delivered. What was kept before the store failed is the error.
+pub(super) fn only_kept<E>(kept: Result<Vec<Dot>, KeepError<E>>) -> Result<Received, Received> {
+    let received = |kept| Received {
+        kept,
+        ..Received::default()
+    };
+    match kept {
+        Ok(kept) => Ok(received(kept)),
+        Err(KeepError { kept, .. }) => Err(received(kept)),
     }
 }
 

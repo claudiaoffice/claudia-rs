@@ -12,6 +12,8 @@ mod exports;
 mod going_apart;
 mod kept_too_early;
 mod locked;
+mod locked_at_times;
+mod locked_when_it_met;
 mod meeting;
 mod no_place_left;
 mod pair;

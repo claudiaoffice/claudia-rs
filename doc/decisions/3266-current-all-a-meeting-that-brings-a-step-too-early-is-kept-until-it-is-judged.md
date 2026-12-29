@@ -33,3 +33,5 @@ meetings at most, the oldest going first, as a dishonest device could bring such
 brings the beginning. Without the list, Ana would never be told of his text. Adds to D3206, D3226 and D3228. A locked document will need the
 same list for all its meetings; that comes with the second half of step 2A. Second opinion: Fable. Agreed with the
 owner on 2026-12-29.
+
+Extended by D3267 (2026-12-29): while a document is locked, every meeting that brings something is kept.

@@ -13,17 +13,21 @@ use super::{
 };
 
 #[test]
-fn the_opening_is_on_the_list_before_the_store_is_opened() {
+fn that_the_document_is_open_is_kept_before_the_store_is_opened_and_an_opening_begins_as_somebody_signs_in() {
     let scratch = Scratch::new("listed-first");
     let mut opening = None;
+    let mut open_then = false;
     let mut listed_then = Vec::new();
     let _host = crate::signed_in::open_host("Ana", scratch.folder(), &Settings::default(), NOW, |folder| {
         opening = Some(folder.opening());
         listed_then = scratch.listed();
+        // As a program started now would find it.
+        open_then = scratch.folder().is_after_a_crash();
         Ok(FailingStore::default())
     })
     .unwrap();
-    assert_eq!(listed_then, [opening.unwrap()]);
+    assert!(open_then);
+    assert_eq!(listed_then, []);
     assert_eq!(scratch.listed(), [opening.unwrap()]);
 }
 

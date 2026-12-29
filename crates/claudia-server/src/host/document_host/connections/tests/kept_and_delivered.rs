@@ -190,7 +190,10 @@ fn a_step_that_waits_as_another_is_delivered_is_asked_for_too() {
     assert_eq!(host.deadline(), None, "nobody is asked any more");
     // Two steps of one opening, the second after a step that is not here: it waits for the first one in memory.
     let mut third = Replica::new(OpeningId::from_random(79));
-    for step in [&host.replica.history().steps()[0].clone(), &a.unseal().unwrap()] {
+    for step in [
+        &host.replica().unwrap().history().steps()[0].clone(),
+        &a.unseal().unwrap(),
+    ] {
         third.receive(step.clone(), &AllowAll).unwrap();
     }
     let first = third.make(AuthorId(9), 0, typing("y"), &AllowAll).unwrap().clone();
@@ -233,6 +236,6 @@ fn must_not_break_a_claim_that_came_with_the_file_and_waits_is_let_go_once_its_s
     let output = host.receive(Some(key), &steps[1], NOW).unwrap();
 
     assert!(output.made.iter().any(|made| matches!(made, MadeHere::Lock(_))));
-    assert_eq!(host.replica.unreleased_claims(), []);
+    assert_eq!(host.replica().unwrap().unreleased_claims(), []);
     assert_eq!(host.met.to_let_go, []);
 }

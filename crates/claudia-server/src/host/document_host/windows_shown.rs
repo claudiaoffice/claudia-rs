@@ -105,7 +105,10 @@ where
             return nothing;
         };
         let branch = self.branch().clone();
-        let view = self.replica.author_branch_view(&branch, user);
+        let Some(replica) = self.replica_mut() else {
+            return nothing;
+        };
+        let view = replica.author_branch_view(&branch, user);
         let Some(text) = view.text(&claudia_composes::body_key()) else {
             return nothing;
         };

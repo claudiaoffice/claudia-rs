@@ -75,12 +75,16 @@ fn a_full_buffer_share_drops_only_that_connections_steps_and_asks_it_anew() {
         [(ana, ConnectionEvent::AskAnew(have_of(&steps[..1])))],
         "the have holds only what was delivered"
     );
-    assert!(steps[2..].iter().all(|step| !host.replica.keeper().is_waiting(step.id)));
     assert!(
-        host.replica.keeper().is_waiting(other[2].id),
+        steps[2..]
+            .iter()
+            .all(|step| !host.replica().unwrap().keeper().is_waiting(step.id))
+    );
+    assert!(
+        host.replica().unwrap().keeper().is_waiting(other[2].id),
         "another connection's share stays"
     );
-    assert_eq!(host.replica.keeper().waiting(), 1);
+    assert_eq!(host.replica().unwrap().keeper().waiting(), 1);
     assert_eq!(host.buffer_shares.share_of(ana), (0, 0));
     // Catch-up offers them again, in the order stored, each after what it follows.
     for step in &steps[1..] {
@@ -139,7 +143,7 @@ fn a_buffer_share_is_full_at_exactly_16_mib_of_sealed_bytes() {
 
         let asked: &[ConnectionKey] = if full { &connections } else { &[] };
         assert_eq!(asked_anew(&events), asked, "{waiting} bytes waiting");
-        assert_eq!(host.replica.keeper().waiting(), if full { 0 } else { 5 });
+        assert_eq!(host.replica().unwrap().keeper().waiting(), if full { 0 } else { 5 });
     }
 }
 
@@ -158,7 +162,7 @@ fn a_connection_that_closes_drops_what_it_brought_that_waits_and_asks_anew_those
         asked.connections,
         [(ben, ConnectionEvent::AskAnew(have_of(&steps[..1])))]
     );
-    assert!(!host.replica.keeper().is_waiting(steps[2].id));
+    assert!(!host.replica().unwrap().keeper().is_waiting(steps[2].id));
     assert_eq!(host.detach_connection(cem).connections, [], "nothing of it waited");
     let events = host.receive(Some(ben), &steps[1], NOW).unwrap();
     assert_eq!(events.connections, [], "the step dropped is not released");
@@ -171,7 +175,7 @@ fn a_step_from_no_connection_that_waits_counts_in_no_buffer_share() {
     let (mut host, connections) = subscribed(&scratch, &steps, 1);
     host.receive(None, &steps[2], NOW).unwrap();
     assert_eq!(host.detach_connection(connections[0]).connections, []);
-    assert!(host.replica.keeper().is_waiting(steps[2].id));
+    assert!(host.replica().unwrap().keeper().is_waiting(steps[2].id));
 }
 
 #[test]

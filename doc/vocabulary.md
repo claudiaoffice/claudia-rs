@@ -17,15 +17,16 @@ The id of one thing an opening made: the opening id and a counter that only grow
 dot of its first change; each character it inserts takes a dot of its own (D3024).
 
 **Opening**
-One time a replica is opened, until it is closed or the program stops, a crash included. Undo reaches back to the
-start of the opening (D3074).
+The time from when a user signs in to a document until it is locked or closed, or the program stops, a crash included (D3267). Undo
+reaches back to the start of the opening (D3074).
 
 **Locked**, **unlocked**
-How a document host stands before and after a user signs in: locked, it stores and passes on, and makes nothing (D3188, D3206).
+How a document stands before and after a user signs in: locked, it is only kept and passed on, unread, and nothing is made in it
+(D3188, D3267). Unlocked, a replica reads it, in an opening of that user's.
 _not_: lock (glossary), which holds words while somebody types.
 
 **Opening id**
-The random number that names one opening of a replica, drawn anew every time it is opened and never used again; part
+The random number that names one opening of a replica, drawn anew for every opening and never used again; part
 of every dot (D3074).
 _not_: author id, which stays the same across openings.
 
@@ -68,8 +69,8 @@ anew.
 _not_: share, alone.
 
 **Over limit**
-Said of a step or lock entry above a limit of D3163, 4 MiB sealed or 1,024 parents: never made, refused when it comes
-(`OverLimit`).
+Said of a step or lock entry above a limit of D3163, 4 MiB sealed or 1,024 parents: never made (`OverLimit`). One that comes is
+refused if it is too large, and kept but never delivered if it has too many parents (D3267).
 
 **Step description**
 What a step did, as its line in the history says it: the kind of change and, for typing and deleting, its step words

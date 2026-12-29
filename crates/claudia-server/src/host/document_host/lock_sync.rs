@@ -5,11 +5,13 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{Dot, LockEntry, LockKind};
-use claudia_core::storage::{OverLimit, SealedLock, Store};
+use claudia_core::people::Writers;
+use claudia_core::replication::{Dot, LockEntry, LockKind, Replica};
+use claudia_core::storage::{SealedLock, Store};
 
 use super::buffer_shares::Waiting;
-use super::who_writes::Counts;
+use super::connections::only_kept;
+use super::document::Document;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::host::connections::{
     Acknowledgement, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, StepRefusal,
@@ -27,8 +29,8 @@ where
     ///
     /// # Errors
     ///
-    /// When an entry's bytes are not a lock entry this build reads, or an entry has more parents than the limit
-    /// (D3163): nothing is taken in.
+    /// When an entry's bytes are not a lock entry this build reads, also while the document is locked, as one kept could not be
+    /// opened again: nothing is taken in. One with more parents than the limit is delivered nowhere, as a step is.
     pub fn receive_locks(
         &mut self,
         from: Option<ConnectionKey>,
@@ -48,13 +50,6 @@ where
         if locks.floor.is_some() {
             tracing::warn!("a lock floor from another device is passed over: no device prunes in this version");
         }
-        if entries
-            .iter()
-            .any(|entry| OverLimit::check_parents(entry.parents.len()).is_err())
-        {
-            tracing::warn!("a lock entry from another device has more parents than the limit and is refused");
-            return Err(StepRefusal::Limit);
-        }
         // Each entry's id, its sealed bytes as they came, and whether it was waiting already: before this frame, or as
         // an earlier copy in it.
         let mut seen = BTreeSet::new();
@@ -62,12 +57,12 @@ where
             .entries
             .iter()
             .map(|sealed| {
-                let waited = self.replica.keeper().is_lock_waiting(sealed.id) || !seen.insert(sealed.id);
+                let waited = self.keeper().is_lock_waiting(sealed.id) || !seen.insert(sealed.id);
                 (sealed.id, sealed.bytes.len(), waited)
             })
             .collect();
         let (kept, delivered) = self.receive_lock_entries(entries.into_iter().zip(&locks.entries));
-        let new = self.replica.undelivered_locks().any(|id| kept.contains(&id));
+        let new = self.undelivered_locks().iter().any(|id| kept.contains(id));
         self.ask_for_what_waits(new, now);
         self.buffer_shares.kept(kept.iter().copied().map(Waiting::Lock));
         let asked_anew = self.keep_locks_waiting(from, &came, now);
@@ -104,7 +99,7 @@ where
         };
         let mut asked_anew = Vec::new();
         for &(id, bytes, waited) in came {
-            if self.replica.keeper().is_lock_waiting(id) {
+            if self.keeper().is_lock_waiting(id) {
                 asked_anew.extend(self.keep_waiting(from, Waiting::Lock(id), bytes, waited, now));
             }
         }
@@ -144,10 +139,17 @@ where
     ) -> (Vec<Dot>, Vec<Dot>) {
         let (mut kept, mut delivered) = (Vec::new(), Vec::new());
         for (entry, sealed) in entries {
-            let counts = Counts::of(self.signed_in.as_ref());
-            let result = self.replica.receive_lock_as_it_came(entry, sealed.clone(), &counts);
+            let result = if let Document::Unlocked(signed_in) = &mut self.document {
+                let counts = Writers::new(&signed_in.people, Some(signed_in.user));
+                let result = signed_in
+                    .replica
+                    .receive_lock_as_it_came(entry, sealed.clone(), &counts);
+                result.map_err(|error| error.received)
+            } else {
+                only_kept(self.keeper_mut().keep_lock(sealed.clone()))
+            };
             let failed = result.is_err();
-            let received = result.unwrap_or_else(|error| error.received);
+            let received = result.unwrap_or_else(|received| received);
             kept.extend(received.kept);
             delivered.extend(received.locks_delivered);
             if failed {
@@ -162,15 +164,15 @@ where
 
     /// Whether one of the entries `delivered` is a release.
     pub(super) fn delivered_a_release(&self, delivered: &[Dot]) -> bool {
-        self.replica
-            .lock_entries()
+        self.replica()
+            .map_or_default(Replica::lock_entries)
             .into_iter()
             .any(|entry| delivered.contains(&entry.id) && matches!(entry.kind, LockKind::Release { .. }))
     }
 
     /// The lock entries `ids`, as the store keeps them, in the order given; one it cannot give is left out.
     pub(super) fn sealed_locks(&self, ids: &[Dot]) -> Vec<SealedLock> {
-        let store = self.replica.store();
+        let store = self.store();
         ids.iter().filter_map(|&id| store.lock(id).ok().flatten()).collect()
     }
 
@@ -202,10 +204,10 @@ where
     /// This device's acknowledgement now, kept, for every connection subscribed (D3162). None while the document is locked, in
     /// which nothing is made: it is sent once somebody signs in.
     pub(super) fn send_own_acknowledgement(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        if self.user().is_none() {
+        let Some(replica) = self.replica() else {
             return Vec::new();
-        }
-        let acknowledged = self.replica.acknowledged();
+        };
+        let acknowledged = replica.acknowledged();
         let own = Acknowledgement {
             replica: self.folder.replica(),
             steps: acknowledged.steps,
@@ -234,7 +236,7 @@ where
     ///
     /// When the store cannot be read.
     pub fn lock_catch_up(&self, theirs: &Have) -> Result<(Vec<LockEntries>, Vec<Acknowledgement>), S::Error> {
-        let store = self.replica.store();
+        let store = self.store();
         let mut parts: Vec<LockEntries> = Vec::new();
         let mut bytes = 0;
         for entry in store.locks()? {

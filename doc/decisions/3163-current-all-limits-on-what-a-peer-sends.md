@@ -68,3 +68,6 @@ opening (D3074), about 160 KB after 10,000. Rates, such as how much a peer may s
 known (M9). Dishonest steps within the limits are Taiga #1030's.
 
 Changed in part by D3265 (2026-12-29): a buffer share counts only what waits for the one before it in its opening.
+
+Changed in part by D3267 (2026-12-29): a step or lock entry with more parents than the limit is no longer refused. It is kept, passed on
+and delivered nowhere.

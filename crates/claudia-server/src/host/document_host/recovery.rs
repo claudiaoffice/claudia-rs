@@ -29,11 +29,14 @@ where
                 .filter(|opening| !crashed.contains(opening)),
         );
         let mut output = HostOutput::default();
-        let mut recovered = self.replica.recover(&ended, now.wall_seconds, &AllowAll);
-        if matches!(recovered, Err(RecoverError::NotFound { .. })) && self.forget_saved_session().is_ok() {
+        let Some(replica) = self.replica_mut() else {
+            return output;
+        };
+        let mut recovered = replica.recover(&ended, now.wall_seconds, &AllowAll);
+        if matches!(recovered, Err(RecoverError::NotFound { .. })) && replica.forget_saved_session().is_ok() {
             // The file went back in time, or is another copy: the typing fits it nowhere (D3227).
             tracing::warn!("unfinished typing that does not fit the document's file was left out");
-            recovered = self.replica.recover(&ended, now.wall_seconds, &AllowAll);
+            recovered = replica.recover(&ended, now.wall_seconds, &AllowAll);
         }
         match recovered {
             Ok(recovered) => {
