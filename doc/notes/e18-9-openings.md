@@ -55,7 +55,8 @@ backwards. What follows the last good one is *taken back*. A step without an ope
 
 - **Checking writes nothing.** It says what is to be taken back, and the keeper passes over it from then on. So the front page can read a file without leaving a trace (D3229). The document host first clears what counts positions in the file (`unjudged` and
   `together_once` in `met.toml`), and then writes the `take-back` line. A crash in between does it again. It says explicitly that something was taken back, as the last step can still be there.
-- **The file is copied aside first**, once, as `<name> (damaged).claudia`'s bytes would otherwise go with the next compaction. What this device wrote and never sent can't come from anybody else. Telling the person needs words and a mock: `doc/open-points.md`.
+- **The file is copied aside first**, once, as `<name> (damaged).claudia`. Otherwise the damaged lines would go with the next compaction. What this device wrote and never sent can't come from anybody else.
+  Telling the person needs words and a mock: `doc/open-points.md`.
 
 ## The file
 
