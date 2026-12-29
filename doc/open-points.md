@@ -197,6 +197,10 @@ brings the owner only the points that the story touches. Rules:
 - **Devices behind different routers.** Plain TCP (D3160) works on one network. Between home networks it needs a relay, or QUIC,
   which helps to get through routers; only the module that reads and writes frames would change. *Matters when* devices find
   each other by their id, or through a relay. (#1092)
+- **"Who is here" can blink as two devices connect.** Each dials the other, and the second connection may take the first one's place
+  (D3161). When the first closes before the second has brought who is there, everybody on the other device leaves and joins again
+  within a moment, as presence goes with its last connection (D3162, D3164). Seen in a test on 2026-12-29, in about 6 of 1000
+  runs. *Matters when* somebody notices it, or an entry of who came and went is kept.
 - **The encoding between devices.** Messages are `postcard` (D3165): small, but a new field needs a new version, and other
   languages need a `postcard` of their own. The owner wants to look at CBOR again, which is larger but describes itself.
   *Matters when* the protocol between devices gets its next major version, which E18.9 brings. (#1196)
