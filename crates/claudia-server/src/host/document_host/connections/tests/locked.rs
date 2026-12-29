@@ -206,7 +206,7 @@ fn as_a_document_is_locked_what_is_typed_is_finished_and_the_connections_stay() 
     let crate::host::ReadBody::Read(presence) = PresenceBody::decode(body) else {
         panic!("of this format");
     };
-    assert!(presence.windows.is_empty());
+    assert_eq!(presence.windows, []);
     assert!(host.user().is_none() && host.connected() && host.is_attached(connection));
     assert_eq!(host.attach(NOW), None);
     assert_eq!(host.lock(NOW), HostOutput::default(), "it is locked already");
