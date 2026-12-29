@@ -1,8 +1,6 @@
 use super::*;
 use crate::hex::unhex;
 
-const EPOCH: EpochId = [7; 32];
-
 /// Of the keys of 32 ones, twos, threes and fours: people, view, steps and chat.
 const HASHES: [&str; 4] = [
     "7f98d87963e8c24028c0537d95f13ffc05733bb35fd47c8410cf53b81d899498",
@@ -24,8 +22,9 @@ fn holder() -> Holder {
     }
 }
 
-fn opened(entries: &[Vec<u8>], epoch: &EpochId, hashes: &EpochKeyHashes, holder: &Holder) -> Option<EpochKeys> {
-    open_epoch_entry(entries, epoch, hashes, &holder.receiving, &holder.own)
+fn opened(entries: &[Vec<u8>], hashes: &EpochKeyHashes, holder: &Holder) -> Option<EpochKeys> {
+    let own = open_epoch_entry(entries, hashes, EntryKey::Own(&holder.own));
+    own.or_else(|| open_epoch_entry(entries, hashes, EntryKey::Receiving(&holder.receiving)))
 }
 
 /// Must not break: E18.9. The key risk of an epoch's entries: somebody gets keys who is no holder, or a viewer those of the
@@ -36,7 +35,7 @@ fn must_not_break_each_holder_gets_the_keys_of_their_role_and_nobody_else_any() 
     let hashes = keys.hashes().unwrap();
     let (ana, ben, carla, dave) = (holder(), holder(), holder(), holder());
     let entries = epoch_entries(
-        &EPOCH,
+        &hashes,
         &[
             (KeyHolder::Own(&ana.own), &keys),
             (KeyHolder::Receiving(&ben.receiving.public().unwrap()), &keys),
@@ -47,14 +46,15 @@ fn must_not_break_each_holder_gets_the_keys_of_their_role_and_nobody_else_any() 
         ],
     )
     .unwrap();
-    assert_eq!(opened(&entries, &EPOCH, &hashes, &ana), Some(keys.clone()));
-    assert_eq!(opened(&entries, &EPOCH, &hashes, &ben), Some(keys.clone()));
-    let carlas = opened(&entries, &EPOCH, &hashes, &carla).unwrap();
+    assert_eq!(opened(&entries, &hashes, &ana), Some(keys.clone()));
+    assert_eq!(opened(&entries, &hashes, &ben), Some(keys.clone()));
+    let carlas = opened(&entries, &hashes, &carla).unwrap();
     assert_eq!(carlas, keys.for_viewer());
     assert!(carlas.object_key(SealedKind::View, b"1").is_some());
     assert!(carlas.object_key(SealedKind::StepCommand, b"1").is_none());
-    assert_eq!(opened(&entries, &EPOCH, &hashes, &dave), None);
-    assert_eq!(opened(&entries, &[8; 32], &hashes, &ben), None, "of another epoch");
+    assert_eq!(opened(&entries, &hashes, &dave), None);
+    let others = EpochKeys::draw().unwrap().hashes().unwrap();
+    assert_eq!(opened(&entries, &others, &ben), None, "of another epoch");
 }
 
 /// An entry is added when somebody who may only look becomes an editor; theirs from before is still there.
@@ -64,11 +64,14 @@ fn of_two_entries_the_one_with_more_keys_counts_in_any_order() {
     let hashes = keys.hashes().unwrap();
     let carla = holder();
     let public = carla.receiving.public().unwrap();
-    for holder in [KeyHolder::Own(&carla.own), KeyHolder::Receiving(&public)] {
-        let viewers = epoch_entries(&EPOCH, &[(KeyHolder::Own(&carla.own), &keys.for_viewer())]).unwrap();
-        let editors = epoch_entries(&EPOCH, &[(holder, &keys)]).unwrap();
+    for (holder, key) in [
+        (KeyHolder::Own(&carla.own), EntryKey::Own(&carla.own)),
+        (KeyHolder::Receiving(&public), EntryKey::Receiving(&carla.receiving)),
+    ] {
+        let viewers = epoch_entries(&hashes, &[(holder, &keys.for_viewer())]).unwrap();
+        let editors = epoch_entries(&hashes, &[(holder, &keys)]).unwrap();
         for entries in [[viewers.clone(), editors.clone()].concat(), [editors, viewers].concat()] {
-            assert_eq!(opened(&entries, &EPOCH, &hashes, &carla), Some(keys.clone()));
+            assert_eq!(open_epoch_entry(&entries, &hashes, key), Some(keys.clone()));
         }
     }
 }
@@ -82,7 +85,7 @@ fn entries_look_alike_and_come_in_eights() {
             .iter()
             .map(|one| (KeyHolder::Own(&one.own), &keys))
             .collect();
-        epoch_entries(&EPOCH, &holders).unwrap()
+        epoch_entries(&keys.hashes().unwrap(), &holders).unwrap()
     };
     for (count, expected) in [(0, 0), (1, 8), (8, 8), (9, 16)] {
         let entries = of(count);
@@ -97,7 +100,11 @@ fn entries_look_alike_and_come_in_eights() {
         }
     }
     let public = people[0].receiving.public().unwrap();
-    let received = epoch_entries(&EPOCH, &[(KeyHolder::Receiving(&public), &keys.for_viewer())]).unwrap();
+    let received = epoch_entries(
+        &keys.hashes().unwrap(),
+        &[(KeyHolder::Receiving(&public), &keys.for_viewer())],
+    )
+    .unwrap();
     assert!(received.iter().all(|entry| entry.len() == EPOCH_ENTRY));
 }
 
@@ -110,9 +117,9 @@ fn a_holder_whose_key_is_none_gets_nothing_and_holds_up_nobody() {
         (KeyHolder::Receiving(&ReceivingPublicKey([9; PUBLIC_KEY])), &keys),
         (KeyHolder::Own(&ana.own), &keys),
     ];
-    let entries = epoch_entries(&EPOCH, &holders).unwrap();
+    let entries = epoch_entries(&keys.hashes().unwrap(), &holders).unwrap();
     assert_eq!(entries.len(), 8);
-    assert_eq!(opened(&entries, &EPOCH, &keys.hashes().unwrap(), &ana), Some(keys));
+    assert_eq!(opened(&entries, &keys.hashes().unwrap(), &ana), Some(keys));
 }
 
 /// HPKE does not say who sealed: a removed user could send keys of their own (D3193).
@@ -121,12 +128,12 @@ fn keys_that_do_not_fit_the_epochs_hashes_are_passed_over() {
     let (keys, junk) = (EpochKeys::draw().unwrap(), EpochKeys::draw().unwrap());
     let ben = holder();
     let public = ben.receiving.public().unwrap();
-    let sealed = |keys: &EpochKeys| epoch_entries(&EPOCH, &[(KeyHolder::Receiving(&public), keys)]).unwrap();
     let hashes = keys.hashes().unwrap();
-    assert_eq!(opened(&sealed(&junk), &EPOCH, &hashes, &ben), None);
+    let sealed = |keys: &EpochKeys| epoch_entries(&hashes, &[(KeyHolder::Receiving(&public), keys)]).unwrap();
+    assert_eq!(opened(&sealed(&junk), &hashes, &ben), None);
     let both = [sealed(&junk), sealed(&keys)].concat();
     assert_eq!(
-        opened(&both, &EPOCH, &hashes, &ben),
+        opened(&both, &hashes, &ben),
         Some(keys.clone()),
         "the right one is found beside it"
     );
@@ -142,23 +149,18 @@ fn keys_that_do_not_fit_the_epochs_hashes_are_passed_over() {
 fn an_epoch_opens_the_one_before_each_part_by_its_own() {
     let (older, newer) = (EpochKeys::draw().unwrap(), EpochKeys::draw().unwrap());
     let hashes = older.hashes().unwrap();
-    let sealed = newer.seal_older(&EPOCH, &older).unwrap().unwrap();
-    assert_eq!(newer.open_older(&EPOCH, &hashes, &sealed), Some(older.clone()));
+    let sealed = newer.seal_older(&older).unwrap().unwrap();
+    assert_eq!(newer.open_older(&hashes, &sealed), Some(older.clone()));
     assert_eq!(
-        newer.for_viewer().open_older(&EPOCH, &hashes, &sealed),
+        newer.for_viewer().open_older(&hashes, &sealed),
         Some(older.for_viewer())
     );
-    assert_eq!(older.open_older(&EPOCH, &hashes, &sealed), None);
-    assert_eq!(
-        newer.open_older(&[8; 32], &hashes, &sealed),
-        None,
-        "said to be another epoch's"
-    );
-    assert_eq!(newer.open_older(&EPOCH, &newer.hashes().unwrap(), &sealed), None);
-    assert_eq!(newer.open_older(&EPOCH, &hashes, &sealed[1..]), None);
-    assert_eq!(newer.open_older(&EPOCH, &hashes, &[&sealed[..], &[0]].concat()), None);
-    assert_eq!(newer.for_viewer().seal_older(&EPOCH, &older).unwrap(), None);
-    assert_eq!(newer.seal_older(&EPOCH, &older.for_viewer()).unwrap(), None);
+    assert_eq!(older.open_older(&hashes, &sealed), None);
+    assert_eq!(newer.open_older(&newer.hashes().unwrap(), &sealed), None);
+    assert_eq!(newer.open_older(&hashes, &sealed[1..]), None);
+    assert_eq!(newer.open_older(&hashes, &[&sealed[..], &[0]].concat()), None);
+    assert_eq!(newer.for_viewer().seal_older(&older).unwrap(), None);
+    assert_eq!(newer.seal_older(&older.for_viewer()).unwrap(), None);
 }
 
 #[test]
@@ -180,8 +182,9 @@ fn an_object_opens_only_as_its_kind_and_of_its_opening() {
     assert_eq!(other.open(b"clear", &sealed), None);
 }
 
-const ALL_KINDS: [SealedKind; 9] = [
+const ALL_KINDS: [SealedKind; 10] = [
     SealedKind::PeopleRecord,
+    SealedKind::AccessKey,
     SealedKind::OpeningRecord,
     SealedKind::StepPast,
     SealedKind::StepCommand,
@@ -199,7 +202,7 @@ fn each_kind_is_sealed_with_the_key_of_its_part() {
     let (steps, _) = keys.steps_and_chat.as_ref().unwrap();
     for kind in ALL_KINDS {
         let part = match kind {
-            SealedKind::PeopleRecord => &keys.people,
+            SealedKind::PeopleRecord | SealedKind::AccessKey => &keys.people,
             SealedKind::View => &keys.view,
             _ => steps,
         };
@@ -218,7 +221,10 @@ fn each_kind_is_sealed_with_the_key_of_its_part() {
 fn a_viewers_keys_seal_only_people_and_view() {
     let viewer = EpochKeys::draw().unwrap().for_viewer();
     for kind in ALL_KINDS {
-        let may = matches!(kind, SealedKind::PeopleRecord | SealedKind::View);
+        let may = matches!(
+            kind,
+            SealedKind::PeopleRecord | SealedKind::AccessKey | SealedKind::View
+        );
         assert_eq!(viewer.object_key(kind, b"1").is_some(), may, "{kind:?}");
     }
     assert!(viewer.hashes().is_none());
@@ -241,4 +247,33 @@ fn keys_are_never_shown() {
     let key = keys.object_key(SealedKind::View, b"").unwrap();
     let said = format!("{keys:?} {key:?}");
     assert!(!said.contains("171") && !said.contains("ab, ab"), "{said}");
+}
+
+/// A people record has a key of its own, which each epoch that opens the record opens.
+#[test]
+fn a_key_sealed_with_others_opens_with_each_and_beside_the_same_only() {
+    let (key, one, other) = (
+        ObjectKey::draw().unwrap(),
+        ObjectKey::draw().unwrap(),
+        ObjectKey::draw().unwrap(),
+    );
+    let sealed = key.seal(b"", b"content").unwrap();
+    for opener in [&one, &other] {
+        let kept = opener.seal_key(b"record", &key).unwrap();
+        let opened = opener.open_key(b"record", &kept).unwrap();
+        assert_eq!(*opened.open(b"", &sealed).unwrap(), b"content");
+        assert!(opener.open_key(b"another", &kept).is_none());
+        assert!(opener.open_key(b"record", &kept[1..]).is_none());
+    }
+    let wrong = one.seal(b"record", b"too short for a key").unwrap();
+    assert!(one.open_key(b"record", &wrong).is_none());
+}
+
+#[test]
+fn unfinished_typing_opens_with_the_secret_of_its_user_only() {
+    let (ana, ben) = (Secret::new([1; 32]), Secret::new([2; 32]));
+    let sealed = ObjectKey::of_unfinished_typing(&ana).seal(b"", b"secret plan").unwrap();
+    let open = |secret| ObjectKey::of_unfinished_typing(secret).open(b"", &sealed);
+    assert_eq!(*open(&ana).unwrap(), b"secret plan");
+    assert_eq!(open(&ben), None);
 }

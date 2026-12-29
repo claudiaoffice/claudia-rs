@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::storage::EpochKeysHash;
+
 use super::came_in::{BEN, accepted, confirmed, invited, voided};
 use super::*;
 
@@ -19,11 +21,16 @@ fn begun(follows: &[u8]) -> PeopleChange {
     PeopleChange::EpochBegun {
         follows: ids(follows),
         key_hashes: [[7; 32]; 4],
+        access_key_hash: [8; 32],
+        keys: EpochKeysHash([9; 32]),
     }
 }
 
 fn shared(epoch: u8) -> PeopleChange {
-    PeopleChange::EpochShared { epoch: id(epoch) }
+    PeopleChange::EpochShared {
+        epoch: id(epoch),
+        keys: EpochKeysHash([9; 32]),
+    }
 }
 
 fn holders(holders: &[(&str, EpochAccess)]) -> KeyHolders {
@@ -36,10 +43,6 @@ fn uses(epoch: u8) -> EpochForWriting {
 
 fn begins(follows: &[u8]) -> EpochForWriting {
     EpochForWriting::Begin(ids(follows))
-}
-
-fn asks(epoch: u8) -> EpochForWriting {
-    EpochForWriting::Ask(id(epoch))
 }
 
 fn shares(epoch: u8, with: &[(&str, EpochAccess)]) -> EpochForWriting {
@@ -59,9 +62,14 @@ impl Records {
         self.epochs().for_writing(writer, &ids(held)).unwrap()
     }
 
-    /// Whether what `writer` writes has to stay on their device.
-    fn stays_here(&self, writer: AuthorId, held: &[u8]) -> bool {
+    /// Whether `writer` can't write for now.
+    fn cannot_write(&self, writer: AuthorId, held: &[u8]) -> bool {
         self.epochs().for_writing(writer, &ids(held)).is_none()
+    }
+
+    /// What `writer`, with the keys of the epochs `held`, does so that everybody can read.
+    fn giving(&self, writer: AuthorId, held: &[u8]) -> Option<EpochForWriting> {
+        self.epochs().to_give(writer, &ids(held))
     }
 
     fn holders_of(&self, epoch: u8) -> KeyHolders {
@@ -113,7 +121,7 @@ fn the_owner_begins_the_first_epoch_and_writes_with_it() {
     let begun: Vec<_> = epochs.iter().map(|(id, epoch)| (id, epoch.key_hashes)).collect();
     assert_eq!(begun, [(id(3), [[7; 32]; 4])]);
     assert_eq!(epochs.get(id(2)), None);
-    assert!(records.stays_here(STRANGER, &[3]));
+    assert!(records.cannot_write(STRANGER, &[3]));
 }
 
 #[test]
@@ -131,9 +139,10 @@ fn whoever_came_in_writes_at_once_but_begins_no_epoch_before_they_are_confirmed(
     let mut records = Records::with_an_epoch();
     records.add(4, "Ana", &[3], invited("Ben", Role::Editor, "code 1", &[]));
     records.add(6, "code 1", &[4], accepted(4, BEN, "Ben"));
-    assert!(
-        records.stays_here(BEN, &[3]),
-        "it is not said yet that his code opens it"
+    assert_eq!(
+        records.writing(BEN, &[3]),
+        uses(3),
+        "it only lacks the keys of his own code, as far as is said here"
     );
     records.add(5, "Ana", &[4], shared(3));
     assert_eq!(
@@ -141,7 +150,7 @@ fn whoever_came_in_writes_at_once_but_begins_no_epoch_before_they_are_confirmed(
         &holders(&[("Ana", ALL), ("code 1", ALL)])
     );
     assert_eq!(records.writing(BEN, &[3]), uses(3));
-    assert_eq!(records.writing(BEN, &[]), asks(3));
+    assert!(records.cannot_write(BEN, &[]), "he begins none");
 
     records.add(8, "Ben", &[5], begun(&[3]));
     assert_eq!(records.epochs().get(id(8)), None);
@@ -162,7 +171,7 @@ fn a_confirmation_ends_the_epoch_that_the_code_opens() {
     assert_eq!(records.holders_of(7), holders(&[("Ana", ALL), ("Ben", ALL)]));
     assert_eq!(
         (records.writing(ANA, &[7]), records.writing(ANA, &[3])),
-        (uses(7), asks(7))
+        (uses(7), begins(&[3]))
     );
 }
 
@@ -170,7 +179,7 @@ fn a_confirmation_ends_the_epoch_that_the_code_opens() {
 fn who_may_only_look_gets_their_two_keys_and_begins_nothing() {
     let mut records = Records::with_bens_epoch(Role::Viewer);
     assert_eq!(records.holders_of(7), holders(&[("Ana", ALL), ("Ben", LOOKS)]));
-    assert!(records.stays_here(BEN, &[7]));
+    assert!(records.cannot_write(BEN, &[7]));
     records.add(8, "Ben", &[7], begun(&[7]));
     records.add(9, "Ben", &[7], shared(3));
     assert_eq!(records.epochs().get(id(8)), None);
@@ -280,6 +289,84 @@ fn when_two_epochs_begun_at_once_lack_somebody_a_new_one_follows_both() {
     );
 }
 
+/// Must not break: E18.9. Ana's laptop puts Ben out, and Carol writes with the epoch begun then. Ana's desktop, not knowing, confirms
+/// Dave. Dave's device begins a third epoch, and everybody writes with it: nobody would ever give him Carol's.
+#[test]
+fn must_not_break_who_came_in_apart_gets_to_read_what_was_written_with_another_epoch() {
+    let mut records = Records::with_carol();
+    records.add(12, "Ana", &[11], invited("Dave", Role::Editor, "code 3", &[]));
+    records.add(13, "code 3", &[12], accepted(12, AuthorId(0xd), "Dave"));
+    records.add(20, "Ana", &[12], confirmed(12, 13));
+    records.add(21, "Ana", &[20], begun(&[11]));
+    records.add(30, "Ana", &[12], invited("Ben", Role::Editor, "code 4", &[4]));
+    records.add(31, "Ana", &[30], begun(&[11]));
+    let dave = AuthorId(0xd);
+    assert_eq!(records.writing(dave, &[11, 21]), begins(&[21]));
+    records.add(40, "Dave", &[21, 31], begun(&[21]));
+    assert_eq!(records.writing(CAROL, &[11, 31, 40]), uses(40));
+    // Whoever has the code Dave used can open the epoch of Ana's laptop, so its keys are not given on as they are.
+    assert_eq!(records.giving(CAROL, &[11, 31, 40]), Some(begins(&[31, 40])));
+    assert_eq!(records.giving(dave, &[11, 21, 40]), None, "he doesn't have it");
+    records.add(41, "Carol", &[21, 31], begun(&[31, 40]));
+    assert_eq!(records.giving(CAROL, &[11, 31, 40, 41]), None);
+}
+
+/// An epoch begun apart that only lacks somebody is given on, though there is another to write with.
+#[test]
+fn an_epoch_that_only_lacks_somebody_is_shared_with_them_though_another_is_in_use() {
+    let mut records = Records::with_ben(Role::Editor);
+    records.add(20, "Ana", &[6], begun(&[3]));
+    records.add(21, "Ben", &[6], begun(&[3]));
+    records.add(22, "Ana", &[20], invited("Carol", Role::Editor, "code 2", &[]));
+    records.add(23, "Ana", &[22], shared(20));
+    assert_eq!(records.writing(BEN, &[3, 20, 21]), uses(20));
+    assert_eq!(records.giving(BEN, &[3, 20, 21]), Some(shares(21, &[("code 2", ALL)])));
+    records.add(24, "Ben", &[23], shared(21));
+    assert_eq!(records.giving(BEN, &[3, 20, 21]), None);
+}
+
+/// The other way round: what lacks somebody can be read by who is out, so that nobody new gets its keys. One that follows it
+/// is begun, though there is one to write with.
+#[test]
+fn an_epoch_that_who_is_out_can_read_is_followed_by_one_for_who_lacks_it() {
+    let mut records = Records::with_bens_epoch(Role::Editor);
+    records.add(8, "Ana", &[7], voided(&[4]));
+    records.add(9, "Ana", &[8], invited("Carol", Role::Editor, "code 2", &[]));
+    records.add(10, "Ana", &[9], begun(&[]));
+    assert_eq!(records.writing(ANA, &[3, 7, 10]), uses(10));
+    assert_eq!(records.giving(ANA, &[3, 7, 10]), Some(begins(&[7, 10])));
+    records.add(11, "Ana", &[10], begun(&[7, 10]));
+    assert_eq!(records.giving(ANA, &[3, 7, 10, 11]), None);
+}
+
+#[test]
+fn only_who_is_confirmed_and_may_edit_gives_keys() {
+    let mut records = Records::with_an_epoch();
+    records.add(4, "Ana", &[3], invited("Ben", Role::Editor, "code 1", &[]));
+    records.add(5, "code 1", &[4], accepted(4, BEN, "Ben"));
+    assert_eq!(records.giving(BEN, &[3]), None, "not confirmed");
+    assert_eq!(records.giving(STRANGER, &[3]), None);
+    assert_eq!(records.giving(ANA, &[3]), Some(shares(3, &[("code 1", ALL)])));
+    let mut records = Records::with_bens_epoch(Role::Viewer);
+    records.add(8, "Ana", &[7], invited("Carol", Role::Editor, "code 2", &[]));
+    assert_eq!(records.giving(BEN, &[7]), None, "he only looks");
+    let mut records = Records::with_ben(Role::Editor);
+    records.0.remove(&id(5));
+    assert_eq!(records.giving(ANA, &[3]), None, "a record is missing");
+}
+
+/// Everybody whom an epoch lacks gets its keys later. But one that somebody can read who is out would give them the words.
+#[test]
+fn who_is_not_confirmed_writes_unless_somebody_who_is_out_could_read_it() {
+    let mut records = Records::with_bens_epoch(Role::Editor);
+    records.add(8, "Ana", &[7], invited("Carol", Role::Editor, "code 2", &[]));
+    records.add(9, "code 2", &[8], accepted(8, CAROL, "Carol"));
+    records.add(10, "Ana", &[8], invited("Dave", Role::Editor, "code 3", &[]));
+    assert_eq!(records.writing(CAROL, &[3, 7]), uses(7));
+    records.add(11, "Ana", &[10], voided(&[4]));
+    assert!(records.cannot_write(CAROL, &[3, 7]));
+}
+
 #[test]
 fn who_may_edit_now_gets_the_two_keys_they_lacked() {
     let mut records = Records::with_bens_epoch(Role::Viewer);
@@ -330,7 +417,7 @@ fn only_records_that_build_on_the_newest_of_the_owner_begin_or_share_an_epoch() 
 fn nobody_writes_while_the_keys_of_somebody_confirmed_are_missing() {
     let mut records = Records::with_ben(Role::Editor);
     let ben = records.0.remove(&id(5)).unwrap();
-    assert!(records.stays_here(ANA, &[3]));
+    assert!(records.cannot_write(ANA, &[3]));
     records.0.insert(id(5), ben);
     assert_eq!(records.writing(ANA, &[3]), shares(3, &[("Ben", ALL)]));
 }

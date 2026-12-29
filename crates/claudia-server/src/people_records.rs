@@ -56,6 +56,14 @@ fn is_sound(change: &PeopleChange) -> bool {
             let key = keys.signing.0.as_slice().try_into();
             *user == user_of(&keys.signing) && are_keys(keys) && key.is_ok_and(holds_the_key)
         }
+        PeopleChange::CoverSet(cover) => {
+            let short = |words: &str, most: usize| words.chars().count() <= most;
+            short(&cover.title, LONGEST_NAME)
+                && short(&cover.description, LONGEST_DESCRIPTION)
+                && cover.keywords.len() <= MOST_KEYWORDS
+                && cover.keywords.iter().all(|word| short(word, LONGEST_NAME))
+        }
+        PeopleChange::DeviceNamed { receiving, .. } => receiving.0.len() == PUBLIC_KEY,
         PeopleChange::KeySlotMade { .. }
         | PeopleChange::Confirmed { .. }
         | PeopleChange::Voided { .. }
@@ -66,6 +74,12 @@ fn is_sound(change: &PeopleChange) -> bool {
 
 /// The most characters the name of a user has.
 pub const LONGEST_NAME: usize = 200;
+
+/// The most characters a document's description has.
+pub const LONGEST_DESCRIPTION: usize = 2000;
+
+/// The most keywords a document has.
+pub const MOST_KEYWORDS: usize = 50;
 
 /// Whether somebody can be called `name` in a document.
 #[must_use]

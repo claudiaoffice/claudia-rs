@@ -812,7 +812,7 @@ What knows a name and a password again that opened a slot in this run of the pro
 A name as two are compared: without space around it, case, or how it was typed (`compared_name`, D3192).
 
 **Epoch**
-The keys of a document's four parts from one people record on, which begins it (`EpochKeys`, D3193). `EpochId` is that record's id.
+The keys of a document's four parts from one people record on, which begins it (`EpochKeys`, D3193). It is named by that record's id.
 
 **Key holder**
 Whoever the keys of an epoch are sealed for: a user, an open invitation or the recovery key (`KeyHolder`, D3193).

@@ -170,30 +170,54 @@ impl World {
             let held = self.held(device, user);
             let epochs = self.here(device).epochs();
             let today = epochs.key_holders().clone();
-            let (epoch, change, opens) = match epochs.for_writing(author_of(user), &held)? {
-                EpochForWriting::Use(epoch) => {
-                    self.only_todays_have(device, epoch, &today);
-                    return Some(epoch);
-                }
-                EpochForWriting::Share { epoch, .. } => (Some(epoch), PeopleChange::EpochShared { epoch }, None),
-                EpochForWriting::Ask(_) => (None, begun(&[]), Some(epochs.to_follow(&held))),
-                EpochForWriting::Begin(follows) => (None, begun(&[]), Some(follows)),
-            };
-            let change = match &opens {
-                Some(follows) => PeopleChange::EpochBegun {
-                    follows: follows.clone(),
-                    key_hashes: [[7; 32]; 4],
-                },
-                None => change,
-            };
-            let made = self.make(device, user, people.owners_heads().clone(), change)?;
-            let epoch = epoch.map_or(made, |epoch| epoch.0[0]);
-            self.sealed_for.entry(epoch).or_default().extend(today.into_keys());
-            if let Some(follows) = opens {
-                self.opens.insert(epoch, follows);
+            let does = epochs.for_writing(author_of(user), &held)?;
+            if let EpochForWriting::Use(epoch) = does {
+                self.only_todays_have(device, epoch, &today);
+                return Some(epoch);
             }
+            self.seal(device, does, &people, today)?;
         }
         panic!("one record is always enough");
+    }
+
+    /// The user of the device shares or begins the epoch that `does` says, for those who count `today`. `None` once there is no number
+    /// left for a record.
+    fn seal(&mut self, device: usize, does: EpochForWriting, people: &People, today: KeyHolders) -> Option<()> {
+        let user = self.devices[device].user;
+        let knew = people.owners_heads().clone();
+        let (epoch, opens) = match does {
+            EpochForWriting::Use(_) => return Some(()),
+            EpochForWriting::Share { epoch, .. } => {
+                self.make(device, user, knew, shared(epoch.0[0]))?;
+                (epoch.0[0], None)
+            }
+            EpochForWriting::Begin(follows) => {
+                let numbers: Vec<u8> = follows.iter().map(|id| id.0[0]).collect();
+                (self.make(device, user, knew, begun(&numbers))?, Some(follows))
+            }
+        };
+        self.sealed_for.entry(epoch).or_default().extend(today.into_keys());
+        if let Some(follows) = opens {
+            self.opens.insert(epoch, follows);
+        }
+        Some(())
+    }
+
+    /// The user of the device gives keys to those who lack them, until everybody can read all it can.
+    fn gives(&mut self, device: usize) {
+        let user = self.devices[device].user;
+        for _ in 0..20 {
+            let held = self.held(device, user);
+            let epochs = self.here(device).epochs();
+            let Some(does) = epochs.to_give(author_of(user), &held) else {
+                return;
+            };
+            let today = epochs.key_holders().clone();
+            if self.seal(device, does, &self.people(device), today).is_none() {
+                return;
+            }
+        }
+        panic!("it comes to an end");
     }
 
     /// Checks that by what is on the device, nobody opens `epoch` who isn't to.
@@ -308,16 +332,11 @@ proptest! {
             }
         }
 
-        // What was begun apart and lacks somebody is shared when they ask. Then everybody can read everything.
-        let epochs = world.here(0).epochs();
-        for lacks in epochs.to_follow(&world.held(0, "Ana")) {
-            let with = epochs.lacking(lacks);
-            if !with.is_empty() {
-                world.make(0, "Ana", people.owners_heads().clone(), shared(lacks.0[0]));
-                world.sealed_for.entry(lacks.0[0]).or_default().extend(with.into_keys());
-            }
+        // What was begun apart and lacks somebody is given to them unasked. Then everybody can read everything.
+        for device in 0..4 {
+            world.gives(device);
+            world.all_meet();
         }
-        world.all_meet();
         for device in 1..4 {
             let user = world.devices[device].user;
             if people.user(author_of(user)).is_some_and(|user| user.confirmed) {
@@ -326,7 +345,11 @@ proptest! {
         }
         let made = world.made;
         let used: BTreeSet<_> = writes(&mut world).into_iter().flatten().collect();
+        for device in 0..4 {
+            world.gives(device);
+        }
         prop_assert_eq!((used.len(), world.made), (1, made), "still one for all, though it may be another");
+        let epoch = *used.first().unwrap();
 
         let sealed_for: BTreeSet<_> = world.here(0).epochs().key_holders().keys().cloned().collect();
         prop_assert_eq!(&world.sealed_for[&epoch.0[0]], &sealed_for);

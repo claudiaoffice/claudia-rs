@@ -225,3 +225,101 @@ fn a_long_chain_of_records_holds_nothing_up() {
     records.0.get_mut(&id(3)).unwrap().knew = [long(1)].into();
     assert_eq!(records.anas_slot(), Some(slot(3)));
 }
+
+/// A cover called `title`, about `description`.
+fn cover(title: &str, description: &str) -> PeopleChange {
+    PeopleChange::CoverSet(Cover {
+        title: title.to_owned(),
+        description: description.to_owned(),
+        keywords: vec![format!("about {description}")],
+        app: DocumentApp::Composes,
+        created: 100,
+    })
+}
+
+impl Records {
+    /// The title and the description that count.
+    fn title_and_description(&self) -> Option<(String, String)> {
+        let cover = self.people().cover(&self.0)?;
+        assert_eq!(cover.keywords, [format!("about {}", cover.description)]);
+        Some((cover.title, cover.description))
+    }
+}
+
+fn said(title: &str, description: &str) -> (String, String) {
+    (title.to_owned(), description.to_owned())
+}
+
+#[test]
+fn the_cover_that_counts_is_the_last_of_somebody_who_may_edit_and_its_title_the_owners() {
+    let mut records = Records::of_anas_document();
+    assert_eq!(records.title_and_description(), None);
+    records.add(10, "Ana", &[2], cover("Thesis", "rivers"));
+    assert_eq!(records.title_and_description(), Some(said("Thesis", "rivers")));
+    records.add(4, "Ana", &[10], came_in::invited("Ben", Role::Editor, "code 1", &[]));
+    records.add(5, "code 1", &[4], came_in::accepted(4, came_in::BEN, "Ben"));
+    records.add(9, "Ben", &[4, 10], cover("Mine", "lakes"));
+    assert_eq!(
+        records.title_and_description(),
+        Some(said("Thesis", "rivers")),
+        "not confirmed"
+    );
+    records.add(6, "Ana", &[4], came_in::confirmed(4, 5));
+    assert_eq!(records.title_and_description(), Some(said("Thesis", "lakes")));
+    // Of two that didn't know of each other, the one with the lower id; whoever knew both comes after them.
+    records.add(8, "Ana", &[10], cover("Thesis 2", "seas"));
+    assert_eq!(records.title_and_description(), Some(said("Thesis 2", "seas")));
+    records.add(20, "Ben", &[8, 9], cover("Mine", "ponds"));
+    assert_eq!(records.title_and_description(), Some(said("Thesis 2", "ponds")));
+    records.add(7, "Stranger", &[20], cover("Bad", "words"));
+    assert_eq!(records.title_and_description(), Some(said("Thesis 2", "ponds")));
+}
+
+#[test]
+fn who_only_looks_sets_no_cover() {
+    let mut records = Records::of_anas_document();
+    records.add(3, "Ana", &[2], cover("Thesis", "rivers"));
+    records.add(4, "Ana", &[3], came_in::invited("Ben", Role::Viewer, "code 1", &[]));
+    records.add(5, "code 1", &[4], came_in::accepted(4, came_in::BEN, "Ben"));
+    records.add(6, "Ana", &[4], came_in::confirmed(4, 5));
+    records.add(7, "Ben", &[3], cover("Thesis", "lakes"));
+    assert_eq!(records.title_and_description(), Some(said("Thesis", "rivers")));
+}
+
+#[test]
+fn of_a_users_devices_so_many_count_and_of_a_strangers_none() {
+    let mut records = Records::of_anas_document();
+    let named = |device: u8| PeopleChange::DeviceNamed {
+        device: [device; 32],
+        receiving: PublicKey(vec![device]),
+    };
+    records.add(3, "Ana", &[2], named(1));
+    records.add(4, "Ana", &[3], named(1));
+    records.add(5, "Stranger", &[3], named(2));
+    let devices = |records: &Records| -> Vec<(AuthorId, usize)> {
+        let people = records.people();
+        let devices = people.devices(&records.0);
+        devices
+            .into_iter()
+            .map(|(user, devices)| (user, devices.len()))
+            .collect()
+    };
+    assert_eq!(devices(&records), [(ANA, 1)]);
+    let people = records.people();
+    assert_eq!(people.devices(&records.0)[&ANA], [([1; 32], &PublicKey(vec![1]))]);
+    for device in 10..60 {
+        records.add(device, "Ana", &[2], named(device));
+    }
+    assert_eq!(devices(&records), [(ANA, DEVICES_OF_A_USER)]);
+}
+
+#[test]
+fn what_a_document_is_called_reaches_no_log() {
+    let said = format!("{:?}", cover("Thesis", "rivers"));
+    assert_eq!(said, "CoverSet");
+    let PeopleChange::CoverSet(cover) = cover("Thesis", "rivers") else {
+        unreachable!("made just now");
+    };
+    let said = format!("{cover:?}");
+    assert!(!said.contains("Thesis") && !said.contains("rivers"), "{said}");
+}

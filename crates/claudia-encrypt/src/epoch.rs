@@ -9,17 +9,16 @@ use crate::hpke::{self, is_key};
 use crate::sealing::{self, NONCE, TAG};
 use crate::{Error, PUBLIC_KEY, ReceivingKeyPair, ReceivingPublicKey, Secret, random};
 
-/// The id of an epoch: that of the people record that began it.
-pub type EpochId = [u8; 32];
-
 /// The parts of a document, in the order their keys and hashes are written.
 const PARTS: [&[u8]; 4] = [b"people\0", b"view\0", b"steps\0", b"chat\0"];
 
 /// What is sealed with a key of an epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SealedKind {
-    /// A people record (D3197).
+    /// The key of a people record (D3197), for each epoch that opens it.
     PeopleRecord,
+    /// What finds the document between devices while the epoch lasts (D3187).
+    AccessKey,
     /// Who opened a replica, and on which device.
     OpeningRecord,
     /// All of a step but its command: its parents, its branch, its times.
@@ -43,6 +42,7 @@ impl SealedKind {
     fn label(self) -> &'static [u8] {
         match self {
             Self::PeopleRecord => b"people record\0",
+            Self::AccessKey => b"access key\0",
             Self::OpeningRecord => b"opening record\0",
             Self::StepPast => b"step past\0",
             Self::StepCommand => b"step command\0",
@@ -65,6 +65,49 @@ impl ObjectKey {
         Self(derive_key(part.bytes(), &[b"claudia 1 sealing ", label, of]).into())
     }
 
+    /// A new key, for one object that several other keys open.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn draw() -> Result<Self, Error> {
+        Secret::draw().map(Self)
+    }
+
+    /// The key a user's unfinished typing is kept with beside the document's file, made from the secret `own` in their key slot
+    /// (D3188).
+    #[must_use]
+    pub fn of_unfinished_typing(own: &Secret) -> Self {
+        Self::derive(own, b"unfinished typing\0", &[])
+    }
+
+    /// An access key, to be sealed as any key is.
+    pub(crate) fn of_access_key(key: &Secret) -> Self {
+        Self(key.clone())
+    }
+
+    pub(crate) fn into_secret(self) -> Secret {
+        self.0
+    }
+
+    /// Seals the key `other` with this one, beside `clear`.
+    ///
+    /// # Errors
+    ///
+    /// When the system gives no random numbers.
+    pub fn seal_key(&self, clear: &[u8], other: &Self) -> Result<[u8; SEALED_KEY], Error> {
+        let mut sealed = [0; SEALED_KEY];
+        sealed.copy_from_slice(&self.seal(clear, other.0.bytes())?);
+        Ok(sealed)
+    }
+
+    /// The key that [`seal_key`](Self::seal_key) sealed beside `clear`; `None` when `sealed` is not that.
+    #[must_use]
+    pub fn open_key(&self, clear: &[u8], sealed: &[u8]) -> Option<Self> {
+        let opened = self.open(clear, sealed)?;
+        Some(Self(Secret::copy_of(opened.as_slice().try_into().ok()?)))
+    }
+
     /// Seals `content`; it opens only beside the same `clear`, which stays readable outside.
     ///
     /// # Errors
@@ -80,6 +123,9 @@ impl ObjectKey {
         sealing::open(self.0.bytes(), clear, sealed)
     }
 }
+
+/// How many bytes a sealed key has: its nonce, the key and the tag.
+pub const SEALED_KEY: usize = NONCE + 32 + TAG;
 
 /// The keys of one epoch that somebody has: all four, or those of someone who may only look.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,9 +188,15 @@ impl EpochKeys {
 
     /// Whether every key here is the one `hashes` say. HPKE proves nothing of who sealed: without this, somebody removed
     /// could hand out keys of their own (D3193).
-    fn fit(&self, hashes: &EpochKeyHashes) -> bool {
+    #[must_use]
+    pub fn fit(&self, hashes: &EpochKeyHashes) -> bool {
         let said = PARTS.iter().zip(self.by_part()).zip(&hashes.0);
         said.into_iter().all(|((part, key), hash)| hash_of(part, key) == *hash)
+    }
+
+    /// What the access key of the epoch whose keys have `hashes`, these, is sealed with.
+    pub(crate) fn access_key_key(&self, hashes: &EpochKeyHashes) -> ObjectKey {
+        ObjectKey::derive(&self.people, SealedKind::AccessKey.label(), &hashes.fingerprint())
     }
 
     /// The key for objects of the kind `kind` of the opening or record `of`; `None` when the keys here have not the part it
@@ -152,7 +204,7 @@ impl EpochKeys {
     #[must_use]
     pub fn object_key(&self, kind: SealedKind, of: &[u8]) -> Option<ObjectKey> {
         let part = match kind {
-            SealedKind::PeopleRecord => &self.people,
+            SealedKind::PeopleRecord | SealedKind::AccessKey => &self.people,
             SealedKind::View => &self.view,
             // Each by its name, so that the compiler asks for the part of a kind that is added.
             SealedKind::OpeningRecord
@@ -166,34 +218,35 @@ impl EpochKeys {
         Some(ObjectKey::derive(part, kind.label(), of))
     }
 
-    /// Seals `older`, the keys of the earlier epoch `epoch`, each with the key of the same part here: whoever has this epoch's
+    /// Seals `older`, the keys of an earlier epoch, each with the key of the same part here: whoever has this epoch's
     /// can read back, in the parts they may. `None` when either has not all four.
     ///
     /// # Errors
     ///
     /// When the system gives no random numbers.
-    pub fn seal_older(&self, epoch: &EpochId, older: &Self) -> Result<Option<Vec<u8>>, Error> {
-        if self.steps_and_chat.is_none() || older.steps_and_chat.is_none() {
+    pub fn seal_older(&self, older: &Self) -> Result<Option<[u8; OLDER_EPOCH_KEYS]>, Error> {
+        let (Some(hashes), Some(_)) = (older.hashes(), &self.steps_and_chat) else {
             return Ok(None);
-        }
-        let mut sealed = Vec::with_capacity(PARTS.len() * OLDER_KEY);
-        for (newer, older) in self.by_part().zip(older.by_part()) {
-            sealed.extend(ObjectKey::derive(newer, OLDER_EPOCH, epoch).seal(&[], older.bytes())?);
+        };
+        let mut sealed = [0; OLDER_EPOCH_KEYS];
+        let places = sealed.chunks_mut(SEALED_KEY);
+        for ((newer, older), place) in self.by_part().zip(older.by_part()).zip(places) {
+            place.copy_from_slice(&older_key(newer, &hashes).seal(&[], older.bytes())?);
         }
         Ok(Some(sealed))
     }
 
-    /// The keys of the earlier epoch `epoch` that `sealed` holds, for the parts whose keys are here; `None` when it does not
-    /// open, or they are not those `hashes` say.
+    /// The keys of the earlier epoch whose keys have `hashes`, which `sealed` holds, for the parts whose keys are here; `None` when
+    /// it does not open, or they are not those.
     #[must_use]
-    pub fn open_older(&self, epoch: &EpochId, hashes: &EpochKeyHashes, sealed: &[u8]) -> Option<Self> {
-        let (sealed, rest) = sealed.as_chunks::<OLDER_KEY>();
+    pub fn open_older(&self, hashes: &EpochKeyHashes, sealed: &[u8]) -> Option<Self> {
+        let (sealed, rest) = sealed.as_chunks::<SEALED_KEY>();
         if sealed.len() != PARTS.len() || !rest.is_empty() {
             return None;
         }
         let mut keys = Zeroizing::new([[0; 32]; 4]);
         for ((newer, sealed), key) in self.by_part().zip(sealed).zip(keys.iter_mut()) {
-            let opened = ObjectKey::derive(newer, OLDER_EPOCH, epoch).open(&[], sealed)?;
+            let opened = older_key(newer, hashes).open(&[], sealed)?;
             key.copy_from_slice(&opened);
         }
         let older = Self::of_bytes(&keys);
@@ -206,15 +259,28 @@ impl EpochKeys {
     }
 }
 
-/// What the key that seals an older epoch's is derived for.
-const OLDER_EPOCH: &[u8] = b"older epoch\0";
+/// How many bytes the sealed keys of an older epoch have.
+pub const OLDER_EPOCH_KEYS: usize = PARTS.len() * SEALED_KEY;
 
-/// How many bytes one sealed key of an older epoch has.
-const OLDER_KEY: usize = NONCE + 32 + TAG;
+/// The key by which `newer`, a part's key, opens that of the same part in the older epoch whose keys have `hashes`.
+fn older_key(newer: &Secret, hashes: &EpochKeyHashes) -> ObjectKey {
+    ObjectKey::derive(newer, b"older epoch\0", &hashes.fingerprint())
+}
 
 /// The hashes of an epoch's four keys, in the order of the parts people, view, steps and chat.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// What gives an epoch's keys to somebody is bound to these, not to the epoch's name: that is the id of a people record, which itself
+/// says what gives them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct EpochKeyHashes(pub [[u8; 32]; 4]);
+
+impl EpochKeyHashes {
+    /// One hash that stands for all four.
+    #[must_use]
+    pub fn fingerprint(&self) -> [u8; 32] {
+        sha256_of(&[b"claudia 1 keys of an epoch\0", self.0.as_flattened()])
+    }
+}
 
 fn hash_of(part: &[u8], key: &Secret) -> [u8; 32] {
     sha256_of(&[b"claudia 1 epoch key of ", part, key.bytes()])
@@ -239,14 +305,15 @@ pub const EPOCH_ENTRY: usize = PUBLIC_KEY + NONCE + HELD + TAG;
 /// Unused entries bring their number up to a multiple of this.
 const ENTRIES_TOGETHER: usize = 8;
 
-/// The entries by which `holders` get the keys of the epoch `epoch`, each the keys given beside them. All look alike: they
+/// The entries by which `holders` get keys of the epoch whose keys have `hashes`, each the keys given beside them. All look alike: they
 /// have one length and begin with a point of the curve; unused ones bring their number up to a multiple of 8, and their
 /// order says nothing. A holder whose public key is none gets an entry nobody opens, so that they hold up no one else.
 ///
 /// # Errors
 ///
 /// When the system gives no random numbers.
-pub fn epoch_entries(epoch: &EpochId, holders: &[(KeyHolder<'_>, &EpochKeys)]) -> Result<Vec<Vec<u8>>, Error> {
+pub fn epoch_entries(hashes: &EpochKeyHashes, holders: &[(KeyHolder<'_>, &EpochKeys)]) -> Result<Vec<Vec<u8>>, Error> {
+    let epoch = &hashes.fingerprint();
     let mut entries = Vec::with_capacity(holders.len().next_multiple_of(ENTRIES_TOGETHER));
     for (holder, keys) in holders {
         entries.push(match holder {
@@ -266,34 +333,34 @@ pub fn epoch_entries(epoch: &EpochId, holders: &[(KeyHolder<'_>, &EpochKeys)]) -
     Ok(entries)
 }
 
-/// The keys of the epoch `epoch` that one of `entries` holds for whoever has `receiving` and `own`; `None` when none does.
-/// Those that are not what `hashes` say are passed over. Of several, one with all four keys counts first: whoever may only
+/// What opens the entry of its holder.
+#[derive(Debug, Clone, Copy)]
+pub enum EntryKey<'a> {
+    /// The secret in the holder's own key slot. Trying it costs next to nothing.
+    Own(&'a Secret),
+    /// The private half of the holder's key pair. Trying it takes about 0.3 ms for each entry.
+    Receiving(&'a ReceivingKeyPair),
+}
+
+/// The keys of the epoch whose keys have `hashes` that one of `entries` holds for whoever has `key`; `None` when none does.
+/// Those that don't fit the hashes are passed over. Of several, one with all four keys counts first: whoever may only
 /// look and becomes an editor gets a second entry.
 #[must_use]
-pub fn open_epoch_entry(
-    entries: &[impl AsRef<[u8]>],
-    epoch: &EpochId,
-    hashes: &EpochKeyHashes,
-    receiving: &ReceivingKeyPair,
-    own: &Secret,
-) -> Option<EpochKeys> {
-    let entries = || {
-        entries
-            .iter()
-            .map(AsRef::as_ref)
-            .filter(|entry| entry.len() == EPOCH_ENTRY)
-    };
-    // Trying one's own secret costs next to nothing, so all are tried with it first.
-    let by_own = entries().filter_map(|entry| open_own_entry(epoch, own, entry));
-    let by_receiving = entries().filter_map(|entry| hpke::open(receiving, ENTRY, epoch, entry));
+pub fn open_epoch_entry(entries: &[impl AsRef<[u8]>], hashes: &EpochKeyHashes, key: EntryKey<'_>) -> Option<EpochKeys> {
+    let epoch = &hashes.fingerprint();
+    let entries = entries.iter().map(AsRef::as_ref);
+    let opened = entries
+        .filter(|entry| entry.len() == EPOCH_ENTRY)
+        .filter_map(|entry| match key {
+            EntryKey::Own(own) => open_own_entry(epoch, own, entry),
+            EntryKey::Receiving(pair) => hpke::open(pair, ENTRY, epoch, entry),
+        });
     let mut viewers = None;
-    for keys in by_own.chain(by_receiving).filter_map(|held| keys_of(&held)) {
-        if keys.fit(hashes) {
-            if keys.steps_and_chat.is_some() {
-                return Some(keys);
-            }
-            viewers = Some(keys);
+    for keys in opened.filter_map(|held| keys_of(&held)).filter(|keys| keys.fit(hashes)) {
+        if keys.steps_and_chat.is_some() {
+            return Some(keys);
         }
+        viewers = Some(keys);
     }
     viewers
 }
@@ -303,13 +370,13 @@ const ENTRY: &[u8] = b"claudia 1 epoch entry";
 
 /// An entry sealed with the holder's own secret. The point before it is there only to look like the others; the key is
 /// derived for it, so that it seals once.
-fn own_entry(epoch: &EpochId, secret: &Secret, keys: &EpochKeys) -> Result<Vec<u8>, Error> {
+fn own_entry(epoch: &[u8; 32], secret: &Secret, keys: &EpochKeys) -> Result<Vec<u8>, Error> {
     let point = ReceivingKeyPair::draw()?.public()?;
     let sealed = own_entry_key(secret, &point.0).seal(epoch, &held(keys)[..])?;
     Ok([&point.0[..], &sealed].concat())
 }
 
-fn open_own_entry(epoch: &EpochId, secret: &Secret, entry: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+fn open_own_entry(epoch: &[u8; 32], secret: &Secret, entry: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     let (point, sealed) = entry.split_first_chunk::<PUBLIC_KEY>()?;
     own_entry_key(secret, point).open(epoch, sealed)
 }

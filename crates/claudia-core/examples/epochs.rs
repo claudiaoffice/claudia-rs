@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use claudia_core::people::{Epochs, People, PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role};
 use claudia_core::replication::{AuthorId, Dot, OpeningId};
-use claudia_core::storage::{KeySlotHash, PeopleRecordId};
+use claudia_core::storage::{EpochKeysHash, KeySlotHash, PeopleRecordId};
 
 fn main() {
     println!(
@@ -59,7 +59,14 @@ fn document_of(users: u32) -> BTreeMap<PeopleRecordId, PeopleRecord> {
             replaces: [].into(),
         };
         let invitation = records.add(0, Some(epoch), invited);
-        let shared = records.add(0, Some(invitation), PeopleChange::EpochShared { epoch });
+        let shared = records.add(
+            0,
+            Some(invitation),
+            PeopleChange::EpochShared {
+                epoch,
+                keys: EpochKeysHash([0; 32]),
+            },
+        );
         let accepted = PeopleChange::Accepted {
             invitation,
             user: AuthorId(user.into()),
@@ -101,6 +108,8 @@ fn begun(follows: Option<PeopleRecordId>) -> PeopleChange {
     PeopleChange::EpochBegun {
         follows: follows.into_iter().collect(),
         key_hashes: [[0; 32]; 4],
+        access_key_hash: [0; 32],
+        keys: EpochKeysHash([0; 32]),
     }
 }
 
