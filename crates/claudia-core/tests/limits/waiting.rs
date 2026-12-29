@@ -68,6 +68,7 @@ fn a_claim_that_follows_a_step_not_here_is_kept_and_does_not_wait_to_be_dropped(
     assert!(!ben.keeper().is_lock_waiting(claim.id));
     assert_eq!(ben.keeper_mut().drop_waiting_locks(&[claim.id]), 0);
     assert_eq!(ben.locks_buffered(), 1);
+    assert_eq!(ben.undelivered_locks().collect::<Vec<_>>(), [claim.id]);
     assert_eq!(ben.lock_entries().len(), 0);
     ben.receive(typed, &AllowAll).unwrap();
     assert_eq!(ben.lock_entries(), [&claim], "delivered with its step");

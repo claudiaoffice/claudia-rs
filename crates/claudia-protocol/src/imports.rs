@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::handshake::App;
+use crate::office_files::{FileFormat, Loss};
 
 /// A file the device has read: the first line of the answer, which then stays open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -16,7 +17,7 @@ pub struct FileToImport {
     /// The file's name, without folders, as it can be shown.
     pub name: String,
     /// What it is, by its content.
-    pub format: ImportedFormat,
+    pub format: FileFormat,
     /// The app its document will be of.
     pub app: App,
     /// Its size in bytes.
@@ -24,89 +25,7 @@ pub struct FileToImport {
     /// What the document could be called: the file's name without its ending. The person may type another.
     pub suggested_name: String,
     /// What will not come along, or comes along changed: what is gone first. Empty when everything comes along.
-    pub losses: Vec<ImportLoss>,
-}
-
-/// The formats of files that are imported, by the codes documents keep (D3247).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum ImportedFormat {
-    /// Word.
-    Docx,
-    /// An `OpenDocument` text.
-    Odt,
-}
-
-/// A line of the report on what an import loses (D3242).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ImportLoss {
-    /// What it is about.
-    pub kind: ImportLossKind,
-    /// Whether it is gone or changed.
-    pub effect: ImportLossEffect,
-    /// How many there were.
-    pub count: u32,
-    /// Which ones, as the file calls them, such as a form field's title: at most three. The file's words, not claudia's.
-    pub details: Vec<String>,
-}
-
-/// What an import can lose, by the codes documents keep (D3247, D3252). The window has the words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum ImportLossKind {
-    /// Remarks beside the text.
-    Comment,
-    /// What stands at the top and bottom of every page.
-    HeaderOrFooter,
-    /// A program in the file.
-    Macro,
-    /// A picture.
-    Picture,
-    /// Lines, arrows and shapes.
-    Drawing,
-    /// A chart.
-    Chart,
-    /// Another file inside this one.
-    EmbeddedFile,
-    /// The signature of who vouched for the file.
-    DigitalSignature,
-    /// Bold words, headings, lists: how the text looks. Its count says nothing.
-    TextLook,
-    /// Columns, page breaks, borders. Its count says nothing.
-    PageLayout,
-    /// A change that somebody proposed: the text comes in as if it was accepted.
-    TrackedChange,
-    /// A table.
-    Table,
-    /// A field to fill in.
-    FormField,
-    /// A box with a text of its own.
-    TextBox,
-    /// Where words lead.
-    Link,
-    /// Words that a program keeps up to date, such as a table of contents.
-    UpdatingField,
-    /// A formula.
-    Formula,
-    /// A sign that only its font shows.
-    Symbol,
-    /// Words nobody saw in the file.
-    HiddenText,
-    /// A footnote or an endnote.
-    Footnote,
-    /// Something claudia has no name for.
-    SomethingUnknown,
-}
-
-/// What became of what an import lost.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum ImportLossEffect {
-    /// It will not be in the document.
-    Gone,
-    /// It will be there in another form.
-    Changed,
+    pub losses: Vec<Loss>,
 }
 
 /// Why a file cannot be imported: the whole answer. Nothing is held then.
@@ -117,7 +36,7 @@ pub struct ImportRefused {
     pub error: ImportRefusal,
     /// With `not_this_format`: what its name says it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub named_as: Option<ImportedFormat>,
+    pub named_as: Option<FileFormat>,
     /// With `not_this_format` and `unknown_kind`: what it is instead, if the device can tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looks_like: Option<OtherFileKind>,
@@ -183,19 +102,20 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::office_files::{LossEffect, LossKind};
 
     #[test]
     fn a_file_to_import_is_told_by_codes() {
         let file = FileToImport {
             import: "0a1b".to_owned(),
             name: "Report.docx".to_owned(),
-            format: ImportedFormat::Docx,
+            format: FileFormat::Docx,
             app: App::Composes,
             size: 4238,
             suggested_name: "Report".to_owned(),
-            losses: vec![ImportLoss {
-                kind: ImportLossKind::HeaderOrFooter,
-                effect: ImportLossEffect::Gone,
+            losses: vec![Loss {
+                kind: LossKind::HeaderOrFooter,
+                effect: LossEffect::Gone,
                 count: 2,
                 details: Vec::new(),
             }],
@@ -213,7 +133,7 @@ mod tests {
     fn a_refusal_says_only_what_is_known() {
         let refused = ImportRefused {
             error: ImportRefusal::NotThisFormat,
-            named_as: Some(ImportedFormat::Docx),
+            named_as: Some(FileFormat::Docx),
             looks_like: Some(OtherFileKind::Picture),
             most_bytes: None,
         };

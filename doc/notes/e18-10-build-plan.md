@@ -1,4 +1,4 @@
-# E18.10: building the Word import
+# E18.10: building the import and the export of Word files
 
 Dec 27, 2026 · the coordinator's plan for task #1233, with #1236 and #1237. The architecture is
 `e18-10-architecture.md`, the rules are D3240 to D3243, the behaviour is `doc/specs/e18-10/word-import.feature`.
@@ -19,6 +19,39 @@ six formats", and joins them.
 
 A and B run side by side, then C, D, E and F. E and F wait until both tracks of E18.14 are merged, as they change the
 same files. A person can try an import once F is in with plain paragraphs; C and D then grow kind by kind.
+
+## The slices of the export
+
+Dec 28, 2026 · task #1235, for Word. The behaviour is `doc/specs/e18-10/word-export.feature`, the dialog mock 2. The writer
+(slice C) and the mapping (slice D) are there: a text goes to a Word file and back unchanged. What is missing is the way from the
+window to the file.
+
+| Slice | Builds | Needs | Touches |
+| --- | --- | --- | --- |
+| G · Export on the device | the text as the asking window shows it, as exchange values; the file and its report, made off the document host's task; how a window asks, is told the losses, and gets the file or forgets it | D, E | `claudia-server`, `claudia-protocol`, `claudia-composes-office` where needed |
+| H · Export dialog | the dialog as in mock 2, the words for what a file can't hold, saving under a name that a file can have | G, F | `web`, `tests/e2e` |
+
+H follows G, as it needs its protocol. OpenDocument (#1234) comes after both and brings its own row in the tables of G and H.
+
+What the export must hold, besides the eight points below:
+
+1. **The file has what the window shows.** The document host knows both parts: the text it keeps for each window, with that
+   author's own pending words, and the previews of what others type. The words of a preview stand in the place of those it
+   replaces. What another branch has is not in it. The window sends what is still being typed before it asks, as today.
+2. **One list of formats for both ways.** A format is an entry in one place, with how it is read and how it is written.
+   A made-up format of another app that loses something proves it, as for the import. It also stands in for the scenarios of
+   the losses, as no text can lose anything in a Word file yet.
+3. **One form for losses.** Import and export tell the window the same kinds and effects. The words differ ("won't come along",
+   "won't be in the file"), so each way has its own table, and the component that shows the list is one.
+4. **Nothing is saved before the person says so.** The report comes first. The file is held for as long as its window waits for the
+   answer, and is forgotten after Cancel, a closed window or a crash, as an import is (D3254).
+5. **Nothing but the text leaves.** A test searches the whole file, unpacked, for deleted words, people's names and ids.
+6. **Whoever can read can export,** also who may only look, and nobody while the document is locked. No export is recorded until
+   the exit record is built, which the owner accepted on 2026-12-28.
+7. **LibreOffice opens the files.** The scenarios "in Word and LibreOffice" run against LibreOffice where it is installed; the
+   owner opens a few files in Word before the export is offered to others.
+
+Markdown is made in the window and stays in the list of formats as it is. The unencrypted claudia file is #1240.
 
 ## What must hold for six formats
 
@@ -44,7 +77,7 @@ Checked in the review of every slice. A slice proves its part with a small test,
   (`CONTRIBUTING.md`, "Definition of done").
 - A design question goes to Fable first. What is settled that way is a decision marked undecided, for the owner. The
   numbers, of the range in `ranges.md`: A 3244 to 3246, B 3247 to 3249, C 3250 and 3251, D 3252 and 3253, E 3254 to 3256,
-  F 3257; the coordinator keeps the rest.
+  F 3257, G 3256 and 3258, H 3259. None is left after that.
 - Read `doc/open-points.md` first. New words go into `doc/vocabulary.md`, as composite words that clash with nothing:
   the kernel has `Content`, the glossary has "place" and "original".
 - Code from the Python core is GPL. In the six file libraries it is a reference for behaviour, never copied or translated

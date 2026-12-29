@@ -46,13 +46,13 @@ const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
 const SMALL_BUFFER: u32 = 4096;
 
 /// A socket of a window.
-type Socket = WebSocketStream<TcpStream>;
+pub(super) type Socket = WebSocketStream<TcpStream>;
 
 /// A folder of its own for one test, deleted when the test ends.
-struct Scratch(std::path::PathBuf);
+pub(super) struct Scratch(std::path::PathBuf);
 
 impl Scratch {
-    fn new(test: &str) -> Self {
+    pub(super) fn new(test: &str) -> Self {
         let path = std::env::temp_dir()
             .join("claudia-server-tests")
             .join(format!("{}-unit-{test}", std::process::id()));
@@ -61,7 +61,7 @@ impl Scratch {
     }
 
     /// The data folder, locked.
-    fn data(&self) -> DataFolder {
+    pub(super) fn data(&self) -> DataFolder {
         DataFolder::lock(&self.0).unwrap_or_else(|error| panic!("{error}"))
     }
 }
@@ -74,15 +74,15 @@ impl Drop for Scratch {
 
 /// Windows served on a free port until `stop` is set: the address, the documents, the stop, and the server, which
 /// ends at the stop, with its connections, but not the windows' tasks: `axum` does not wait for an upgraded socket.
-struct Served<S> {
-    address: String,
-    documents: Arc<Documents<S>>,
-    stop: watch::Sender<bool>,
+pub(super) struct Served<S> {
+    pub(super) address: String,
+    pub(super) documents: Arc<Documents<S>>,
+    pub(super) stop: watch::Sender<bool>,
     server: JoinHandle<()>,
 }
 
 /// Serves the windows of `documents`, made by `windows` from them, with small socket buffers if `small`.
-fn serve<S: Store + Send + 'static>(
+pub(super) fn serve<S: Store + Send + 'static>(
     documents: Documents<S>,
     small: bool,
     windows: impl FnOnce(Windows<S>) -> Windows<S>,
@@ -144,7 +144,7 @@ async fn open(address: &str, id: &str, small: bool) -> Socket {
 }
 
 /// Opens the socket of document `id` and says hello with `more` in it.
-async fn hello(address: &str, id: &str, more: Value) -> Socket {
+pub(super) async fn hello(address: &str, id: &str, more: Value) -> Socket {
     let mut socket = open(address, id, false).await;
     say_hello(&mut socket, more).await;
     socket
@@ -156,7 +156,7 @@ async fn say_hello(socket: &mut Socket, more: Value) {
     send(socket, json!({"id": 1, "method": "hello", "params": params})).await;
 }
 
-async fn send(socket: &mut Socket, frame: Value) {
+pub(super) async fn send(socket: &mut Socket, frame: Value) {
     socket
         .send(Message::text(frame.to_string()))
         .await
@@ -164,7 +164,7 @@ async fn send(socket: &mut Socket, frame: Value) {
 }
 
 /// The frames that come, up to the close, and its code.
-async fn until_closed(socket: &mut Socket) -> (Vec<Value>, u16) {
+pub(super) async fn until_closed(socket: &mut Socket) -> (Vec<Value>, u16) {
     let mut frames = Vec::new();
     loop {
         let message = tokio::time::timeout(PATIENCE, socket.next())
@@ -180,7 +180,7 @@ async fn until_closed(socket: &mut Socket) -> (Vec<Value>, u16) {
 }
 
 /// The next text frame.
-async fn frame(socket: &mut Socket) -> Value {
+pub(super) async fn frame(socket: &mut Socket) -> Value {
     loop {
         match tokio::time::timeout(PATIENCE, socket.next()).await {
             Ok(Some(Ok(Message::Text(text)))) => return serde_json::from_str(&text).unwrap_or_default(),
@@ -191,7 +191,7 @@ async fn frame(socket: &mut Socket) -> Value {
 }
 
 /// A new document's id and its first paragraph break's id, as the welcome of `socket` and `paragraphs` say.
-async fn created(socket: &mut Socket) -> (String, Value) {
+pub(super) async fn created(socket: &mut Socket) -> (String, Value) {
     let welcome = frame(socket).await;
     let doc = welcome["result"]["doc"].as_str().unwrap_or_default().to_owned();
     send(socket, json!({"id": 2, "method": "paragraphs", "params": {}})).await;

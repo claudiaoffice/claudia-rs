@@ -1,7 +1,7 @@
 //! The web server (D3080): the web build at `/`, and the one `WebSocket` route for documents, `/api/docs/{id}/ws`, the
 //! one of the Python server's two routes the transition plan keeps, whose windows `window` serves (Taiga #1042), and the
 //! list of the documents for the front page, `/api/docs` (D3099), each one's files (D3229), and this device with its
-//! places and offers, `/api/device` (D3214), and files to import, `/api/imports` (D3254). With
+//! places and offers, `/api/device` (D3214), and files to import, `/api/imports` (D3254), and exported ones, `/api/exports` (D3256). With
 //! `--debug`, the debug route of the end-to-end tests too (Taiga #1049). Every request is checked first for coming to
 //! the program's own address (Taiga #1195, D3101).
 
@@ -9,6 +9,7 @@ mod debug_route;
 mod device;
 mod document_files;
 mod document_list;
+mod exports;
 mod imports;
 mod own_address;
 
@@ -54,6 +55,7 @@ pub(crate) fn router(
         imports: windows.imports(),
         stopping: windows.stopping(),
     };
+    let exports = windows.exports();
     let socket = move |upgrade: WebSocketUpgrade, AxumPath(id): AxumPath<String>| {
         let windows = windows.clone();
         async move { windows.open(upgrade, id) }
@@ -64,6 +66,7 @@ pub(crate) fn router(
         .merge(document_files::router(documents))
         .merge(device::router(device))
         .merge(imports::router(importing))
+        .merge(exports::router(exports))
         .merge(debug_route::router(debug));
     let router = match web {
         Some(folder) => {

@@ -1,8 +1,8 @@
 // An import's request that answers when a test says so, and what a device tells of a Word file.
 import type { ImportRequest, SentFile } from '~/lib/import-request'
-import type { FileToImport, ImportLoss } from '~/lib/protocol-4.generated'
+import type { FileToImport, Loss } from '~/lib/protocol-4.generated'
 
-export const TWO_FOOTNOTES: ImportLoss = { kind: 'footnote', effect: 'changed', count: 2, details: [] }
+export const TWO_FOOTNOTES: Loss = { kind: 'footnote', effect: 'changed', count: 2, details: [] }
 
 export function toldOf(more: Partial<FileToImport> = {}): FileToImport {
   return { import: 'token-1', name: 'Report.docx', format: 'docx', app: 'composes', size: 48 * 1024, suggested_name: 'Report', losses: [TWO_FOOTNOTES], ...more }

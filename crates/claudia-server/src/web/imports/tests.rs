@@ -4,98 +4,26 @@
 use std::time::Duration;
 
 use claudia_composes_office::WordFormat;
-use claudia_core::replication::{AllowAll, Key, OpeningId, Primitive, Primitives, Replica};
+use claudia_core::replication::{AllowAll, OpeningId, Primitive, Replica};
 use claudia_encrypt::PasswordCost;
-use claudia_office::{LossReport, OfficeFile, ReadLimits, StopSignal};
-use claudia_office::{NextPiece, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError};
-use claudia_protocol::handshake::App;
+use claudia_office::ReadLimits;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::Error;
 use crate::documents::{DocumentToCreate, Documents};
-use crate::imports::{ImportFormat, ImportLimits, ImportedPiece};
+use crate::imports::ImportLimits;
 use crate::logged::Logged;
 use crate::new_document::new_document;
+use crate::office_files::OfficeFileFormat;
+use crate::office_files::made_up_slides::SlidesFormat;
 use crate::program::DataFolder;
 
-/// A slide, of an app that is not built yet.
-struct Slide(String);
-
-impl ImportedPiece for Slide {
-    const APP: App = App::Creates;
-
-    fn start(pieces: Vec<Self>) -> Result<Primitives, ReadError> {
-        let slides = pieces.into_iter().map(|Self(text)| Primitive::Insert {
-            sequence: Key::of_document("slides"),
-            after: None,
-            text,
-        });
-        Ok(Primitives(slides.collect()))
-    }
-}
-
-/// Slides, one on each line after the word "slides". Two more words try what a reader may do.
-#[derive(Debug)]
-struct SlidesFormat;
-
-struct SlideReader(Vec<String>);
-
-impl PieceReader for SlideReader {
-    type Piece = Slide;
-
-    fn next_piece(mut self) -> Result<NextPiece<Self>, ReadError> {
-        Ok(match self.0.pop() {
-            Some(slide) => NextPiece::Piece(Slide(slide), self),
-            None => NextPiece::End(LossReport::from_iter([
-                Loss::new(LossKind::Chart, LossEffect::Gone).detailed("Sales")
-            ])),
-        })
-    }
-}
-
-/// Nothing is exported here.
-struct NoWriter;
-
-impl PieceWriter for NoWriter {
-    type Piece = Slide;
-
-    fn write_piece(&mut self, _: Slide) -> Result<(), WriteError> {
-        Err(WriteError::CannotWrite)
-    }
-
-    fn finish(self) -> Result<OfficeFile, WriteError> {
-        Err(WriteError::CannotWrite)
-    }
-}
-
-impl OfficeFormat for SlidesFormat {
-    // There is none for slides yet; OpenDocument's code is free, as nothing reads it here.
-    const FILE_FORMAT: FileFormat = FileFormat::Odt;
-    type Piece = Slide;
-    type Reader<'f> = SlideReader;
-    type Writer = NoWriter;
-
-    fn read(bytes: &[u8], limits: ReadLimits) -> Result<SlideReader, ReadError> {
-        let text = std::str::from_utf8(bytes).map_err(|_| ReadError::NotThisFormat)?;
-        if text == "without end" {
-            loop {
-                limits.stop.check()?;
-                std::thread::yield_now();
-            }
-        }
-        assert!(text != "a mistake", "secret words of the file");
-        let slides = text.strip_prefix("slides\n").ok_or(ReadError::NotThisFormat)?;
-        Ok(SlideReader(slides.lines().rev().map(str::to_owned).collect()))
-    }
-
-    fn write(_: StopSignal) -> Result<NoWriter, WriteError> {
-        Err(WriteError::CannotWrite)
-    }
-}
-
 /// What a later story adds: one entry.
-const WITH_SLIDES: &[ImportFormat] = &[ImportFormat::of::<WordFormat>(), ImportFormat::of::<SlidesFormat>()];
+const WITH_SLIDES: &[OfficeFileFormat] = &[
+    OfficeFileFormat::of::<WordFormat>(),
+    OfficeFileFormat::of::<SlidesFormat>(),
+];
 
 /// The route within `limits`, and what stops the program.
 fn importing(limits: ImportLimits) -> (Importing, watch::Sender<bool>) {
@@ -270,24 +198,6 @@ fn a_name_is_suggested_that_a_document_may_have() {
         "é".repeat(199)
     );
     assert_eq!(suggested_name(&"a".repeat(300)).len(), LONGEST_NAME);
-}
-
-/// The window reads the codes that documents keep (D3247).
-#[test]
-fn every_code_is_the_one_documents_keep() {
-    let code = |value: Value| value.as_str().unwrap().to_owned();
-    for kind in LossKind::ALL {
-        assert_eq!(code(json!(loss_kind(kind))), kind.code());
-    }
-    for effect in LossEffect::ALL {
-        assert_eq!(
-            code(json!(loss(&Loss::new(LossKind::Table, effect)).effect)),
-            effect.code()
-        );
-    }
-    for format in FileFormat::ALL {
-        assert_eq!(code(json!(format_code(format))), format.code());
-    }
 }
 
 #[tokio::test]

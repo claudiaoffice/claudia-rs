@@ -85,8 +85,10 @@ brings the owner only the points that the story touches. Rules:
 - **Two names for importing.** The front page's button says "Open a File…", the menu "Import from Disk…" and the dialog "Import a file". The
   button opens no claudia file any more, so it could say "Import a File…". It needs the owner, as it is in the menu workbook's words.
   *Matters when* the front page is next touched. (#1233)
-- **An exported Word file was never opened in Word.** Only LibreOffice was tried, with plain paragraphs. *Matters when* the first
-  export is offered to a person. (#995)
+- **An exported Word file was never opened in Word.** LibreOffice is tried on every push. The owner opens a few files in Word before
+  the export is offered to others. *Matters when* the first export is offered to a person. (#995)
+- **Exported files are counted, not weighed.** Eight are held at most (D3256), which is little for texts. With pictures they can have 100 MB
+  each. *Matters when* an exported file can hold pictures. (#1235)
 
 ## Decided, not carried out yet
 
@@ -198,6 +200,10 @@ brings the owner only the points that the story touches. Rules:
 - **Devices behind different routers.** Plain TCP (D3160) works on one network. Between home networks it needs a relay, or QUIC,
   which helps to get through routers; only the module that reads and writes frames would change. *Matters when* devices find
   each other by their id, or through a relay. (#1092)
+- **"Who is here" can blink as two devices connect.** Each dials the other, and the second connection may take the first one's place
+  (D3161). When the first closes before the second has brought who is there, everybody on the other device leaves and joins again
+  within a moment, as presence goes with its last connection (D3162, D3164). Seen in a test on 2026-12-29, in about 6 of 1000
+  runs. *Matters when* somebody notices it, or an entry of who came and went is kept.
 - **The encoding between devices.** Messages are `postcard` (D3165): small, but a new field needs a new version, and other
   languages need a `postcard` of their own. The owner wants to look at CBOR again, which is larger but describes itself.
   *Matters when* the protocol between devices gets its next major version, which E18.9 brings. (#1196)

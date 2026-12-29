@@ -1,7 +1,7 @@
 // What the import dialog says of a file by its format and by the app its document will be of. Another format is an entry
 // here, and nothing in the dialog changes (E18.10).
 import { translate as t } from './i18n'
-import type { App, ImportedFormat, OtherFileKind } from './protocol-4.generated'
+import type { App, FileFormat, OtherFileKind } from './protocol-4.generated'
 
 interface FormatWords {
   /** The kind of file, by the name people know. */
@@ -10,7 +10,7 @@ interface FormatWords {
   isNone: () => string
 }
 
-export const FORMAT_WORDS: Record<ImportedFormat, FormatWords> = {
+export const FORMAT_WORDS: Record<FileFormat, FormatWords> = {
   docx: { kind: () => t('Word'), isNone: () => t('{name} is not a Word file.') },
   odt: { kind: () => t('OpenDocument'), isNone: () => t('{name} is not an OpenDocument file.') },
 }

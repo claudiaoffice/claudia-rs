@@ -22,6 +22,15 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Protocol 4: a `hello` with `create` takes `import`, the file the new document is made of; the new error code `import_gone`, closing
   with 4400, says that it is not held any more (D3255). Both are additions. Protocol 4 stays 4.0, as it is not released yet (D3006).
 
+### Export (E18.10)
+
+- Protocol 4: `export_office` makes a Word file of what the window shows and answers with its size and with what it can't hold (`FileToSave`);
+  `cancel_export` gives it up. New error codes: `export_failed` and `export_cancelled` (D3256). An `export_office` is answered later than
+  requests that came after it.
+- HTTP: `POST /api/exports` gives the file that a window made, by the token of `FileToSave` (`FetchFile`), as long as the window holds it.
+- Protocol 4: import and export tell losses and formats with the same types. `ImportLoss`, `ImportLossKind`, `ImportLossEffect` and
+  `ImportedFormat` are now `Loss`, `LossKind`, `LossEffect` and `FileFormat`; on the wire nothing changed.
+
 ### Sharing a document (E18.14)
 
 - A document opens only for its users, by name and password (D3205, D3206, #1215). Who creates it is its owner. The password needs at

@@ -16,6 +16,7 @@ mod presence_outbox;
 mod wall_clock;
 mod window_event;
 
+use claudia_composes::ExchangeText;
 use claudia_core::replication::VersionVector;
 use claudia_core::storage::{KeptPeople, PeopleRecordId, Store};
 use claudia_document_file::FileState;
@@ -138,6 +139,13 @@ pub(crate) enum WindowRequest {
         window: WindowId,
         /// Where the text goes.
         answer: oneshot::Sender<ShownText>,
+    },
+    /// The text `window` shows, for an export: nothing changes by asking (E18.10).
+    TextToExport {
+        /// The window.
+        window: WindowId,
+        /// Where the text goes.
+        answer: oneshot::Sender<ExchangeText>,
     },
     /// The branches a window lists (protocol 4's `branches`, Taiga #1063).
     Branches {
@@ -569,6 +577,12 @@ where
                     let _ = answer.send(text);
                 }
             }
+            WindowRequest::TextToExport { window, answer } => {
+                // As above.
+                if let Some(text) = self.host.text_to_export(window) {
+                    let _ = answer.send(text);
+                }
+            }
             WindowRequest::Branches { answer } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.branches());
@@ -635,18 +649,21 @@ where
                     self.host.why_its_file_left(goes_on_with.as_deref())
                 });
             }
-            WindowRequest::NoPlaceLeft { answer } => {
-                let (done, output) = self.host.no_place_left(self.clock.now());
-                self.send(output);
-                // Not answered when it could not be kept: the document closes. Whoever asked stopped waiting: the program ends.
-                if !self.host.store_failed() {
-                    let _ = answer.send(Ok(done));
-                }
-            }
+            WindowRequest::NoPlaceLeft { answer } => self.no_place_left(answer),
             WindowRequest::DebugFingerprint { answer } => {
                 // The debug route stopped waiting: nothing to do.
                 let _ = answer.send(self.host.main_fingerprint());
             }
+        }
+    }
+
+    /// No place is left that has the document (D3218): `answer` is told whether that was done.
+    fn no_place_left(&mut self, answer: oneshot::Sender<Result<bool, Error>>) {
+        let (done, output) = self.host.no_place_left(self.clock.now());
+        self.send(output);
+        // Not answered when it could not be kept: the document closes. Whoever asked stopped waiting: the program ends.
+        if !self.host.store_failed() {
+            let _ = answer.send(Ok(done));
         }
     }
 

@@ -23,8 +23,9 @@ mod signing_in;
 /// The document "letter": named by its creating step, the first of opening 9 (D3110).
 pub(crate) const LETTER: &str = "0000000000000009-1";
 
-/// How long a test waits for a frame before it fails.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How long a test waits for a frame before it fails. A window that creates or opens a document pays for its password as a
+/// person's does, which takes a busy computer many seconds.
+const PATIENCE: Duration = Duration::from_secs(40);
 
 /// Puts "letter", which reads "Hi", into the data folder `data`, with sessions idle for an hour;
 /// returns the dot of its "i".

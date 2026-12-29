@@ -193,6 +193,8 @@ fn a_step_is_kept_before_what_it_follows_is_here_and_its_bytes_stay_as_they_came
     assert!(!reader.history().version_vector().contains(his.id));
     assert!(reader.history().is_undelivered(his.id));
     assert!(!reader.history().is_undelivered(hers.id), "it is not here");
+    assert!(reader.can_deliver(&hers));
+    assert!(!reader.can_deliver(&his), "it is here, and what it follows is not");
     let received = take_in(&mut reader, &Came::Step(hers.clone()));
     assert_eq!(
         (received.kept, received.delivered),
@@ -290,4 +292,45 @@ fn what_follows_a_step_or_claim_not_made_yet_here_is_passed_over() {
     let made = ana.make(AuthorId(1), 0, typing("a"), &AllowAll).unwrap().id;
     assert_eq!(made, next);
     assert_eq!(take_in(&mut ana, &Came::Step(his.clone())).delivered, [his.id]);
+}
+
+/// A copy of this opening's own store may be behind, as when a test or a backup puts it back: what it lacks can come again.
+#[test]
+fn a_claim_of_ones_own_opening_that_can_be_delivered_at_once_is_taken_in() {
+    let (hers, his) = hers_then_his();
+    let mut ben = document::replica(opening(1));
+    for step in [&hers, &his] {
+        take_in(&mut ben, &Came::Step(step.clone()));
+    }
+    let claim = ben_claims(&his);
+    let received = take_in(&mut ben, &Came::Lock(claim.clone()));
+    assert_eq!(received.locks_delivered, [claim.id]);
+    let mut waits = ben_claims(&his);
+    waits.id.counter = 2;
+    waits.parents = vec![Dot {
+        opening: OpeningId::from_random(0xfa15e),
+        counter: 7,
+    }];
+    assert_eq!(take_in(&mut ben, &Came::Lock(waits)), Received::default());
+    assert_eq!(ben.keeper().locks().last(opening(1)), 1);
+}
+
+#[test]
+fn the_keeper_knows_how_far_it_had_the_steps_when_fewer_were_kept_also_when_opened_again() {
+    let (hers, his) = hers_then_his();
+    let mut reader = document::replica(READER);
+    let mut had = vec![reader.keeper().steps().clone()];
+    for step in [&his, &hers] {
+        take_in(&mut reader, &Came::Step(step.clone()));
+        had.push(reader.keeper().steps().clone());
+    }
+    for keeper in [reader.keeper(), opened_again(&reader).keeper()] {
+        for (more, steps) in had.iter().enumerate() {
+            assert_eq!(keeper.number_kept_at(steps), more + 1);
+            assert_eq!(&keeper.steps_when(more + 1), steps);
+        }
+        assert_eq!(keeper.steps_when(0).lasts().count(), 0);
+        assert_eq!(&keeper.steps_when(9), reader.keeper().steps(), "all there are");
+        assert_eq!(keeper.last_step(), Some(hers.id));
+    }
 }

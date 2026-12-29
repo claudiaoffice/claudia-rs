@@ -5,6 +5,7 @@
 
 mod close;
 mod dispatch;
+mod exporting;
 mod frames;
 mod handshake;
 mod history_to_protocol;
@@ -24,10 +25,12 @@ use claudia_protocol::errors::ErrorCode;
 use tokio::sync::watch;
 
 use crate::documents::{DocumentToCreate, Documents};
+use crate::exports::Exports;
 use crate::host::AttachedWindow;
 use crate::imports::Imports;
 use crate::program::DocumentId;
 use close::Close;
+use exporting::WindowExport;
 use handshake::HelloRefused;
 
 /// How long a window may take to send its hello.
@@ -50,6 +53,8 @@ pub(crate) struct Windows<S = JsonLinesStore> {
     stopping: watch::Receiver<bool>,
     /// The files read that a hello can make a document of.
     imports: Arc<Imports>,
+    /// The files made for windows, which they fetch.
+    exports: Arc<Exports>,
     /// How long a window may take to send its hello.
     hello_wait: Duration,
 }
@@ -64,6 +69,7 @@ where
             documents,
             stopping,
             imports: Arc::default(),
+            exports: Arc::default(),
             hello_wait: HELLO_WAIT,
         }
     }
@@ -76,6 +82,18 @@ where
     /// The files read that a hello can make a document of (D3254).
     pub(crate) fn imports(&self) -> Arc<Imports> {
         Arc::clone(&self.imports)
+    }
+
+    /// The files made for windows (D3256).
+    pub(crate) fn exports(&self) -> Arc<Exports> {
+        Arc::clone(&self.exports)
+    }
+
+    /// These windows, exporting with `exports`, as for tests.
+    #[cfg(test)]
+    pub(crate) fn with_exports(mut self, exports: Exports) -> Self {
+        self.exports = Arc::new(exports);
+        self
     }
 
     /// These windows, given `wait` to send their hello, as for tests.
@@ -142,6 +160,7 @@ where
         window: &mut AttachedWindow,
         stopping: &mut watch::Receiver<bool>,
     ) -> Option<Close> {
+        let mut export = WindowExport::new(self.exports());
         loop {
             let served = tokio::select! {
                 biased;
@@ -150,7 +169,8 @@ where
                     Some(event) => dispatch::event(socket, &window.author_name(), event).await,
                     None => return Some(Close::of(window.why_gone().await)),
                 },
-                message = socket.recv() => dispatch::message(socket, window, &self.documents, message).await,
+                answered = export.next() => dispatch::answered(socket, answered).await,
+                message = socket.recv() => dispatch::message(socket, window, &mut export, &self.documents, message).await,
             };
             if served.is_err() {
                 return None;
@@ -223,6 +243,7 @@ impl<S> Clone for Windows<S> {
             documents: Arc::clone(&self.documents),
             stopping: self.stopping.clone(),
             imports: Arc::clone(&self.imports),
+            exports: Arc::clone(&self.exports),
             hello_wait: self.hello_wait,
         }
     }
