@@ -79,7 +79,17 @@ xml_type! {
         attribute margin_bottom: String = FO "margin-bottom",
         /// On the left.
         attribute margin_left: String = FO "margin-left",
-        /// Extra room at one side for the binding.
+        /// The room between a border and what is on the page, on every side that says nothing of its own.
+        attribute padding: String = FO "padding",
+        /// The same above.
+        attribute padding_top: String = FO "padding-top",
+        /// On the right.
+        attribute padding_right: String = FO "padding-right",
+        /// Below.
+        attribute padding_bottom: String = FO "padding-bottom",
+        /// On the left.
+        attribute padding_left: String = FO "padding-left",
+        /// Extra room at one side for the binding. `LibreOffice` counts it into the margin on that side, too.
         attribute gutter: String = LOEXT "margin-gutter",
         /// In which digits its pages are counted: `1`, if it does not say, `i` and others.
         attribute number_format: String = STYLE "num-format",

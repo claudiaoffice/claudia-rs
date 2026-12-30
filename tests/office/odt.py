@@ -457,7 +457,10 @@ ODF_FILES: dict[str, OdfFile] = {
     "margins-without-room.odt": _on_pages(_paper("21cm", "29.7cm", beside="10.2cm")),
     "two-columns.odt": _on_pages(_paper("21cm", "29.7cm"), '<style:columns fo:column-count="2"/>'),
     "page-border.odt": _on_pages(_paper("21cm", "29.7cm") + ' fo:border="0.5pt solid #000000"'),
-    "room-for-binding.odt": _on_pages(_paper("21cm", "29.7cm") + ' loext:margin-gutter="1cm"'),
+    # LibreOffice counts the extra room into the margin on the left.
+    "room-for-binding.odt": _on_pages(
+        _paper("21cm", "29.7cm").replace('margin-left="2.54cm"', 'margin-left="3.54cm"') + ' loext:margin-gutter="1cm"'
+    ),
     "macro.odt": _macro(),
     "signed.odt": _signed(),
     "picture-from-the-internet.odt": OdfFile(

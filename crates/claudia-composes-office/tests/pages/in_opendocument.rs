@@ -188,6 +188,40 @@ fn a_margin_reaches_to_the_text() {
     assert_eq!([unsaid.top, unsaid.bottom], [tenths(350), tenths(400)]);
 }
 
+/// A border has room on its inner side.
+#[test]
+fn the_room_beside_a_border_is_a_part_of_the_margin() {
+    let margins = |says| {
+        let (told, page) = page_of(&format!("fo:margin='1cm' {says}"), "", "");
+        (told, page.margins())
+    };
+    let two = alike(tenths(200));
+    let bordered = margins("fo:border='1pt solid #000000' fo:padding='1cm'");
+    assert_eq!(bordered, (changed(LossKind::PageLayout), two));
+    assert_eq!(margins("fo:padding='1cm' fo:border='none'"), (vec![], two));
+    let (_, own) = margins(
+        "fo:padding='1cm' fo:padding-top='2cm' fo:padding-right='3cm' fo:padding-bottom='4cm' fo:padding-left='5cm'",
+    );
+    assert_eq!(
+        [own.top, own.right, own.bottom, own.left],
+        [300, 400, 500, 600].map(tenths)
+    );
+    assert_eq!(margins("fo:padding='much'").0, changed(LossKind::UnusablePage));
+}
+
+/// As `LibreOffice` writes it: the margin on the left has the extra room in it.
+#[test]
+fn the_room_for_the_binding_is_no_part_of_the_margin() {
+    let left = |says| page_of(says, "", "").1.margins().left;
+    assert_eq!(left("fo:margin-left='3cm' loext:margin-gutter='1cm'"), tenths(200));
+    assert_eq!(left("fo:margin-left='1cm' loext:margin-gutter='1cm'"), 0);
+    assert_eq!(
+        left("fo:margin-left='5mm' loext:margin-gutter='1cm'"),
+        tenths(50),
+        "it can't be in there"
+    );
+}
+
 fn footer(content: &str) -> String {
     format!("<style:footer>{content}</style:footer>")
 }

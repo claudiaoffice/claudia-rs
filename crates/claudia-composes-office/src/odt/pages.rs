@@ -6,15 +6,16 @@ use std::sync::Arc;
 
 use claudia_exchange::PageSetup;
 use claudia_odf::{
-    BackgroundImage, DocumentStyles, HeaderFooterStyle, HeaderOrFooter, LineNumbers, MasterPage, MasterPageItem,
-    MasterStyles, PageLayout, PageLayoutProperties, SectionProperties, ShownWords, Styles, TextFile, TextStyles,
+    BackgroundImage, DocumentStyles, HeaderOrFooter, LineNumbers, MasterPage, MasterPageItem, MasterStyles, PageLayout,
+    PageLayoutProperties, SectionProperties, ShownWords, Styles, TextFile, TextStyles,
 };
-use claudia_office::{LengthInFile, LossEffect, LossKind, PageInFile, ReadError};
+use claudia_office::{LossEffect, LossKind, ReadError};
 use claudia_office_package::{StopSignal, Unread, length_in_mpt};
 
 use super::blocks::OdtText;
 use super::meanings::says_a_border_or_background;
 use super::number_look::looks_as_claudias;
+use super::page_lengths::page_in_file;
 use super::parts::{FileContext, all_beside};
 use crate::let_go::{LetGo, let_go};
 use crate::pages_of_text::{InMargin, PagesOfText};
@@ -220,63 +221,6 @@ fn read_used(styles: &DocumentStyles, used: &UsedPages, stop: &StopSignal) -> Re
         }
     }
     Ok(pages)
-}
-
-/// The page of the kind `page` with this layout. Its margins reach to the text, as in a Word file: a header stands below the
-/// margin of `OpenDocument`, and a footer above it.
-fn page_in_file(page: &MasterPage, layout: Option<&PageLayout>) -> PageInFile {
-    let Some(said) = layout.and_then(|layout| layout.properties.as_ref()) else {
-        return PageInFile::default();
-    };
-    let length = |written: &Option<String>| LengthInFile::of(written.as_deref(), length_in_mpt);
-    let of_side = |side: &Option<String>| length(if side.is_some() { side } else { &said.margin });
-    let mut in_file = PageInFile {
-        width: length(&said.width),
-        height: length(&said.height),
-        lies_across: said.orientation.as_deref() == Some("landscape"),
-        top: of_side(&said.margin_top),
-        right: of_side(&said.margin_right),
-        bottom: of_side(&said.margin_bottom),
-        left: of_side(&said.margin_left),
-    };
-    let (mut has_header, mut has_footer) = (false, false);
-    for item in &page.items {
-        if let MasterPageItem::Header(header) = item {
-            has_header |= header.display != Some(false);
-        }
-        if let MasterPageItem::Footer(footer) = item {
-            has_footer |= footer.display != Some(false);
-        }
-    }
-    let of_default = PageSetup::default().margins();
-    if has_header {
-        in_file.top = with_room(
-            in_file.top,
-            of_default.top,
-            layout.and_then(|layout| layout.header.as_ref()),
-        );
-    }
-    if has_footer {
-        in_file.bottom = with_room(
-            in_file.bottom,
-            of_default.bottom,
-            layout.and_then(|layout| layout.footer.as_ref()),
-        );
-    }
-    in_file
-}
-
-/// The margin `margin`, or `default` if the file does not say it, with the room for a header or a footer beside it. How high one is
-/// that only says how high it is at least, depends on its words; it is taken to be that high.
-fn with_room(margin: LengthInFile, default: u32, room: Option<&HeaderFooterStyle>) -> LengthInFile {
-    let properties = room.and_then(|room| room.properties.as_ref());
-    let height = properties.and_then(|properties| properties.height.as_deref().or(properties.min_height.as_deref()));
-    match (margin, LengthInFile::of(height, length_in_mpt)) {
-        (margin, LengthInFile::Unsaid) => margin,
-        (LengthInFile::Unsaid, LengthInFile::Mpt(height)) => LengthInFile::Mpt(i64::from(default) + height),
-        (LengthInFile::Mpt(margin), LengthInFile::Mpt(height)) => LengthInFile::Mpt(margin + height),
-        (LengthInFile::Unreadable, _) | (_, LengthInFile::Unreadable) => LengthInFile::Unreadable,
-    }
 }
 
 /// What a person sees in a header or footer; `None` if it is switched off. Programs write empty ones too, which are no loss.

@@ -23,8 +23,10 @@ be alike, as the first one is. Her document is on Letter paper.
 4. **Rounding is taken back.** A paper less than 0.2 mm from one of the window's list is exactly that. Any other length less than 0.035 mm from a
    tenth of a millimetre is that tenth. Word counts in twentieths of a point and LibreOffice in hundredths of a millimetre, and without this an
    A4 would come back as 210.01 mm.
-5. **A margin reaches to the text,** as in a Word file. In OpenDocument a header and a footer stand between the margin and the text, so their height is added.
-6. **Extra room for the binding, columns and borders** are told of as the layout of the pages. The room is not added to the margin.
+5. **A margin reaches to the text,** as in a Word file. In OpenDocument the room beside a border, a header and a footer stand between the margin and
+   the text, so they are added.
+6. **Extra room for the binding, columns and borders** are told of as the layout of the pages. The room for the binding is no part of the margin. LibreOffice
+   counts it into the left one of an OpenDocument text, and it is taken out there.
 7. An export says all of the page, also of one that nobody changed.
 
 **What changes in D3252 and D3283.** Pages wider than high are no loss any more, and margins are no longer "how all of the text looks when nobody says
