@@ -544,6 +544,7 @@ fn somebody_who_is_there_is_not_confirmed_under_a_second_name() {
             keys: ben.host.own().unwrap().keys.clone(),
             key_slot: KeySlotHash([1; 32]),
             proof: proof.unwrap().to_vec(),
+            own_entries: [].into(),
         },
     };
     ana.takes(&Thing::Record(people_records::signed(&record, codes_key).unwrap()));

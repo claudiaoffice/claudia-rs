@@ -15,25 +15,34 @@ epochs and the people records. This replaces every place that reads people recor
 | `SignedIn` in the document host | The `Keyring`: the keys of each epoch, which one to write with, and which one the opening's record names | The document is locked |
 | `DocumentSeals` | The same `Keyring`, shared, as `Openers` is | As above |
 
-As the keyring is shared, the replica needs nothing new when an epoch begins. An entry whose epoch's keys are lacking is `Opened::Waits`, which waits for its opening. When keys come, `Replica::openings_judged` is asked again
-for every opening that has something waiting.
+As the keyring is shared, the replica needs nothing new when an epoch begins. An entry whose epoch's keys are lacking is `Opened::Waits`, which waits for its opening. When keys come, the records of openings not judged yet are judged first, and then `Replica::openings_judged` is
+asked again for every opening that has something waiting.
+
+**Keys changed** is an event of its own. `People` stays the same when an editor begins or shares an epoch, or when a line comes. So the people part is read again after each of these, and what follows is done if keys or people changed.
+A record that names a line which isn't here makes the device send *people have* anew.
+
+**Who may only look** gets all four keys until #1230, as the design says: there is no view to give them yet. The records already say *people and view*, so that #1230 changes only what is sealed. Their presence is sealed with
+the newest epoch they have that nobody can read who is out.
 
 ## The people part
 
 - **Kept, sent and dropped by the hash of its bytes.** The id in the clear is only read. So `SealedPeopleRecord.id` becomes `hash`, and *people have* names hashes.
 - **Three new lines:** `epoch-keys` (with its hash), `cover`, and `drop` for openings and people records. `drop-key-slots` also says a code's locator and why it went.
 - **Order:** in a message and in catch-up, lines with keys go before records, and records before key slots. Written in the same order.
-- **`Invited` and `Accepted` name their line.** Otherwise junk could crowd the lines with a code's or a newcomer's own entry out of the 256 kept unnamed. This changes the bytes of both records, so their version becomes 3.
-- **A record is sealed** for every epoch here that no other follows; one that begins an epoch, for those it follows; what a document is founded with, for the first epoch without a name.
+- **`Invited` and `Accepted` name their lines** (built), and `Invited` says which epochs they open. So everybody knows what a code reads, and no junk can crowd these lines out. The records' version is 3.
+- **Junk:** lines that no record names have a limit of 256 and of 4 MiB together; beyond it the oldest goes, never the newcomer. A whole message is taken in before that is decided. On a locked device every device that brings lines or records has a share
+  of its own, as with openings. Which lines the own secret was tried on is remembered.
+- **A record is sealed** for every epoch here that no other follows; one that begins an epoch, for those it follows; what a document is founded with, for the first epoch without a name. *One that gives keys* also for an epoch that each
+  who gets them can read already (`Epochs::sealed_for`, built, D3300).
 
 ## What is written when
 
 | | In this order |
 | --- | --- |
 | Creating | Lines of keys with the founder's own entry; `Founded`, `KeySlotMade`, `EpochBegun`, `CoverSet`; key slots; the cover line; the opening record; the creating step |
-| Inviting | The slot; a line with the code's own entry; `Invited`; a line for the invitation's keys; `EpochShared` |
-| Coming in | The slot, which also holds the invitation's pair; a line with the own entry; `Accepted` |
-| Confirming or voiding | `Confirmed` or `Voided`; then a new epoch: its line; `EpochBegun` |
+| Inviting | The slot; lines with the code's own entries; `Invited`; then what `to_give` says |
+| Coming in | The slot, which also holds the invitation's pair; lines with the own entries; `Accepted` |
+| Confirming or voiding | `Confirmed` or `Voided`; then what `to_give` says, which is a new epoch |
 
 The creating step no longer holds the title.
 
@@ -41,7 +50,7 @@ The creating step no longer holds the title.
 
 - **Before each step, claim, presence or preview** the document host asks `Epochs::for_writing`. *Share* or *begin* is done at once, in the same call. It is worked out anew only when the people or the keys changed.
 - **`None`** means they can't type for now. An edit is refused with a reason of its own. Its words for the window are the owner's to agree.
-- **Keys given unasked:** after each change of the people or keys, `Epochs::to_give` is asked until it says nothing. If the change was made here, at once. If it came from another device, after a random time of 1 to 10 seconds,
+- **Keys given unasked:** after each change of the people or keys, and as somebody signs in, `Epochs::to_give` is asked until it says nothing, at most 8 times. Signing in heals a crash between a record and the keys it calls for. If the change was made here, at once. If it came from another device, after a random time of 1 to 10 seconds,
   so that not all devices do it, and so that a line that comes just after its record is here by then. Nobody signed in gives nothing.
 - **The access key** of an epoch is drawn, sealed and hashed, but not used yet. Naming devices and using it is part 5. Until then a line has no devices.
 
@@ -50,31 +59,32 @@ The creating step no longer holds the title.
 - The line in the clear is written from `People::cover` as somebody signs in, and whenever it changes while the document is unlocked. Only if it differs.
 - *Last changed* is when this device last kept a step. It is in memory and goes into the line as the document closes or is locked.
 - **The list no longer reads a locked document.** It takes the cover line. `Sealing::to_read` and taking everybody at their word go away, and with them the time it took. The debug fingerprint of a locked document goes too.
-- A first copy has no line yet. It takes the title from the offer, so `fetch` gets it. One fetched without an offer has no title until somebody signs in.
+- A first copy has no line yet. It takes the title from the offer, so `fetch` gets it, and its file is named by it. One fetched without an offer has neither until somebody signs in; its file then keeps the name it got.
 - An app this version doesn't know is kept as its number (D3277).
 
 ## What a locked device takes
 
-An opening record only if the people record it names as its epoch is here. If one is passed over for that, every connection caught up is asked anew once a people record comes. All else is as in part 3.
+An opening record only if the people record it names as its epoch is here. If one is passed over for that, its epoch is remembered (at most 256), and every connection caught up is asked anew once a record with that id comes, not at every record.
+All else is as in part 3. *An unlocked device* has the same shares for openings it can't judge yet.
 
-**Dropped for good**, only while somebody is signed in, and only when every record back to the first is here: what D3275 and the design say. Openings and records dropped are named to other devices in *people have*. An acceptance that a confirmation names is
-always kept. Of the lines no record names, 256 are kept; of the epochs one signer began, 256 that nobody uses.
+**Dropped for good** only while somebody is signed in who has all four keys, and only what D3300 says. What an opening made goes with it: it stays in the file until the next compaction, and is passed on to nobody. Dropped ones are named to other devices in
+*people have*; what another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest is forgotten: that costs one more refusal. An acceptance that a confirmation names is always kept.
 
 ## Beside the file, and between devices
 
 - **Unfinished typing** is sealed with a key made from the slot's secret, through `Seals`. A saved session of format 3 is passed over like any damaged one.
 - **Names of others** go from `place-<user>.toml`. They are looked up by the id.
-- **Presence and previews** are sealed and signed. The name and author in a presence go: the opening record says who it is. An opening that has written nothing sends its record along; others keep it in memory, not in the file, at most 256.
+- **Presence and previews** are sealed and signed. The name and author in a presence go: the opening record says who it is. An opening that has written nothing sends its record along; others keep it in memory, not in the file, at most 64 from each connection. The keeper never takes one of these for a record that is here.
   A locked device checks the signature and passes them on.
 - **No acknowledgements.** The message, the kind, and what keeps them go. Pruning brings them back.
 - What a step says of the people records its author knew is written as they change. It is judged only with #1231, but older documents would lack it then.
 
 ## Order of work
 
-1. *Bytes and lines:* `claudia-encrypt` (slot with the invitation's pair, unused slots from the people key), the kernel's store, the file's lines.
-2. *Real keys:* founding, signing in, the keyring, sealing with the epoch in use. `known_to_everybody` goes.
-3. *Inviting, coming in, confirming, giving keys.*
-4. *The cover,* the list, first copies, the title.
+1. *Bytes and lines:* the slot with the invitation's pair and the two records (built), the kernel's store, the file's lines.
+2. *The cover,* the list, first copies, the title. These work with the placeholder keys, and nothing reads a locked document any more.
+3. *Real keys* for founding, signing in, inviting, coming in and confirming at once, as every test with an invitation needs all of it. Unused slots are derived from the people key. `known_to_everybody` goes.
+4. *Giving keys* unasked, and what waits for keys.
 5. *Presence, previews, unfinished typing,* names, acknowledgements.
 6. *What is dropped,* and what a locked device takes.
 
@@ -89,6 +99,11 @@ Each ends with all tests green.
 - **Crashes** after every line of creating, inviting, coming in, confirming and beginning an epoch.
 - **Dishonest devices:** a false line for a code, 100,000 unnamed lines, an opening of an epoch nobody began, a cover from somebody who may only look, a presence of another opening.
 - **Time:** signing in and the list, with 10,000 steps, before and after.
+
+## Second opinion
+
+Fable read the plan against the code and found twelve points; all are worked in above. The gravest was a mistake in the agreed design. When Ana's laptop invites Ben while her desktop confirms Dave, the record that gives Ben the newer keys was sealed so that he
+couldn't read it. By the records he had them, so nobody would ever have given them again. A test showed it, and a property with two devices acting apart now guards it. The second gravest: three of the reasons to drop something for good weren't final.
 
 ## Not in this part
 

@@ -122,6 +122,7 @@ where
             key_slot: KeySlotHash(sha256(&made.key_slot)),
             locator: made.locator,
             replaces,
+            opens: [].into(),
         };
         let record = self.signed_by_the_owner(change)?;
         let output = self.take_slot_then_record(made.key_slot, record, now);

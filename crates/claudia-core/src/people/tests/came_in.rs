@@ -17,6 +17,7 @@ pub(super) fn invited(name: &str, role: Role, code: &str, replaces: &[u8]) -> Pe
         key_slot: slot_of(code),
         locator: locator(code),
         replaces: replaces.iter().map(|&invitation| id(invitation)).collect(),
+        opens: [].into(),
     }
 }
 
@@ -40,6 +41,7 @@ pub(super) fn accepted(invitation: u8, user: AuthorId, whose: &str) -> PeopleCha
         keys: keys(whose),
         key_slot: slot(4),
         proof: Vec::new(),
+        own_entries: [].into(),
     }
 }
 

@@ -24,3 +24,4 @@ Python predecessor and are only used by decisions imported from it (`README.md`)
 | D3240–D3259 | E18.10 Import, export, printing | 2026-12-27 | open |
 | D3260–D3279 | E18.9 M9 Cryptography, people and peers | 2026-12-27 | open |
 | D3280–D3299 | E18.10 Import, export, printing | 2026-12-29 | open |
+| D3300–D3319 | E18.9 M9 Cryptography, people and peers | 2026-12-30 | open |

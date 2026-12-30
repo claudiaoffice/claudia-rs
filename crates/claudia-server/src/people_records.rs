@@ -320,6 +320,7 @@ mod tests {
             key_slot: claudia_core::storage::KeySlotHash([1; 32]),
             locator: [locator; 32],
             replaces: [].into(),
+            opens: [].into(),
         }
     }
 
@@ -347,6 +348,7 @@ mod tests {
             keys: keys.clone(),
             key_slot: claudia_core::storage::KeySlotHash([1; 32]),
             proof: signer.sign(SignedKind::Acceptance, &invitation.0).unwrap().to_vec(),
+            own_entries: [].into(),
         };
         let user = user_of(&keys.signing);
         assert!(taken(accepted(&keys, user, &ben)));

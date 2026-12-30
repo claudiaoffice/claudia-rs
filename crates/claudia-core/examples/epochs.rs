@@ -57,6 +57,7 @@ fn document_of(users: u32) -> BTreeMap<PeopleRecordId, PeopleRecord> {
             key_slot: KeySlotHash([0; 32]),
             locator: [0; 32],
             replaces: [].into(),
+            opens: [].into(),
         };
         let invitation = records.add(0, Some(epoch), invited);
         let shared = records.add(
@@ -74,6 +75,7 @@ fn document_of(users: u32) -> BTreeMap<PeopleRecordId, PeopleRecord> {
             keys: keys(user),
             key_slot: KeySlotHash([0; 32]),
             proof: Vec::new(),
+            own_entries: [].into(),
         };
         let acceptance = records.add(code, Some(invitation), accepted);
         let confirmed = PeopleChange::Confirmed {

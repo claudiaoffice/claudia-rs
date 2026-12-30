@@ -114,6 +114,7 @@ impl Records {
             key_slot: KeySlotHash([number; 32]),
             locator: [number; 32],
             replaces: BTreeSet::new(),
+            opens: [].into(),
         };
         let invitation = self.add(number, owner, invited);
         let accepted = PeopleChange::Accepted {
@@ -122,6 +123,7 @@ impl Records {
             keys: keys(name),
             key_slot: KeySlotHash([number + 1; 32]),
             proof: Vec::new(),
+            own_entries: [].into(),
         };
         let acceptance = self.add(number + 1, &code, accepted);
         let confirmed = PeopleChange::Confirmed {

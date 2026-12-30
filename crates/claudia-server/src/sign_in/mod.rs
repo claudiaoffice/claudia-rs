@@ -317,6 +317,7 @@ mod tests {
             key_slot: slot,
             locator: made.locator,
             replaces: [].into(),
+            opens: [].into(),
         };
         let invitation = keep(&mut people, says(ana.first_people_record, invited));
         let [one, other] = ["Garden-2028", "Garden-2029"]

@@ -22,7 +22,7 @@ pub use list::{People, User};
 pub use writers::Writers;
 
 /// The version of the bytes of a people record.
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 /// The public half of a key pair, as bytes: the kernel only compares them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -102,6 +102,9 @@ pub enum PeopleChange {
         locator: [u8; 32],
         /// The invitations it takes the place of, as when a code got lost.
         replaces: BTreeSet<PeopleRecordId>,
+        /// The epochs whose keys the code opens, each with the line that holds its entry: so everybody knows what whoever uses
+        /// it can read.
+        opens: BTreeMap<PeopleRecordId, EpochKeysHash>,
     },
     /// Somebody came in with the code: signed with the invitation's key.
     Accepted {
@@ -115,6 +118,8 @@ pub enum PeopleChange {
         key_slot: KeySlotHash,
         /// The invitation's id, signed with their own key: so nobody comes in with the keys of somebody else.
         proof: Vec<u8>,
+        /// The lines with the entries for the secret in their slot.
+        own_entries: BTreeSet<EpochKeysHash>,
     },
     /// An owner's device confirms who accepted: from now on what they wrote counts everywhere.
     Confirmed {

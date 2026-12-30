@@ -125,6 +125,8 @@ pub(super) struct Outcome {
     pub(super) open_invitations: Vec<(PublicKeys, Role)>,
     /// Whether somebody is a confirmed user whose own record is not here, so that their keys are not known.
     pub(super) lacks_acceptance: bool,
+    /// The keys of everybody who came in with a code, and beside them those of the invitation, which their slot holds too.
+    pub(super) came_in_by: BTreeMap<PublicKeys, PublicKeys>,
     /// What the holders of a code sign with, and how many came in with each.
     pub(super) codes_sign_with: BTreeMap<PublicKey, usize>,
 }
@@ -181,6 +183,7 @@ impl<'a> CameIn<'a> {
                 key_slot,
                 locator,
                 replaces,
+                ..
             } if *role != Role::Owner => {
                 self.replaced.extend(replaces);
                 let invitation = Invitation {
@@ -267,6 +270,8 @@ impl<'a> CameIn<'a> {
                 .entry(invitation.keys.signing.clone())
                 .or_default() += invitation.accepted.len();
             for by in &invitation.accepted {
+                let keys = by.user.keys.clone();
+                outcome.came_in_by.insert(keys, invitation.keys.clone());
                 if let Some(why) = self.why_out(id, by, taken) {
                     outcome.out.insert(by.author, (by.user.clone(), why));
                     continue;

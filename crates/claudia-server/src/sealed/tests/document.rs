@@ -56,6 +56,8 @@ struct Everybody {
     people: BTreeMap<String, Keys>,
     /// The keys of each person's last code.
     codes: BTreeMap<String, Keys>,
+    /// Whether a new code opens no keys, as somebody's changed claudia could make it.
+    codes_open_nothing: bool,
 }
 
 /// The people part of one copy of the document.
@@ -127,14 +129,14 @@ impl Seen {
             .collect()
     }
 
-    /// The lines that give the keys of these epochs to whoever has `own` in their slot.
-    fn own_entries(&self, own: &Secret, role: Role) -> Vec<Vec<u8>> {
+    /// The lines that give the keys of these epochs to whoever has `own` in their slot, by the epoch.
+    fn own_entries(&self, own: &Secret, role: Role) -> BTreeMap<PeopleRecordId, Vec<u8>> {
         let line = |(epoch, keys): (Option<PeopleRecordId>, &EpochKeys)| {
             let hashes = self.epochs.get(epoch.unwrap()).unwrap().key_hashes;
             let viewers = keys.for_viewer();
             let keys = if role == Role::Viewer { &viewers } else { keys };
             let line = EpochKeysLine::for_oneself(EpochKeyHashes(hashes), keys, own);
-            line.unwrap().to_bytes()
+            (epoch.unwrap(), line.unwrap().to_bytes())
         };
         self.newest().into_iter().map(line).collect()
     }
@@ -241,6 +243,10 @@ impl Everybody {
                     .unwrap()
                     .to_bytes()
             };
+            let sealed_for = seen.epochs.sealed_for(&does, &seen.held);
+            let sealed_for: Vec<_> = (sealed_for.into_iter())
+                .map(|id| (Some(id), seen.read.keys.of(id).unwrap()))
+                .collect();
             match does {
                 EpochForWriting::Use(_) => unreachable!("handled above"),
                 EpochForWriting::Share { epoch, with } => {
@@ -251,7 +257,7 @@ impl Everybody {
                         marks: MARKS.0,
                     };
                     copy.lines.push(line);
-                    copy.add(&PeopleRecord { signer, knew, change }, &keys.signing, &seen.newest());
+                    copy.add(&PeopleRecord { signer, knew, change }, &keys.signing, &sealed_for);
                 }
                 EpochForWriting::Begin(follows) => {
                     let epoch = EpochKeys::draw().unwrap();
@@ -271,8 +277,7 @@ impl Everybody {
                         marks: MARKS.0,
                     };
                     copy.lines.push(line);
-                    let readers: Vec<_> = follows.iter().copied().map(Some).zip(older.iter().copied()).collect();
-                    copy.add(&PeopleRecord { signer, knew, change }, &keys.signing, &readers);
+                    copy.add(&PeopleRecord { signer, knew, change }, &keys.signing, &sealed_for);
                 }
             }
         }
@@ -289,6 +294,10 @@ impl Everybody {
         let confirmed = ana.read.records.iter().filter(
             |(_, record)| matches!(&record.change, PeopleChange::Invited { name: invited, .. } if invited == name),
         );
+        let mut lines = ana.own_entries(&code.secret, role);
+        if self.codes_open_nothing {
+            lines.clear();
+        }
         let replaces = before.unwrap_or_else(|| confirmed.map(|(id, _)| *id).collect());
         let record = PeopleRecord {
             signer: self.people["Ana"].public.signing.clone(),
@@ -302,13 +311,12 @@ impl Everybody {
                 key_slot: KeySlotHash(sha256(code.secret.bytes())),
                 locator: sha256(&code.public.signing.0),
                 replaces,
+                opens: lines.iter().map(|(epoch, line)| (*epoch, hash_of_line(line))).collect(),
             },
         };
+        copy.lines.extend(lines.into_values());
         copy.add(&record, &self.people["Ana"].signing, &ana.newest());
         self.settles(copy, "Ana");
-        // So that whoever has the code gets from here on by what the records name.
-        let ana = self.sees(copy, "Ana");
-        copy.lines.extend(ana.own_entries(&code.secret, role));
         self.codes.insert(name.to_owned(), code);
     }
 
@@ -319,14 +327,19 @@ impl Everybody {
             secret: Secret::new(*code.secret.bytes()),
             receiving: vec![code.pair()],
         };
-        let seen = Seen::of(copy.read_with(&with_the_code));
+        let read = copy.read_with(&with_the_code);
+        if read.records.is_empty() {
+            // The invitation was made on another device.
+            return;
+        }
+        let seen = Seen::of(read);
         let locator = sha256(&code.public.signing.0);
         let Some(claudia_core::people::CodeState::Open(invitation)) = seen.people.code(&locator) else {
             return;
         };
         let mut new = Keys::draw();
         new.came_in_by = Some(code.pair());
-        copy.lines.extend(seen.own_entries(&new.secret, Role::Editor));
+        let lines = seen.own_entries(&new.secret, Role::Editor);
         let record = PeopleRecord {
             signer: code.public.signing.clone(),
             knew: [invitation].into(),
@@ -340,8 +353,10 @@ impl Everybody {
                     .sign(SignedKind::Acceptance, &invitation.0)
                     .unwrap()
                     .to_vec(),
+                own_entries: lines.values().map(|line| hash_of_line(line)).collect(),
             },
         };
+        copy.lines.extend(lines.into_values());
         copy.add(&record, &code.signing, &seen.newest());
         self.people.insert(name.to_owned(), new);
         let alone = OwnKeys {
@@ -351,8 +366,8 @@ impl Everybody {
         let read = copy.read_with(&alone);
         assert_eq!(
             read.records.len(),
-            copy.records.len(),
-            "their own secret opens all there is"
+            seen.read.records.len() + 1,
+            "their own secret opens all the code did"
         );
     }
 
@@ -402,7 +417,7 @@ impl Everybody {
                 );
                 continue;
             };
-            assert_eq!(read.records, anas.read.records, "{name}");
+            assert!(read.records == anas.read.records, "{name} reads other records");
             assert!(read.keys.epochs().eq(anas.read.keys.epochs()), "{name}");
             for epoch in read.keys.epochs() {
                 let opens_steps = read.keys.of(epoch).unwrap().hashes().is_some();
@@ -547,6 +562,7 @@ fn an_epoch_whose_keys_do_not_open_the_one_before_shuts_nobody_out() {
     let first = everybody.sees(&copy, "Ana").newest()[0].0.unwrap();
     // The code is here, and nothing was sealed for it yet.
     let without_the_code = copy.clone();
+    everybody.codes_open_nothing = true;
     everybody.invites(&mut copy, "Dave", Role::Editor);
     let invited = copy.records.iter().find(|bytes| {
         let here = without_the_code.records.contains(bytes);
@@ -730,6 +746,39 @@ proptest! {
 }
 
 proptest! {
+    // Each case is many key pairs' work.
+    #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 8, ..ProptestConfig::default() })]
+
+    /// Ana's laptop and her desktop change the people apart and meet now and then. Once they have met and everybody's device did what it
+    /// had to, who counts reads everything, on whichever device it was made.
+    #[test]
+    fn who_counts_reads_everything_that_was_done_apart(
+        happened in prop::collection::vec((any::<bool>(), prop::option::weighted(0.8, happens())), 1..14),
+    ) {
+        let name = |ben: bool| if ben { "Ben" } else { "Carol" };
+        let (mut everybody, mut laptop) = Everybody::founded();
+        let mut desktop = laptop.clone();
+        for (on_laptop, one) in happened {
+            let copy = if on_laptop { &mut laptop } else { &mut desktop };
+            match one {
+                None => laptop.meets(&mut desktop),
+                Some(Happens::Invites(ben, looks)) => {
+                    everybody.invites(copy, name(ben), if looks { Role::Viewer } else { Role::Editor });
+                }
+                Some(Happens::ComesIn(ben)) => everybody.comes_in(copy, name(ben)),
+                Some(Happens::Decides) => everybody.decides(copy),
+                Some(Happens::Settles(_)) => {
+                    everybody.settles(copy, "Ana");
+                }
+            }
+        }
+        laptop.meets(&mut desktop);
+        everybody.decides(&mut laptop);
+        everybody.check(&laptop);
+    }
+}
+
+proptest! {
     // Each case reads the document some hundred times.
     #![proptest_config(ProptestConfig { cases: ProptestConfig::default().cases / 32, ..ProptestConfig::default() })]
 
@@ -787,4 +836,21 @@ fn cut_to_one_epoch(bytes: &[u8]) -> Option<Vec<u8>> {
         &bytes[sealed..],
     ];
     (count > 1).then(|| one.concat())
+}
+
+/// Must not break: E18.9. The key risk of giving keys afterwards: the record that says so is sealed for an epoch whose keys are just what
+/// somebody lacks. By the records they have them, so nobody ever gives them again.
+#[test]
+fn must_not_break_who_was_invited_apart_can_read_who_gives_them_keys() {
+    let (mut everybody, mut laptop) = Everybody::founded();
+    everybody.invites(&mut laptop, "Dave", Role::Editor);
+    everybody.comes_in(&mut laptop, "Dave");
+    let mut desktop = laptop.clone();
+    everybody.invites(&mut laptop, "Ben", Role::Editor);
+    everybody.decides(&mut desktop);
+    laptop.meets(&mut desktop);
+    everybody.settles(&mut laptop, "Ana");
+    everybody.comes_in(&mut laptop, "Ben");
+    everybody.decides(&mut laptop);
+    everybody.check(&laptop);
 }

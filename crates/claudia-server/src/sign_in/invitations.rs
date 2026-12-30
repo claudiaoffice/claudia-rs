@@ -176,6 +176,7 @@ pub(crate) fn come_in(
                 keys: public,
                 key_slot: KeySlotHash(sha256(&key_slot)),
                 proof: signing.sign(SignedKind::Acceptance, &invitation.0)?.to_vec(),
+                own_entries: [].into(),
             },
         };
         let record = people_records::signed(&record, &content.signing)?;
