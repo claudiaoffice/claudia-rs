@@ -133,8 +133,8 @@ pub struct ProposalsEvent {
     pub items: Vec<Proposal>,
 }
 
-/// The page changed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// The page changed, by anyone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PageEvent {
     /// The new page.

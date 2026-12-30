@@ -20,6 +20,8 @@ export function stepWords(description: StepDescription): string {
       return t('joined paragraphs')
     case 'merged':
       return t('merged what was written apart')
+    case 'changed_page':
+      return t('changed the page')
     case 'other':
       return t('changed the document')
   }

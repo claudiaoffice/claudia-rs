@@ -3254,6 +3254,7 @@
   "chance": "Wahrscheinlichkeit",
   "change_role: role must be editor or viewer": "change_role: Die Rolle muss editor oder viewer sein",
   "changed the document": "hat das Dokument geändert",
+  "changed the page": "hat die Seite geändert",
   "chart": "Diagramm",
   "charts": "Diagramme",
   "charts cannot be printed from a presentation yet": "Diagramme können aus einer Präsentation noch nicht gedruckt werden",
