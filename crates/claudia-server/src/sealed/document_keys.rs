@@ -157,6 +157,8 @@ impl ReadPeople {
 pub struct PeoplePart {
     document: DocumentBytes,
     own: Arc<OwnKeys>,
+    /// The lines with keys that are here, also those this version can't read.
+    lines_here: BTreeSet<EpochKeysHash>,
     reading: Reading,
 }
 
@@ -167,6 +169,7 @@ impl PeoplePart {
         Self {
             document,
             own,
+            lines_here: BTreeSet::new(),
             reading: Reading::default(),
         }
     }
@@ -174,6 +177,7 @@ impl PeoplePart {
     /// Reads what is new in `kept`, all the document has now.
     pub fn take_in(&mut self, kept: &KeptPeople) {
         for line in &kept.epoch_keys {
+            self.lines_here.insert(line.hash);
             self.reading.add_line(&self.own, line.hash, &line.bytes);
         }
         for record in &kept.records {
@@ -191,11 +195,12 @@ impl PeoplePart {
     /// Whether the line `line` is here.
     #[must_use]
     pub fn has_line(&self, line: EpochKeysHash) -> bool {
-        self.reading.lines.contains_key(&line)
+        self.lines_here.contains(&line)
     }
 
     /// Forgets `lines`, which no record names.
     pub fn forget_lines(&mut self, lines: &[EpochKeysHash]) {
+        self.lines_here.retain(|hash| !lines.contains(hash));
         self.reading.lines.retain(|hash, _| !lines.contains(hash));
     }
 

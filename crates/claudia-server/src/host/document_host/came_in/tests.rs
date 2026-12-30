@@ -740,7 +740,7 @@ fn must_not_break_a_line_with_keys_that_a_record_names_is_asked_for_until_it_is_
     ben.ben_comes_in(&code).unwrap();
     let (caught_up, ..) = ben.host.attach_connection(ToPeer::SOME, NOW);
     ben.host.caught_up_received(caught_up, NOW);
-    let (_not_yet, ..) = ben.host.attach_connection(ToPeer::SOME, NOW);
+    let (later, ..) = ben.host.attach_connection(ToPeer::SOME, NOW);
     // The seconds in which he asks, and whom.
     let asks = |ben: &mut Device, seconds: std::ops::Range<u64>| -> Vec<(u64, ConnectionKey)> {
         let mut asked = Vec::new();
@@ -769,10 +769,14 @@ fn must_not_break_a_line_with_keys_that_a_record_names_is_asked_for_until_it_is_
         ben.takes(thing);
     }
     assert_eq!(asks(&mut ben, 107..110), [(108, caught_up)]);
+    // Long after he gave up asking, the other device has caught up.
+    assert_eq!(asks(&mut ben, 110..300).len(), 3);
+    ben.host.caught_up_received(later, HostNow { wall_seconds: 300 });
+    assert_eq!(asks(&mut ben, 300..305), [(303, caught_up), (303, later)]);
     for line in &lines {
         ben.takes(line);
     }
-    assert_eq!(asks(&mut ben, 110..300), []);
+    assert_eq!(asks(&mut ben, 305..500), []);
     ana.types("New. ").unwrap();
     ben.takes_all_of(&mut ana);
     assert_eq!(ben.text(), ana.text());

@@ -358,9 +358,11 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     const { socket, state, view } = await opened()
     const text = JSON.stringify(state.paragraphs)
     view.type('x')
+    view.type('z') // waits behind the first, and goes with it
     socket.refuse(sentEdits(socket)[0]!.id, 'waits_for_keys', 'waits')
     await flush()
     expect(state.note).toEqual({ kind: 'waits_for_keys' })
+    expect(sentEdits(socket)).toHaveLength(1)
     expect(JSON.stringify(state.paragraphs)).toBe(text)
     expect(socket.sent.filter((f) => f.method === 'paragraphs')).toHaveLength(1) // not loaded again
     view.type('y')

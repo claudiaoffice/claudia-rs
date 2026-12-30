@@ -99,6 +99,10 @@ where
             return HostOutput::default();
         }
         self.connections.caught_up_received(connection);
+        if !self.lines_asked_for.is_empty() {
+            // It may have them, and was not asked while it caught up.
+            self.asking_for_keys.begin(now);
+        }
         let was_dropped = self.connections.take_dropped(connection);
         let mut asked = self.ask_anew(was_dropped.then_some(connection));
         asked.extend(self.send_own_acknowledgement(now));

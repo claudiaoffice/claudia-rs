@@ -1,6 +1,8 @@
 //! A document's people records and key slots between devices (D3203): what an end has, by hash, and what it sends, as
 //! bytes. Hashes never travel beside the bytes they name: whoever gets the bytes works them out.
 
+use std::collections::BTreeSet;
+
 use claudia_core::storage::{
     EpochKeysHash, KeptPeople, KeySlotHash, SEALED_LIMIT, SealedEpochKeys, SealedKeySlot, SealedPeopleRecord,
     SealedRecordHash,
@@ -51,20 +53,24 @@ impl PeopleHave {
     /// What of `people` this end lacks, in parts of at most [`PART_BYTES`], or one larger record alone: the lines with keys
     /// first, then the records, in the order they came.
     pub(super) fn lacks(&self, people: KeptPeople) -> Vec<PeopleBytes> {
+        // Both ends can have thousands.
+        let lines_there: BTreeSet<_> = self.epoch_keys.iter().collect();
+        let records_there: BTreeSet<_> = self.records.iter().collect();
+        let slots_there: BTreeSet<_> = self.key_slots.iter().collect();
         let epoch_keys = people.epoch_keys.into_iter();
         let records = people.records.into_iter();
         let key_slots = people.key_slots.into_iter();
         let lacking = PeopleBytes {
             epoch_keys: epoch_keys
-                .filter(|line| !self.epoch_keys.contains(&line.hash))
+                .filter(|line| !lines_there.contains(&line.hash))
                 .map(|line| line.bytes)
                 .collect(),
             records: records
-                .filter(|record| !self.records.contains(&record.hash))
+                .filter(|record| !records_there.contains(&record.hash))
                 .map(|record| record.bytes)
                 .collect(),
             key_slots: key_slots
-                .filter(|slot| !self.key_slots.contains(&slot.hash))
+                .filter(|slot| !slots_there.contains(&slot.hash))
                 .map(|slot| slot.bytes)
                 .collect(),
         };

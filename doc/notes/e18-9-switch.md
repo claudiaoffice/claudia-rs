@@ -106,6 +106,12 @@ Fable read the code and found eight points; all are fixed. The gravest: anybody 
 sign-in, for good. Now everything said of a line is tried. The others: a connected device brings only so many lines that no record names, also while somebody is signed in, and 64 MiB of people records; a record is sealed for at most 64
 epochs, and more come together a few at a time; and what a crash left of somebody who can't write for now waits until they can. *Left for step 6:* who has a people key can name lines and marks of their own, each of which costs a sign-in up to four tries.
 
+## Review of step 4
+
+Fable read the code. Fixed: a connection that catches up after the asking ended is asked too; a line that is here and that this version can't read is not asked for; what two ends
+have is compared by sets. *Left for step 6:* a user of the document can name lines that never existed, or junk, and so have devices tell each other what they have every few seconds, or pass the share for lines. *As designed:* what a live
+session still has to finish as somebody can't write any more, also an undo in it, is sealed as before.
+
 ## Second opinion
 
 Fable read the plan against the code and found twelve points; all are worked in above. The gravest was a mistake in the agreed design. When Ana's laptop invites Ben while her desktop confirms Dave, the record that gives Ben the newer keys was sealed so that he
