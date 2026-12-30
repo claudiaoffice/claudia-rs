@@ -11,6 +11,9 @@ import { notYet } from './window-handlers'
 /** The kinds of container Insert ▸ Container offers (D560); the server says which it makes (`containerTypes`). */
 export const CONTAINER_KINDS = ['latex', 'mermaid', 'typst'] as const
 
+/** The shapes Insert ▸ Shape offers; the server's library says which it has. */
+export const SHAPE_KINDS = ['circle', 'rectangle', 'triangle'] as const
+
 /** What an entry does: by itself, or with the workspace's own sentence for why it cannot run now. */
 export type Doing = (() => void) | { run: () => void; notNow?: () => string | null }
 
@@ -41,6 +44,8 @@ export interface ObjectWorkspace {
   insertTextBox: Doing
   /** Insert ▸ Container ▸ one of `CONTAINER_KINDS`. */
   insertContainer: (kind: string) => void
+  /** Insert ▸ Shape ▸ one of `SHAPE_KINDS`: `library` holds the shapes there are, and `notNow` says why none can go in here. */
+  shapes: { insert: (kind: string) => void; library: () => readonly { id: string }[]; notNow?: () => string | null }
   /** Format ▸ All Styles… and Format ▸ Colours…: the workspace's own dialogs. */
   dialog: (name: 'styles' | 'colours') => void
   /** View ▸ Authors, where the app tracks who wrote what; without, the entry is not here yet. */
@@ -70,6 +75,11 @@ function clipHandlers(t: Translate, clip: NonNullable<ObjectTarget['clip']>): Ha
   return { 'edit.cut': { run: clip.cut, notNow }, 'edit.copy': { run: clip.copy, notNow } }
 }
 
+function shapeHandler(t: Translate, kind: string, { insert, library, notNow }: ObjectWorkspace['shapes']): Handler {
+  const missing = () => (library().some((shape) => shape.id === kind) ? null : t('This server offers no such shape.'))
+  return { run: () => insert(kind), notNow: () => notNow?.() ?? missing() }
+}
+
 /** All the object entries of a workspace's menus: those of the selection, and the workspace's own. */
 export function workspaceObjectHandlers(t: Translate, selection: ObjectTarget, w: ObjectWorkspace): Handlers {
   return {
@@ -81,6 +91,7 @@ export function workspaceObjectHandlers(t: Translate, selection: ObjectTarget, w
     'edit.image': handler(w.insertImage),
     'edit.text-box': handler(w.insertTextBox),
     ...Object.fromEntries(CONTAINER_KINDS.map((kind) => [`insert.container.${kind}`, { run: () => w.insertContainer(kind) }])),
+    ...Object.fromEntries(SHAPE_KINDS.map((kind) => [`insert.shape.${kind}`, shapeHandler(t, kind, w.shapes)])),
     'format.all-styles': { run: () => w.dialog('styles') },
     'format.colours': { run: () => w.dialog('colours') },
     'view.authors': w.authors ? { run: w.authors.toggle, checked: w.authors.on } : notYet(t),
