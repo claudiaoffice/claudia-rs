@@ -51,6 +51,8 @@ pub enum ErrorCode {
     Sealed,
     /// Somebody else holds that part of the document now; nothing changed (D3012, D3120).
     Locked,
+    /// This edit waits for new keys, which an owner's or editor's claudia gives: somebody who is out has all there are (D3276). Nothing changed.
+    WaitsForKeys,
     /// It would overwrite a colleague's later work; nothing changed.
     Conflict,
     /// A login came too soon after failed ones: `retry_after` says how long to wait.

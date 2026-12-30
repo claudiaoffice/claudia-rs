@@ -193,7 +193,11 @@ impl Scripted {
     pub(crate) async fn message(&mut self) -> Message {
         loop {
             match self.frames.frame().unwrap() {
-                Some(Received::Message(Message::Ping | Message::Openings(_))) => {}
+                // The device's own pings, each just within a second, would keep the wait below from ever ending.
+                Some(Received::Message(Message::Ping)) => {
+                    self.pings().await;
+                }
+                Some(Received::Message(Message::Openings(_))) => {}
                 Some(Received::Message(message)) => return message,
                 Some(other) => panic!("not a message: {other:?}"),
                 None => {

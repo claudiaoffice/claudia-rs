@@ -1,4 +1,4 @@
-//! What somebody who is signed in writes of the people and the keys of a document (D3264, D3275, D3300): records sealed for whom they are for,
+//! What somebody who is signed in writes of the people and the keys of a document (D3264, D3275, D3320): records sealed for whom they are for,
 //! and the lines that give an epoch's keys.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,7 +84,7 @@ impl EpochsNow {
     }
 
     /// The lines that give the keys of the newest epochs to whoever has `own` in their slot, by the epoch: for a new code, and for who comes in
-    /// with one (D3300).
+    /// with one (D3320).
     ///
     /// # Errors
     ///

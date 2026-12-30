@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use claudia_core::replication::{Dot, LockKind, LockTimes, Replica, VersionVector};
-use claudia_core::storage::{CoverLine, Keeper, Store};
+use claudia_core::storage::{CoverLine, EpochKeysHash, Keeper, Store};
 use claudia_document_file::{FileAt, FileState};
 
 use super::connections::ConnectionKey;
@@ -111,6 +111,10 @@ pub struct DocumentHost<S> {
     buffer_shares: buffer_shares::BufferShares,
     /// When the others are asked anew for what kept steps follow and is not here (D3265).
     asking: asking::Asking,
+    /// When they are asked anew for lines with keys that a people record names and that are not here.
+    asking_for_keys: asking::Asking,
+    /// The lines they were asked for.
+    lines_asked_for: BTreeSet<EpochKeysHash>,
     /// The acknowledgements known, this device's own among them once sent (D3162).
     acknowledgements: acknowledgements::Acknowledgements,
     /// What this device knows of the document meeting others, as its folder keeps it.
@@ -212,6 +216,8 @@ where
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
             asking: asking::Asking::default(),
+            asking_for_keys: asking::Asking::default(),
+            lines_asked_for: BTreeSet::new(),
             acknowledgements: acknowledgements::Acknowledgements::default(),
             met,
             meetings_kept: BTreeSet::new(),
@@ -380,11 +386,14 @@ where
         output.connections.extend(acknowledged);
         let asked_anew = self.ask_anew_for_waiting(now);
         output.connections.extend(asked_anew);
+        let asked_for_keys = self.ask_for_keys_if_due(now);
+        output.connections.extend(asked_for_keys);
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
     /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, this
-    /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201).
+    /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201), or for
+    /// lines with keys.
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
         let signed_in = self.signed_in();
@@ -396,6 +405,7 @@ where
             .deadline()
             .into_iter()
             .chain(self.asking.deadline())
+            .chain(self.asking_for_keys.deadline())
             .min()
             .map(|wall_seconds| HostNow { wall_seconds });
         sessions
@@ -507,6 +517,8 @@ where
         self.places.locked();
         self.acknowledgements.locked();
         self.asking.end();
+        self.asking_for_keys.end();
+        self.lines_asked_for.clear();
         self.gives_keys_at = None;
         self.recovers_later = false;
         self.keep_last_entries();

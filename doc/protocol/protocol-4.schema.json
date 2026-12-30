@@ -4801,6 +4801,11 @@
           "const": "locked"
         },
         {
+          "description": "This edit waits for new keys, which an owner's or editor's claudia gives: somebody who is out has all there are (D3276). Nothing changed.",
+          "type": "string",
+          "const": "waits_for_keys"
+        },
+        {
           "description": "It would overwrite a colleague's later work; nothing changed.",
           "type": "string",
           "const": "conflict"

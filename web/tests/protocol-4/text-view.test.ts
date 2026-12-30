@@ -354,6 +354,20 @@ describe('the text view of a composes window (Taiga #1055)', () => {
     expect(state.note).toEqual({ kind: 'held', user: 'Ana', own: true })
   })
 
+  it('takes back what was typed while new keys are still to come, says so, and types again once they are here (D3276)', async () => {
+    const { socket, state, view } = await opened()
+    const text = JSON.stringify(state.paragraphs)
+    view.type('x')
+    socket.refuse(sentEdits(socket)[0]!.id, 'waits_for_keys', 'waits')
+    await flush()
+    expect(state.note).toEqual({ kind: 'waits_for_keys' })
+    expect(JSON.stringify(state.paragraphs)).toBe(text)
+    expect(socket.sent.filter((f) => f.method === 'paragraphs')).toHaveLength(1) // not loaded again
+    view.type('y')
+    expect(state.note).toBeNull()
+    expect(sentEdits(socket)).toHaveLength(2)
+  })
+
   it('takes a `locked` refusal that names no one for someone not known here, not the own other window (D3177)', async () => {
     const { socket, state, view } = await opened()
     view.type('x')

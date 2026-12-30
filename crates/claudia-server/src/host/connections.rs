@@ -129,6 +129,9 @@ pub enum ConnectionEvent {
     /// while another connection's copy waited (D3163): the other end's catch-up offers them again, as only what was
     /// delivered is in the version vectors.
     AskAnew(Have),
+    /// Send that this end has these people records, lines with keys and key slots, as a record names a line that isn't here: the other end answers with
+    /// all that is lacking.
+    AskPeopleAnew(PeopleHave),
     /// Lock entries delivered here, and so stored, in the order delivered, sealed as stored: made here or received
     /// from any other connection (Taiga #1060).
     Locks(LockEntries),

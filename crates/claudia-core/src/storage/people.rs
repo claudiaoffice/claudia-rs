@@ -81,7 +81,7 @@ pub enum WhySpent {
     Replaced,
 }
 
-/// What is dropped for good, as nothing that comes later can make it right (D3300).
+/// What is dropped for good, as nothing that comes later can make it right (D3320).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DroppedForGood {
     /// An opening, with the steps and lock entries it made.

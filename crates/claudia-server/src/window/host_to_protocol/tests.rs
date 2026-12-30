@@ -229,6 +229,14 @@ fn the_text_a_window_is_shown_becomes_paragraphs_of_text_chunks() {
 #[test]
 fn each_refusal_has_its_code_and_a_locked_one_says_whether_it_is_the_own_other_window_and_names_who_when_known() {
     let not_found = protocol_error(&EditRefusal::NotFound, "Ana");
+    assert_eq!(
+        protocol_error(&EditRefusal::NoKeysYet, "Ana").code,
+        ErrorCode::WaitsForKeys
+    );
+    assert_eq!(
+        protocol_error(&EditRefusal::NotAllowed, "Ana").code,
+        ErrorCode::Forbidden
+    );
     assert_eq!((not_found.code, not_found.own_window), (ErrorCode::NotFound, None));
     assert_eq!(
         protocol_error(&EditRefusal::DocumentClosing, "Ana").code,

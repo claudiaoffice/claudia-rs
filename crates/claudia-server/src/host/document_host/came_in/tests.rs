@@ -11,8 +11,8 @@ use claudia_core::storage::{MemoryStore, SealedLock, SealedStep};
 use claudia_encrypt::{KeySlotTry, PasswordCost, open_key_slot};
 
 use super::*;
-use crate::host::connections::LockEntries;
-use crate::host::{EditRefusal, ListedPerson, RequestToken, TextEdit, WindowCharId, WindowEvent, WindowId};
+use crate::host::connections::{ConnectionEvent, ConnectionKey, LockEntries};
+use crate::host::{EditRefusal, ListedPerson, RequestToken, TextEdit, ToPeer, WindowCharId, WindowEvent, WindowId};
 use crate::program::{DocumentFolder, DocumentId, Settings};
 use crate::sign_in::OneTimeCode;
 use crate::sign_in::invitations::{come_in, invitation};
@@ -24,6 +24,9 @@ const THESIS: DocumentId = DocumentId::of_creating_step(Dot {
     opening: OpeningId::from_random(1),
     counter: 1,
 });
+
+/// Where what another device made comes from: a connection that is gone already.
+const FROM_ANOTHER: Option<ConnectionKey> = Some(ConnectionKey(u64::MAX));
 
 /// The clock of every device.
 const NOW: HostNow = HostNow { wall_seconds: 100 };
@@ -185,15 +188,16 @@ impl Device {
                 self.host
                     .receive_locks(None, &LockEntries { entries, floor: None }, NOW)
             }
-            Thing::Record(record) => self
-                .host
-                .take_people(None, people(Vec::new(), vec![record], Vec::new()), NOW),
+            Thing::Record(record) => {
+                self.host
+                    .take_people(FROM_ANOTHER, people(Vec::new(), vec![record], Vec::new()), NOW)
+            }
             Thing::Slot(slot) => self
                 .host
-                .take_people(None, people(Vec::new(), Vec::new(), vec![slot]), NOW),
+                .take_people(FROM_ANOTHER, people(Vec::new(), Vec::new(), vec![slot]), NOW),
             Thing::Keys(line) => self
                 .host
-                .take_people(None, people(vec![line], Vec::new(), Vec::new()), NOW),
+                .take_people(FROM_ANOTHER, people(vec![line], Vec::new(), Vec::new()), NOW),
         };
         self.told
             .extend(output.unwrap().windows.into_iter().map(|(_, event)| event));
@@ -203,6 +207,30 @@ impl Device {
         for thing in other.has() {
             self.takes(&thing);
         }
+    }
+
+    /// It is long after anything came: what waited for a time is done, also giving keys.
+    fn waits(&mut self) {
+        let output = self.host.tick(HostNow {
+            wall_seconds: NOW.wall_seconds + 11,
+        });
+        self.told.extend(output.windows.into_iter().map(|(_, event)| event));
+    }
+
+    /// Whether who is signed in, if they count, has the keys of every epoch, and nothing is left to be done for anybody else.
+    fn has_all_keys(&self) -> bool {
+        let Some(signed_in) = self.host.signed_in().filter(|_| self.host.why_out().is_none()) else {
+            return true;
+        };
+        let read = signed_in.part.as_ref().unwrap().read();
+        let epochs = read.records.iter();
+        let mut epochs = epochs.filter(|(_, record)| matches!(record.change, PeopleChange::EpochBegun { .. }));
+        epochs.all(|(id, _)| read.keys.of(*id).is_some()) && signed_in.epochs.as_ref().unwrap().to_do().is_none()
+    }
+
+    /// How many lines with keys are here.
+    fn lines(&self) -> usize {
+        self.host.kept_people().unwrap().epoch_keys.len()
     }
 
     /// Who is listed beside Ana, and how they stand.
@@ -698,6 +726,146 @@ fn must_not_break_what_is_typed_while_somebody_out_has_every_key_waits_for_new_o
     again.takes_all_of(&mut ana);
     again.types("more ").unwrap();
     assert_eq!(again.text().trim(), "more unfinished");
+}
+
+/// Must not break: E18.9. The key risk of limits on lines that nothing names yet: one with Ben's keys was passed over somewhere before its record came, and he reads
+/// nothing new until the devices connect the next time.
+#[test]
+fn must_not_break_a_line_with_keys_that_a_record_names_is_asked_for_until_it_is_here() {
+    let mut ana = Device::anas("asks-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    ana.invites("Carol", Role::Editor).unwrap();
+    let mut ben = Device::locked("asks-ben");
+    ben.takes_all_of(&mut ana);
+    ben.ben_comes_in(&code).unwrap();
+    let (caught_up, ..) = ben.host.attach_connection(ToPeer::SOME, NOW);
+    ben.host.caught_up_received(caught_up, NOW);
+    let (_not_yet, ..) = ben.host.attach_connection(ToPeer::SOME, NOW);
+    // The seconds in which he asks, and whom.
+    let asks = |ben: &mut Device, seconds: std::ops::Range<u64>| -> Vec<(u64, ConnectionKey)> {
+        let mut asked = Vec::new();
+        for wall_seconds in seconds {
+            let output = ben.host.tick(HostNow { wall_seconds });
+            for (to, event) in output.connections {
+                if let ConnectionEvent::AskPeopleAnew(have) = event {
+                    assert_eq!(have, ben.host.people_have().unwrap());
+                    asked.push((wall_seconds, to));
+                }
+            }
+        }
+        asked
+    };
+    assert_eq!(asks(&mut ben, 100..200), [], "everything is here");
+
+    ana.invites("Carol", Role::Editor).unwrap();
+    let (lines, others): (Vec<_>, Vec<_>) = ana.has().into_iter().partition(|thing| matches!(thing, Thing::Keys(_)));
+    for thing in &others {
+        ben.takes(thing);
+    }
+    assert_eq!(ben.host.deadline(), Some(HostNow { wall_seconds: 103 }));
+    assert_eq!(asks(&mut ben, 100..107), [(103, caught_up)]);
+    // The same once more is nothing new: he goes on asking less and less often.
+    for thing in &others {
+        ben.takes(thing);
+    }
+    assert_eq!(asks(&mut ben, 107..110), [(108, caught_up)]);
+    for line in &lines {
+        ben.takes(line);
+    }
+    assert_eq!(asks(&mut ben, 110..300), []);
+    ana.types("New. ").unwrap();
+    ben.takes_all_of(&mut ana);
+    assert_eq!(ben.text(), ana.text());
+}
+
+/// Must not break: E18.9. The key risk of giving keys unasked: Ana's laptop and her desktop change the people apart, and somebody never gets the keys of what the other began, or
+/// every device gives them, again and again.
+#[test]
+fn must_not_break_who_was_let_in_apart_gets_all_keys_and_one_device_gives_them() {
+    // Whether all give at the same time, or one is first.
+    for all_at_once in [false, true] {
+        let mut laptop = Device::anas(&format!("gives-laptop-{all_at_once}"));
+        let carols_code = laptop.invites("Carol", Role::Editor).unwrap();
+        let mut devices = vec![laptop];
+        let copy = |devices: &mut Vec<Device>, name: &str| {
+            let mut device = Device::locked(&format!("gives-{name}-{all_at_once}"));
+            device.takes_all_of(&mut devices[0]);
+            devices.push(device);
+        };
+        copy(&mut devices, "desktop");
+        copy(&mut devices, "carol");
+        // From here on the two are apart: the desktop never hears of Ben.
+        let bens_code = devices[0].invites("Ben", Role::Editor).unwrap();
+        copy(&mut devices, "ben");
+        devices[1].signs_in(founder(THESIS).holder());
+        devices[2].comes_in("Carol", &carols_code).unwrap();
+        devices[3].comes_in("Ben", &bens_code).unwrap();
+        let [laptop, desktop, carol, ben] = &mut devices[..] else {
+            panic!("four devices")
+        };
+        laptop.takes_all_of(ben);
+        desktop.takes_all_of(carol);
+        ben.takes_all_of(laptop);
+        carol.takes_all_of(desktop);
+        ben.types("From Ben. ").unwrap();
+        carol.types("From Carol. ").unwrap();
+
+        for from in [0, 2, 1, 3, 0, 1, 2, 3] {
+            send_all(&mut devices, from);
+        }
+        assert!(
+            !devices[3].has_all_keys(),
+            "Ben lacks those that the desktop made for Carol"
+        );
+        let before = devices[0].lines();
+        if all_at_once {
+            for device in &mut devices {
+                device.waits();
+            }
+        } else {
+            devices[2].waits();
+            send_all(&mut devices, 2);
+        }
+        for from in [0, 1, 2, 3, 0, 1, 2, 3] {
+            send_all(&mut devices, from);
+            devices[from].waits();
+        }
+        let given = devices[0].lines() - before;
+        assert!(devices.iter().all(Device::has_all_keys), "{all_at_once}");
+        if all_at_once {
+            assert!((1..=8).contains(&given), "{given}");
+        } else {
+            assert!((1..=2).contains(&given), "only by the first: {given}");
+        }
+        let text = devices[0].text();
+        assert!(text.contains("From Ben. ") && text.contains("From Carol. "));
+        assert!(devices.iter_mut().all(|device| device.text() == text));
+    }
+}
+
+/// As [`pass_on`], in messages as devices send them: the people part in one, so that who came in and who confirmed them come together.
+fn send_all(devices: &mut [Device], from: usize) {
+    let kept = devices[from].host.kept_people().unwrap();
+    let people = PeopleBytes {
+        epoch_keys: kept.epoch_keys.into_iter().map(|line| line.bytes).collect(),
+        records: kept.records.into_iter().map(|record| record.bytes).collect(),
+        key_slots: kept.key_slots.into_iter().map(|slot| slot.bytes).collect(),
+    };
+    for (_, device) in devices.iter_mut().enumerate().filter(|(to, _)| *to != from) {
+        let output = device.host.take_people(FROM_ANOTHER, people.clone(), NOW).unwrap();
+        device.told.extend(output.windows.into_iter().map(|(_, event)| event));
+    }
+    pass_on(devices, from);
+}
+
+/// Everybody else gets all that `devices[from]` has.
+fn pass_on(devices: &mut [Device], from: usize) {
+    let things = devices[from].has();
+    for (_, device) in devices.iter_mut().enumerate().filter(|(to, _)| *to != from) {
+        for thing in &things {
+            device.takes(thing);
+        }
+    }
 }
 
 fn kept_records(device: &Device) -> Vec<Vec<u8>> {

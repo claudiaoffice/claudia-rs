@@ -533,6 +533,7 @@ export type ErrorCode =
   | 'unavailable'
   | 'sealed'
   | 'locked'
+  | 'waits_for_keys'
   | 'conflict'
   | 'too_many_tries'
   | 'too_many'

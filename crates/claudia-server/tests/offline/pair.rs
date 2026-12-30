@@ -277,7 +277,7 @@ impl Pair {
             },
             ConnectionEvent::People(people) => side.host().take_people(Some(key), people, now).unwrap(),
             ConnectionEvent::Place(place) => side.host().peer_place(key, &place, now),
-            ConnectionEvent::AskAnew(_) => HostOutput::default(),
+            ConnectionEvent::AskAnew(_) | ConnectionEvent::AskPeopleAnew(_) => HostOutput::default(),
         };
         self.route(who, output);
     }

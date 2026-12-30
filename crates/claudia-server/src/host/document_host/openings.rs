@@ -172,14 +172,17 @@ impl NewOpenings {
         self.brought.get(&device).copied().unwrap_or_default()
     }
 
-    /// Whether the line `line` of `bytes` bytes with an epoch's keys is taken from `device`, `named` being those that records name. One that isn't is asked
-    /// for again as the two connect the next time.
+    /// Whether the line `line` of `bytes` bytes with an epoch's keys is taken from `device`, `named` being those that records name: these always are. One
+    /// that isn't is asked for again once a record names it, or as the two connect the next time.
     fn takes_line(
         &mut self,
         device: DeviceId,
         (line, bytes): (EpochKeysHash, usize),
         named: &BTreeSet<EpochKeysHash>,
     ) -> bool {
+        if named.contains(&line) {
+            return true;
+        }
         let lines = self.lines.entry(device).or_default();
         lines.retain(|line, _| !named.contains(line));
         let brought: usize = lines.values().sum();
@@ -416,5 +419,10 @@ mod tests {
             new.takes_line(ANA, (line(lines + 1), 1), &[line(lines)].into()),
             "a record names the other now"
         );
+        assert!(
+            new.takes_line(STRANGER, (line(lines), bytes), &[line(lines)].into()),
+            "one that a record names, whatever else came"
+        );
+        assert!(!new.takes_line(STRANGER, (line(lines + 1), 0), &nothing));
     }
 }

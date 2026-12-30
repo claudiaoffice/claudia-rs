@@ -19,7 +19,7 @@ As the keyring is shared, the replica needs nothing new when an epoch begins. An
 asked again for every opening that has something waiting.
 
 **Keys changed** is an event of its own. `People` stays the same when an editor begins or shares an epoch, or when a line comes. So the people part is read again after each of these, and what follows is done if keys or people changed.
-A record that names a line which isn't here makes the device send *people have* anew.
+A record that names a line which isn't here makes the device send *people have* anew to every connection caught up: after 3 seconds, and four times more, each after a wait twice as long, as it asks for steps. A line that a record names is always taken, whatever share its sender has used up.
 
 **Who may only look** gets all four keys until #1230, as the design says: there is no view to give them yet. The records already say *people and view*, so that #1230 changes only what is sealed. Their presence is sealed with
 the newest epoch they have that nobody can read who is out.
@@ -32,7 +32,7 @@ the newest epoch they have that nobody can read who is out.
 - **`Invited` and `Accepted` name their lines** (built), and `Invited` says which epochs they open. So everybody knows what a code reads, and no junk can crowd these lines out. The records' version is 3.
 - **Junk:** every device brings at most 1,024 lines, and 4 MiB of them, that no record names, until somebody signs in anew. As somebody signs in, 256 of these are kept, and 4 MiB; the oldest go. Which lines the own secret and the marks were tried on is remembered.
 - **A record is sealed** for every epoch here that no other follows; one that begins an epoch, for those it follows; what a document is founded with, for the first epoch without a name. *One that gives keys* also for an epoch that each
-  who gets them can read already (`Epochs::sealed_for`, built, D3300).
+  who gets them can read already (`Epochs::sealed_for`, built, D3320).
 
 ## What is written when
 
@@ -48,7 +48,7 @@ The creating step no longer holds the title.
 ## Which epoch, and giving keys
 
 - **Before each step, claim, presence or preview** the document host asks `Epochs::for_writing`. *Share* or *begin* is done at once, in the same call. It is worked out anew only when the people or the keys changed.
-- **`None`** means they can't type for now. An edit is refused with a reason of its own. Its words for the window are the owner's to agree.
+- **`None`** means they can't type for now. An edit is refused with a reason of its own, `waits_for_keys`: the window takes back what was typed, and says why beside the caret until the next key. *Its words are the owner's to agree.* Proposed: "You can’t type yet. Someone who can edit this document has to be online first, so that nobody with an old code can read what you write."
 - **Keys given unasked:** after each change of the people or keys, and as somebody signs in, `Epochs::to_give` is asked until it says nothing, at most 8 times. Signing in heals a crash between a record and the keys it calls for. If the change was made here, at once. If it came from another device, after a random time of 1 to 10 seconds,
   so that not all devices do it, and so that a line that comes just after its record is here by then. Nobody signed in gives nothing.
 - **The access key** of an epoch is drawn, sealed and hashed, but not used yet. Naming devices and using it is part 5. Until then a line has no devices.
@@ -66,7 +66,7 @@ The creating step no longer holds the title.
 An opening record only if the people record it names as its epoch is here. If one is passed over for that, its epoch is remembered (at most 256), and every connection caught up is asked anew once a record with that id comes, not at every record.
 All else is as in part 3. *An unlocked device* has the same shares for openings it can't judge yet.
 
-**Dropped for good** only while somebody is signed in who has all four keys, and only what D3300 says. What an opening made goes with it: it stays in the file until the next compaction, and is passed on to nobody. Dropped ones are named to other devices in
+**Dropped for good** only while somebody is signed in who has all four keys, and only what D3320 says. What an opening made goes with it: it stays in the file until the next compaction, and is passed on to nobody. Dropped ones are named to other devices in
 *people have*; what another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest line of them is forgotten: that costs one more refusal. An acceptance that a confirmation names is always kept.
 
 ## Beside the file, and between devices
@@ -84,7 +84,7 @@ All else is as in part 3. *An unlocked device* has the same shares for openings 
 2. *The cover* (built), the list, first copies, the title. These work with the placeholder keys, and nothing reads a locked document any more. Still to come: opening a document of a kind this version doesn't know says that a newer claudia is needed (D3277).
 3. *Real keys* (built) for founding, signing in, inviting, coming in and confirming at once, as every test with an invitation needs all of it. Unused slots are derived from the people key of the first epoch. `known_to_everybody` is gone. While nobody is signed in, a device
    brings at most 1,024 new lines with keys, and 4 MiB of them.
-4. *Giving keys* unasked, and what waits for keys. The code came with step 3, as confirming begins an epoch; what is left are asking anew for a line that a record names and that isn't here, the words for who can't type for now, and tests with several devices that give keys at once.
+4. *Giving keys* (built) unasked, and what waits for keys. The code came with step 3; then came asking anew for a line that a record names, the reason and words for who can't type for now, and tests with several devices that give keys, one first or all at once.
 5. *Presence, previews, unfinished typing,* names, acknowledgements.
 6. *What is dropped,* and what a locked device takes.
 

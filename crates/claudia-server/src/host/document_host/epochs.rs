@@ -7,7 +7,7 @@ use claudia_core::storage::Store;
 use super::people::Most;
 use super::signing_in::SignedIn;
 use super::{DocumentHost, HostNow, HostOutput};
-use crate::host::connections::ConnectionEvent;
+use crate::host::connections::{ConnectionEvent, ConnectionKey};
 use crate::host::people::PeopleBytes;
 use crate::program::random;
 use crate::sealed::EpochsNow;
@@ -105,6 +105,36 @@ where
             connections,
             ..HostOutput::default()
         }
+    }
+
+    /// Follows, at `now`, whether a people record names a line with keys that isn't here: it was passed over or forgotten while nothing named it, here or
+    /// on the way. Without it, somebody could lack keys that they were given.
+    pub(super) fn ask_for_lacking_lines(&mut self, now: HostNow) {
+        let mut lacking = self.lines_named();
+        if let Some(part) = self.signed_in().and_then(|signed_in| signed_in.part.as_ref()) {
+            lacking.retain(|&line| !part.has_line(line));
+        }
+        if lacking.is_empty() {
+            self.asking_for_keys.end();
+        } else if !lacking.is_subset(&self.lines_asked_for) {
+            self.asking_for_keys.begin(now);
+        }
+        self.lines_asked_for = lacking;
+    }
+
+    /// Asks every connection caught up for what of the people part isn't here, if it is time.
+    pub(super) fn ask_for_keys_if_due(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        if !self.asking_for_keys.is_due(now) {
+            return Vec::new();
+        }
+        // A store that can't be read fails with its next write, which closes the document.
+        let Ok(have) = self.people_have() else {
+            return Vec::new();
+        };
+        let caught_up = self.connections.caught_up();
+        caught_up
+            .map(|connection| (connection, ConnectionEvent::AskPeopleAnew(have.clone())))
+            .collect()
     }
 
     /// Whether who is signed in has an epoch to write with that nobody can read who is out.

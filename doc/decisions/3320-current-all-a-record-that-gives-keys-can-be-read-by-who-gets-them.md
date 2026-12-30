@@ -1,5 +1,5 @@
 ---
-id: D3300
+id: D3320
 title: "A record that gives keys can be read by everybody who gets them, and only what is final is dropped for good"
 status: current
 applies-to: all
@@ -9,7 +9,7 @@ supersedes: []
 superseded-by: []
 ---
 
-# D3300 · A record that gives keys can be read by everybody who gets them, and only what is final is dropped for good
+# D3320 · A record that gives keys can be read by everybody who gets them, and only what is final is dropped for good
 
 **For whom a record is sealed.** A record that begins or shares an epoch is sealed as D3275 says, and besides for one epoch that each person who gets the keys can read already. Who came in with a code can read what the code reads.
 

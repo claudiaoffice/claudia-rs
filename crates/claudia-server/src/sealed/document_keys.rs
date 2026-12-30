@@ -188,6 +188,12 @@ impl PeoplePart {
         Arc::clone(&self.own)
     }
 
+    /// Whether the line `line` is here.
+    #[must_use]
+    pub fn has_line(&self, line: EpochKeysHash) -> bool {
+        self.reading.lines.contains_key(&line)
+    }
+
     /// Forgets `lines`, which no record names.
     pub fn forget_lines(&mut self, lines: &[EpochKeysHash]) {
         self.reading.lines.retain(|hash, _| !lines.contains(hash));

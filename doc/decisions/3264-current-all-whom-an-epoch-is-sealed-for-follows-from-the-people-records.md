@@ -55,4 +55,4 @@ one record, which an editor's device could not make. Adds to D3193 and D3260, wh
 nothing of sharing. Second opinion: Fable. Agreed with the owner on 2026-12-28.
 
 Changed in part by D3276 (2026-12-29): nobody asks for keys, as they are given unasked; and what somebody unconfirmed may write with.
-Changed in part by D3300 (2026-12-30): an invitation gets its first keys from its own record, without an `EpochShared`.
+Changed in part by D3320 (2026-12-30): an invitation gets its first keys from its own record, without an `EpochShared`.

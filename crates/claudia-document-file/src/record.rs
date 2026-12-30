@@ -121,7 +121,7 @@ pub(crate) enum Record {
     KeySlot(SealedKeySlot),
     /// The key slots named, forgotten for good, before and after this line (D3203).
     DropKeySlots(Vec<DroppedKeySlot>),
-    /// The openings and people records named, forgotten for good (D3300).
+    /// The openings and people records named, forgotten for good (D3320).
     Drop(Vec<DroppedForGood>),
 }
 

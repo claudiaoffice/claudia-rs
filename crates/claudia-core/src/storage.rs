@@ -182,7 +182,7 @@ pub trait Store {
     /// When the store could not be written; then it is as it was.
     fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Self::Error>;
 
-    /// Drops openings, with their steps and lock entries, and people records, for good (D3300), whether they were here or not. Once more
+    /// Drops openings, with their steps and lock entries, and people records, for good (D3320), whether they were here or not. Once more
     /// than [`DROPPED_LIMIT`] are remembered, what was dropped longest ago is forgotten, all that was dropped together at once.
     ///
     /// # Errors

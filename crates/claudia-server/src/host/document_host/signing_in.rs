@@ -202,6 +202,7 @@ where
         if self.not_delivered() > 0 {
             self.asking.begin(now);
         }
+        self.ask_for_lacking_lines(now);
         let mut connections = self.no_new_openings();
         connections.extend(self.answer_the_people(true, now));
         let mut output = HostOutput {

@@ -409,6 +409,7 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             // Sent also before the other said caught up, when a have follows each frame anyway: then the other sends
             // a part more, whose steps are here already or wait again.
             Some(ConnectionEvent::AskAnew(have)) => send(&self.queue, encode(&Message::Have(have))).await,
+            Some(ConnectionEvent::AskPeopleAnew(have)) => send(&self.queue, encode(&Message::PeopleHave(have))).await,
             Some(ConnectionEvent::People(people)) => send(&self.queue, encode(&Message::People(people))).await,
             Some(ConnectionEvent::Locks(locks)) => self.send_locks(locks).await,
             Some(ConnectionEvent::Acknowledgement(acknowledgement)) => {

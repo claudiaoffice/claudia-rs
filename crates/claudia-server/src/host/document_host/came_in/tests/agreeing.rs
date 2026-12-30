@@ -44,19 +44,15 @@ fn main_of(device: &mut Device) -> MainFingerprint {
     device.host.main_fingerprint().unwrap()
 }
 
-/// Everybody passes everything on, until nobody has anything new: Ana's devices say who came in meanwhile.
+/// Everybody passes everything on, until nobody has anything new: Ana's devices say who came in meanwhile, and all give keys at the same time.
 fn everybody_meets(devices: &mut [Device]) {
     loop {
         let before: Vec<usize> = devices.iter_mut().map(|device| device.has().len()).collect();
         for from in 0..devices.len() {
-            let things = devices[from].has();
-            for (to, device) in devices.iter_mut().enumerate() {
-                if to != from {
-                    for thing in &things {
-                        device.takes(thing);
-                    }
-                }
-            }
+            pass_on(devices, from);
+        }
+        for device in &mut *devices {
+            device.waits();
         }
         let after: Vec<usize> = devices.iter_mut().map(|device| device.has().len()).collect();
         if before == after {
@@ -115,6 +111,7 @@ proptest! {
         prop_assert!(people.iter().all(|person| person.invited != Some(InvitationState::Unconfirmed)));
         for (number, device) in devices.iter_mut().enumerate().filter(|(_, device)| device.window.is_some()) {
             prop_assert_eq!(&device.host.listed_people(), &people, "{}", number);
+            prop_assert!(device.has_all_keys(), "{}", number);
             if device.host.why_out().is_none() {
                 prop_assert_eq!(&main_of(device), &main, "{}", number);
                 prop_assert_eq!(device.host.replica().unwrap().claims(&Branch::Main), [] as [&_; 0]);

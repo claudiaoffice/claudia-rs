@@ -71,6 +71,7 @@ where
         let mut news = PeopleBytes::default();
         let kept = self.keep_people(people, most, &mut news);
         self.close_if_not_kept(&kept);
+        self.ask_for_lacking_lines(now);
         let mut output = HostOutput {
             connections: self.to_subscribed_to_people(from, news),
             ..HostOutput::default()

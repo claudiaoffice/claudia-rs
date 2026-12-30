@@ -52,4 +52,4 @@ for good, and who has only the epoch that was cut out would never get it. *False
 look like Ben's. The marks let him pass them over. *What is seen from outside:* how many entries, older epochs and devices there are. Changes in part: D3192 and D3205 (a
 record's own key, its id), D3263 (what entries and older epochs are bound to; the mark). An independent review of the code by Fable found the need for the signature and the marks. Second opinion on the design: Fable. Design agreed with the owner on 2026-12-29.
 
-Changed in part by D3300 (2026-12-30): a record that gives keys is also sealed for an epoch each recipient can read already; and what is dropped for good.
+Changed in part by D3320 (2026-12-30): a record that gives keys is also sealed for an epoch each recipient can read already; and what is dropped for good.
