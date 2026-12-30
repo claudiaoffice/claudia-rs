@@ -101,8 +101,8 @@ there, from the predecessor. What is missing is what a server gave them: the doc
 | O · Print preview on the device | File > Print on protocol 4, the page from the session, the preview's sentences, the PDF's name, the tests in the browser | L, M | `web`, `tests/e2e` |
 
 L and M run side by side, as they share no file. N and O follow, and can run side by side too. O goes into main after N: from O on
-people can change the page, and an export must then neither drop it nor claim that everything is in the file. **N was not in the
-agreed scenarios; the owner decides on it before it starts.**
+people can change the page, and an export must then neither drop it nor claim that everything is in the file. N was not in the
+agreed scenarios. The owner decided on 2026-12-30 that it is built; its own scenarios are agreed before it starts.
 
 What printing must hold, besides the eight points below:
 
