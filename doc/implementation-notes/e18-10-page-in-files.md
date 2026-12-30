@@ -2,7 +2,7 @@
 
 Slice N of "The slices of printing" in `doc/notes/e18-10-build-plan.md` (Taiga #1239), over the page of the document (`e18-10-page.md`) and the two
 mappings (`e18-10-mapping.md`, `e18-10-odt-mapping.md`). Behaviour: `doc/specs/e18-10/page-in-files.feature`. Decisions: D3292 (which page a document
-gets, and what is told) and D3293 (page numbers), both undecided.
+gets, and what is told) and D3293 (page numbers), both agreed by the owner on 2026-12-30.
 
 | Where | What |
 | --- | --- |

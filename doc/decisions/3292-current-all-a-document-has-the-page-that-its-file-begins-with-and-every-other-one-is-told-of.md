@@ -1,7 +1,7 @@
 ---
 id: D3292
 title: "A document has the page that its file begins with, and whatever else its pages have is told of"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.10 Import, export, printing: slice N (Taiga #1239)"
@@ -37,3 +37,5 @@ later but never joined. Rejected: the page that most of the text is on, which no
 
 Second opinion (Fable): the same, but would add the room for the binding to the margin, which keeps the lines of the text as they were. Not done,
 as claudia then says that the room is gone while it is there, and on one side of every page.
+
+Agreed by the owner on 2026-12-30.

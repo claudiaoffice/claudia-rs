@@ -1,7 +1,7 @@
 ---
 id: D3293
 title: "A header or footer with only the number of the page turns page numbers on"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.10 Import, export, printing: slice N (Taiga #1239)"
@@ -30,3 +30,5 @@ guesses wrong with "Part 3 of 5". Rejected: numbers only if all pages have one, 
 
 Second opinion (Fable): the same. It would also leave out words in headers that nobody sees; that changes what is told today, and is in
 `doc/open-points.md`.
+
+Agreed by the owner on 2026-12-30.

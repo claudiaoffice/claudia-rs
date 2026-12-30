@@ -3270,7 +3270,7 @@
   "chat_log: limit must be from 1 to {limit}": "chat_log: limit muss von 1 bis {limit} gehen",
   "choose a font file first": "wählen Sie zuerst eine Schriftdatei",
   "choose a font to get": "wählen Sie eine Schrift zum Holen",
-  "claudia can’t have a page as in this file. It will be changed to A4 upright, with margins of 2.5 cm.": "Eine Seite wie in dieser Datei gibt es in claudia nicht. Sie wird geändert, zu A4 hoch mit Rändern von 2,5 cm.",
+  "claudia can’t have a page as in this file. It will be changed to A4 upright, with margins of 2.5 cm.": "Eine Seite wie in dieser Datei gibt es in claudia nicht. Sie wird zu A4 im Hochformat mit Rändern von 2,5 cm geändert.",
   "claudia gives you a one-time code to pass on. The password is chosen by the person you invite; you never see it.": "claudia gibt Ihnen einen Einmalcode zum Weitergeben. Das Passwort wählt die Person, die Sie einladen; Sie sehen es nie.",
   "claudia couldn’t read the file again. Check that claudia is running and that the file is still there, then press Import.": "claudia konnte die Datei nicht noch einmal lesen. Prüfen Sie, ob claudia läuft und ob die Datei noch da ist, und drücken Sie dann „Importieren“.",
   "claudia couldn’t read {name} to the end.": "claudia konnte {name} nicht zu Ende lesen.",
