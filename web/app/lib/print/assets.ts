@@ -1,10 +1,13 @@
-// What printing needs from the server and the build: the font catalogue and font files (D905), HarfBuzz as
-// WebAssembly (D903), the hyphenation patterns of a text's language (D913), and a text's images. Everything is checked by SHA-256 before the layout library sees it, and
-// kept for the life of the page: a font file never changes under its hash.
+// What printing needs besides the document: HarfBuzz as WebAssembly (D903) and fonts. A device prints with claudia's own
+// fonts, files of the web build (D3290). The windows that still run on a server take the fonts it lists (D905) and its
+// hyphenation patterns (D913). Everything is checked by SHA-256 before the layout library sees it, and kept for the
+// life of the page: a font file never changes under its hash.
 import { type Catalogue, FontResolver, FontSet, HARFBUZZ_PIN, HarfBuzz, type HyphenationEntry, Hyphenator, pickHyphenation, readSfnt, UnusableFont } from '@claudia/layout'
 
 import type { Face } from '../document-fonts'
 import { translate as t } from '../i18n'
+import ownFonts from './own-fonts.json'
+
 // Copied into public/wasm by `npm run build` (and `dev`) from harfbuzzjs, checked there and again here (D903).
 const shapingUrl = `/wasm/${HARFBUZZ_PIN.shaping.file}`
 const subsetUrl = `/wasm/${HARFBUZZ_PIN.subset.file}`
@@ -18,7 +21,7 @@ async function bytesOf(url: string): Promise<Uint8Array> {
   return new Uint8Array(await answer.arrayBuffer())
 }
 
-/** A font as `GET /api/fonts` lists it. */
+/** A font as `GET /api/fonts` lists it, and as `own-fonts.json` pins it. */
 export interface ListedFont {
   family: string
   style: string
@@ -43,6 +46,20 @@ export function documentCatalogue(catalogue: Catalogue, faces: readonly Face[]):
   }
 }
 
+/** claudia's own fonts as a catalogue (D3290). There is one family yet, so it stands for the generic ones too. */
+function ownCatalogue(): Catalogue & { fonts: ListedFont[] } {
+  const fonts = ownFonts.fonts.map(({ family, style, weight, italic, sha256, axes, outlines, file }): ListedFont => ({ family, style, weight, italic, sha256, axes, outlines: outlines as ListedFont['outlines'], file }))
+  const { family } = fonts[0]!
+  return { fonts, substitutions: {}, generics: { serif: family, 'sans-serif': family, monospace: family, fallback: family } }
+}
+
+/** The shaping engine, from the files of the web build. `Error` with a message for people if it can't be had. */
+async function shapingEngine(): Promise<HarfBuzz> {
+  if (!globalThis.crypto?.subtle) throw new Error(t('printing needs a secure connection (https, or this computer)'))
+  const [shaping, subset] = await Promise.all([bytesOf(shapingUrl), bytesOf(subsetUrl)])
+  return HarfBuzz.load({ shaping, subset }, sha256)
+}
+
 /** The fonts and the shaping engine of one page, loaded once. */
 export class PrintAssets {
   private constructor(
@@ -50,10 +67,12 @@ export class PrintAssets {
     readonly resolver: FontResolver,
     readonly catalogue: Catalogue,
     private readonly listed: Map<string, ListedFont>,
+    /** whether words are hyphenated at all: not on a device, until a text has a language there */
+    readonly hyphenates: boolean,
     /** the languages the server has hyphenation patterns for (empty for a server without any) */
     readonly languages: readonly HyphenationEntry[],
     /** the files a document's windows draw with, by hash (they arrived intact through its connection) */
-    private readonly own: ReadonlyMap<string, Face['file']> = new Map(),
+    private readonly drawn: ReadonlyMap<string, Face['file']> = new Map(),
     private readonly files = new Map<string, Promise<void>>(),
     private readonly hyphenators = new Map<string, Promise<Hyphenator>>(),
   ) {}
@@ -63,30 +82,34 @@ export class PrintAssets {
   withDocument(faces: readonly Face[]): PrintAssets {
     if (!faces.length) return this
     const catalogue = documentCatalogue(this.catalogue, faces)
-    const own = new Map(faces.map((f) => [f.file.sha256, f.file]))
-    return new PrintAssets(this.fonts, new FontResolver(catalogue), catalogue, this.listed, this.languages, own, this.files, this.hyphenators)
+    const drawn = new Map(faces.map((f) => [f.file.sha256, f.file]))
+    return new PrintAssets(this.fonts, new FontResolver(catalogue), catalogue, this.listed, this.hyphenates, this.languages, drawn, this.files, this.hyphenators)
+  }
+
+  /** What a device prints with: the shaping engine and claudia's own fonts, all of them files of the web build. No
+   *  server and no internet is asked, and no word is hyphenated. */
+  static async own(): Promise<PrintAssets> {
+    const catalogue = ownCatalogue()
+    return new PrintAssets(new FontSet(await shapingEngine()), new FontResolver(catalogue), catalogue, new Map(catalogue.fonts.map((f) => [f.sha256, f])), false, [])
   }
 
   /** Load the shaping engine and the server's catalogue. `Error` with a message for people if either fails. */
-  static async load(): Promise<PrintAssets> {
-    if (!globalThis.crypto?.subtle) throw new Error(t('printing needs a secure connection (https, or this computer)'))
-    const [shaping, subset, listing, hyphenation] = await Promise.all([
-      bytesOf(shapingUrl),
-      bytesOf(subsetUrl),
+  static async ofServer(): Promise<PrintAssets> {
+    const [harfbuzz, listing, hyphenation] = await Promise.all([
+      shapingEngine(),
       fetch('/api/fonts', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(t('the server lists no fonts ({status})', { status: r.status }))))),
       // a server without patterns (or an older one) hyphenates nothing; the preview says so
       fetch('/api/hyphenation', { credentials: 'same-origin' })
         .then((r) => (r.ok ? r.json() : { languages: [] }))
         .catch(() => ({ languages: [] })),
     ])
-    const harfbuzz = await HarfBuzz.load({ shaping, subset }, sha256)
     const fonts: ListedFont[] = listing.fonts ?? []
     if (!fonts.length) throw new Error(t('the server has no fonts to lay out with; its administrator can add some (python -m claudia_fonts fetch)'))
     // the stand-ins and generic families as the server says (claudia_core.stand_ins, E3.13); an older server
     // sends no generics, and the layout library then uses its generated copy of the same table
     const catalogue: Catalogue = { fonts, substitutions: listing.substitutions ?? {}, ...(listing.generics ? { generics: listing.generics } : {}) }
     const languages: HyphenationEntry[] = Array.isArray(hyphenation?.languages) ? hyphenation.languages : []
-    return new PrintAssets(new FontSet(harfbuzz), new FontResolver(catalogue), catalogue, new Map(fonts.map((f) => [f.sha256, f])), languages)
+    return new PrintAssets(new FontSet(harfbuzz), new FontResolver(catalogue), catalogue, new Map(fonts.map((f) => [f.sha256, f])), true, languages)
   }
 
   /** Fetch, check and register the font files `hashes` names (those already here are not fetched again). */
@@ -96,7 +119,7 @@ export class PrintAssets {
         let pending = this.files.get(h)
         if (!pending) {
           pending = (async () => {
-            const { family, style, bytes } = this.own.get(h) ?? (await this.fetchListed(h))
+            const { family, style, bytes } = this.drawn.get(h) ?? (await this.fetchListed(h))
             try {
               this.fonts.add(h, bytes)
             } catch (e) {
@@ -112,7 +135,7 @@ export class PrintAssets {
     )
   }
 
-  /** A font file of the server's catalogue, fetched from its public address and checked. */
+  /** A font file of the catalogue, fetched from its address and checked. */
   private async fetchListed(h: string): Promise<{ family: string; style: string; bytes: Uint8Array }> {
     const listed = this.listed.get(h)
     if (!listed) throw new Error(t('font {hash}… is not in the server\'s catalogue', { hash: h.slice(0, 12) }))
@@ -146,12 +169,18 @@ export class PrintAssets {
   }
 }
 
-let shared: Promise<PrintAssets> | null = null
-/** The page's one set of print assets (a failed load is tried again next time). */
-export function printAssets(): Promise<PrintAssets> {
-  if (!shared) {
-    shared = PrintAssets.load()
-    shared.catch(() => (shared = null))
+/** `load` for the whole page: loaded once, and tried again next time if it failed. */
+function once(load: () => Promise<PrintAssets>): () => Promise<PrintAssets> {
+  let shared: Promise<PrintAssets> | null = null
+  return () => {
+    if (!shared) {
+      shared = load()
+      shared.catch(() => (shared = null))
+    }
+    return shared
   }
-  return shared
 }
+/** The page's one set of assets with claudia's own fonts. */
+export const ownPrintAssets = once(() => PrintAssets.own())
+/** The page's one set of assets with the fonts of its server. */
+export const serverPrintAssets = once(() => PrintAssets.ofServer())

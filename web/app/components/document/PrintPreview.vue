@@ -6,7 +6,7 @@
 // prints and what it offers comes from a `PrintSource` (`lib/print/source.ts`), so the bar reads the same everywhere.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { PageSetupData, SlideLayout } from '@claudia/layout'
-import { printAssets, type PrintAssets } from '~/lib/print/assets'
+import type { PrintAssets } from '~/lib/print/assets'
 import { facesOf, pageSvg, registerFaces } from '~/lib/print/paint'
 import { marginPreset, mm, withCustomSize, withPaper } from '~/lib/print/setup'
 import { fromBase64 } from '~/lib/print/document'
@@ -63,7 +63,7 @@ let current: Promise<void> = Promise.resolve()
 async function relayout() {
   const mine = ++run
   try {
-    const a = (assets.value ??= await printAssets())
+    const a = (assets.value ??= await source.assets())
     const setup = page.value
     takeImages()
     const laid = await source.layOut(a)
