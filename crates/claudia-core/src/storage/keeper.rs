@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::{
-    Checks, EntryHash, Envelope, KeySlotHash, OpeningMark, Plain, SealedKeySlot, SealedLock, SealedOpening,
-    SealedPeopleRecord, SealedStep, Store, TakeBack, UnsealError,
+    Checks, CoverLine, DroppedKeySlot, EntryHash, Envelope, EpochKeysHash, OpeningMark, Plain, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, UnsealError,
 };
 use crate::replication::{Dot, OpenError, OpeningId, VersionVector};
 
@@ -474,6 +474,33 @@ impl<S: Store> Keeper<S> {
         waiting.iter().filter(|entry| locks.remove(entry).is_some()).count()
     }
 
+    /// Keeps a line with an epoch's keys, and says whether it is new (D3275). The kernel does not read it.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, S::Error> {
+        self.store.add_epoch_keys(keys)
+    }
+
+    /// Forgets lines with epochs' keys, which may come again.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), S::Error> {
+        self.store.forget_epoch_keys(forgotten)
+    }
+
+    /// Keeps `cover` as the line everybody can read (D3277).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn set_cover(&mut self, cover: &CoverLine) -> Result<(), S::Error> {
+        self.store.set_cover(cover)
+    }
+
     /// Keeps a people record, and says whether it is new (D3203). The kernel does not read it.
     ///
     /// # Errors
@@ -497,7 +524,7 @@ impl<S: Store> Keeper<S> {
     /// # Errors
     ///
     /// When the store fails.
-    pub fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), S::Error> {
+    pub fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), S::Error> {
         self.store.drop_key_slots(dropped)
     }
 

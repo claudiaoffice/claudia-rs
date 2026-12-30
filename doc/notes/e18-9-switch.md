@@ -1,6 +1,6 @@
 # E18.9, step 4, part 4: real keys and the cover
 
-Dec 30, 2026 · detailed plan of the design agreed in `e18-9-sealed-file.md` · not built yet
+Dec 30, 2026 · detailed plan of the design agreed in `e18-9-sealed-file.md` · being built
 
 After this part the keys of a document are secret. Whoever finds its file reads its cover and nothing else. Parts 2, 3 and 4 are then merged together.
 
@@ -27,7 +27,7 @@ the newest epoch they have that nobody can read who is out.
 ## The people part
 
 - **Kept, sent and dropped by the hash of its bytes.** The id in the clear is only read. So `SealedPeopleRecord.id` becomes `hash`, and *people have* names hashes.
-- **Three new lines:** `epoch-keys` (with its hash), `cover`, and `drop` for openings and people records. `drop-key-slots` also says a code's locator and why it went.
+- **Four new lines:** `epoch-keys` (with its hash), `forget-epoch-keys` for the oldest that no record names, `cover`, and `drop` for openings and people records. `drop-key-slots` also says a code's locator and why it went.
 - **Order:** in a message and in catch-up, lines with keys go before records, and records before key slots. Written in the same order.
 - **`Invited` and `Accepted` name their lines** (built), and `Invited` says which epochs they open. So everybody knows what a code reads, and no junk can crowd these lines out. The records' version is 3.
 - **Junk:** lines that no record names have a limit of 256 and of 4 MiB together; beyond it the oldest goes, never the newcomer. A whole message is taken in before that is decided. On a locked device every device that brings lines or records has a share
@@ -68,7 +68,7 @@ An opening record only if the people record it names as its epoch is here. If on
 All else is as in part 3. *An unlocked device* has the same shares for openings it can't judge yet.
 
 **Dropped for good** only while somebody is signed in who has all four keys, and only what D3300 says. What an opening made goes with it: it stays in the file until the next compaction, and is passed on to nobody. Dropped ones are named to other devices in
-*people have*; what another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest is forgotten: that costs one more refusal. An acceptance that a confirmation names is always kept.
+*people have*; what another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest line of them is forgotten: that costs one more refusal. An acceptance that a confirmation names is always kept.
 
 ## Beside the file, and between devices
 
@@ -81,7 +81,7 @@ All else is as in part 3. *An unlocked device* has the same shares for openings 
 
 ## Order of work
 
-1. *Bytes and lines:* the slot with the invitation's pair and the two records (built), the kernel's store, the file's lines.
+1. *Bytes and lines* (built): the slot with the invitation's pair and the two records, the kernel's store, the file's lines. Lines with keys go to other devices with step 3, as their limits need the records that name them.
 2. *The cover,* the list, first copies, the title. These work with the placeholder keys, and nothing reads a locked document any more.
 3. *Real keys* for founding, signing in, inviting, coming in and confirming at once, as every test with an invitation needs all of it. Unused slots are derived from the people key. `known_to_everybody` goes.
 4. *Giving keys* unasked, and what waits for keys.

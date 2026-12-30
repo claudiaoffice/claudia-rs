@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::replication::{LockEntry, LockKind, Rights, Step};
+use crate::storage::{SpentCode, WhySpent};
 
 pub(super) const BEN: AuthorId = AuthorId(0xb);
 const ANAS: AuthorId = ANA;
@@ -129,6 +130,12 @@ fn ben_comes_in_with_his_code_and_waits_for_the_owner_to_confirm_him() {
     assert_eq!(people.to_decide(), [confirm]);
 }
 
+/// The slots that `people` have no more use for, and why.
+fn spent(people: &People) -> Vec<(KeySlotHash, WhySpent)> {
+    let of = |(slot, code): (&KeySlotHash, &SpentCode)| (*slot, code.why);
+    people.spent_slots().iter().map(of).collect()
+}
+
 #[test]
 fn once_he_is_confirmed_his_code_is_spent_and_no_new_one_is_made_for_him() {
     let mut records = Records::with_ben_come_in();
@@ -136,7 +143,7 @@ fn once_he_is_confirmed_his_code_is_spent_and_no_new_one_is_made_for_him() {
     let people = records.people();
     assert_eq!(records.names(), names(&[("Ana", true), ("Ben", true)]));
     assert_eq!((records.states(), people.to_decide()), (vec![], &[][..]));
-    assert_eq!(people.spent_slots(), &[slot_of("code 1")].into());
+    assert_eq!(spent(&people), [(slot_of("code 1"), WhySpent::Used)]);
     assert!(!people.names_slot(slot_of("code 1")) && people.names_slot(slot(4)));
     assert_eq!(people.replaceable("ben"), None, "he is there");
     assert_eq!(people.owners_heads(), &[id(5)].into());
@@ -228,7 +235,7 @@ fn a_new_code_beats_a_confirmation_of_the_older_one() {
     records.add(6, "Ana", &[3], invited("Ben", Role::Viewer, "code 2", &[3]));
     assert_eq!(records.names(), names(&[("Ana", true)]));
     assert_eq!(records.why_out(BEN), Some(WhyOut::Replaced));
-    assert_eq!(records.people().spent_slots(), &[slot_of("code 1")].into());
+    assert_eq!(spent(&records.people()), [(slot_of("code 1"), WhySpent::Replaced)]);
     records.add(7, "code 2", &[6], accepted(6, STRANGER, "Ben again"));
     records.add(8, "Ana", &[6], confirmed(6, 7));
     assert_eq!(records.names(), names(&[("Ana", true), ("Ben", true)]));
@@ -510,9 +517,10 @@ proptest! {
                     out.insert(user);
                 }
             }
-            prop_assert!(spent.is_subset(people.spent_slots()), "a dropped slot is needed again");
-            prop_assert!(people.spent_slots().iter().all(|slot| !people.names_slot(*slot)));
-            spent.clone_from(people.spent_slots());
+            let now_spent: BTreeSet<_> = people.spent_slots().keys().copied().collect();
+            prop_assert!(spent.is_subset(&now_spent), "a dropped slot is needed again");
+            prop_assert!(now_spent.iter().all(|slot| !people.names_slot(*slot)));
+            spent = now_spent;
             for name in ["Ben", "Carol"] {
                 let there = people.users().filter(|(_, user)| user.name == name && user.confirmed);
                 prop_assert!(there.count() <= 1);

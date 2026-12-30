@@ -10,8 +10,8 @@ use claudia_core::replication::{
     VersionVector,
 };
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
 };
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -112,8 +112,32 @@ impl Store for Counting {
         self.inner.add_key_slot(slot)
     }
 
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Infallible> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Infallible> {
         self.inner.drop_key_slots(dropped)
+    }
+
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Infallible> {
+        self.inner.add_epoch_keys(keys)
+    }
+
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Infallible> {
+        self.inner.forget_epoch_keys(forgotten)
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Infallible> {
+        self.inner.drop_for_good(dropped)
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Infallible> {
+        self.inner.dropped()
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Infallible> {
+        self.inner.set_cover(cover)
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Infallible> {
+        self.inner.cover()
     }
 
     fn people(&self) -> Result<KeptPeople, Infallible> {

@@ -6,7 +6,9 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role};
 use claudia_core::replication::{AuthorId, Dot, OpeningId};
-use claudia_core::storage::{KeySlotHash, MemoryStore, PeopleRecordId, SealedKeySlot, SealedPeopleRecord, Store};
+use claudia_core::storage::{
+    KeySlotHash, MemoryStore, PeopleRecordId, SealedKeySlot, SealedPeopleRecord, SealedRecordHash, Store,
+};
 use claudia_encrypt::{PasswordCost, sha256};
 use claudia_server::Error;
 use claudia_server::documents::Documents;
@@ -168,7 +170,7 @@ pub(crate) fn founder(document: DocumentId) -> Arc<Founder> {
 pub(crate) fn founders_people(document: DocumentId) -> Option<People> {
     let founder = founder(document);
     let records = founder.people.records.iter().map(|bytes| SealedPeopleRecord {
-        id: PeopleRecordId(sha256(bytes)),
+        hash: SealedRecordHash(sha256(bytes)),
         bytes: bytes.clone(),
     });
     let records: Vec<_> = records.collect();
@@ -187,8 +189,8 @@ where
 {
     let founder = founder(document);
     for bytes in founder.people.records.clone() {
-        let id = PeopleRecordId(sha256(&bytes));
-        let taken = store.add_people_record(SealedPeopleRecord { id, bytes });
+        let hash = SealedRecordHash(sha256(&bytes));
+        let taken = store.add_people_record(SealedPeopleRecord { hash, bytes });
         assert!(taken.is_ok(), "{taken:?}");
     }
     for bytes in founder.people.key_slots.clone() {

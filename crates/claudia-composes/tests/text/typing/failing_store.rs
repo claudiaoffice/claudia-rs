@@ -4,8 +4,8 @@ use std::cell::Cell;
 
 use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
 };
 
 /// A store failure, injected.
@@ -135,9 +135,39 @@ impl Store for Failing {
         Ok(is_new)
     }
 
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Failed> {
         let Ok(()) = self.inner.drop_key_slots(dropped);
         Ok(())
+    }
+
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Failed> {
+        let Ok(done) = self.inner.add_epoch_keys(keys);
+        Ok(done)
+    }
+
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Failed> {
+        let Ok(()) = self.inner.forget_epoch_keys(forgotten);
+        Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Failed> {
+        let Ok(()) = self.inner.drop_for_good(dropped);
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Failed> {
+        let Ok(done) = self.inner.dropped();
+        Ok(done)
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Failed> {
+        let Ok(()) = self.inner.set_cover(cover);
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Failed> {
+        let Ok(done) = self.inner.cover();
+        Ok(done)
     }
 
     fn people(&self) -> Result<KeptPeople, Failed> {

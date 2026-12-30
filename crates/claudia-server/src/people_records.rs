@@ -133,16 +133,18 @@ impl CheckedRecords {
     pub fn take_in(&mut self, kept: &[SealedPeopleRecord]) -> usize {
         let mut checked = 0;
         for sealed in kept {
-            if self.records.contains_key(&sealed.id) || self.passed_over.contains(&sealed.id) {
+            // The same until they are sealed (Taiga #1226, part 4).
+            let id = PeopleRecordId(sealed.hash.0);
+            if self.records.contains_key(&id) || self.passed_over.contains(&id) {
                 continue;
             }
             checked += 1;
             match read(&sealed.bytes) {
                 Some(record) => {
-                    self.records.insert(sealed.id, record);
+                    self.records.insert(id, record);
                 }
                 None => {
-                    self.passed_over.insert(sealed.id);
+                    self.passed_over.insert(id);
                 }
             }
         }
@@ -220,6 +222,7 @@ pub fn public_keys(
 #[cfg(test)]
 mod tests {
     use claudia_core::replication::OpeningId;
+    use claudia_core::storage::SealedRecordHash;
 
     use super::*;
 
@@ -246,7 +249,7 @@ mod tests {
         };
         let bytes = signed(&record, signer).unwrap();
         SealedPeopleRecord {
-            id: id_of(&bytes),
+            hash: SealedRecordHash(id_of(&bytes).0),
             bytes,
         }
     }
@@ -255,7 +258,7 @@ mod tests {
     fn a_record_counts_only_as_it_was_signed() {
         let ana = SigningKeyPair::draw().unwrap();
         let record = founding(&ana, &ana);
-        assert!(people_of(record.id, std::slice::from_ref(&record)).is_some());
+        assert!(people_of(id_of(&record.bytes), std::slice::from_ref(&record)).is_some());
         for at in [0, SIGNATURE - 1, SIGNATURE + 40, record.bytes.len() - 1] {
             let mut changed = record.bytes.clone();
             changed[at] ^= 1;
@@ -271,22 +274,22 @@ mod tests {
         let ana = SigningKeyPair::draw().unwrap();
         let record = founding(&ana, &ana);
         let bad = SealedPeopleRecord {
-            id: PeopleRecordId([7; 32]),
+            hash: SealedRecordHash([7; 32]),
             bytes: Vec::new(),
         };
         let mut checked = CheckedRecords::default();
         assert_eq!(checked.take_in(&[record.clone(), bad.clone()]), 2);
         assert_eq!(checked.take_in(&[record.clone(), bad]), 0);
-        assert!(checked.people(record.id).is_some());
+        assert!(checked.people(id_of(&record.bytes)).is_some());
         assert_eq!(checked.people(PeopleRecordId([7; 32])), None);
-        assert_eq!(checked.ids(), [record.id].into());
+        assert_eq!(checked.ids(), [id_of(&record.bytes)].into());
     }
 
     #[test]
     fn a_record_signed_by_another_than_it_names_is_passed_over() {
         let (ana, stranger) = (SigningKeyPair::draw().unwrap(), SigningKeyPair::draw().unwrap());
         let record = founding(&stranger, &ana);
-        assert_eq!(people_of(record.id, &[record]), None);
+        assert_eq!(people_of(id_of(&record.bytes), std::slice::from_ref(&record)), None);
     }
 
     #[test]
@@ -305,7 +308,7 @@ mod tests {
         };
         let bytes = signed(&record, signer).unwrap();
         SealedPeopleRecord {
-            id: id_of(&bytes),
+            hash: SealedRecordHash(id_of(&bytes).0),
             bytes,
         }
     }
@@ -418,7 +421,7 @@ mod tests {
             let people = who_invited_with(document, &kept, &[[locator; 32]]);
             people.iter().map(People::first_record).collect()
         };
-        assert_eq!(asked(document, 5), [hers.id]);
+        assert_eq!(asked(document, 5), [PeopleRecordId(hers.hash.0)]);
         assert_eq!(asked(document, 6), []);
         let other = Dot { counter: 2, ..document };
         assert_eq!(asked(other, 5), []);

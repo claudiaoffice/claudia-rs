@@ -4,8 +4,8 @@ use claudia_core::replication::{
 
 use claudia_core::replication::Step;
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, TakeBack,
 };
 use tokio::sync::mpsc::error::TryRecvError;
 
@@ -374,10 +374,37 @@ impl Store for LocksFail {
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, LockFailed> {
         Ok(kept(self.0.add_key_slot(slot)))
     }
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), LockFailed> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), LockFailed> {
         kept(self.0.drop_key_slots(dropped));
         Ok(())
     }
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, LockFailed> {
+        Ok(kept(self.0.add_epoch_keys(keys)))
+    }
+
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), LockFailed> {
+        kept(self.0.forget_epoch_keys(forgotten));
+        Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), LockFailed> {
+        kept(self.0.drop_for_good(dropped));
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, LockFailed> {
+        Ok(kept(self.0.dropped()))
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), LockFailed> {
+        kept(self.0.set_cover(cover));
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, LockFailed> {
+        Ok(kept(self.0.cover()))
+    }
+
     fn people(&self) -> Result<KeptPeople, LockFailed> {
         Ok(kept(self.0.people()))
     }

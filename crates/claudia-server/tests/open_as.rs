@@ -13,7 +13,7 @@ mod signed_in;
 
 use claudia_core::people::Role;
 use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
-use claudia_core::storage::{KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord, Store};
+use claudia_core::storage::{KeySlotHash, SealedKeySlot, SealedPeopleRecord, SealedRecordHash, Store};
 use claudia_document_file::JsonLinesStore;
 use claudia_encrypt::{PasswordCost, sha256};
 use claudia_server::Error;
@@ -39,8 +39,8 @@ fn started(scratch: &Scratch) -> Documents {
 /// Puts what makes `founder` the owner of a document into `store`, as any device could send it.
 fn add(store: &mut JsonLinesStore, founder: &Founder) {
     for bytes in founder.people.records.clone() {
-        let id = PeopleRecordId(sha256(&bytes));
-        store.add_people_record(SealedPeopleRecord { id, bytes }).unwrap();
+        let hash = SealedRecordHash(sha256(&bytes));
+        store.add_people_record(SealedPeopleRecord { hash, bytes }).unwrap();
     }
     for bytes in founder.people.key_slots.clone() {
         let hash = KeySlotHash(sha256(&bytes));

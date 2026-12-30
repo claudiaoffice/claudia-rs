@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
-    Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
 };
 
 use crate::guard::Guard;
@@ -390,15 +390,33 @@ impl Store for JsonLinesStore {
         })
     }
 
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Error> {
+        if self.index.epoch_keys.iter().any(|(hash, _)| *hash == keys.hash) {
+            return Ok(false);
+        }
+        self.write(&Record::EpochKeys(keys)).map(|()| true)
+    }
+
+    /// One line names them all, of those here; none is written when there are none.
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Error> {
+        let here = self.index.epoch_keys.iter().map(|&(hash, _)| hash);
+        let hashes: Vec<EpochKeysHash> = here.filter(|hash| forgotten.contains(hash)).collect();
+        if hashes.is_empty() {
+            return Ok(());
+        }
+        self.write(&Record::ForgetEpochKeys(hashes))
+    }
+
     fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Error> {
-        if self.index.people.iter().any(|(id, _)| *id == record.id) {
+        let is_here = self.index.people.iter().any(|(hash, _)| *hash == record.hash);
+        if is_here || self.index.is_dropped(DroppedForGood::PeopleRecord(record.hash)) {
             return Ok(false);
         }
         self.write(&Record::People(record)).map(|()| true)
     }
 
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Error> {
-        if self.index.key_slots.contains_key(&slot.hash) || self.index.dropped_key_slots.contains(&slot.hash) {
+        if self.index.key_slots.contains_key(&slot.hash) || self.index.dropped_key_slots.contains_key(&slot.hash) {
             return Ok(false);
         }
         self.write(&Record::KeySlot(slot)).map(|()| true)
@@ -406,16 +424,61 @@ impl Store for JsonLinesStore {
 
     /// One line names them all: they are dropped together or not at all. Nothing is written when each was dropped
     /// before.
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Error> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Error> {
         let before = &self.index.dropped_key_slots;
-        let hashes: Vec<KeySlotHash> = dropped.iter().filter(|hash| !before.contains(hash)).copied().collect();
-        if hashes.is_empty() {
+        let is_new = |slot: &&DroppedKeySlot| !before.contains_key(&slot.hash);
+        let slots: Vec<DroppedKeySlot> = dropped.iter().filter(is_new).copied().collect();
+        if slots.is_empty() {
             return Ok(());
         }
-        self.write(&Record::DropKeySlots(hashes))
+        self.write(&Record::DropKeySlots(slots))
+    }
+
+    /// One line names them all, as with key slots.
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Error> {
+        let is_new = |what: &DroppedForGood| !self.index.is_dropped(*what);
+        let mut seen = std::collections::BTreeSet::new();
+        let dropped: Vec<DroppedForGood> = dropped
+            .iter()
+            .copied()
+            .filter(is_new)
+            .filter(|what| seen.insert(*what))
+            .collect();
+        if dropped.is_empty() {
+            return Ok(());
+        }
+        self.write(&Record::Drop(dropped))
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Error> {
+        Ok(self.index.dropped.iter().map(|&(what, _)| what).collect())
+    }
+
+    /// A cover that says the same writes nothing.
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Error> {
+        if self.cover()?.as_ref() == Some(cover) {
+            return Ok(());
+        }
+        self.write(&Record::Cover(cover.clone()))
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Error> {
+        let Some(place) = self.index.cover else {
+            return Ok(None);
+        };
+        self.read(place, |record| match record {
+            Record::Cover(cover) => Some(Some(cover)),
+            _ => None,
+        })
     }
 
     fn people(&self) -> Result<KeptPeople, Error> {
+        let epoch_keys = self.index.epoch_keys.iter().map(|&(_, place)| {
+            self.read(place, |record| match record {
+                Record::EpochKeys(keys) => Some(keys),
+                _ => None,
+            })
+        });
         let records = self.index.people.iter().map(|&(_, place)| {
             self.read(place, |record| match record {
                 Record::People(record) => Some(record),
@@ -429,6 +492,7 @@ impl Store for JsonLinesStore {
             })
         });
         Ok(KeptPeople {
+            epoch_keys: epoch_keys.collect::<Result<_, _>>()?,
             records: records.collect::<Result<_, _>>()?,
             key_slots: key_slots.collect::<Result<_, _>>()?,
             dropped_key_slots: self.index.dropped_key_slots.clone(),

@@ -2,8 +2,8 @@
 
 use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
 };
 
 /// A store in memory whose appends fail, or panic, from a given one on; and whose lock entries and saved sessions
@@ -159,10 +159,37 @@ impl Store for FailingStore {
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {
         Ok(kept(self.store.add_key_slot(slot)))
     }
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Failed> {
         kept(self.store.drop_key_slots(dropped));
         Ok(())
     }
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Failed> {
+        Ok(kept(self.store.add_epoch_keys(keys)))
+    }
+
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Failed> {
+        kept(self.store.forget_epoch_keys(forgotten));
+        Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Failed> {
+        kept(self.store.drop_for_good(dropped));
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Failed> {
+        Ok(kept(self.store.dropped()))
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Failed> {
+        kept(self.store.set_cover(cover));
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Failed> {
+        Ok(kept(self.store.cover()))
+    }
+
     fn people(&self) -> Result<KeptPeople, Failed> {
         Ok(kept(self.store.people()))
     }

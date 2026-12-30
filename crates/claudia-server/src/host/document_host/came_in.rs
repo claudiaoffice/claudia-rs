@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKeys, Role, ToDecide};
 use claudia_core::replication::{AuthorId, OpeningId, Replica};
-use claudia_core::storage::{KeySlotHash, PeopleRecordId, SealedKeySlot, Store};
+use claudia_core::storage::{DroppedKeySlot, KeySlotHash, PeopleRecordId, SealedKeySlot, Store};
 use claudia_encrypt::{compared_name, cost_of, sha256, unused_beside, unused_key_slot};
 
 use super::people::Most;
@@ -239,7 +239,11 @@ where
             return Ok(());
         };
         let gone = &kept.dropped_key_slots;
-        let mut to_drop: Vec<KeySlotHash> = people.spent_slots().difference(gone).copied().collect();
+        let spent = people
+            .spent_slots()
+            .iter()
+            .map(|(&hash, &code)| DroppedKeySlot { hash, code: Some(code) });
+        let mut to_drop: Vec<DroppedKeySlot> = spent.filter(|slot| !gone.contains_key(&slot.hash)).collect();
         let (named, of_use) = people.slots_named();
         let first = people.first_record().0;
         let founders = people.user(people.founder()).and_then(|user| user.key_slot);
@@ -257,8 +261,11 @@ where
             to_drop.extend(
                 (0..from)
                     .map(unused)
-                    .map(|slot| slot.hash)
-                    .filter(|slot| !gone.contains(slot)),
+                    .map(|slot| DroppedKeySlot {
+                        hash: slot.hash,
+                        code: None,
+                    })
+                    .filter(|slot| !gone.contains_key(&slot.hash)),
             );
             to_add.extend((from..from + unused_beside(of_use)).map(unused));
         }

@@ -1,7 +1,9 @@
 //! A document's people records and key slots between devices (D3203): what an end has, by hash, and what it sends, as
 //! bytes. Hashes never travel beside the bytes they name: whoever gets the bytes works them out.
 
-use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, SEALED_LIMIT, SealedKeySlot, SealedPeopleRecord};
+use claudia_core::storage::{
+    KeptPeople, KeySlotHash, SEALED_LIMIT, SealedKeySlot, SealedPeopleRecord, SealedRecordHash,
+};
 use claudia_encrypt::sha256;
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +24,7 @@ const KEY_SLOT_LIMIT: usize = 4096;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeopleHave {
     /// The people records.
-    pub records: Vec<PeopleRecordId>,
+    pub records: Vec<SealedRecordHash>,
     /// The key slots, and those dropped, which it does not want again.
     pub key_slots: Vec<KeySlotHash>,
 }
@@ -32,8 +34,8 @@ impl PeopleHave {
     pub(super) fn of(people: &KeptPeople) -> Self {
         let here = people.key_slots.iter().map(|slot| slot.hash);
         Self {
-            records: people.records.iter().map(|record| record.id).collect(),
-            key_slots: here.chain(people.dropped_key_slots.iter().copied()).collect(),
+            records: people.records.iter().map(|record| record.hash).collect(),
+            key_slots: here.chain(people.dropped_key_slots.keys().copied()).collect(),
         }
     }
 
@@ -44,7 +46,7 @@ impl PeopleHave {
         let key_slots = people.key_slots.into_iter();
         let lacking = PeopleBytes {
             records: records
-                .filter(|record| !self.records.contains(&record.id))
+                .filter(|record| !self.records.contains(&record.hash))
                 .map(|record| record.bytes)
                 .collect(),
             key_slots: key_slots
@@ -118,7 +120,7 @@ impl PeopleBytes {
     /// The records and the slots, each named by the hash of its bytes.
     pub(super) fn named(self) -> (Vec<SealedPeopleRecord>, Vec<SealedKeySlot>) {
         let records = self.records.into_iter().map(|bytes| SealedPeopleRecord {
-            id: PeopleRecordId(sha256(&bytes)),
+            hash: SealedRecordHash(sha256(&bytes)),
             bytes,
         });
         let key_slots = self.key_slots.into_iter().map(|bytes| SealedKeySlot {
@@ -176,7 +178,7 @@ mod tests {
         let people = kept(&[7, 8], &[9, 10]);
         assert_eq!(PeopleHave::of(&people).lacks(people.clone()), []);
         let dropped = KeptPeople {
-            dropped_key_slots: [people.key_slots[0].hash].into(),
+            dropped_key_slots: [(people.key_slots[0].hash, None)].into(),
             ..KeptPeople::default()
         };
         let lacking = PeopleHave::of(&dropped).lacks(people.clone());

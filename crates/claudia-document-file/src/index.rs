@@ -1,12 +1,14 @@
 //! Where each line of a document's file is, and what it holds, as the store learns it at opening and with each write
 //! (D3087): only ids, offsets and lengths stay in memory; steps and blobs are read from the disk when asked for.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, Read};
 use std::path::Path;
 
 use claudia_core::replication::{Dot, OpeningId};
-use claudia_core::storage::{BlobAddress, KeySlotHash, PeopleRecordId, TakeBack};
+use claudia_core::storage::{
+    BlobAddress, DROPPED_LIMIT, DroppedForGood, EpochKeysHash, KeySlotHash, SealedRecordHash, SpentCode, TakeBack,
+};
 
 use crate::record::{self, Record};
 use crate::{Error, io_error};
@@ -37,14 +39,20 @@ pub(crate) struct Index {
     pub(crate) floor: Option<Place>,
     /// Each blob's line, by its address.
     pub(crate) blobs: BTreeMap<BlobAddress, Place>,
-    /// Each people record's id and line, in the order appended.
-    pub(crate) people: Vec<(PeopleRecordId, Place)>,
+    /// The line of the cover.
+    pub(crate) cover: Option<Place>,
+    /// The hash and line of each line with an epoch's keys, in the order appended.
+    pub(crate) epoch_keys: Vec<(EpochKeysHash, Place)>,
+    /// Each people record's hash and line, in the order appended.
+    pub(crate) people: Vec<(SealedRecordHash, Place)>,
     /// Each key slot's line, by its hash.
     pub(crate) key_slots: BTreeMap<KeySlotHash, Place>,
-    /// The key slots dropped, which are never kept again (D3203).
-    pub(crate) dropped_key_slots: BTreeSet<KeySlotHash>,
+    /// The key slots dropped, which are never kept again (D3203), and the codes that opened them.
+    pub(crate) dropped_key_slots: BTreeMap<KeySlotHash, Option<SpentCode>>,
     /// The lines that say so.
     pub(crate) drops: Vec<Place>,
+    /// What was dropped for good last, the oldest first, each with the line that says so (D3300).
+    pub(crate) dropped: VecDeque<(DroppedForGood, Place)>,
     /// Whether the line of a dropped key slot is still in the file: it is compacted at the next opening, whatever its
     /// size, as an old password or a used code opens that slot (D3203).
     pub(crate) holds_a_dropped_key_slot: bool,
@@ -64,10 +72,13 @@ impl Index {
             locks: Vec::new(),
             floor: None,
             blobs: BTreeMap::new(),
+            cover: None,
+            epoch_keys: Vec::new(),
             people: Vec::new(),
             key_slots: BTreeMap::new(),
-            dropped_key_slots: BTreeSet::new(),
+            dropped_key_slots: BTreeMap::new(),
             drops: Vec::new(),
+            dropped: VecDeque::new(),
             holds_a_dropped_key_slot: false,
             dead: 0,
         }
@@ -88,22 +99,35 @@ impl Index {
             Record::Step(step) if self.numbers.contains_key(&step.id) => Some("a step is kept twice"),
             Record::Opening(record) if self.openings.contains_key(&record.id) => Some("an opening is kept twice"),
             Record::Blob { address, .. } if self.blobs.contains_key(address) => Some("a blob is kept twice"),
-            Record::People(record) if self.people.iter().any(|(id, _)| *id == record.id) => {
+            Record::Opening(record) if self.is_dropped(DroppedForGood::Opening(record.id)) => {
+                Some("an opening is kept after it was dropped")
+            }
+            Record::EpochKeys(keys) if self.epoch_keys.iter().any(|(hash, _)| *hash == keys.hash) => {
+                Some("an epoch's keys are kept twice")
+            }
+            Record::People(record) if self.people.iter().any(|(hash, _)| *hash == record.hash) => {
                 Some("a people record is kept twice")
             }
+            Record::People(record) if self.is_dropped(DroppedForGood::PeopleRecord(record.hash)) => {
+                Some("a people record is kept after it was dropped")
+            }
             Record::KeySlot(slot) if self.key_slots.contains_key(&slot.hash) => Some("a key slot is kept twice"),
-            Record::KeySlot(slot) if self.dropped_key_slots.contains(&slot.hash) => {
+            Record::KeySlot(slot) if self.dropped_key_slots.contains_key(&slot.hash) => {
                 Some("a key slot is kept after it was dropped")
             }
             Record::Step(_)
             | Record::Opening(_)
             | Record::TakeBack(_)
             | Record::Blob { .. }
+            | Record::Cover(_)
+            | Record::EpochKeys(_)
+            | Record::ForgetEpochKeys(_)
             | Record::People(_)
             | Record::KeySlot(_)
             | Record::Lock(_)
             | Record::Prune { .. }
-            | Record::DropKeySlots(_) => None,
+            | Record::DropKeySlots(_)
+            | Record::Drop(_) => None,
         }
     }
 
@@ -136,19 +160,82 @@ impl Index {
             Record::Blob { address, .. } => {
                 self.blobs.insert(*address, place);
             }
-            Record::People(record) => self.people.push((record.id, place)),
+            Record::Cover(_) => {
+                if let Some(replaced) = self.cover.replace(place) {
+                    self.dead += replaced.length;
+                }
+            }
+            Record::EpochKeys(keys) => self.epoch_keys.push((keys.hash, place)),
+            Record::ForgetEpochKeys(hashes) => {
+                // The line itself is dead with what it names: it is about lines before it only.
+                self.dead += place.length;
+                let dead = &mut self.dead;
+                self.epoch_keys.retain(|(hash, line)| {
+                    let stays = !hashes.contains(hash);
+                    *dead += if stays { 0 } else { line.length };
+                    stays
+                });
+            }
+            Record::People(record) => self.people.push((record.hash, place)),
             Record::KeySlot(slot) => {
                 self.key_slots.insert(slot.hash, place);
             }
-            Record::DropKeySlots(hashes) => {
-                for hash in hashes {
-                    if self.key_slots.remove(hash).is_some() {
+            Record::DropKeySlots(slots) => {
+                for slot in slots {
+                    if self.key_slots.remove(&slot.hash).is_some() {
                         self.holds_a_dropped_key_slot = true;
                     }
-                    self.dropped_key_slots.insert(*hash);
+                    self.dropped_key_slots.entry(slot.hash).or_insert(slot.code);
                 }
                 self.drops.push(place);
             }
+            Record::Drop(dropped) => self.drop_for_good(dropped, place),
+        }
+    }
+
+    /// Whether `what` was dropped for good, as far as is remembered.
+    pub(crate) fn is_dropped(&self, what: DroppedForGood) -> bool {
+        self.dropped.iter().any(|(dropped, _)| *dropped == what)
+    }
+
+    /// Forgets what `dropped`, the line at `place`, names, and remembers that, but for what was dropped longest ago.
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood], place: Place) {
+        let (mut openings, mut records) = (BTreeSet::new(), BTreeSet::new());
+        for &what in dropped {
+            match what {
+                DroppedForGood::Opening(opening) => drop(openings.insert(opening)),
+                DroppedForGood::PeopleRecord(hash) => drop(records.insert(hash)),
+            }
+            self.dropped.push_back((what, place));
+        }
+        let mut dead = 0;
+        let mut stays = |line: &Place, stays: bool| {
+            dead += if stays { 0 } else { line.length };
+            stays
+        };
+        self.openings.retain(|id, line| stays(line, !openings.contains(id)));
+        self.steps
+            .retain(|(id, line)| stays(line, !openings.contains(&id.opening)));
+        self.locks
+            .retain(|(id, line)| stays(line, !openings.contains(&id.opening)));
+        self.people.retain(|(hash, line)| stays(line, !records.contains(hash)));
+        self.dead += dead;
+        self.number_the_steps();
+        // Whole lines are forgotten: a file read again, or compacted, then says the same as before.
+        while self.dropped.len() > DROPPED_LIMIT
+            && let Some(&(_, oldest)) = self.dropped.front()
+            && oldest != place
+        {
+            self.dropped.retain(|(_, line)| *line != oldest);
+            self.dead += oldest.length;
+        }
+    }
+
+    /// Says anew which number each step has, once some are gone.
+    fn number_the_steps(&mut self) {
+        self.numbers.clear();
+        for (number, (id, _)) in self.steps.iter().enumerate() {
+            self.numbers.entry(*id).or_insert(number);
         }
     }
 
@@ -164,10 +251,7 @@ impl Index {
         self.steps.retain(|(id, line)| stays(line, step_stays(*id)));
         self.locks.retain(|(id, line)| stays(line, lock_stays(*id)));
         self.dead += dead;
-        self.numbers.clear();
-        for (number, (id, _)) in self.steps.iter().enumerate() {
-            self.numbers.entry(*id).or_insert(number);
-        }
+        self.number_the_steps();
     }
 
     /// Every live line, in the order of the file.
@@ -176,10 +260,15 @@ impl Index {
         live.extend(self.openings.values());
         live.extend(self.floor);
         live.extend(self.blobs.values());
+        live.extend(self.cover);
+        live.extend(self.epoch_keys.iter().map(|&(_, place)| place));
         live.extend(self.people.iter().map(|&(_, place)| place));
         live.extend(self.key_slots.values());
         live.extend(&self.drops);
+        live.extend(self.dropped.iter().map(|&(_, place)| place));
         live.sort_unstable();
+        // One line can name several things dropped.
+        live.dedup();
         live
     }
 }

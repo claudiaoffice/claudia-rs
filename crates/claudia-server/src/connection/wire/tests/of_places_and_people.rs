@@ -1,6 +1,6 @@
 //! The kinds of place connections and of people (D3202, D3272): their bytes, pinned, their limits, and that they come back as they went.
 
-use claudia_core::storage::{KeySlotHash, PeopleRecordId};
+use claudia_core::storage::{KeySlotHash, SealedRecordHash};
 use claudia_encrypt::AccessKey;
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -62,7 +62,7 @@ fn each_kind() -> [(Message, u8, Vec<u8>); 8] {
         ),
         (
             Message::PeopleHave(PeopleHave {
-                records: vec![PeopleRecordId([3; 32])],
+                records: vec![SealedRecordHash([3; 32])],
                 key_slots: vec![KeySlotHash([4; 32]), KeySlotHash([5; 32])],
             }),
             17,
@@ -180,7 +180,7 @@ proptest! {
             Message::OfferAnswer(OfferAnswer { offer: OFFER, accepted }),
             Message::Tags(hashes.iter().copied().map(DocumentTag).collect()),
             Message::PeopleHave(PeopleHave {
-                records: hashes.iter().copied().map(PeopleRecordId).collect(),
+                records: hashes.iter().copied().map(SealedRecordHash).collect(),
                 key_slots: hashes.iter().copied().map(KeySlotHash).collect(),
             }),
             Message::People(PeopleBytes { records: bytes.clone(), key_slots: bytes }),

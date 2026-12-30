@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use claudia_core::replication::{AuthorId, Dot, LockKind, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord,
-    SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
 };
 use claudia_server::host::{DocumentHost, HostNow, HostOutput, MadeHere, TextEdit};
 use claudia_server::program::Settings;
@@ -98,10 +98,37 @@ impl Store for SharedStore {
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {
         Ok(kept(self.inner().0.add_key_slot(slot)))
     }
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Failed> {
         kept(self.inner().0.drop_key_slots(dropped));
         Ok(())
     }
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Failed> {
+        Ok(kept(self.inner().0.add_epoch_keys(keys)))
+    }
+
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Failed> {
+        kept(self.inner().0.forget_epoch_keys(forgotten));
+        Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Failed> {
+        kept(self.inner().0.drop_for_good(dropped));
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Failed> {
+        Ok(kept(self.inner().0.dropped()))
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Failed> {
+        kept(self.inner().0.set_cover(cover));
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Failed> {
+        Ok(kept(self.inner().0.cover()))
+    }
+
     fn people(&self) -> Result<KeptPeople, Failed> {
         Ok(kept(self.inner().0.people()))
     }

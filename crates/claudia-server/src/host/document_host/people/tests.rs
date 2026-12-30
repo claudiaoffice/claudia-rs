@@ -1,5 +1,5 @@
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::{KeySlotHash, MemoryStore, SealedKeySlot};
+use claudia_core::storage::{DroppedKeySlot, KeySlotHash, MemoryStore, SealedKeySlot};
 
 use super::*;
 use crate::host::HostNow;
@@ -84,7 +84,9 @@ fn a_dropped_slot_is_not_taken_in_again_nor_asked_for() {
     let mut host = host("dropped");
     let connection = subscribed(&mut host);
     let hash = KeySlotHash(claudia_encrypt::sha256(b"used code"));
-    host.keeper_mut().drop_key_slots(&[hash]).unwrap();
+    host.keeper_mut()
+        .drop_key_slots(&[DroppedKeySlot { hash, code: None }])
+        .unwrap();
     assert_eq!(take(&mut host, Some(connection), slots(&[b"used code"])).unwrap(), []);
     assert_eq!(host.people_have().unwrap().key_slots, [hash]);
 }

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role, User};
 use crate::replication::{AuthorId, OpeningId};
-use crate::storage::{KeySlotHash, PeopleRecordId};
+use crate::storage::{KeySlotHash, PeopleRecordId, SpentCode, WhySpent};
 
 /// Why somebody who came in with a code is no user, or no more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,8 +117,8 @@ pub(super) struct Outcome {
     /// The invitations a new code for each person takes the place of; none once somebody of that name is confirmed.
     pub(super) replaceable: BTreeMap<String, (InvitedPerson, BTreeSet<PeopleRecordId>)>,
     pub(super) codes: Vec<([u8; 32], CodeState)>,
-    /// The slots of the invitations that let nobody in any more.
-    pub(super) spent_slots: BTreeSet<KeySlotHash>,
+    /// The slots of the invitations that let nobody in any more, and what became of their codes.
+    pub(super) spent_slots: BTreeMap<KeySlotHash, SpentCode>,
     /// The slots of those that still do.
     pub(super) open_slots: BTreeSet<KeySlotHash>,
     /// The keys and roles of those that still do.
@@ -245,13 +245,17 @@ impl<'a> CameIn<'a> {
             let taken = self.is_taken(id, invitations);
             let spent =
                 taken || self.replaced.contains(&id) || self.voided.contains(&id) || self.confirmed.contains_key(&id);
-            let slots = if spent {
-                &mut outcome.spent_slots
+            if spent {
+                let why = if self.replaced.contains(&id) {
+                    WhySpent::Replaced
+                } else {
+                    WhySpent::Used
+                };
+                let locator = invitation.locator;
+                let code = SpentCode { locator, why };
+                outcome.spent_slots.insert(invitation.key_slot, code);
             } else {
-                &mut outcome.open_slots
-            };
-            slots.insert(invitation.key_slot);
-            if !spent {
+                outcome.open_slots.insert(invitation.key_slot);
                 standing.insert(id);
                 outcome
                     .open_invitations

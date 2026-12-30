@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use super::{
-    BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep,
-    Store, TakeBack,
+    BlobAddress, CoverLine, DROPPED_LIMIT, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
 };
 use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
@@ -19,9 +19,24 @@ pub struct MemoryStore {
     locks: Vec<SealedLock>,
     lock_floor: Option<Vec<u8>>,
     people: KeptPeople,
+    /// What was dropped for good, as it was dropped together, the oldest first.
+    dropped: Vec<Vec<DroppedForGood>>,
+    cover: Option<CoverLine>,
     /// Whose session is saved and read; none before anyone signed in.
     session_of: Option<AuthorId>,
     sessions: BTreeMap<Option<AuthorId>, Vec<u8>>,
+}
+
+impl MemoryStore {
+    /// Whether `what` was dropped for good, as far as is remembered.
+    fn is_dropped(&self, what: DroppedForGood) -> bool {
+        self.dropped.iter().any(|together| together.contains(&what))
+    }
+
+    /// Says anew where each step is, once some are gone.
+    fn number_the_steps(&mut self) {
+        self.places = self.steps.iter().enumerate().map(|(at, kept)| (kept.id, at)).collect();
+    }
 }
 
 impl Store for MemoryStore {
@@ -64,7 +79,7 @@ impl Store for MemoryStore {
         let (mut stays, mut lock_stays) = (back.stays_of_steps(), back.stays_of_locks());
         self.steps.retain(|kept| stays(kept.id));
         self.locks.retain(|kept| lock_stays(kept.id));
-        self.places = self.steps.iter().enumerate().map(|(at, kept)| (kept.id, at)).collect();
+        self.number_the_steps();
         Ok(())
     }
 
@@ -100,8 +115,22 @@ impl Store for MemoryStore {
         Ok(self.lock_floor.clone())
     }
 
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Infallible> {
+        let is_new = self.people.epoch_keys.iter().all(|kept| kept.hash != keys.hash);
+        if is_new {
+            self.people.epoch_keys.push(keys);
+        }
+        Ok(is_new)
+    }
+
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Infallible> {
+        self.people.epoch_keys.retain(|kept| !forgotten.contains(&kept.hash));
+        Ok(())
+    }
+
     fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Infallible> {
-        let is_new = self.people.records.iter().all(|kept| kept.id != record.id);
+        let is_new = self.people.records.iter().all(|kept| kept.hash != record.hash)
+            && !self.is_dropped(DroppedForGood::PeopleRecord(record.hash));
         if is_new {
             self.people.records.push(record);
         }
@@ -109,7 +138,7 @@ impl Store for MemoryStore {
     }
 
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Infallible> {
-        if self.people.dropped_key_slots.contains(&slot.hash) {
+        if self.people.dropped_key_slots.contains_key(&slot.hash) {
             return Ok(false);
         }
         let slots = &mut self.people.key_slots;
@@ -120,10 +149,51 @@ impl Store for MemoryStore {
         Ok(place.is_err())
     }
 
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Infallible> {
-        self.people.key_slots.retain(|slot| !dropped.contains(&slot.hash));
-        self.people.dropped_key_slots.extend(dropped);
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Infallible> {
+        for slot in dropped {
+            self.people.key_slots.retain(|kept| kept.hash != slot.hash);
+            self.people.dropped_key_slots.entry(slot.hash).or_insert(slot.code);
+        }
         Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Infallible> {
+        let mut together = Vec::new();
+        for &what in dropped {
+            if self.is_dropped(what) || together.contains(&what) {
+                continue;
+            }
+            match what {
+                DroppedForGood::Opening(opening) => {
+                    self.openings.retain(|kept| kept.id != opening);
+                    self.steps.retain(|kept| kept.id.opening != opening);
+                    self.locks.retain(|kept| kept.id.opening != opening);
+                }
+                DroppedForGood::PeopleRecord(hash) => self.people.records.retain(|kept| kept.hash != hash),
+            }
+            together.push(what);
+        }
+        if !together.is_empty() {
+            self.dropped.push(together);
+        }
+        self.number_the_steps();
+        while self.dropped.len() > 1 && self.dropped.iter().map(Vec::len).sum::<usize>() > DROPPED_LIMIT {
+            self.dropped.remove(0);
+        }
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Infallible> {
+        Ok(self.dropped.concat())
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Infallible> {
+        self.cover = Some(cover.clone());
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Infallible> {
+        Ok(self.cover.clone())
     }
 
     fn people(&self) -> Result<KeptPeople, Infallible> {

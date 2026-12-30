@@ -1,7 +1,7 @@
 //! How the store in one file meets a crash, damage, and files that are newer or not its own (D3087).
 
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::{BlobAddress, Store};
+use claudia_core::storage::{BlobAddress, DroppedKeySlot, Store};
 use claudia_document_file::{Error, FILE_FORMAT, JsonLinesStore};
 
 use super::people::{key_slot, people_record};
@@ -17,9 +17,9 @@ const FORMAT_4: &str = concat!(
     "{\"t\":\"prune\",\"ids\":[{\"o\":\"0000000000000000000000000000a11a\",\"n\":1}],\"floor\":\"Zmxvb3I=\",\"crc\":\"9172f27f\"}\n",
     "{\"t\":\"blob\",\"address\":\"a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5\",",
     "\"b\":\"cGlj\",\"crc\":\"270fcb23\"}\n",
-    "{\"t\":\"people\",\"id\":\"b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6\",\"b\":\"QW5h\",\"crc\":\"9e049d5c\"}\n",
+    "{\"t\":\"people\",\"hash\":\"b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6\",\"b\":\"QW5h\",\"crc\":\"d10f99f3\"}\n",
     "{\"t\":\"key-slot\",\"hash\":\"c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7\",\"b\":\"AQID\",\"crc\":\"7690cbcf\"}\n",
-    "{\"t\":\"drop-key-slots\",\"hashes\":[\"c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7\"],\"crc\":\"34bdc80a\"}\n",
+    "{\"t\":\"drop-key-slots\",\"slots\":[{\"hash\":\"c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7\"}],\"crc\":\"090e2469\"}\n",
 );
 
 #[test]
@@ -32,7 +32,12 @@ fn the_bytes_of_file_format_4_do_not_change() {
     store.put_blob(BlobAddress([0xa5; 32]), b"pic").unwrap();
     store.add_people_record(people_record(0xb6, b"Ana")).unwrap();
     store.add_key_slot(key_slot(0xc7)).unwrap();
-    store.drop_key_slots(&[key_slot(0xc7).hash]).unwrap();
+    store
+        .drop_key_slots(&[DroppedKeySlot {
+            hash: key_slot(0xc7).hash,
+            code: None,
+        }])
+        .unwrap();
     assert_eq!(FILE_FORMAT, 4);
     assert_eq!(std::fs::read_to_string(folder.file()).unwrap(), FORMAT_4);
     drop(store);

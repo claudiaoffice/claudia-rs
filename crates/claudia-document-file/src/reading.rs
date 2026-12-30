@@ -32,8 +32,12 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
     let kept = index.steps.iter().chain(&index.locks).map(|&(_, place)| place);
     let mut openings: Vec<Place> = index.openings.values().copied().collect();
     openings.sort_unstable();
-    let people = index.people.iter().map(|&(_, place)| place);
+    let people = index.epoch_keys.iter().map(|&(_, place)| place);
+    let people = people.chain(index.people.iter().map(|&(_, place)| place));
+    let mut dropped: Vec<Place> = index.dropped.iter().map(|&(_, place)| place).collect();
+    dropped.dedup();
     let people = people.chain(index.key_slots.into_values()).chain(index.drops);
+    let people = people.chain(dropped).chain(index.cover);
     for place in openings.into_iter().chain(kept).chain(index.floor).chain(people) {
         // A store in memory refuses nothing.
         let Ok(()) = match record_at(place)? {
@@ -42,10 +46,13 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
             Record::Prune { floor, .. } => store.prune_locks(&[], &floor),
             Record::Opening(record) => store.add_opening(record),
             // No line that lives.
-            Record::TakeBack(_) | Record::Blob { .. } => Ok(()),
+            Record::TakeBack(_) | Record::Blob { .. } | Record::ForgetEpochKeys(_) => Ok(()),
+            Record::Cover(cover) => store.set_cover(&cover),
+            Record::EpochKeys(keys) => store.add_epoch_keys(keys).map(drop),
             Record::People(record) => store.add_people_record(record).map(drop),
             Record::KeySlot(slot) => store.add_key_slot(slot).map(drop),
-            Record::DropKeySlots(hashes) => store.drop_key_slots(&hashes),
+            Record::DropKeySlots(slots) => store.drop_key_slots(&slots),
+            Record::Drop(dropped) => store.drop_for_good(&dropped),
         };
     }
     Ok(store)

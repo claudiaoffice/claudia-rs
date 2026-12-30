@@ -223,7 +223,7 @@ fn is_out(who: &SlotHolder, people: &KeptPeople) -> bool {
 mod tests {
     use claudia_core::people::{PeopleChange, PeopleRecord, Role};
     use claudia_core::replication::{Dot, OpeningId};
-    use claudia_core::storage::{SealedKeySlot, SealedPeopleRecord};
+    use claudia_core::storage::{SealedKeySlot, SealedPeopleRecord, SealedRecordHash};
 
     use super::*;
 
@@ -238,7 +238,6 @@ mod tests {
             })
         };
         let slots = |slots: &[u8]| KeptPeople {
-            records: Vec::new(),
             key_slots: slots
                 .iter()
                 .map(|&slot| SealedKeySlot {
@@ -246,7 +245,7 @@ mod tests {
                     bytes: Vec::new(),
                 })
                 .collect(),
-            dropped_key_slots: std::collections::BTreeSet::new(),
+            ..KeptPeople::default()
         };
         let sign_ins = SignIns::default();
         let typed = |name, password| sign_ins.recognised(name, password).unwrap();
@@ -281,14 +280,11 @@ mod tests {
         let cost = PasswordCost::cheap();
         let founder = Founder::of(id, "Ana", "Thesis-2027", cost).unwrap();
         let ana = founder.holder();
-        let mut people = KeptPeople {
-            records: Vec::new(),
-            key_slots: Vec::new(),
-            dropped_key_slots: std::collections::BTreeSet::new(),
-        };
+        let mut people = KeptPeople::default();
         let keep = |people: &mut KeptPeople, bytes: Vec<u8>| {
             let id = people_records::id_of(&bytes);
-            people.records.push(SealedPeopleRecord { id, bytes });
+            let hash = SealedRecordHash(id.0);
+            people.records.push(SealedPeopleRecord { hash, bytes });
             id
         };
         for record in founder.people.records.clone() {

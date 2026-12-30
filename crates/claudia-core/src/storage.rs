@@ -8,6 +8,7 @@
 //! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
 mod checks;
+mod cover;
 mod keeper;
 mod limits;
 mod memory;
@@ -16,10 +17,14 @@ mod sealed;
 mod seals;
 
 pub use checks::{Checks, EntryHash, Envelope, OpeningMark, Plain, SealedOpening, TakeBack};
+pub use cover::CoverLine;
 pub use keeper::{Checked, KeepError, Keeper, TakenBack};
-pub use limits::{OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
+pub use limits::{DROPPED_LIMIT, OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
-pub use people::{EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
+pub use people::{
+    DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedEpochKeys,
+    SealedKeySlot, SealedPeopleRecord, SealedRecordHash, SpentCode, WhySpent,
+};
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
 pub use seals::{NotSealed, Opened, Seals};
@@ -58,7 +63,7 @@ pub trait Store {
     /// When the store could not be read.
     fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Self::Error>;
 
-    /// Keeps the record of an opening whose id is not in the store yet, durably, as `append` keeps a step.
+    /// Keeps the record of an opening whose id is not in the store yet, and was not dropped for good, durably, as `append` keeps a step.
     ///
     /// # Errors
     ///
@@ -140,8 +145,22 @@ pub trait Store {
     /// When the store could not be read.
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Self::Error>;
 
-    /// Keeps the people record `record` after those kept before, durably, and says whether it is new: one whose id is
-    /// here already is passed over. The store judges nothing (D3203).
+    /// Keeps the line `keys` with an epoch's keys, durably, and says whether it is new: one here already is passed over.
+    ///
+    /// # Errors
+    ///
+    /// When the line could not be kept durably.
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Self::Error>;
+
+    /// Forgets the lines `forgotten` with epochs' keys, of those here. They may come again.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Self::Error>;
+
+    /// Keeps the people record `record` after those kept before, durably, and says whether it is new: one whose hash is
+    /// here already is passed over, and so is one that was dropped. The store judges nothing (D3203).
     ///
     /// # Errors
     ///
@@ -161,9 +180,38 @@ pub trait Store {
     /// # Errors
     ///
     /// When the store could not be written; then it is as it was.
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Self::Error>;
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Self::Error>;
 
-    /// The people records and key slots here.
+    /// Drops openings, with their steps and lock entries, and people records, for good (D3300), whether they were here or not. Once more
+    /// than [`DROPPED_LIMIT`] are remembered, what was dropped longest ago is forgotten, all that was dropped together at once.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Self::Error>;
+
+    /// What was dropped for good, the oldest first.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Self::Error>;
+
+    /// Keeps `cover` as the line everybody can read, in place of the one before.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then the one before stays.
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Self::Error>;
+
+    /// The line everybody can read, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn cover(&self) -> Result<Option<CoverLine>, Self::Error>;
+
+    /// The epochs' keys, people records and key slots here.
     ///
     /// # Errors
     ///

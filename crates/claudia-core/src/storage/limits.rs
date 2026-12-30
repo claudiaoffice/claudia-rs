@@ -8,6 +8,9 @@ pub const SEALED_LIMIT: usize = 4 * 1024 * 1024;
 /// The most parents of one step or lock entry (D3163): as many heads made at once on one branch.
 pub const PARENTS_LIMIT: usize = 1024;
 
+/// How many openings and people records dropped for good a store remembers. An older one that comes again is refused once more.
+pub const DROPPED_LIMIT: usize = 4096;
+
 /// Which limit of D3163 a step or lock entry is over, and by how much it would be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverLimit {

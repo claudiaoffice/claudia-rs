@@ -156,7 +156,7 @@ const LEAST_CHARACTERS: usize = 8;
 mod tests {
     use claudia_core::people::Role;
     use claudia_core::replication::{Dot, OpeningId};
-    use claudia_core::storage::SealedPeopleRecord;
+    use claudia_core::storage::{SealedPeopleRecord, SealedRecordHash};
     use claudia_encrypt::{KEY_SLOT, KeySlotTry, open_key_slot};
 
     use super::*;
@@ -176,7 +176,7 @@ mod tests {
             .records
             .iter()
             .map(|bytes| SealedPeopleRecord {
-                id: people_records::id_of(bytes),
+                hash: SealedRecordHash(people_records::id_of(bytes).0),
                 bytes: bytes.clone(),
             })
             .collect();
@@ -188,7 +188,7 @@ mod tests {
             panic!("her name and password open none of the slots");
         };
         let (slot, content) = &opened[0];
-        assert_eq!(content.first_people_record, kept[0].id.0);
+        assert_eq!(content.first_people_record, kept[0].hash.0);
         let people = people_records::people_of(PeopleRecordId(content.first_people_record), &kept).unwrap();
         let ana = people.user(AuthorId(content.user)).unwrap();
         assert_eq!(people.document(), THESIS.creating_step());
