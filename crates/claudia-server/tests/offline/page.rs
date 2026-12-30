@@ -1,5 +1,9 @@
 //! The page on two devices (E18.10): connected, apart, and when somebody sends what is no page. It is main's wherever its
 //! user works, so that everybody prints the same pages (D3287).
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
 
 use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitives, Replica, Step, Value};
 use claudia_exchange::{PageMargins, PageOrientation, PageSetup};

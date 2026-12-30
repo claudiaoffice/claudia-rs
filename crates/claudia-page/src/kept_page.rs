@@ -56,11 +56,15 @@ pub fn page_to_bytes(page: &PageSetup) -> Vec<u8> {
         },
         page_numbers: page.has_page_numbers(),
     };
+    encode(&kept)
+}
+
+fn encode(kept: &KeptPage) -> Vec<u8> {
     #[expect(
         clippy::expect_used,
         reason = "numbers, names and a truth value always write as JSON, into memory"
     )]
-    serde_json::to_vec(&kept).expect("a page writes as JSON")
+    serde_json::to_vec(kept).expect("a page writes as JSON")
 }
 
 /// The page in `bytes`, which any version of claudia, or a dishonest device, wrote; `None` when they are none, or one that

@@ -1,12 +1,13 @@
 //! Changing the page on one device (E18.10): the first command that is not typing (D3304). No word typed is lost by it, and
 //! asking for the page ends nobody's typing.
 
-use claudia_composes::StepDescription;
+use claudia_composes::{StepDescription, StepWords};
 use claudia_core::replication::Registers;
 use claudia_exchange::{PageMargins, PageOrientation, PageSetup};
 use claudia_page::page_of;
 use claudia_server::host::{
     EditRefusal, HostNow, LineDescription, MadeHere, RequestToken, ShownText, TextEdit, WindowCharId, WindowEvent,
+    WindowId,
 };
 
 use super::device::{Device, Event, locks, token, told};
@@ -44,6 +45,18 @@ fn steps(events: &[Event]) -> Vec<&'static str> {
     made.collect()
 }
 
+/// The lines of the history `window` is told among `events`, each batch with the request that caused it.
+fn listed(events: &[Event], window: WindowId) -> Vec<(Option<RequestToken>, Vec<LineDescription>)> {
+    let told = events.iter().filter_map(|event| match event {
+        Event::Window(to, WindowEvent::StepsListed { cause, lines, .. }) if *to == window => {
+            let lines = lines.iter().map(|line| line.description.clone()).collect();
+            Some((cause.clone(), lines))
+        }
+        _ => None,
+    });
+    told.collect()
+}
+
 /// Must not break: E18.10. The key risk of a command that is not typing: words typed just before it are lost, or come after
 /// it.
 #[test]
@@ -68,28 +81,13 @@ fn must_not_break_the_page_is_changed_after_the_words_its_window_typed() {
         "{window_told:?}"
     );
     assert_eq!(told(&events, other), [WindowEvent::Page(a5())]);
-    for (to, cause) in [(window, Some(request)), (other, None)] {
-        let listed: Vec<_> = events
-            .iter()
-            .filter_map(|event| match event {
-                Event::Window(of, WindowEvent::StepsListed { cause, lines, .. }) if *of == to => Some((
-                    cause.clone(),
-                    lines.iter().map(|line| line.description.clone()).collect::<Vec<_>>(),
-                )),
-                _ => None,
-            })
-            .collect();
-        assert!(
-            matches!(
-                listed.as_slice(),
-                [(by, lines)] if *by == cause && matches!(
-                    lines.as_slice(),
-                    [LineDescription::Text(StepDescription::Typed(typed)), LineDescription::ChangedPage] if typed.text == " Ms"
-                )
-            ),
-            "{listed:?}"
-        );
-    }
+    let typed = StepDescription::Typed(StepWords {
+        text: " Ms".to_owned(),
+        cut: false,
+    });
+    let lines = vec![LineDescription::Text(typed), LineDescription::ChangedPage];
+    assert_eq!(listed(&events, window), [(Some(request), lines.clone())]);
+    assert_eq!(listed(&events, other), [(None, lines)]);
 }
 
 #[test]

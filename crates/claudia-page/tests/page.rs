@@ -1,5 +1,9 @@
 //! The page in a document that is no text: a made-up one of sheets, so that computes and creates can use it as composes
 //! does. Several replicas change it, and what is no page is tried too.
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers of the tests, where a panic is the failure wanted"
+)]
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Registers, Replica, Step, Value,

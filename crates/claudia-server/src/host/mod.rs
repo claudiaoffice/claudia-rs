@@ -703,13 +703,7 @@ where
                 token,
                 page,
                 answer,
-            } => {
-                let (done, output) = self.host.set_page(window, token, &page, self.clock.now());
-                // Events before the answer (D3005).
-                self.send(output);
-                // As above.
-                let _ = answer.send(done);
-            }
+            } => self.set_page(window, token, &page, answer),
             WindowRequest::ShownDocument { window, answer } => {
                 // As for the text shown.
                 if let Some(shown) = self.host.shown_document(window) {
@@ -745,17 +739,7 @@ where
                 key_slot,
                 record,
                 answer,
-            } => {
-                let output = self.host.take_slot_then_record(key_slot, record, self.clock.now());
-                self.send(output);
-                let stored = if self.host.store_failed() {
-                    Err(Error::StoreFailed)
-                } else {
-                    Ok(())
-                };
-                // Whoever asked stopped waiting: they come in with their password.
-                let _ = answer.send(stored);
-            }
+            } => self.came_in(key_slot, record, answer),
             WindowRequest::HistoryLines { limit, answer, .. } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.history_lines(limit));
@@ -771,16 +755,7 @@ where
             WindowRequest::Overview { answer } => {
                 answer_if_read(answer, self.host.overview());
             }
-            WindowRequest::CheckFile { file, answer } => match file {
-                // Whoever asked stopped waiting: asked again at the next look.
-                Some(path) if self.host.has_its_file_at(&path) => {
-                    let _ = answer.send(());
-                }
-                Some(path) => self.file_left = Some(self.host.why_its_file_left(Some(&path))),
-                // Asked before a first replica made its file, or put back since.
-                None if self.host.has_its_file() => {}
-                None => self.file_left = Some(self.host.why_its_file_left(None)),
-            },
+            WindowRequest::CheckFile { file, answer } => self.check_file(file.as_deref(), answer),
             WindowRequest::LeaveFile { goes_on_with } => {
                 self.file_left = Some(if self.host.has_its_file() {
                     // They connect again, to the file the document goes on with.
@@ -793,6 +768,49 @@ where
             WindowRequest::DebugFingerprint { answer } => {
                 answer_if_read(answer, self.host.main_fingerprint());
             }
+        }
+    }
+
+    /// Makes `page` the document's page for the request `token` of `window`: `answer` is told once it is stored.
+    fn set_page(
+        &mut self,
+        window: WindowId,
+        token: RequestToken,
+        page: &PageSetup,
+        answer: oneshot::Sender<Result<(), EditRefusal>>,
+    ) {
+        let (done, output) = self.host.set_page(window, token, page, self.clock.now());
+        // Events before the answer (D3005).
+        self.send(output);
+        // A window that stopped waiting is gone: its detach follows.
+        let _ = answer.send(done);
+    }
+
+    /// Somebody came in with a one-time code: `answer` is told once their key slot and the record that says so are stored.
+    fn came_in(&mut self, key_slot: Vec<u8>, record: Vec<u8>, answer: oneshot::Sender<Result<(), Error>>) {
+        let output = self.host.take_slot_then_record(key_slot, record, self.clock.now());
+        self.send(output);
+        let stored = if self.host.store_failed() {
+            Err(Error::StoreFailed)
+        } else {
+            Ok(())
+        };
+        // Whoever asked stopped waiting: they come in with their password.
+        let _ = answer.send(stored);
+    }
+
+    /// Looks whether the document's file is at `file`, as this document host left it (D3225): `answer` is told if so, else the
+    /// document host ends.
+    fn check_file(&mut self, file: Option<&std::path::Path>, answer: oneshot::Sender<()>) {
+        match file {
+            // Whoever asked stopped waiting: asked again at the next look.
+            Some(path) if self.host.has_its_file_at(path) => {
+                let _ = answer.send(());
+            }
+            Some(path) => self.file_left = Some(self.host.why_its_file_left(Some(path))),
+            // Asked before a first replica made its file, or put back since.
+            None if self.host.has_its_file() => {}
+            None => self.file_left = Some(self.host.why_its_file_left(None)),
         }
     }
 
