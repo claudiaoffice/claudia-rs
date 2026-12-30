@@ -1,14 +1,16 @@
 //! The styles of a file, and what they say beside how something looks.
 
 mod font;
+mod look;
 mod properties;
 mod rules;
 mod style;
 
 pub use font::{FontFace, FontFaces};
+pub use look::LookProperty;
 pub use properties::{
-    BackgroundImage, Columns, PageLayoutProperties, ParagraphProperties, SectionProperties, TableProperties,
-    TextProperties,
+    BackgroundImage, Columns, HeaderFooterProperties, HeaderFooterStyle, PageLayoutProperties, ParagraphProperties,
+    SectionProperties, TableProperties, TextProperties,
 };
 pub use rules::StyleRules;
 pub use style::{

@@ -4,7 +4,7 @@
 use claudia_office_package::xml_type;
 
 use crate::content::{PlainText, SectionDisplay};
-use crate::namespaces::{FO, OFFICE, STYLE, TEXT, XLINK};
+use crate::namespaces::{FO, LOEXT, OFFICE, STYLE, SVG, TEXT, XLINK};
 
 xml_type! {
     /// What a style says of words. Everything in `unread` is how they look, but for their language and the numbers of
@@ -21,6 +21,8 @@ xml_type! {
         attribute break_before: String = FO "break-before",
         /// What ends after it.
         attribute break_after: String = FO "break-after",
+        /// The number of the page that begins with it; `auto`, or nothing, if it is one more than that of the page before.
+        attribute page_number: String = STYLE "page-number",
     }
 }
 xml_type! {
@@ -58,7 +60,8 @@ xml_type! {
     }
 }
 xml_type! {
-    /// How pages are. Their margins and borders are `unread`.
+    /// How pages are. Their borders are `unread`. Lengths are kept as they are written; see
+    /// [`length_in_mpt`](claudia_office_package::length_in_mpt).
     pub struct PageLayoutProperties {
         /// `portrait` or `landscape`.
         attribute orientation: String = STYLE "print-orientation",
@@ -66,10 +69,43 @@ xml_type! {
         attribute width: String = FO "page-width",
         /// How high it is.
         attribute height: String = FO "page-height",
+        /// The margin on every side that says nothing of its own.
+        attribute margin: String = FO "margin",
+        /// From the upper edge to the header, or to the text if there is none.
+        attribute margin_top: String = FO "margin-top",
+        /// On the right.
+        attribute margin_right: String = FO "margin-right",
+        /// From the lower edge to the footer, or to the text if there is none.
+        attribute margin_bottom: String = FO "margin-bottom",
+        /// On the left.
+        attribute margin_left: String = FO "margin-left",
+        /// Extra room at one side for the binding.
+        attribute gutter: String = LOEXT "margin-gutter",
+        /// In which digits its pages are counted: `1`, if it does not say, `i` and others.
+        attribute number_format: String = STYLE "num-format",
         /// The columns of its text.
         child columns: Columns = STYLE "columns",
         /// A picture behind the text. Programs write that there is none, too.
         child background: BackgroundImage = STYLE "background-image",
+    }
+}
+
+xml_type! {
+    /// The room for a header or a footer.
+    pub struct HeaderFooterStyle {
+        /// What it says.
+        child properties: HeaderFooterProperties = STYLE "header-footer-properties",
+    }
+}
+xml_type! {
+    /// How large a header or a footer is. How it looks is `unread`.
+    pub struct HeaderFooterProperties {
+        /// How high it is.
+        attribute height: String = SVG "height",
+        /// How high it is at least. `LibreOffice` counts the room between it and the text as a part of it.
+        attribute min_height: String = FO "min-height",
+        /// The room between a footer and the text above it.
+        attribute margin_top: String = FO "margin-top",
     }
 }
 

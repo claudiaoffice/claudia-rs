@@ -4,7 +4,7 @@ use claudia_office_package::{xml_choice, xml_type, xml_value};
 
 use super::font::FontFaces;
 use super::properties::{
-    PageLayoutProperties, ParagraphProperties, SectionProperties, TableProperties, TextProperties,
+    HeaderFooterStyle, PageLayoutProperties, ParagraphProperties, SectionProperties, TableProperties, TextProperties,
 };
 use super::rules::StyleRules;
 use crate::content::Block;
@@ -111,12 +111,19 @@ xml_type! {
     }
 }
 xml_type! {
-    /// How pages are.
+    /// How pages are. Texts, spreadsheets and presentations have the same.
     pub struct PageLayout {
         /// The name by which a [`MasterPage`] refers to it.
         attribute name: String = STYLE "name",
+        /// Which pages it is for: `all`, if it does not say, `left`, `right`, or `mirrored`, where the margins of the pages
+        /// on the left are those of the pages on the right in a mirror.
+        attribute usage: String = STYLE "page-usage",
         /// What it says.
         child properties: PageLayoutProperties = STYLE "page-layout-properties",
+        /// The room for its header.
+        child header: HeaderFooterStyle = STYLE "header-style",
+        /// The room for its footer.
+        child footer: HeaderFooterStyle = STYLE "footer-style",
     }
 }
 xml_type! {
@@ -133,6 +140,8 @@ xml_type! {
         attribute name: String = STYLE "name",
         /// How its pages are, by the name of the [`PageLayout`].
         attribute layout: String = STYLE "page-layout-name",
+        /// The kind of the page after it, by its name; the same kind, if it does not say.
+        attribute next: String = STYLE "next-style-name",
         /// Its headers and footers.
         ordered items: MasterPageItem,
     }

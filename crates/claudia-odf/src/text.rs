@@ -9,4 +9,4 @@ pub use body::{
     TextBody,
 };
 pub use text_file::{TextFile, TextStyles};
-pub use writer::write_text_file;
+pub use writer::{NewFooter, NewPages, NewParagraphStyle, write_text_file};
