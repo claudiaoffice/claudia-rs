@@ -361,11 +361,21 @@ fn must_not_break_what_nobody_of_the_document_wrote_goes_as_ana_signs_in_and_nev
     let sealing = || Sealing::new(id.creating_step(), DEVICE);
     let mut host = sealed_host(&scratch, id, sealing(), store);
     let (stranger, slow) = (connected(&mut host, 8), connected(&mut host, 9));
+    let theirs = Have {
+        steps: junk.iter().chain(&steps).map(|step| step.id).collect(),
+        ..Have::default()
+    };
+    host.keep_first_have(stranger, theirs);
     host.take_openings(Some(stranger), vec![record.clone()], NOW);
     for step in &junk {
         host.receive(Some(stranger), step, NOW).unwrap();
     }
     assert_eq!(host.keeper().number_kept(), steps.len() + 4, "nobody can tell yet");
+    // Of the meeting that brought it, how many steps were here is kept.
+    let mut met = host.met.clone();
+    met.unjudged[0].kept_since += 4;
+    met.together_once = Some(steps.len() + 1);
+    host.keep_met(met).unwrap();
     // One that is being caught up has got everything.
     host.catch_up(slow, &Have::default(), 0).unwrap();
     assert_eq!(host.connections.attached[&slow].offered, steps.len() + 4);
@@ -647,4 +657,29 @@ fn an_epoch_begun_here_is_known_as_here() {
     let made = made_later(&mut host, id);
     let id = crate::sealed::read_people_record(&made).unwrap().id;
     assert!(host.is_people_record_here(id));
+}
+
+/// Anybody connected can bring lines with keys that nothing names. As Ana signs in the oldest of them go, and none that a record names.
+#[test]
+fn of_lines_that_no_record_names_only_so_many_stay_as_somebody_signs_in() {
+    let (id, _, store) = whole(1);
+    let named = store.people().unwrap().epoch_keys;
+    let scratch = Scratch::new("unnamed-lines");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    let line = |number: u16| [&number.to_be_bytes()[..], b"a line"].concat();
+    let lines = PeopleBytes {
+        epoch_keys: (0..300).map(line).collect(),
+        ..PeopleBytes::default()
+    };
+    host.take_people(None, lines, NOW).unwrap();
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    let kept: Vec<Vec<u8>> = host
+        .kept_people()
+        .unwrap()
+        .epoch_keys
+        .into_iter()
+        .map(|line| line.bytes)
+        .collect();
+    let stay = named.into_iter().map(|line| line.bytes).chain((44..300).map(line));
+    assert_eq!(kept, stay.collect::<Vec<_>>());
 }

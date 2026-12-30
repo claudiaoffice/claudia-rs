@@ -98,7 +98,7 @@ where
             return HostOutput::default();
         }
         self.connections.caught_up_received(connection);
-        if !self.lines_asked_for.is_empty() {
+        if !self.named_and_lacking.is_empty() {
             // It may have them, and was not asked while it caught up.
             self.asking_for_keys.begin(now);
         }

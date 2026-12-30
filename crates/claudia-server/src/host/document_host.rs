@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use claudia_core::replication::{Dot, LockKind, LockTimes, Replica, VersionVector};
-use claudia_core::storage::{CoverLine, EpochKeysHash, Keeper, Store};
+use claudia_core::storage::{CoverLine, Keeper, Store};
 use claudia_document_file::{FileAt, FileState};
 
 use super::connections::ConnectionKey;
@@ -112,10 +112,10 @@ pub struct DocumentHost<S> {
     buffer_shares: buffer_shares::BufferShares,
     /// When the others are asked anew for what kept steps follow and is not here (D3265).
     asking: asking::Asking,
-    /// When they are asked anew for lines with keys that a people record names and that are not here.
+    /// When they are asked anew for what a people record names and is not here: lines with keys, and how confirmed users came in.
     asking_for_keys: asking::Asking,
-    /// The lines they were asked for.
-    lines_asked_for: BTreeSet<EpochKeysHash>,
+    /// The hashes and ids of that.
+    named_and_lacking: BTreeSet<[u8; 32]>,
     /// What this device knows of the document meeting others, as its folder keeps it.
     met: Met,
     /// The meetings going on that are kept to be judged (D3266), each by the connection that judges it, and whether it is a first
@@ -216,7 +216,7 @@ where
             buffer_shares: buffer_shares::BufferShares::default(),
             asking: asking::Asking::default(),
             asking_for_keys: asking::Asking::default(),
-            lines_asked_for: BTreeSet::new(),
+            named_and_lacking: BTreeSet::new(),
             met,
             meetings_kept: BTreeSet::new(),
             places: peer_places::PeerPlaces::default(),
@@ -511,7 +511,7 @@ where
         self.places.locked();
         self.asking.end();
         self.asking_for_keys.end();
-        self.lines_asked_for.clear();
+        self.named_and_lacking.clear();
         self.gives_keys_at = None;
         self.recovers_later = false;
         self.keep_last_entries();

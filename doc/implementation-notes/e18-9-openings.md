@@ -1,7 +1,7 @@
 # E18.9 · Openings, signatures and chains
 
 Part 3 of step 4 (plan: `doc/notes/e18-9-openings.md`). The decision is D3279, on top of D3274 and D3278. It is merged together with parts 2 and 4: until then the
-keys were no secret then (`EpochKeys::known_to_everybody`, gone with part 4), and a test in part 4 is to fail while that function exists.
+keys were no secret (`EpochKeys::known_to_everybody`, gone with part 4).
 
 | What | Where |
 | --- | --- |

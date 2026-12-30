@@ -273,8 +273,10 @@ fn a_confirmation_counts_against_the_others_also_without_the_record_it_names() {
     records.add(6, "Ana", &[3], confirmed(3, 4));
     assert_eq!(records.names(), names(&[("Ana", true)]));
     assert_eq!(records.people().to_decide(), []);
+    assert_eq!(records.people().lacking_acceptances(), &[id(4)].into());
     records.add(4, "code 1", &[3], accepted(3, BEN, "Ben"));
     assert_eq!(records.names(), names(&[("Ana", true), ("Ben", true)]));
+    assert_eq!(records.people().lacking_acceptances(), &[].into());
 }
 
 #[test]

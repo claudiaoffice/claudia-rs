@@ -259,17 +259,12 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
-- **Junk people records and key slots stay in the file.** A place that knows the document's id can send up to 4,096 records and 1,024 slots that
-  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again.
-  While it is locked it passes honest ones over, an invitation too: then somebody invited can't come in on that device, as their code stays
-  "wrong". *Matters when* E18.9 seals the people part (#1226), before claudia is released.
-- **A record that says who somebody is can be crowded out.** Whoever has a one-time code and a changed claudia could fill a device with
-  records up to the limit, 8 acceptances of that code among them (D3205, D3208). Then that of the person whom the owner confirmed may be
-  passed over there, and nobody writes on that device while it is missing (D3264). Found by reading, not tried. *Matters when* the file is
-  sealed, E18.9: an acceptance that a confirmation names is always to be kept. (#1226)
+- **Some junk of the people part stays in the file.** What can never count is dropped as somebody signs in (D3320). But a record that names an epoch nobody here knows, or says that a later version made it, may still
+  count one day, and so may a key slot that no record names. A place that can connect can send up to 4,096 such records and 1,024 slots (D3205). They keep out nobody whom a record names, once somebody is signed in; while the document is
+  locked it passes honest ones over, an invitation too. *Matters when* only devices with a new enough access key can connect (#1226, part 5): then it is known whose device brought them. (#1226)
 - **An editor can begin epochs without end.** Records signed by a user are kept however many there are (D3205), so an editor with a changed
-  claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). *Matters when* the file is sealed, E18.9: a
-  limit for each signer. (#1226)
+  claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). D3320 keeps such epochs, as a
+  device that is offline may use one. *Matters when* somebody can be removed (#1231): then an owner can stop it. (#1226)
 - **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
   long to open.

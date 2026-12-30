@@ -124,6 +124,12 @@ impl People {
             || came_in.is_some_and(|&accepted| accepted < ACCEPTANCES_KEPT)
     }
 
+    /// The records of confirmed users that are not here, by which they came in: each is kept however many there are, or nobody could write (D3264).
+    #[must_use]
+    pub fn lacking_acceptances(&self) -> &BTreeSet<PeopleRecordId> {
+        &self.came_in.lacking_acceptances
+    }
+
     /// Whether `slot` lets somebody in: a user's, or that of an invitation that stands.
     #[must_use]
     pub fn names_slot(&self, slot: KeySlotHash) -> bool {

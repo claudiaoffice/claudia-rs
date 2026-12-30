@@ -148,3 +148,18 @@ where
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_reaches_no_log() {
+        let offered = OfferedAs {
+            title: "Thesis".to_owned(),
+            app: DocumentApp::Composes,
+        };
+        let said = format!("{offered:?}");
+        assert!(said.contains("Composes") && !said.contains("Thesis"), "{said}");
+    }
+}

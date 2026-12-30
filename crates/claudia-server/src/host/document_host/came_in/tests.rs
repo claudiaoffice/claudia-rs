@@ -912,6 +912,78 @@ fn pass_on(devices: &mut [Device], from: usize) {
     }
 }
 
+/// Must not break: E18.9. A stranger filled the device with records, so that of how Ben came in was passed over. Once Ana's laptop confirmed him it is asked for, and kept however
+/// many there are: else nobody could write here.
+#[test]
+fn must_not_break_how_a_confirmed_user_came_in_is_asked_for_and_always_kept() {
+    let mut ana = Device::anas("full-ana");
+    let carols_code = ana.invites("Carol", Role::Editor).unwrap();
+    let mut carol = Device::locked("full-carol");
+    carol.takes_all_of(&mut ana);
+    carol.comes_in("Carol", &carols_code).unwrap();
+    ana.takes_all_of(&mut carol);
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    carol.takes_all_of(&mut ana);
+    let signed_in = carol.host.signed_in().unwrap();
+    let who = crate::host::SlotHolder {
+        user: signed_in.user,
+        signing: Arc::clone(signed_in.signing.as_ref().unwrap()),
+        own: signed_in.part.as_ref().unwrap().own(),
+        ..founder(THESIS).holder()
+    };
+    // Whoever has the code can come in with it as often as they like: the first 8 are kept everywhere.
+    let mut carol = Device::on("full-carol-again", carol.host.store().clone());
+    for number in 0..8 {
+        let mut stranger = Device::locked(&format!("full-stranger-{number}"));
+        stranger.takes_all_of(&mut ana);
+        stranger.ben_comes_in(&code).unwrap();
+        carol.takes(&Thing::Record(kept_records(&stranger).last().unwrap().clone()));
+    }
+    let here = kept_records(&carol).len();
+    // Of a later version, so that nobody can say that they never count.
+    let junk = (here..crate::host::PEOPLE_RECORDS_LIMIT).map(|number| [&[0xff][..], &number.to_be_bytes()].concat());
+    let junk = PeopleBytes {
+        records: junk.collect(),
+        ..PeopleBytes::default()
+    };
+    carol.host.take_people(FROM_ANOTHER, junk, NOW).unwrap();
+
+    let mut ben = Device::locked("full-ben");
+    ben.takes_all_of(&mut ana);
+    ben.ben_comes_in(&code).unwrap();
+    let acceptance = Thing::Record(kept_records(&ben).last().unwrap().clone());
+    let confirmed_before = kept_records(&ana);
+    ana.takes_all_of(&mut ben);
+    carol.signs_in(who);
+    carol.takes(&acceptance);
+    let has_it = |device: &Device| {
+        kept_records(device)
+            .into_iter()
+            .map(Thing::Record)
+            .any(|record| record == acceptance)
+    };
+    assert!(!has_it(&carol), "passed over");
+    let (caught_up, ..) = carol.host.attach_connection(ToPeer::SOME, NOW);
+    carol.host.caught_up_received(caught_up, NOW);
+    for thing in ana.has() {
+        let is_new = !matches!(&thing, Thing::Record(record) if confirmed_before.contains(record));
+        if is_new && thing != acceptance {
+            carol.takes(&thing);
+        }
+    }
+    assert_eq!(carol.types("No. "), Err(EditRefusal::NoKeysYet));
+    let asked = carol.host.tick(HostNow { wall_seconds: 103 }).connections;
+    assert!(
+        asked
+            .iter()
+            .any(|(to, event)| *to == caught_up && matches!(event, ConnectionEvent::AskPeopleAnew(_)))
+    );
+    carol.takes(&acceptance);
+    assert!(has_it(&carol), "however many there are");
+    carol.types("Yes. ").unwrap();
+    assert_eq!(carol.others(), [listed("Ben", None), listed("Carol", None)]);
+}
+
 fn kept_records(device: &Device) -> Vec<Vec<u8>> {
     let kept = device.host.kept_people().unwrap();
     kept.records.into_iter().map(|record| record.bytes).collect()

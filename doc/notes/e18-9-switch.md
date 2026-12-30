@@ -71,6 +71,8 @@ number (meetings to be judged, a catch-up that goes on) follows. Its bytes stay 
 Dropped ones are named in *people have*: records among the others, openings in a list of their own, and the other end sends nothing these made. What another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest line of them is forgotten: that
 costs one more refusal. Each device may bring 1,024 things, and 4 MiB, that are dropped, until somebody signs in anew: then only what a user of the document signed is taken from it.
 
+**Always kept,** however many records there are, is how a confirmed user came in. If it was passed over before the confirmation named it, it is asked for like a line with keys.
+
 **Also limited:** a connection that brought 64 presences or previews their openings didn't sign is not listened to for these any more. Missing lines with keys are asked for in one round at a time, so that made-up ones don't have devices talk without end.
 
 ## Beside the file, and between devices

@@ -1,6 +1,8 @@
 //! The document host's core, for the epochs of a document (D3260, D3264, D3276): which one is written with, and giving keys, unasked, to
 //! everybody who counts and lacks some.
 
+use std::collections::BTreeSet;
+
 use claudia_core::people::EpochForWriting;
 use claudia_core::storage::Store;
 
@@ -108,19 +110,23 @@ where
         }
     }
 
-    /// Follows, at `now`, whether a people record names a line with keys that isn't here: it was passed over or forgotten while nothing named it, here or
-    /// on the way. Without it, somebody could lack keys that they were given.
-    pub(super) fn ask_for_lacking_lines(&mut self, now: HostNow) {
-        let mut lacking = self.lines_named();
+    /// Follows, at `now`, whether a people record names something that isn't here: a line with keys, or how a confirmed user came in. It was passed over or
+    /// forgotten while nothing named it, here or on the way. Without it, somebody could lack keys that they were given, or nobody could write.
+    pub(super) fn ask_for_what_is_named(&mut self, now: HostNow) {
+        let mut lines = self.lines_named();
         if let Some(part) = self.signed_in().and_then(|signed_in| signed_in.part.as_ref()) {
-            lacking.retain(|&line| !part.has_line(line));
+            lines.retain(|&line| !part.has_line(line));
+        }
+        let mut lacking: BTreeSet<[u8; 32]> = lines.into_iter().map(|line| line.0).collect();
+        if let Some(people) = self.people() {
+            lacking.extend(people.lacking_acceptances().iter().map(|record| record.0));
         }
         if lacking.is_empty() {
             self.asking_for_keys.end();
-        } else if !lacking.is_subset(&self.lines_asked_for) && self.asking_for_keys.deadline().is_none() {
+        } else if !lacking.is_subset(&self.named_and_lacking) && self.asking_for_keys.deadline().is_none() {
             self.asking_for_keys.begin(now);
         }
-        self.lines_asked_for = lacking;
+        self.named_and_lacking = lacking;
     }
 
     /// Asks every connection caught up for what of the people part isn't here, if it is time.

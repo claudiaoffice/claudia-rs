@@ -126,7 +126,7 @@ impl Counting {
         Self {
             holders,
             may_begin,
-            lacks_somebody: came_in.lacks_acceptance,
+            lacks_somebody: !came_in.lacking_acceptances.is_empty(),
             came_in_by: came_in.came_in_by,
         }
     }

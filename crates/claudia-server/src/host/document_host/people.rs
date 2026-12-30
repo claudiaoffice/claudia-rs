@@ -9,6 +9,7 @@ use super::signing_in::SignedIn;
 use super::{DocumentHost, HostNow, HostOutput};
 use crate::host::connections::{ConnectionEvent, ConnectionKey, StepRefusal};
 use crate::host::people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_BYTES, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
+use crate::sealed::read_people_record;
 
 impl<S: Store> DocumentHost<S>
 where
@@ -87,7 +88,7 @@ where
         let kept = self.keep_people(people, most, &mut news);
         self.close_if_not_kept(&kept);
         self.drop_what_never_counts(from, &mut news);
-        self.ask_for_lacking_lines(now);
+        self.ask_for_what_is_named(now);
         let mut output = HostOutput {
             connections: self.to_subscribed_to_people(from, news),
             ..HostOutput::default()
@@ -231,13 +232,17 @@ where
         }
     }
 
-    /// Whether a user of the document signed the people record in `bytes`, or one of the first who came with a code, as far as is
-    /// known: nobody is while it is locked.
+    /// Whether a user of the document signed the people record in `bytes`, or one of the first who came with a code, or it is how a confirmed user came in, as
+    /// far as is known: nobody is while it is locked.
     fn is_a_users(&self, bytes: &[u8]) -> bool {
         self.people().is_some_and(|people| {
             let part = self.signed_in().and_then(|signed_in| signed_in.part.as_ref());
             let record = part.and_then(|part| part.opens(bytes));
-            record.is_some_and(|record| people.keeps_what_is_signed_with(&record.signer))
+            let is_lacking = || {
+                let clear = read_people_record(bytes);
+                clear.is_some_and(|clear| people.lacking_acceptances().contains(&clear.id))
+            };
+            record.is_some_and(|record| people.keeps_what_is_signed_with(&record.signer) || is_lacking())
         })
     }
 
