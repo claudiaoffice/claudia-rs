@@ -1,7 +1,7 @@
 ---
 id: D3288
 title: "A page that can't be printed is refused where it is chosen, and one that comes all the same reads as the default page"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.10 Import, export, printing: slice L (Taiga #1239)"
@@ -28,3 +28,4 @@ would depend on the version of claudia. As decided here the page depends on the 
 *Rejected.* Taking the best of several pages chosen at once when the winning one is none: it helps in one rare case only.
 
 Second opinion (Fable): the same.
+Agreed by the owner on 2026-12-30.

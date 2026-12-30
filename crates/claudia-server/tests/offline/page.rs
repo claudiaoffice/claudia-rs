@@ -142,20 +142,6 @@ fn people_on_branches_of_their_own_share_the_page() {
     assert_eq!(pair.text(Who::Ben), "Dear Ben!");
 }
 
-/// As D3207 has it, any step counts as having written, a page too. It loses nothing, but keeps words apart that could be
-/// merged: `doc/open-points.md`, "A page changed apart".
-#[test]
-fn a_page_changed_apart_counts_as_having_written_there() {
-    let mut pair = apart("page-counts");
-    pair.sets_page(Who::Ana, &a5());
-    pair.types_after(Who::Ben, "Ben", "!");
-    pair.link();
-    assert_eq!(pages(&mut pair), [a5(), a5()]);
-    assert!(matches!(pair.ben.place().branch, PlaceBranch::Kept { .. }));
-    assert_eq!(pair.text(Who::Ben), "Dear Ben!");
-    assert_eq!(pair.text(Who::Ana), "Dear Ben");
-}
-
 /// Only the page goes past the branches: what somebody types on main has no line for those who don't see it.
 #[test]
 fn words_on_main_have_no_line_on_a_branch_that_lacks_them() {

@@ -1,7 +1,7 @@
 ---
 id: D3289
 title: "Asking for the page or the whole document ends nobody's typing"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.10 Import, export, printing: slice L (Taiga #1239)"
@@ -24,3 +24,4 @@ D3120 says that a snapshot may show provisional ids later; now it does.
 *For the preview.* What others are typing is not in a snapshot. An export lays it over the text (D3258), and the preview has to do the same.
 
 Second opinion (Fable): no contradiction to D3120. It would leave the ids out of a snapshot; they stay, as every text in protocol 4 has them.
+Agreed by the owner on 2026-12-30.

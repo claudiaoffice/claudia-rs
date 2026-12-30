@@ -25,6 +25,7 @@ mod previews;
 mod sessions;
 mod shown_text;
 mod windows_shown;
+mod written;
 
 use document::Document;
 use history_lines::ListedSteps;

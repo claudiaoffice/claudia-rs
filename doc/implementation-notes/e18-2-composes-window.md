@@ -10,7 +10,7 @@ window of Taiga #1048 is gone. The history is the third slice.
 | `TextState`, `BaseState`, `OthersInText`, `TextNotes` | `lib/window-state.ts` | What they draw; moved out of the protocol 3 sessions |
 | `DeviceComposesSession` | `lib/protocol-4/device-composes-session.ts` | Implements the interface; `device` is what its features keep, `state` what the window draws |
 | `composesWindowState` | `lib/protocol-4/composes-window-state.ts` | Computes the second from the first |
-| `NOT_BUILT_COMMANDS`, `SILENT_READS`, `BUILT_ACTIONS` | `lib/protocol-4/not-built.ts` | What is not built (D3108) |
+| `NOT_BUILT_COMMANDS`, `SILENT_READS` | `lib/protocol-4/not-built.ts`, `composes-not-built.ts` | What is not built (D3108); since E18.15 split into every window's and composes' own (`e18-15-shared-window.md`) |
 | `sayingNotBuilt` | `lib/menus/window-handlers.ts` | Replaces the handlers of menu entries that are not built |
 | `ParagraphPlaces` | `lib/protocol-4/paragraph-places.ts` | Places in the editor to drawn characters and back; paragraph keys that outlive renaming |
 | `editorMarks` | `lib/protocol-4/editor-marks.ts` | What others do, in places of the editor (D3134) |

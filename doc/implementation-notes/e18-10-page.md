@@ -1,7 +1,7 @@
 # E18.10 · The page of the document
 
 Slice L of "The slices of printing" in `doc/notes/e18-10-build-plan.md` (Taiga #1239). Decisions: D3287 (one value, on main), D3288 (a page that
-can't be printed), D3289 (asking changes nothing), all undecided. Nothing in the window uses it yet but the line in the history.
+can't be printed), D3289 (asking changes nothing), and the amendment of 2026-12-30 to D3207 (a page changed apart is not writing). Nothing in the window uses it yet but the line in the history.
 
 | Where | What |
 | --- | --- |
@@ -10,6 +10,7 @@ can't be printed), D3289 (asking changes nothing), all undecided. Nothing in the
 | `claudia-server`, `host/document_host/commands.rs` | The way of commands (D3304), `page`, `set_page`, and `tell_page` of the finishing step |
 | … `document_host/history_lines.rs` | `LineDescription`: the page, or what the text says of the step |
 | … `window/page_methods.rs` | `page`, `set_page` and the event `page` in protocol 4 |
+| … `document_host/written.rs` | `is_writing`: what counts as having written apart (D3207), and `lacks_what_was_written` |
 | `claudia-composes`, `compose_view.rs` | The page in the view, format 2 |
 
 **What happens at `set_page`.** The window's task makes a `PageSetup` of what came, or refuses it. The document host checks that the person
@@ -35,7 +36,28 @@ the removal of a person whose page no longer counts.
   Send Ana's last words first, as an export does.
 - **"The document has changed" can't go by the version alone.** When Ana's own typing ends by itself after a pause, the version moves
   and the words are the ones on her pages already.
-- **Before people can change the page,** the owner should settle the open point "A page changed apart keeps the other's words apart".
+- **A page changed apart is not writing** (D3207): it keeps nobody's words on a branch.
+
+## Who only changed the page has not written
+
+Whether two people wrote beside each other is decided in these places, and all ask `is_writing`:
+
+| Place | What it decides |
+| --- | --- |
+| `meet`, by `lacks_what_was_written` | Whether somebody wrote here that the other end lacked |
+| `what_others_wrote` | Whether others wrote, at a meeting and when the last place was removed (D3218) |
+| `last_made_here` | The last step written here that another should have seen |
+| `keep_who_also_wrote` | Who wrote in a copy of the file (D3226), and while no place was left |
+| `first_to_write_beside_main` | Whose branch is kept when a connection goes before it is caught up |
+
+- *Not asked:* `note_branches_of` lists branches of people who count only now, and a page is never on a branch. `others_wrote` in
+  `file_in_time.rs` asks whether the document was ever on another device, for which a page is as good as a letter. `typed_unseen` is of
+  typing only.
+- *Why no words can be lost by it.* Leaving out steps that hold no words can only change the answer when one side has no words the other
+  lacked. A step still waiting for what it follows counts as writing, as before.
+- *How it is tested:* `tests/offline/page_apart.rs`. One test lets anything happen to two devices, with the changes of the page and
+  without them, and both runs must end with the same texts, branches and notes. It ran with 3,000 random courses once.
+- *A value that joins the page* is added to `is_writing`, once it is read from main on every branch.
 
 ## For the files (slice N)
 
@@ -96,3 +118,5 @@ None from outside: `claudia-page` uses `serde` and `serde_json` as `claudia-offi
 None survives. One did at first, in `list_steps`, and has a test now
 (`words_on_main_have_no_line_on_a_branch_that_lacks_them`). Five run into the time limit, since a window or a look at the file then waits for an answer
 that never comes: `serve_window`, `finish` and three in `check_file`, which only moved.
+
+On the change to D3207, under the same cap: 35 mutants, 34 caught and one that does not build.

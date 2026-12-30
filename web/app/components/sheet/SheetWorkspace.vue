@@ -774,6 +774,7 @@ const handlers = computed<Handlers>(() => ({
       // a text box and a shape go on a slide, as with its tool bar (UX-134)
       insertTextBox: { run: () => void addSlideText(), notNow: onSlideOnly },
       insertContainer: (kind) => void addContainer(kind),
+      shapes: { insert: (kind) => void addSlideShape(kind), library: () => state.library, notNow: onSlideOnly },
       dialog: (name) => (dialog.value = name),
       // computes tracks no per-cell authorship yet: no `authors`
     },
@@ -789,12 +790,6 @@ const handlers = computed<Handlers>(() => ({
   'edit.rename-sheet': { run: () => askRename(), notNow: () => (shownTab.value ? null : t('Show a sheet first.')) },
   'edit.row-delete': { run: () => void structure('row', false) },
   'edit.column-delete': { run: () => void structure('col', false) },
-  ...Object.fromEntries(
-    ['circle', 'rectangle', 'triangle'].map((id) => [
-      `insert.shape.${id}`,
-      { run: () => void addSlideShape(id), notNow: () => onSlideOnly() ?? (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')) },
-    ]),
-  ),
   'edit.chart': { run: openChartPanel },
   'edit.new-sheet': { run: () => (dialog.value = 'sheet') },
   'edit.row-insert-above': { run: () => void structure('row', true) },
