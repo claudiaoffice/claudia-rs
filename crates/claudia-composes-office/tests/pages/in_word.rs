@@ -226,11 +226,14 @@ fn a_footer_with_nothing_but_the_number_turns_page_numbers_on() {
     ] {
         assert_eq!(with_footer(&footer), other, "{footer}");
     }
-    assert_eq!(
-        with_footer(&claudias("18", "center", "")),
-        (vec![], true),
-        "claudia's own"
+    let own = claudias("18", "center", "");
+    let marked = own.replace(
+        "</w:pPr>",
+        "</w:pPr><w:bookmarkStart w:id='1' w:name='x'/><w:proofErr w:type='spellStart'/>",
     );
+    for own in [own, marked] {
+        assert_eq!(with_footer(&own), (vec![], true), "claudia's own: {own}");
+    }
 }
 
 #[test]
@@ -323,7 +326,7 @@ fn pages_counted_in_another_way_are_told_of_if_they_have_numbers() {
     for plain in ["", "w:fmt='decimal'", "w:start='1'"] {
         assert_eq!(counted(plain), [], "{plain}");
     }
-    for other in ["w:fmt='lowerRoman'", "w:start='5'", "w:start='0'"] {
+    for other in ["w:fmt='lowerRoman'", "w:start='5'", "w:start='0'", "w:chapStyle='1'"] {
         assert_eq!(counted(other), changed(LossKind::PageNumber), "{other}");
     }
     let anew = ends(FOOTER) + &section("<w:pgNumType w:start='1'/>");
@@ -379,6 +382,17 @@ fn must_not_break_absurd_numbers_become_the_default_page() {
         let gutter = import(&section(&format!("<w:pgMar w:gutter='{absurd}'/>")), "", &[]);
         assert_eq!(told(&gutter.report).is_empty(), is_a_margin, "{absurd}");
     }
+}
+
+/// The settings only say more about the pages. A text that can be read is worth having without them.
+#[test]
+fn a_file_with_broken_settings_is_read_all_the_same() {
+    let imported = import(&p(&words("a")), "<w:mirrorMargins>", &[]);
+    assert_eq!(imported.text.paragraphs()[0].text(), "a");
+    assert_eq!(
+        (told(&imported.report), imported.text.page()),
+        (vec![], PageSetup::default())
+    );
 }
 
 #[test]

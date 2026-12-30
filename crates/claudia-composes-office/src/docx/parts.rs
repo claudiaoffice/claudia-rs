@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use claudia_composes::ExchangeText;
 use claudia_docx::{
-    BodyEnd, BodyPart, Comments, CommentsItem, HeaderOrFooter, Note, Notes, NotesItem, OpenError, PartToRead,
+    BodyEnd, BodyPart, Comments, CommentsItem, HeaderOrFooter, Note, Notes, NotesItem, OpenError, PartToRead, Settings,
     ShownWords, StyleRules, WordFile, WordPart,
 };
 use claudia_office::{LossEffect, LossKind, LossReport, ReadError};
@@ -44,7 +44,7 @@ pub(super) struct FileContext {
 pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, LossReport), ReadError> {
     let file = WordFile::open(bytes, limits).map_err(why_not)?;
     let styles = file.styles()?;
-    let settings = file.settings()?;
+    let settings = read_settings(&file)?;
     let mut context = FileContext {
         rules: styles.rules(),
         pages: SectionPages::new(&settings),
@@ -88,6 +88,14 @@ pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, Lo
     all_beside(&file.unread(), &mut text);
     let (text, report) = text.finish()?;
     Ok((text.on_page(page), report))
+}
+
+/// The settings of the file. Broken ones say nothing of the pages: the text can be read without them.
+fn read_settings(file: &WordFile<'_>) -> Result<Settings, ReadError> {
+    match file.settings().map_err(ReadError::from) {
+        Err(ReadError::Damaged) => Ok(Settings::default()),
+        settings => settings,
+    }
 }
 
 /// Reports what is unread around the parts of the file, which stands in no paragraph.

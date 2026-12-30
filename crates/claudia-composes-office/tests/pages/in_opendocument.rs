@@ -238,6 +238,15 @@ fn a_footer_with_nothing_but_the_number_turns_page_numbers_on() {
     ] {
         assert_eq!(with_margins(&footer(&shown)), other, "{shown}");
     }
+    let deleted = "<text:tracked-changes><text:changed-region text:id='c'><text:deletion/></text:changed-region></text:tracked-changes>";
+    let with_deleted = format!(
+        "{number}<text:change-start text:change-id='c'/><text:date>today</text:date><text:change-end text:change-id='c'/>"
+    );
+    let told = with_margins(&footer(&format!("{deleted}{}", p("Standard", &with_deleted))));
+    assert!(
+        told.1 && told.0.contains(&(LossEffect::Changed, LossKind::PageNumber, 1)),
+        "{told:?}"
+    );
     let spanned = format!("<text:span text:style-name='Small'>{NUMBERS}</text:span>");
     for own in [p("Own", NUMBERS), p("Centred", &spanned)] {
         assert_eq!(with_margins(&footer(&own)), (vec![], true), "claudia's own: {own}");

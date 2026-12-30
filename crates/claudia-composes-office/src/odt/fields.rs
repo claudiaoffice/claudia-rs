@@ -18,7 +18,8 @@ impl OdtText<'_, '_, '_> {
         // No list reads something unknown as a field.
         let words = field.words().cloned().unwrap_or_default();
         let meaning = meaning_of(&field, &words);
-        if meaning != FieldMeaning::Harmless && number_in(&field).is_none() {
+        let is_seen = meaning != FieldMeaning::Harmless && !self.words.is_taken_out();
+        if is_seen && number_in(&field).is_none() {
             self.draft.number_line.other_field();
         }
         self.tell_field(meaning, has_words(words.words.as_ref()));

@@ -9,6 +9,7 @@ use claudia_docx::{
 };
 use claudia_exchange::PageSetup;
 use claudia_office::{LengthInFile, LossEffect, LossKind, PageInFile, ReadError};
+use claudia_office_package::UnreadKind;
 
 use super::blocks::WordText;
 use super::writing::look_of_number;
@@ -156,9 +157,12 @@ impl WordText<'_> {
 /// Whether the pages of a section are counted in other digits, or anew from a number on. The first one begins with 1 anyway.
 fn is_counted_otherwise(numbering: PageNumbering, is_first: bool) -> bool {
     let PageNumbering { format, start, unread } = numbering;
-    // The number of the chapter before that of the page is only there in words that say so.
-    let_go(LetGo::HowAllLooks, unread);
-    format.is_some_and(|format| format != "decimal") || start.is_some_and(|start| !is_first || start != "1")
+    // Such as the number of the chapter before that of the page.
+    let says_more = !unread.is_empty();
+    let_go(LetGo::ReportedWithTheWhole, unread);
+    says_more
+        || format.is_some_and(|format| format != "decimal")
+        || start.is_some_and(|start| !is_first || start != "1")
 }
 
 fn page_in_file(page: PageSize, margins: PageMargins) -> PageInFile {
@@ -213,6 +217,10 @@ pub(super) fn looks_as_claudias(block: &Block, rules: &StyleRules) -> bool {
     let is_centred = alignment.is_some_and(|alignment| alignment.value == Some(Alignment::Center));
     let look = look_of_number();
     let looks_so = |item: &ParagraphItem| {
+        // Nobody sees a bookmark. What people see and nobody knows makes the whole footer a lost one.
+        if let ParagraphItem::Unread(unread) = item {
+            return unread.kind == UnreadKind::Element;
+        }
         let ParagraphItem::Run(run) = item else {
             return false;
         };
