@@ -29,8 +29,8 @@ yet" says what she sees.
 makes by itself would show a notice nobody asked for. (c) Leaving out what is not built: the designed
 menus could not be seen while claudia is being built.
 
-*Today.* For composes alone, one list stands for point 4: `BUILT_ACTIONS` in `web/app/lib/protocol-4/not-built.ts`, beside the
-two tables that say which members are commands and which are reads. It is split by module with #1255. Undo is an exception to
+*Today.* Each module names its menu actions in `actions` (`WindowFeature`, since #1255), and the tables in `not-built.ts` and
+`composes-not-built.ts` (`web/app/lib/protocol-4/`) say which members are commands and which are reads. Undo is an exception to
 point 1: composes always offers it, so that it can say that it is not built. That ends when Undo is built.
 
 Written on 2026-12-23 for composes alone. Agreed by the owner on 2026-12-30, reworded for all three apps: the owner wants the
