@@ -114,8 +114,10 @@ What printing must hold, besides the eight points below:
 1. **One page for three apps.** The page's type says nothing of paragraphs. It stands where computes and creates can use it, and
    a made-up document of another app proves it. What only a sheet or a presentation has (scale, handouts) is not built.
 2. **The page is the first value of a document that people change.** Until now only creating steps set registers. The
-   write takes the way of D3304, with a lowering function, and is a step of its own, checked on receipt like any other: who may only look can't make one, and a page that leaves less than
-   10 mm for the text, or isn't one, is refused by every device. Two pages chosen apart end as one, the same on every device (D3037).
+   write takes the way of D3304, with a lowering function, and is a step of its own, checked on receipt like any other: who may
+   only look can't make one. A page that leaves less than 10 mm for the text, or isn't one, is refused as it is chosen. If one
+   comes from another device all the same, every device takes the step and reads the default page (D3288). Two pages chosen
+   apart end as one, the same on every device (D3037). Changing only the page doesn't count as having written apart (D3207).
 3. **Reading the page ends nobody's typing.** Changing it ends the typing of the window that does it, as D3304 says, and nobody else's.
 4. **Who may only look gets the page in their view.** They have no steps (D3198), so the view's form grows. A view
    without a page has the default one.
