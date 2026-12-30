@@ -142,6 +142,7 @@ fn drop_some(store: &mut impl Store<Error: std::fmt::Debug>) {
     let ben = DroppedForGood::Opening(BEN);
     let his = DroppedForGood::PeopleRecord(SealedRecordHash([2; 32]));
     store.drop_for_good(&[ben, ben]).unwrap();
+    assert_eq!(store.step(dot(ANA, 2)).unwrap(), Some(sealed(ANA, 2)), "at once");
     store.drop_for_good(&[his, ben]).unwrap();
     store.drop_for_good(&[his]).unwrap();
     assert_drops(store);
@@ -306,6 +307,7 @@ fn covers_replaced_and_people_forgotten_or_dropped_are_compacted() {
         }),
         ("forgotten", &|store| {
             store.add_people_record(record(2)).unwrap();
+            store.add_people_record(people_record(9, b"Ana")).unwrap();
             let forgotten = ToForget {
                 records: vec![record(2).hash],
                 ..ToForget::default()
