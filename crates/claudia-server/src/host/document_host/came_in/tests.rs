@@ -141,6 +141,15 @@ impl Device {
         done.map(|_| ())
     }
 
+    /// Sets the page in the window: a command, not typing.
+    fn sets_the_page(&mut self) -> Result<(), EditRefusal> {
+        let margins = claudia_exchange::PageMargins::default();
+        let upright = claudia_exchange::PageOrientation::Portrait;
+        let page = claudia_exchange::PageSetup::new(419_528, 595_276, upright, margins, true).unwrap();
+        let window = self.window.ok_or(EditRefusal::NotAllowed)?;
+        self.host.set_page(window, RequestToken("2".to_owned()), &page, NOW).0
+    }
+
     /// The text the window shows, the live session ended.
     fn text(&mut self) -> String {
         let Some(window) = self.window else {
@@ -762,8 +771,10 @@ fn must_not_break_what_is_typed_while_somebody_out_has_every_key_waits_for_new_o
     again.takes(&Thing::Record(new[0].clone()));
     again.signs_in(who.unwrap());
     assert_eq!(again.types("more "), Err(EditRefusal::NoKeysYet));
+    assert_eq!(again.sets_the_page(), Err(EditRefusal::NoKeysYet));
     assert_eq!(steps(&again), before, "nothing is sealed with keys the old code opened");
     again.takes_all_of(&mut ana);
+    again.sets_the_page().unwrap();
     again.types("more ").unwrap();
     assert_eq!(again.text().trim(), "more unfinished");
 }

@@ -55,10 +55,16 @@ where
         if !self.windows.contains(&window) || self.write_failed {
             return (Err(EditRefusal::DocumentClosing), HostOutput::default());
         }
+        // As for typing: what the command sets is not for who is out (D3276).
+        let (is_ready, mut output) = self.ready_to_write();
+        if !is_ready {
+            return (Err(EditRefusal::NoKeysYet), output);
+        }
+        output.extend(self.recover_if_it_waited(now));
         let Some((sessions, mut parts)) = self.parts() else {
-            return (Err(EditRefusal::DocumentClosing), HostOutput::default());
+            return (Err(EditRefusal::DocumentClosing), output);
         };
-        let mut output = sessions.end_for(&mut parts, window, now);
+        output.extend(sessions.end_for(&mut parts, window, now));
         let done = if self.write_failed {
             Err(EditRefusal::DocumentClosing)
         } else {
