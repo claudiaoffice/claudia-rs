@@ -210,7 +210,8 @@ where
         };
         self.judge_again();
         self.judge_what_came_while_locked();
-        output.extend(self.recover(now));
+        self.recovers_later = true;
+        output.extend(self.recover_if_it_waited(now));
         output.extend(self.resume_place(place, now));
         self.settle_what_was_met(&mut output, now);
         self.go_on_alone(&mut output, now);

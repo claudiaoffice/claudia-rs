@@ -19,6 +19,10 @@ pub const KEY_SLOTS_LIMIT: usize = 1024;
 /// for each user, so far fewer.
 pub const PEOPLE_RECORDS_LIMIT: usize = 4096;
 
+/// The most bytes of all people records together that a device takes in of one document from others, but for those its users signed: they are in memory while
+/// somebody is signed in.
+pub(super) const PEOPLE_RECORDS_BYTES: usize = 64 * 1024 * 1024;
+
 /// The most bytes of one key slot: many times what version 1's have, which are all of one length.
 const KEY_SLOT_LIMIT: usize = 4096;
 

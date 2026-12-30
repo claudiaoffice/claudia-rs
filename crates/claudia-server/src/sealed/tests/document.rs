@@ -551,6 +551,60 @@ fn what_is_false_keeps_nobody_from_reading() {
     );
 }
 
+/// Must not break: E18.9. The key risk of a record anybody with an old key can make: it says that the entries of a line are marked otherwise. Somebody
+/// who counts then never tried the right mark, and by the records they had the keys.
+#[test]
+fn must_not_break_a_false_word_about_a_line_keeps_nobody_from_their_keys() {
+    let (mut everybody, mut copy) = Everybody::founded();
+    for name in ["Ben", "Carla"] {
+        everybody.invites(&mut copy, name, Role::Viewer);
+        everybody.comes_in(&mut copy, name);
+        everybody.decides(&mut copy);
+    }
+    let honest = everybody.sees(&copy, "Ben");
+    let stranger = SigningKeyPair::draw().unwrap();
+    let named: Vec<_> = honest
+        .read
+        .records
+        .values()
+        .filter_map(|record| match &record.change {
+            PeopleChange::EpochBegun { keys, .. } => Some(*keys),
+            _ => None,
+        })
+        .collect();
+    assert!(named.len() > 2);
+    // The first epoch's people key, which every code opened.
+    let old = honest
+        .read
+        .keys
+        .epochs()
+        .find(|&epoch| honest.epochs.get(epoch).unwrap().follows.is_empty());
+    let old = old.unwrap();
+    for keys in named {
+        // Some of them are read after the honest one, whatever its hash.
+        for marks in 0..8 {
+            let record = PeopleRecord {
+                signer: people_records::public_key(&stranger),
+                knew: BTreeSet::new(),
+                change: PeopleChange::EpochShared {
+                    epoch: old,
+                    keys,
+                    marks: [marks; 32],
+                },
+            };
+            let epochs = [(Some(old), honest.read.keys.of(old).unwrap())];
+            copy.add(&record, &stranger, &epochs);
+        }
+    }
+    for name in ["Ana", "Ben", "Carla"] {
+        assert_eq!(everybody.sees(&copy, name).held, honest.held, "{name}");
+    }
+    // Nor do lines count as named by such a record.
+    let read = everybody.sees(&copy, "Ben");
+    let lines = |seen: &Seen| seen.read.named_lines(&seen.people);
+    assert_eq!(lines(&read), lines(&honest));
+}
+
 /// Ben's changed claudia begins an epoch, says that it follows the first, and leaves the first one's keys out. Ana sees that, and gives
 /// these to the code that lacks them.
 #[test]

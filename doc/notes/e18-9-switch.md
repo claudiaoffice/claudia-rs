@@ -30,8 +30,7 @@ the newest epoch they have that nobody can read who is out.
 - **Four new lines:** `epoch-keys` (with its hash), `forget` for the oldest of these that no record names, and for what of the people somebody changed in the file, so that it comes again, `cover`, and `drop` for openings and people records. `drop-key-slots` also says a code's locator and why it went.
 - **Order:** in a message and in catch-up, lines with keys go before records, and records before key slots. Written in the same order.
 - **`Invited` and `Accepted` name their lines** (built), and `Invited` says which epochs they open. So everybody knows what a code reads, and no junk can crowd these lines out. The records' version is 3.
-- **Junk:** lines that no record names have a limit of 256 and of 4 MiB together; beyond it the oldest goes, never the newcomer. A whole message is taken in before that is decided. On a locked device every device that brings lines or records has a share
-  of its own, as with openings. Which lines the own secret was tried on is remembered.
+- **Junk:** every device brings at most 1,024 lines, and 4 MiB of them, that no record names, until somebody signs in anew. As somebody signs in, 256 of these are kept, and 4 MiB; the oldest go. Which lines the own secret and the marks were tried on is remembered.
 - **A record is sealed** for every epoch here that no other follows; one that begins an epoch, for those it follows; what a document is founded with, for the first epoch without a name. *One that gives keys* also for an epoch that each
   who gets them can read already (`Epochs::sealed_for`, built, D3300).
 
@@ -100,6 +99,12 @@ Each ends with all tests green.
 - **Crashes** after every line of creating, inviting, coming in, confirming and beginning an epoch.
 - **Dishonest devices:** a false line for a code, 100,000 unnamed lines, an opening of an epoch nobody began, a cover from somebody who may only look, a presence of another opening.
 - **Time:** signing in and the list, with 10,000 steps, before and after.
+
+## Review of step 3
+
+Fable read the code and found eight points; all are fixed. The gravest: anybody with an old people key could say falsely how the entries of a line are marked, and who counts then never tried the right mark, at every
+sign-in, for good. Now everything said of a line is tried. The others: a connected device brings only so many lines that no record names, also while somebody is signed in, and 64 MiB of people records; a record is sealed for at most 64
+epochs, and more come together a few at a time; and what a crash left of somebody who can't write for now waits until they can. *Left for step 6:* who has a people key can name lines and marks of their own, each of which costs a sign-in up to four tries.
 
 ## Second opinion
 

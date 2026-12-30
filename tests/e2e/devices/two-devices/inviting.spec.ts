@@ -111,7 +111,8 @@ test('A lost code is replaced, and a name is taken only once', async ({ devices,
   await ana.connectTo(ben, anas.doc)
   const front = await openWindow(ben)
   await openWithCode(front, 'Ben', lost)
-  await expect(front.page.getByRole('alert')).toHaveText('This code has been replaced by a newer one. Ask for the new code.', { timeout: TRIED_MS })
+  // His device got the document after the new code was made: it never had the old one's slot, so it can't tell more (D3300).
+  await expect(front.page.getByRole('alert')).toHaveText('This isn’t the code for Ben. Check the code and the name.', { timeout: TRIED_MS })
   await front.page.getByLabel('One-time code').fill(code)
   await front.page.getByRole('button', { name: 'Open', exact: true }).click()
   await waitForText(front)

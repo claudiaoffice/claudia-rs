@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use claudia_core::people::{People, Writers};
 use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
-use claudia_core::storage::{Checks, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
+use claudia_core::storage::{Checks, EpochKeysHash, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
 use claudia_encrypt::{DeviceId, OpeningKey, SigningKeyPair};
 
 use super::document::Document;
@@ -15,7 +15,7 @@ use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::Error;
 use crate::host::connections::{ConnectionEvent, ConnectionKey};
-use crate::sealed::{DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening};
+use crate::sealed::{DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening, hash_of_line};
 
 /// The most new openings that a locked document takes from one device until somebody signs in: a device that only has the access key could
 /// fill the disk with more (D3274).
@@ -24,8 +24,8 @@ const NEW_OPENINGS: usize = 4096;
 /// The most sealed bytes of what they made that it takes from one device.
 const NEW_OPENINGS_BYTES: usize = 256 * 1024 * 1024;
 
-/// The most lines with epochs' keys, not here yet, that a locked document takes from one device until somebody signs in, and their bytes together: only who
-/// is signed in can tell whether a record names them.
+/// The most lines with epochs' keys that no record names, as far as is known here, that are taken from one device until somebody signs in anew, and their bytes
+/// together.
 const NEW_LINES: (usize, usize) = (1024, 4 * 1024 * 1024);
 
 /// How a document is sealed. A document host without it keeps everything in the clear, as in tests of what it does.
@@ -159,8 +159,8 @@ impl Reading {
 pub(super) struct NewOpenings {
     openings: BTreeSet<OpeningId>,
     brought: BTreeMap<DeviceId, (usize, usize)>,
-    /// How many lines with epochs' keys each device brought, and how many bytes.
-    lines: BTreeMap<DeviceId, (usize, usize)>,
+    /// The lines with epochs' keys that each device brought, but for those a record names, and how many bytes each has.
+    lines: BTreeMap<DeviceId, BTreeMap<EpochKeysHash, usize>>,
     /// Whether something was passed over: it is asked for as somebody signs in.
     passed_over: bool,
 }
@@ -172,13 +172,20 @@ impl NewOpenings {
         self.brought.get(&device).copied().unwrap_or_default()
     }
 
-    /// Whether a line of `bytes` bytes with an epoch's keys is taken from `device`. It is asked for again as the two connect the next time.
-    fn takes_line(&mut self, device: DeviceId, bytes: usize) -> bool {
-        let (lines, brought) = self.lines.entry(device).or_default();
-        let takes = *lines < NEW_LINES.0 && brought.saturating_add(bytes) <= NEW_LINES.1;
+    /// Whether the line `line` of `bytes` bytes with an epoch's keys is taken from `device`, `named` being those that records name. One that isn't is asked
+    /// for again as the two connect the next time.
+    fn takes_line(
+        &mut self,
+        device: DeviceId,
+        (line, bytes): (EpochKeysHash, usize),
+        named: &BTreeSet<EpochKeysHash>,
+    ) -> bool {
+        let lines = self.lines.entry(device).or_default();
+        lines.retain(|line, _| !named.contains(line));
+        let brought: usize = lines.values().sum();
+        let takes = lines.len() < NEW_LINES.0 && brought.saturating_add(bytes) <= NEW_LINES.1;
         if takes {
-            *lines += 1;
-            *brought += bytes;
+            lines.insert(line, bytes);
         }
         takes
     }
@@ -256,10 +263,29 @@ where
         !self.is_limited() || device.is_none_or(|device| self.new_openings.takes_of(opening, device, bytes))
     }
 
-    /// Whether a line of `bytes` bytes with an epoch's keys is taken from `from`.
-    pub(super) fn takes_line(&mut self, from: ConnectionKey, bytes: usize) -> bool {
-        let device = self.connections.device(from);
-        !self.is_limited() || device.is_none_or(|device| self.new_openings.takes_line(device, bytes))
+    /// Those of `lines`, with epochs' keys, that are taken from `from`: only so many that no record names, also while somebody is signed in, as each makes
+    /// the file longer until the next start.
+    pub(super) fn lines_taken(&mut self, from: ConnectionKey, lines: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        let Some(device) = self.connections.device(from).filter(|_| !lines.is_empty()) else {
+            return lines;
+        };
+        // This is a first copy, whose user accepted it from that device.
+        if self.signed_in().is_none() && self.is_first_copy {
+            return lines;
+        }
+        let named = self.lines_named();
+        let taken = lines.into_iter().filter(|line| {
+            self.new_openings
+                .takes_line(device, (hash_of_line(line), line.len()), &named)
+        });
+        taken.collect()
+    }
+
+    /// The lines with keys that the people records name, as far as who is signed in can read them.
+    pub(super) fn lines_named(&self) -> BTreeSet<EpochKeysHash> {
+        let signed_in = self.signed_in();
+        let part = signed_in.and_then(|signed_in| Some((signed_in.part.as_ref()?, &signed_in.people)));
+        part.map_or_default(|(part, people)| part.read().named_lines(people))
     }
 
     /// Whether a device can bring only so much: nobody is signed in who could tell what it is, and this is not a first copy, whose user
@@ -366,14 +392,29 @@ mod tests {
         assert!(new.passed_over, "asked for later");
         // Also of an opening whose record the stranger handed on first.
         assert!(new.takes_of(one, ANA, NEW_OPENINGS_BYTES), "Ana's");
-        let (lines, bytes) = NEW_LINES;
-        assert!((0..lines).all(|_| new.takes_line(STRANGER, bytes / lines)));
-        assert!(
-            !new.takes_line(STRANGER, 0) && new.takes_line(ANA, bytes),
-            "lines with keys"
-        );
-        assert!(!new.takes_line(ANA, 1));
         // One that was here before anybody brought something is not counted.
         assert!(new.takes_of(opening(usize::MAX), ANA, usize::MAX));
+    }
+
+    /// Must not break: E18.9. The same of lines with keys: each makes the file longer until the next start, also while Ana is signed in. Those that a record
+    /// names are not counted.
+    #[test]
+    fn must_not_break_a_device_brings_only_so_many_lines_that_no_record_names() {
+        let mut new = NewOpenings::default();
+        let (lines, bytes) = NEW_LINES;
+        let line = |number: usize| {
+            let mut hash = [0; 32];
+            hash[..8].copy_from_slice(&(number as u64).to_be_bytes());
+            EpochKeysHash(hash)
+        };
+        let nothing = BTreeSet::new();
+        assert!((0..lines).all(|number| new.takes_line(STRANGER, (line(number), bytes / lines), &nothing)));
+        assert!(!new.takes_line(STRANGER, (line(lines), 0), &nothing), "lines with keys");
+        assert!(new.takes_line(ANA, (line(lines), bytes), &nothing));
+        assert!(!new.takes_line(ANA, (line(lines + 1), 1), &nothing));
+        assert!(
+            new.takes_line(ANA, (line(lines + 1), 1), &[line(lines)].into()),
+            "a record names the other now"
+        );
     }
 }

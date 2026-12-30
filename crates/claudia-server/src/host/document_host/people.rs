@@ -8,7 +8,7 @@ use claudia_encrypt::sha256;
 use super::signing_in::SignedIn;
 use super::{DocumentHost, HostNow, HostOutput};
 use crate::host::connections::{ConnectionEvent, ConnectionKey, StepRefusal};
-use crate::host::people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
+use crate::host::people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_BYTES, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
 
 impl<S: Store> DocumentHost<S>
 where
@@ -55,11 +55,12 @@ where
     ) -> Result<HostOutput, StepRefusal> {
         people.check_limits()?;
         if let Some(from) = from {
-            people.epoch_keys.retain(|line| self.takes_line(from, line.len()));
+            people.epoch_keys = self.lines_taken(from, people.epoch_keys);
         }
         let most = if from.is_some() {
             Most {
                 records: PEOPLE_RECORDS_LIMIT,
+                bytes: PEOPLE_RECORDS_BYTES,
                 key_slots: KEY_SLOTS_LIMIT,
             }
         } else {
@@ -70,9 +71,6 @@ where
         let mut news = PeopleBytes::default();
         let kept = self.keep_people(people, most, &mut news);
         self.close_if_not_kept(&kept);
-        if from.is_some() && !news.epoch_keys.is_empty() {
-            self.forget_unnamed_lines();
-        }
         let mut output = HostOutput {
             connections: self.to_subscribed_to_people(from, news),
             ..HostOutput::default()
@@ -83,19 +81,21 @@ where
             let mut output = self.follow_the_people(before.as_ref(), output, now);
             // It may be known now who opened what.
             output.extend(self.read_what_can_be(Vec::new(), now));
+            output.extend(self.recover_if_it_waited(now));
             return Ok(output);
         }
         if self.how_much_is_read() != read_before {
             self.give_keys_in_a_while(now);
             output.extend(self.read_what_can_be(Vec::new(), now));
+            output.extend(self.recover_if_it_waited(now));
         }
         Ok(output)
     }
 
     /// How many people records, and the keys of how many epochs, who is signed in can read.
-    fn how_much_is_read(&self) -> Option<(usize, usize)> {
+    fn how_much_is_read(&self) -> Option<(usize, usize, usize)> {
         let read = self.signed_in()?.part.as_ref()?.read();
-        Some((read.records.len(), read.keys.held().len()))
+        Some((read.records.len(), read.keys.held().len(), read.keys.epochs().count()))
     }
 
     /// `news` for every connection subscribed to people records and key slots but `from`.
@@ -135,6 +135,7 @@ where
     ) -> Result<(), S::Error> {
         let kept = self.store().people()?;
         let (mut records_here, mut slots_here) = (kept.records.len(), kept.key_slots.len());
+        let mut bytes_here: usize = kept.records.iter().map(|record| record.bytes.len()).sum();
         let (epoch_keys, records, key_slots) = people.named();
         for line in epoch_keys {
             let bytes = line.bytes.clone();
@@ -143,13 +144,15 @@ where
             }
         }
         for record in records {
-            if records_here >= most.records && !self.is_a_users(&record.bytes) {
+            let has_room = records_here < most.records && bytes_here.saturating_add(record.bytes.len()) <= most.bytes;
+            if !has_room && !self.is_a_users(&record.bytes) {
                 tracing::warn!("a people record is passed over: the document has as many as a device keeps");
                 continue;
             }
             let bytes = record.bytes.clone();
             if self.keeper_mut().add_people_record(record)? {
                 records_here += 1;
+                bytes_here += bytes.len();
                 news.records.push(bytes);
             }
         }
@@ -171,15 +174,13 @@ where
         Ok(())
     }
 
-    /// Forgets the oldest of the lines with keys that no record here names, once there are more than are kept for a record that may still be on its way:
-    /// anybody connected can send some. Nothing while the document is locked, as nobody can tell then.
+    /// Forgets the oldest of the lines with keys that no record here names, as somebody signs in, if there are more than are kept for a record that may still be
+    /// on its way: anybody connected can have sent some.
     pub(super) fn forget_unnamed_lines(&mut self) {
-        let Some(named) = self
-            .signed_in()
-            .and_then(|signed_in| Some(signed_in.part.as_ref()?.read().named_lines()))
-        else {
+        if self.signed_in().is_none_or(|signed_in| signed_in.part.is_none()) {
             return;
-        };
+        }
+        let named = self.lines_named();
         let Ok(kept) = self.store().people() else { return };
         let unnamed: Vec<_> = kept
             .epoch_keys
@@ -281,6 +282,8 @@ const UNNAMED_LINES: (usize, usize) = (256, 4 * 1024 * 1024);
 #[derive(Clone, Copy)]
 pub(super) struct Most {
     records: usize,
+    /// The bytes of all records together.
+    bytes: usize,
     key_slots: usize,
 }
 
@@ -288,6 +291,7 @@ impl Most {
     /// As many as there are, for what is made here.
     pub(super) const ANY: Self = Self {
         records: usize::MAX,
+        bytes: usize::MAX,
         key_slots: usize::MAX,
     };
 }

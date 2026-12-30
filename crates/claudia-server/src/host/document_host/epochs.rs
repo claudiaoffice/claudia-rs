@@ -107,19 +107,31 @@ where
         }
     }
 
-    /// Makes sure that who is signed in has an epoch to write with, beginning or sharing one at once if it takes that; `None` when they can't write
-    /// for now, as somebody who is out can read every epoch here and nobody confirmed them yet (D3276).
-    pub(super) fn ready_to_write(&mut self) -> Option<HostOutput> {
-        let writes = |host: &Self| {
-            let signed_in = host.signed_in();
-            // Where nobody has keys, as in tests of what a document host does, nothing is sealed.
-            let epochs = signed_in.and_then(|signed_in| signed_in.epochs.as_ref());
-            epochs.is_none_or(|epochs| matches!(epochs.to_write, Some(EpochForWriting::Use(_))))
-        };
-        if writes(self) {
-            return Some(HostOutput::default());
+    /// Whether who is signed in has an epoch to write with that nobody can read who is out.
+    pub(super) fn can_write(&self) -> bool {
+        let epochs = self.signed_in().and_then(|signed_in| signed_in.epochs.as_ref());
+        // Nobody has keys in tests of what a document host does, and nothing is sealed.
+        epochs.map_or(self.sealing.is_none(), |epochs| {
+            matches!(epochs.to_write, Some(EpochForWriting::Use(_)))
+        })
+    }
+
+    /// Makes sure that who is signed in [can write](Self::can_write), beginning or sharing an epoch at once if it takes that; and says whether they
+    /// can. They can't while somebody who is out can read every epoch here and nobody confirmed them yet (D3276).
+    pub(super) fn ready_to_write(&mut self) -> (bool, HostOutput) {
+        if self.can_write() {
+            return (true, HostOutput::default());
         }
         let output = self.gives_keys_now();
-        (writes(self) || self.write_failed).then_some(output)
+        (self.can_write() || self.write_failed, output)
+    }
+
+    /// Recovers at `now` what a crash left who is signed in, if that waited for an epoch to write with: what they had typed is not for who is out.
+    pub(super) fn recover_if_it_waited(&mut self, now: HostNow) -> HostOutput {
+        if !self.recovers_later || !self.can_write() {
+            return HostOutput::default();
+        }
+        self.recovers_later = false;
+        self.recover(now)
     }
 }

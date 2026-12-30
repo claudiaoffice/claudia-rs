@@ -93,6 +93,8 @@ pub struct DocumentHost<S> {
     lock_times: LockTimes,
     /// When this device gives keys to those who lack some, unless another does before.
     gives_keys_at: Option<HostNow>,
+    /// What a crash left who is signed in is not recovered yet, as they can't write for now.
+    recovers_later: bool,
     /// How many words on each side of the caret a lock session holds, by the settings.
     radius: usize,
     /// Where each window is, and what each is shown of the others (D3107).
@@ -201,6 +203,7 @@ where
             cover,
             lock_times: settings.lock_times(),
             gives_keys_at: None,
+            recovers_later: false,
             radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
             presences: Presences::default(),
             shown: WindowsShown::default(),
@@ -313,9 +316,11 @@ where
         if self.user().is_some() && !self.may_type() {
             return (Err(EditRefusal::NotAllowed), HostOutput::default());
         }
-        let Some(given) = self.ready_to_write() else {
-            return (Err(EditRefusal::NoKeysYet), HostOutput::default());
-        };
+        let (is_ready, mut given) = self.ready_to_write();
+        if !is_ready {
+            return (Err(EditRefusal::NoKeysYet), given);
+        }
+        given.extend(self.recover_if_it_waited(now));
         let Some((sessions, mut parts)) = self.parts() else {
             return (Err(EditRefusal::DocumentClosing), HostOutput::default());
         };
@@ -370,6 +375,7 @@ where
             output = sessions.tick(&mut parts, now);
         }
         output.extend(self.give_keys_if_due(now));
+        output.extend(self.recover_if_it_waited(now));
         let acknowledged = self.own_acknowledgement_if_due(now);
         output.connections.extend(acknowledged);
         let asked_anew = self.ask_anew_for_waiting(now);
@@ -502,6 +508,7 @@ where
         self.acknowledgements.locked();
         self.asking.end();
         self.gives_keys_at = None;
+        self.recovers_later = false;
         self.keep_last_entries();
         output
     }

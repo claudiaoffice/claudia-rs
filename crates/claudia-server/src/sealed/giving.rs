@@ -13,9 +13,12 @@ use claudia_encrypt::{
 
 use super::document_keys::PeoplePart;
 use super::epoch_keys::{EpochKeysLine, NewEpoch, hash_of_line};
-use super::people::seal_people_record;
+use super::people::{EPOCHS, seal_people_record};
 use super::seals::Keyring;
 use crate::people_records;
+
+/// The most epochs one new epoch follows.
+const FOLLOWED: usize = EPOCHS / 2;
 
 /// A line with keys, and the record that names it: the line goes first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,7 +79,8 @@ impl EpochsNow {
 
     /// The newest epochs here, with their keys: those a record made now is sealed for, but for one that gives keys.
     fn newest<'a>(&self, part: &'a PeoplePart) -> Vec<(PeopleRecordId, &'a EpochKeys)> {
-        keys_of(part, self.epochs.to_follow(&self.held))
+        // More than a record can be sealed for come together as they are followed (`give`).
+        keys_of(part, self.epochs.to_follow(&self.held).into_iter().take(EPOCHS))
     }
 
     /// The lines that give the keys of the newest epochs to whoever has `own` in their slot, by the epoch: for a new code, and for who comes in
@@ -123,6 +127,7 @@ impl EpochsNow {
         signer: &SigningKeyPair,
     ) -> Result<Option<Given>, Error> {
         let marks = EntryMarks::draw()?;
+        let mut sealed_for = does.clone();
         let (line, change) = match does {
             EpochForWriting::Use(_) => return Ok(None),
             EpochForWriting::Share { epoch, with } => {
@@ -140,6 +145,9 @@ impl EpochsNow {
                 (line, change)
             }
             EpochForWriting::Begin(follows) => {
+                // The rest is followed by the next one: the record is sealed for all it follows, and perhaps for some more.
+                let follows: BTreeSet<_> = follows.iter().copied().take(FOLLOWED).collect();
+                sealed_for = EpochForWriting::Begin(follows.clone());
                 let older = keys_of(part, follows.iter().copied());
                 let older: Vec<&EpochKeys> = older.into_iter().map(|(_, keys)| keys).collect();
                 let (keys, access_key) = (EpochKeys::draw()?, AccessKey::draw()?);
@@ -154,7 +162,7 @@ impl EpochsNow {
                     return Ok(None);
                 };
                 let change = PeopleChange::EpochBegun {
-                    follows: follows.clone(),
+                    follows,
                     key_hashes: hashes.0,
                     access_key_hash: access_key.hash(),
                     keys: hash_of_line(&line),
@@ -168,7 +176,7 @@ impl EpochsNow {
             knew: people.owners_heads().clone(),
             change,
         };
-        let epochs = keys_of(part, self.epochs.sealed_for(does, &self.held));
+        let epochs = keys_of(part, self.epochs.sealed_for(&sealed_for, &self.held));
         let record = sealed(part, &record, signer, &epochs)?;
         Ok(record.map(|record| Given { line, record }))
     }

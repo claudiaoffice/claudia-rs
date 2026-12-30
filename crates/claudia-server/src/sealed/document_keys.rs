@@ -129,11 +129,15 @@ impl ReadPeople {
         self.keys.of(*begun.next()?.0)
     }
 
-    /// The lines with epochs' keys that a record names.
+    /// The lines with epochs' keys that a record names which somebody of `people` signed: anybody who has a key of the people can make others.
     #[must_use]
-    pub fn named_lines(&self) -> BTreeSet<EpochKeysHash> {
+    pub fn named_lines(&self, people: &People) -> BTreeSet<EpochKeysHash> {
         let mut named = BTreeSet::new();
-        for record in self.records.values() {
+        let count = self
+            .records
+            .values()
+            .filter(|record| people.keeps_what_is_signed_with(&record.signer));
+        for record in count {
             match &record.change {
                 PeopleChange::EpochBegun { keys, .. } | PeopleChange::EpochShared { keys, .. } => {
                     named.insert(*keys);
@@ -176,6 +180,12 @@ impl PeoplePart {
             self.reading.add_record(record.hash.0, &record.bytes);
         }
         self.reading.go_on(self.document, &self.own);
+    }
+
+    /// The keys it is read with.
+    #[must_use]
+    pub fn own(&self) -> Arc<OwnKeys> {
+        Arc::clone(&self.own)
     }
 
     /// Forgets `lines`, which no record names.
@@ -224,8 +234,11 @@ struct Reading {
     /// The keys that opened since the records were last gone through: those a document is founded with don't say which opens them, so each
     /// key is tried on them once.
     fresh: Vec<EpochKeyHashes>,
-    /// The lines that records name and whose entries were not tried yet, and what these are marked with.
-    named: BTreeMap<EpochKeysHash, EntryMarks>,
+    /// The lines that records name and whose entries were not tried yet, and what these are marked with: all that is said of it, as any record that opens
+    /// can say something false.
+    named: BTreeMap<EpochKeysHash, BTreeSet<[u8; 32]>>,
+    /// Those tried already.
+    tried: BTreeSet<(EpochKeysHash, [u8; 32])>,
     /// The bytes not opened yet, by their hashes, so that of one record in several bytes most devices keep the same.
     waiting: BTreeMap<[u8; 32], Vec<u8>>,
     /// Those of them that no key was tried on yet.
@@ -351,31 +364,41 @@ impl Reading {
                 ..
             } => {
                 self.begun.insert(id, EpochKeyHashes(*key_hashes));
-                self.named.insert(*keys, EntryMarks(*marks));
+                self.is_named(*keys, *marks);
             }
             PeopleChange::EpochShared { keys, marks, .. } => {
-                self.named.insert(*keys, EntryMarks(*marks));
+                self.is_named(*keys, *marks);
             }
             _ => {}
         }
         self.read.records.insert(id, record);
     }
 
+    /// A record names `line`, its entries marked with `marks`.
+    fn is_named(&mut self, line: EpochKeysHash, marks: [u8; 32]) {
+        if self.tried.insert((line, marks)) {
+            self.named.entry(line).or_default().insert(marks);
+        }
+    }
+
     /// Tries the user's key pairs on the lines that records name, and says whether that opened keys that were not here.
     fn open_named_lines(&mut self, own: &OwnKeys) -> bool {
         let mut any = false;
-        for (named, marks) in std::mem::take(&mut self.named) {
+        for (named, all_marks) in std::mem::take(&mut self.named) {
             let Some(line) = self.lines.get(&named) else {
                 // It is still on its way.
-                self.named.insert(named, marks);
+                self.named.insert(named, all_marks);
                 continue;
             };
             let had = self.opened.get(&line.hashes);
             if had.is_some_and(|had| had.hashes().is_some()) {
                 continue;
             }
-            let pairs = own.receiving.iter();
-            let opened = pairs.filter_map(|pair| line.open(EntryKey::Receiving(pair, &marks)));
+            let opened = all_marks.iter().flat_map(|&marks| {
+                let marks = EntryMarks(marks);
+                let pairs = own.receiving.iter();
+                pairs.filter_map(move |pair| line.open(EntryKey::Receiving(pair, &marks)))
+            });
             let more = opened.max_by_key(|keys| keys.hashes().is_some());
             if let Some(keys) = more.filter(|keys| had.is_none_or(|had| had != keys)) {
                 any = true;

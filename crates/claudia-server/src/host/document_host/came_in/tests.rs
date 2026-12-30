@@ -1,6 +1,8 @@
 //! Several devices of one document that invite, come in, type and pass on what they have, without a connection: what each
 //! keeps, and that all agree in the end.
 
+use std::sync::Arc;
+
 use claudia_core::people::{InvitationState, WhyOut};
 use claudia_core::replication::{
     AllowAll, Branch, Dot, Key, LockKind, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
@@ -38,18 +40,28 @@ impl Device {
     /// A device with the document as Ana created it, locked. The folder of `name` is deleted at once, but for what is written
     /// in it later.
     fn locked(name: &str) -> Self {
+        let mut device = Self::on(name, MemoryStore::default());
+        device.gets_what_ana_created();
+        device
+    }
+
+    /// A device on what `store` keeps, nobody signed in.
+    fn on(name: &str, store: MemoryStore) -> Self {
         let folder = std::env::temp_dir()
             .join("claudia-server-tests")
             .join(format!("{}-came-in-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let opened = DocumentFolder::open(&folder, folder.join("Thesis.claudia")).unwrap();
-        let host = DocumentHost::open(opened, &Settings::default(), |_| Ok(MemoryStore::default())).unwrap();
+        let host = DocumentHost::open(opened, &Settings::default(), |_| Ok(store)).unwrap();
         let _ = std::fs::remove_dir_all(&folder);
-        let mut device = Self {
+        Self {
             host,
             window: None,
             told: Vec::new(),
-        };
+        }
+    }
+
+    fn gets_what_ana_created(&mut self) {
         let mut created = Replica::new(THESIS.creating_step().opening);
         let first_break = Primitives(vec![Primitive::Insert {
             sequence: Key::of_document("body"),
@@ -59,12 +71,10 @@ impl Device {
         let step = created
             .create(founding_author(THESIS), 0, first_break, &AllowAll)
             .unwrap();
-        device.host.receive(None, &SealedStep::seal(step), NOW).unwrap();
-        device
-            .host
+        self.host.receive(None, &SealedStep::seal(step), NOW).unwrap();
+        self.host
             .take_people(None, founder(THESIS).people.clone(), NOW)
             .unwrap();
-        device
     }
 
     /// A device of Ana's, on which she signed in.
@@ -651,6 +661,48 @@ fn must_not_break_who_came_in_keeps_what_the_invitation_receives_keys_with() {
         invitations
     );
     assert_ne!(held.receiving.public().unwrap(), invitations, "his own is another");
+}
+
+/// Must not break: E18.9. The key risk of a code that got lost: Ben isn't confirmed yet, and hears that Carol's old code is out before the keys come that it
+/// doesn't open. What he types, or had typed before a crash, isn't for whoever has that code: it waits for these keys, and isn't lost.
+#[test]
+fn must_not_break_what_is_typed_while_somebody_out_has_every_key_waits_for_new_ones() {
+    let mut ana = Device::anas("waits-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    ana.invites("Carol", Role::Editor).unwrap();
+    let mut ben = Device::locked("waits-ben");
+    ben.takes_all_of(&mut ana);
+    ben.ben_comes_in(&code).unwrap();
+    ben.types("unfinished ").unwrap();
+    let steps = |device: &Device| device.host.have().steps;
+    let before = steps(&ben);
+    // His claudia is killed. As it starts again, his device has heard of the new code alone.
+    let who = ben.host.signed_in().map(|signed_in| crate::host::SlotHolder {
+        user: signed_in.user,
+        signing: Arc::clone(signed_in.signing.as_ref().unwrap()),
+        own: signed_in.part.as_ref().unwrap().own(),
+        ..founder(THESIS).holder()
+    });
+    let mut again = Device::on("waits-ben-again", ben.host.store().clone());
+    let known: Vec<Vec<u8>> = kept_records(&ana);
+    ana.invites("Carol", Role::Editor).unwrap();
+    let new: Vec<Vec<u8>> = kept_records(&ana)
+        .into_iter()
+        .filter(|record| !known.contains(record))
+        .collect();
+    assert_eq!(new.len(), 2, "the new code, and the epoch it doesn't take part in");
+    again.takes(&Thing::Record(new[0].clone()));
+    again.signs_in(who.unwrap());
+    assert_eq!(again.types("more "), Err(EditRefusal::NoKeysYet));
+    assert_eq!(steps(&again), before, "nothing is sealed with keys the old code opened");
+    again.takes_all_of(&mut ana);
+    again.types("more ").unwrap();
+    assert_eq!(again.text().trim(), "more unfinished");
+}
+
+fn kept_records(device: &Device) -> Vec<Vec<u8>> {
+    let kept = device.host.kept_people().unwrap();
+    kept.records.into_iter().map(|record| record.bytes).collect()
 }
 
 /// What Ben's name and `secret` open of `kept`.

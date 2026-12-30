@@ -27,7 +27,7 @@ use super::{DocumentBytes, VERSION};
 const FILLED_UP_TO: usize = 256;
 
 /// The most epochs one record is sealed for: as many as were ever begun at once, and more.
-const EPOCHS: usize = 64;
+pub(super) const EPOCHS: usize = 64;
 
 /// What everybody can read of a sealed people record.
 #[derive(Debug, Clone, PartialEq, Eq)]
