@@ -8,9 +8,11 @@
 mod sealed_toys;
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Dot, DotRange, Key, MakeError, OpeningId, Primitive, Primitives, Replica, VersionVector,
+    AllowAll, AuthorId, Branch, Dot, DotRange, EndError, Key, MakeError, OpeningId, Primitive, Primitives, Received,
+    RecoverError, Replica, VersionVector,
 };
 use claudia_core::storage::{EntryHash, Keeper, MemoryStore, NotSealed, SealedLock, SealedOpening, SealedStep, Store};
 use proptest::prelude::*;
@@ -147,6 +149,7 @@ fn of_two_steps_under_one_id_the_other_and_what_follows_it_are_passed_over() {
     assert_eq!((keep(&mut keeper, &one[2]), keeper.waiting()), (0, 2));
     assert!(keeper.is_waiting(one[2].id));
     assert_eq!(keep(&mut keeper, &one[1]), 2);
+    assert!(keeper.kept_from(1).eq([one[1].id, one[2].id]));
     assert_eq!((keeper.waiting(), keeper.steps().last(BEN)), (0, 6));
 
     let mut keeper = self::keeper();
@@ -338,7 +341,9 @@ fn what_cannot_be_sealed_is_not_made() {
     };
     let mut ben = Replica::unlock_sealed(BEN, keeper(), Some(Arc::new(failing)), &AllowAll).unwrap();
     let made = ben.create(user_of(BEN), 0, typing("a"), &AllowAll).map(|_| ());
-    assert_eq!(made, Err(MakeError::NotSealed(NotSealed)));
+    let error = made.unwrap_err();
+    assert_eq!(error, MakeError::NotSealed(NotSealed));
+    assert!(error.to_string().contains("it could not be sealed"));
     assert_eq!((ben.history().steps().len(), ben.keeper().number_kept()), (0, 0));
 }
 
@@ -418,6 +423,9 @@ fn a_changed_record_is_taken_back_with_all_its_opening_made() {
     assert!(keeper.keep_opening(record(BEN)).unwrap());
     assert_eq!(keep(&mut keeper, &whole[0]), 1);
     assert_eq!(keeper.openings().unwrap(), [record(CARLA), record(BEN)]);
+    let store = keeper.store();
+    assert_eq!(store.opening(BEN).unwrap(), Some(record(BEN)));
+    assert_eq!(store.opening(OpeningId::from_random(1)).unwrap(), None);
 }
 
 /// Somebody who changes a file can change the numbers of its lines too, which no signature is needed for.
@@ -518,4 +526,150 @@ fn it_is_known_which_of_two_under_one_id_was_kept() {
     assert_eq!(envelopes.map(|envelope| keeper.just_kept(&envelope)), [true, false]);
     assert_eq!(keep(&mut keeper, other), 0);
     assert_eq!(envelopes.map(|envelope| keeper.just_kept(&envelope)), [false, false]);
+}
+
+#[test]
+fn each_of_several_lock_entries_under_one_id_is_known_to_wait() {
+    let one = &locks(BEN, &["claim", "release"])[1];
+    let other = &locks(BEN, &["claim", "another"])[1];
+    let mut keeper = keeper();
+    keeper.keep_opening(record(BEN)).unwrap();
+    let envelopes = [one, other].map(|entry| keeper.read_lock(entry).unwrap());
+    assert_eq!(keep_lock(&mut keeper, one), 0);
+    assert_eq!(envelopes.map(|envelope| keeper.lock_waits(&envelope)), [true, false]);
+}
+
+/// Were it still left out once it came again, Ana would not see it until she opens the document anew.
+#[test]
+fn what_came_again_after_it_was_taken_back_is_read_at_once() {
+    let ben = bens_document(3);
+    let whole = ben.store().missing_from(&VersionVector::default()).unwrap();
+    let mut changed = MemoryStore::default();
+    for record in ben.store().openings().unwrap() {
+        changed.add_opening(record).unwrap();
+    }
+    for step in &whole[..whole.len() - 1] {
+        changed.append(step.clone()).unwrap();
+    }
+    let mut last = whole.last().unwrap().clone();
+    let right = last.clone();
+    last.bytes[40] ^= 1;
+    changed.append(last).unwrap();
+    let (mut keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
+    keeper.take_back(&taken_back).unwrap();
+    assert_eq!(keep(&mut keeper, &right), 1);
+    let seals = ToySeals::new(OpeningId::from_random(0x9e), &[BEN, CARLA]);
+    let read = Replica::to_read(&keeper, Some(&*seals), &AllowAll).unwrap();
+    assert_eq!(read.content(), ben.content());
+}
+
+/// Other devices are asked for what is missing, and not for what no step can bring: who somebody is.
+#[test]
+fn only_what_lacks_a_step_or_lock_entry_is_worth_asking_for() {
+    let mut ben = unlocked(BEN, &[BEN]);
+    let creating = ben.create(user_of(BEN), 0, typing("a"), &AllowAll).unwrap().id;
+    let mut carla = unlocked(CARLA, &[BEN, CARLA]);
+    for came in all_of(ben.store()) {
+        take_in(&mut carla, came);
+    }
+    let typed = carla.make(user_of(CARLA), 0, typing("b"), &AllowAll).unwrap().id;
+    carla
+        .claim(user_of(CARLA), 0, &Branch::Main, vec![DotRange::of(typed)])
+        .unwrap();
+    let creating = ben.store().step(creating).unwrap().unwrap();
+    let typed = carla.store().step(typed).unwrap().unwrap();
+    let claim = carla.store().locks().unwrap().remove(0);
+    let coming = [
+        Came::Opening(record(BEN)),
+        Came::Opening(record(CARLA)),
+        Came::Step(typed),
+        Came::Lock(claim),
+    ];
+
+    let reader = OpeningId::from_random(0x9e);
+    let mut knows_carla = unlocked(reader, &[BEN, CARLA]);
+    let mut knows_only_ben = unlocked(reader, &[BEN]);
+    for came in coming {
+        take_in(&mut knows_carla, came.clone());
+        take_in(&mut knows_only_ben, came);
+    }
+    assert_eq!((knows_carla.lacking(), knows_only_ben.lacking()), (2, 0));
+    assert!(knows_carla.can_deliver_sealed(&creating));
+    take_in(&mut knows_carla, Came::Step(creating));
+    assert_eq!(knows_carla.lacking(), 0);
+}
+
+#[test]
+fn whether_a_step_can_be_delivered_at_once_is_known_before_it_is_taken_in() {
+    let ben = bens_document(1);
+    let steps = ben.store().missing_from(&VersionVector::default()).unwrap();
+    let mut reader = unlocked(OpeningId::from_random(0x9e), &[BEN, CARLA]);
+    for record in ben.store().openings().unwrap() {
+        take_in(&mut reader, Came::Opening(record));
+    }
+    let can = |reader: &Replica| [0, 1].map(|at| reader.can_deliver_sealed(&steps[at]));
+    assert_eq!(can(&reader), [true, false]);
+    take_in(&mut reader, Came::Step(steps[0].clone()));
+    assert!(can(&reader)[1]);
+}
+
+/// Kept unread, it would take the id of the next step made here.
+#[test]
+fn a_step_of_this_opening_that_cannot_be_read_is_passed_over() {
+    let ben = bens_document(0);
+    let step = ben.store().missing_from(&VersionVector::default()).unwrap().remove(0);
+    // As its own opening is not known to it, it can't read the step.
+    let mut again = unlocked(BEN, &[]);
+    take_in(&mut again, Came::Opening(record(BEN)));
+    assert_eq!(
+        again.receive_sealed(step.clone(), &AllowAll).unwrap(),
+        Received::default()
+    );
+    assert_eq!(again.keeper().number_kept(), 0);
+    let mut carla = unlocked(CARLA, &[]);
+    take_in(&mut carla, Came::Opening(record(BEN)));
+    assert_eq!(carla.receive_sealed(step.clone(), &AllowAll).unwrap().kept, [step.id]);
+}
+
+/// Whoever counts what waits has to know that it is gone.
+#[test]
+fn what_waited_and_does_not_follow_what_came_is_said_to_be_dropped() {
+    let (one, other) = (steps(BEN, &["a", "b"]), steps(BEN, &["A", "B"]));
+    let mut keeper = keeper();
+    keeper.keep_opening(record(BEN)).unwrap();
+    assert_eq!(keep(&mut keeper, &other[1]), 0);
+    assert_eq!((keep(&mut keeper, &one[0]), keeper.waiting()), (1, 0));
+    assert_eq!(keeper.just_dropped(), [other[1].id]);
+    assert_eq!(keep(&mut keeper, &one[1]), 1);
+    assert_eq!(keeper.just_dropped(), []);
+}
+
+/// Were it said to have ended, the claim would keep others out of the stretch, and nobody would let it go.
+#[test]
+fn a_session_whose_release_cannot_be_sealed_is_not_ended_and_recovering_says_so_too() {
+    let seals = ToySeals::new(BEN, &[BEN]);
+    let mut ben = Replica::unlock_sealed(BEN, keeper(), Some(seals.clone()), &AllowAll).unwrap();
+    ben.create(user_of(BEN), 0, typing("hello"), &AllowAll).unwrap();
+    let body = Key::of_document("body");
+    let mut session = ben
+        .begin_session(user_of(BEN), 0, &Branch::Main, body, 1..4, 3)
+        .unwrap();
+    session.type_text("!", 1);
+    seals.fails_locks.store(true, Ordering::Relaxed);
+    let ended = ben.end_session(&mut session, 2, &AllowAll);
+    assert_eq!(ended, Err(EndError::NotSealed(NotSealed)));
+    assert!(ben.store().session().unwrap().is_some(), "still saved");
+    seals.fails_locks.store(false, Ordering::Relaxed);
+    ben.end_session(&mut session, 2, &AllowAll).unwrap();
+    assert_eq!(ben.unreleased_claims(), []);
+
+    let step = ben.history().creating_step().unwrap();
+    ben.claim(user_of(BEN), 0, &Branch::Main, vec![DotRange::of(step)])
+        .unwrap();
+    seals.fails_locks.store(true, Ordering::Relaxed);
+    let recovered = ben.recover(&[BEN], 3, &AllowAll).map(|_| ());
+    assert_eq!(recovered, Err(RecoverError::NotSealed(NotSealed)));
+    seals.fails_locks.store(false, Ordering::Relaxed);
+    ben.recover(&[BEN], 3, &AllowAll).unwrap();
+    assert_eq!(ben.unreleased_claims(), []);
 }

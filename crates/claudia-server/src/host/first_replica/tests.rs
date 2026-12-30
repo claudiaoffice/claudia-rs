@@ -515,4 +515,19 @@ fn must_not_break_no_other_record_keeps_out_that_of_the_opening_that_made_the_do
         ..creating
     };
     assert!(awaiting.read_creating(&changed).is_none());
+    // Only its signature: what is in it could still be read.
+    let mut unsigned = SealedStep {
+        bytes: changed.bytes[..changed.bytes.len() - 1].to_vec(),
+        ..changed
+    };
+    *unsigned.bytes.last_mut().unwrap() ^= 1;
+    assert!(awaiting.read_creating(&unsigned).is_none());
+    awaiting.detach(anas);
+    assert_eq!(
+        awaiting.openings.len(),
+        OPENINGS_KEPT + 1,
+        "the stranger's and the real one"
+    );
+    awaiting.detach(stranger);
+    assert!(awaiting.openings.is_empty());
 }

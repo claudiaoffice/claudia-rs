@@ -200,6 +200,8 @@ where
     assert_eq!(store.openings().unwrap(), [record(BEN)]);
     store.add_opening(record(ANA)).unwrap();
     assert_eq!(store.openings().unwrap(), [record(BEN), record(ANA)]);
+    assert_eq!(store.opening(ANA).unwrap(), Some(record(ANA)));
+    assert_eq!(store.opening(OpeningId::from_random(1)).unwrap(), None);
 }
 
 #[test]
@@ -228,6 +230,16 @@ fn what_was_taken_back_stays_forgotten_when_the_file_is_opened_again_and_compact
     let store = folder.open();
     assert!(std::fs::metadata(folder.file()).unwrap().len() < 5_000, "compacted");
     assert_eq!(of(&store), before);
+}
+
+#[test]
+fn the_record_of_an_opening_is_written_once() {
+    let folder = Folder::new("opening-twice");
+    let mut store = folder.open();
+    store.add_opening(record(ANA)).unwrap();
+    let before = std::fs::read(folder.file()).unwrap();
+    assert!(store.add_opening(record(ANA)).is_err());
+    assert_eq!(std::fs::read(folder.file()).unwrap(), before);
 }
 
 #[test]

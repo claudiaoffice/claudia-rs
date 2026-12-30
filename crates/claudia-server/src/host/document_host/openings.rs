@@ -121,10 +121,7 @@ impl Reading {
                 device: sealing.device,
                 knew: people.owners_heads().clone(),
             },
-            sealing: Sealing {
-                creating: None,
-                ..sealing.clone()
-            },
+            sealing: sealing.clone(),
             openers: Openers::default(),
             unjudged: Vec::new(),
         })
@@ -175,6 +172,12 @@ pub(super) struct NewOpenings {
 }
 
 impl NewOpenings {
+    /// How many openings, and how many bytes of what they made, `device` brought.
+    #[cfg(test)]
+    pub(super) fn brought_by(&self, device: DeviceId) -> (usize, usize) {
+        self.brought.get(&device).copied().unwrap_or_default()
+    }
+
     /// Whether `opening`, not here yet, is taken from `device`.
     fn takes(&mut self, opening: OpeningId, device: DeviceId) -> bool {
         let (openings, _) = self.brought.entry(device).or_default();
@@ -337,11 +340,14 @@ mod tests {
         assert!(new.takes(opening(NEW_OPENINGS + 1), ANA));
 
         let (one, other) = (opening(1), opening(2));
+        new.passed_over = false;
         assert!(new.takes_of(one, STRANGER, NEW_OPENINGS_BYTES - 1) && new.takes_of(other, STRANGER, 1));
+        assert!(!new.passed_over);
         assert!(
             !new.takes_of(one, STRANGER, 1) && !new.takes_of(other, STRANGER, 1),
             "together"
         );
+        assert!(new.passed_over, "asked for later");
         // Also of an opening whose record the stranger handed on first.
         assert!(new.takes_of(one, ANA, NEW_OPENINGS_BYTES), "Ana's");
         // One that was here before anybody brought something is not counted.

@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use claudia_core::replication::{AuthorId, Dot, LockEntry, OpeningId, Primitives, Step};
@@ -102,6 +103,8 @@ pub(crate) struct ToySeals {
     pub(crate) believes: bool,
     /// The system gives no random numbers.
     pub(crate) fails: bool,
+    /// It gives none from now on for lock entries.
+    pub(crate) fails_locks: AtomicBool,
 }
 
 impl ToySeals {
@@ -111,11 +114,12 @@ impl ToySeals {
             users: Mutex::new(known.iter().map(|&id| (id, user_of(id))).collect()),
             believes: false,
             fails: false,
+            fails_locks: AtomicBool::new(false),
         })
     }
 
     fn sign(&self, kind: u8, id: Dot, dots: u64, previous: EntryHash, content: &[u8]) -> Result<Vec<u8>, NotSealed> {
-        if self.fails {
+        if self.fails || kind == 2 && self.fails_locks.load(Ordering::Relaxed) {
             return Err(NotSealed);
         }
         let mut bytes = [&[u8::try_from(dots).unwrap()], &previous[..], content].concat();

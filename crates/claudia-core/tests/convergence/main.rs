@@ -60,6 +60,7 @@ impl Stores for Sealed {
             users: Mutex::default(),
             believes: true,
             fails: false,
+            fails_locks: false.into(),
         };
         let (keeper, taken_back) = Keeper::open_checked(store, Arc::new(Toy)).expect("a replica's own store opens");
         assert_eq!(taken_back, [], "nobody changed it");

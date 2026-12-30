@@ -3,12 +3,13 @@
 
 use std::sync::Arc;
 
-use claudia_core::replication::Primitives;
-use claudia_core::storage::{Keeper, SealedOpening, Seals};
+use claudia_core::replication::{Branch, DotRange, Primitives};
+use claudia_core::storage::{Keeper, SealedLock, SealedOpening, Seals};
 use claudia_encrypt::{DeviceId, OpeningKey};
 
 use super::*;
 use crate::Error;
+use crate::host::connections::{ConnectionChannels, ConnectionRequest};
 use crate::host::{PeopleBytes, Sealing, ToPeer};
 use crate::program::DocumentId;
 use crate::sealed_document::{DEVICE, NewDocument, nothing_but_a_paragraph, seals};
@@ -111,6 +112,9 @@ fn the_creating_step_goes_first_wherever_it_stands() {
     let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
     let (connection, ..) = host.attach_connection(ToPeer::SOME, NOW);
     let part = host.catch_up(connection, &Have::default(), 0).unwrap();
+    assert_eq!(part, CatchUpPart::LastSteps(steps.clone()));
+    // Asked anew, it is offered everything again.
+    let part = host.catch_up(connection, &Have::default(), 0).unwrap();
     assert_eq!(part, CatchUpPart::LastSteps(steps));
 }
 
@@ -158,4 +162,149 @@ fn a_sign_in_that_failed_uses_up_no_new_documents_key() {
     host.lock(NOW);
     host.sign_in(founder(id).holder(), NOW).unwrap();
     assert_ne!(host.folder.opening(), opening);
+}
+
+/// A document of Ana's, a store with nothing but its creating step, and what another opening of hers made then: its record, a step longer than a
+/// mebibyte, and two claims.
+struct Another {
+    id: DocumentId,
+    store: MemoryStore,
+    record: SealedOpening,
+    step: SealedStep,
+    claims: [SealedLock; 2],
+}
+
+impl Another {
+    fn made() -> Self {
+        let (id, steps, mut store) = written(0);
+        store.append(steps[0].clone()).unwrap();
+        let checks = Sealing::new(id.creating_step(), DEVICE).checks();
+        let (keeper, _) = Keeper::open_checked(store.clone(), checks).unwrap();
+        let (opening, seals) = another_opening(id, &keeper.openings().unwrap());
+        let mut replica = Replica::unlock_sealed(opening, keeper, Some(seals), &AllowAll).unwrap();
+        let ana = founder(id).holder().user;
+        let long = "a".repeat(1_100_000);
+        let typed = replica.make(ana, 0, typing(&long), &AllowAll).unwrap().id;
+        for step in [typed, id.creating_step()] {
+            replica.claim(ana, 0, &Branch::Main, vec![DotRange::of(step)]).unwrap();
+        }
+        Self {
+            id,
+            store,
+            record: replica.store().opening(opening).unwrap().unwrap(),
+            step: replica.store().step(typed).unwrap().unwrap(),
+            claims: replica.store().locks().unwrap().try_into().unwrap(),
+        }
+    }
+
+    fn host(&self, scratch: &Scratch) -> DocumentHost<MemoryStore> {
+        let sealing = Sealing::new(self.id.creating_step(), DEVICE);
+        sealed_host(scratch, self.id, sealing, self.store.clone())
+    }
+}
+
+fn locks(entries: &[&SealedLock]) -> LockEntries {
+    LockEntries {
+        entries: entries.iter().map(|&entry| entry.clone()).collect(),
+        floor: None,
+    }
+}
+
+/// What a device brings counts once, however often it is sent, and nothing does once Ana can tell what it is: else an honest device that
+/// goes on sending would be shut out.
+#[test]
+fn what_a_device_brings_counts_once_and_only_while_nobody_is_signed_in() {
+    let device = DeviceId([8; 32]);
+    let another = Another::made();
+    let scratch = Scratch::new("counted");
+    let mut host = another.host(&scratch);
+    let to = ToPeer {
+        device,
+        replaces_one: false,
+    };
+    let (connection, ..) = host.attach_connection(to, NOW);
+    host.take_openings(Some(connection), vec![another.record.clone()], NOW);
+    let [first, second] = &another.claims;
+    for _ in 0..2 {
+        host.receive(Some(connection), &another.step, NOW).unwrap();
+        // The second waits for the first as it comes, and comes again meanwhile.
+        for claim in [second, second, first, first] {
+            host.receive_locks(Some(connection), &locks(&[claim]), NOW).unwrap();
+        }
+    }
+    let have = host.have();
+    assert!(have.steps.contains(another.step.id));
+    assert!(have.locks.contains(second.id));
+    let bytes = another.step.bytes.len() + first.bytes.len() + second.bytes.len();
+    assert_eq!(host.new_openings.brought_by(device), (1, bytes));
+
+    let scratch = Scratch::new("not-counted");
+    let mut host = another.host(&scratch);
+    host.sign_in(founder(another.id).holder(), NOW).unwrap();
+    let (connection, ..) = host.attach_connection(to, NOW);
+    host.take_openings(Some(connection), vec![another.record.clone()], NOW);
+    host.receive(Some(connection), &another.step, NOW).unwrap();
+    assert!(host.have().steps.contains(another.step.id));
+    assert_eq!(host.new_openings.brought_by(device), (0, 0));
+}
+
+/// An honest device can have it from a file that somebody changed: the connection stays.
+#[test]
+fn bytes_that_are_no_step_are_passed_over_in_a_sealed_document() {
+    let another = Another::made();
+    let scratch = Scratch::new("no-step");
+    let mut host = another.host(&scratch);
+    let (connection, ..) = host.attach_connection(ToPeer::SOME, NOW);
+    let none = SealedStep {
+        bytes: Vec::new(),
+        ..another.step
+    };
+    let output = host.receive(Some(connection), &none, NOW).unwrap();
+    assert_eq!(output.connections, []);
+}
+
+/// A device that was asked in vain several times is asked again once it brought something: a lock entry too, but none that is passed over.
+#[test]
+fn a_connection_that_brought_a_lock_entry_is_worth_asking_again() {
+    let another = Another::made();
+    let scratch = Scratch::new("worth-asking");
+    let mut host = another.host(&scratch);
+    let (connection, ..) = host.attach_connection(ToPeer::SOME, NOW);
+    let claim = locks(&[&another.claims[0]]);
+    while host.connections.is_worth_asking(connection) {}
+    // Its opening's record is not here.
+    host.receive_locks(Some(connection), &claim, NOW).unwrap();
+    assert!(!host.connections.is_worth_asking(connection));
+    host.take_openings(Some(connection), vec![another.record.clone()], NOW);
+    host.receive_locks(Some(connection), &claim, NOW).unwrap();
+    assert!(host.connections.is_worth_asking(connection));
+}
+
+/// A folder copied or named anew must not serve one document under another's id.
+#[test]
+fn a_document_in_the_folder_of_another_is_refused() {
+    let scratch = Scratch::new("other-document");
+    let folder = DocumentFolder::open(&scratch.0, scratch.0.join("Letter.claudia")).unwrap();
+    let folder = folder.of_document(NewDocument::draw().id);
+    let mut store = MemoryStore::default();
+    store.append(sealed(&steps_of_a_peer(&[])).remove(0)).unwrap();
+    let opened = DocumentHost::open_sealed(folder, &Settings::default(), None, |_| Ok(store));
+    assert!(matches!(opened, Err(Error::OtherDocument)));
+}
+
+/// What it sends after it closed would count for no device.
+#[test]
+fn a_connection_that_closed_brings_no_openings() {
+    let another = Another::made();
+    let scratch = Scratch::new("closed-openings");
+    let mut host = another.host(&scratch);
+    let mut channels = ConnectionChannels::default();
+    let (closed, ..) = host.attach_connection(ToPeer::SOME, NOW);
+    let mut bring = |connection| {
+        let records = vec![another.record.clone()];
+        channels.serve(&mut host, ConnectionRequest::Openings { connection, records });
+        host.opening_records(&[another.record.id]).unwrap().len()
+    };
+    assert_eq!(bring(Some(closed)), 0);
+    assert_eq!(bring(None), 1);
 }

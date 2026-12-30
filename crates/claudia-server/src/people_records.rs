@@ -279,6 +279,7 @@ mod tests {
         assert_eq!(checked.take_in(&[record.clone(), bad]), 0);
         assert!(checked.people(record.id).is_some());
         assert_eq!(checked.people(PeopleRecordId([7; 32])), None);
+        assert_eq!(checked.ids(), [record.id].into());
     }
 
     #[test]

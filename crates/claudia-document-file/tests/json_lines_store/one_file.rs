@@ -138,6 +138,11 @@ fn a_file_that_is_no_document_has_no_first_step_but_an_error() {
     assert!(matches!(document_in(&folder.file()), Err(Error::NewerFormat { .. })));
     std::fs::write(folder.file(), "a letter").unwrap();
     assert!(matches!(document_in(&folder.file()), Err(Error::Corrupt { .. })));
+    // Cut short, but by no crash as a document of this format was created: another word stands before the id.
+    let word = header.windows(4).position(|bytes| bytes == b"\"id\"").unwrap();
+    let other = [&header[..word], b"\"ix"].concat();
+    std::fs::write(folder.file(), other).unwrap();
+    assert!(document_in(&folder.file()).is_err());
     // Not read to its end: a file with no line feed may be of any size.
     std::fs::write(folder.file(), vec![b'x'; 1 << 20]).unwrap();
     assert!(matches!(document_in(&folder.file()), Err(Error::Corrupt { .. })));

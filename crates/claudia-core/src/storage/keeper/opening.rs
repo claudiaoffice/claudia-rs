@@ -174,3 +174,37 @@ fn taken_back<T, U>(records: &BTreeSet<OpeningId>, steps: &Stream<T>, locks: &St
     };
     openings.into_iter().map(of).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replication::{AllowAll, AuthorId, Branch, DotRange, Primitives, Replica};
+    use crate::storage::{MemoryStore, Plain, seal};
+
+    /// By place, those pruned count too while they are still in the store: else what is before the changed one would go with it.
+    #[test]
+    fn pruned_lock_entries_still_in_the_store_count_among_those_that_stay() {
+        let opening = OpeningId::from_random(0xbe);
+        let mut ben = Replica::new(opening);
+        let step = ben.create(AuthorId(7), 0, Primitives::default(), &AllowAll).unwrap().id;
+        for _ in 0..2 {
+            let claim = ben.claim(AuthorId(7), 0, &Branch::Main, vec![DotRange::of(step)]);
+            let claim = claim.unwrap().id;
+            ben.release(AuthorId(7), 0, claim).unwrap();
+        }
+        let mut store = MemoryStore::default();
+        for entry in ben.store().locks().unwrap() {
+            if entry.id.counter != 3 {
+                store.append_lock(entry).unwrap();
+            }
+        }
+        let floor = LockFloor {
+            version_vector: [Dot { opening, counter: 2 }].into_iter().collect(),
+            lamport: 2,
+        };
+        store.prune_locks(&[], &seal(&floor)).unwrap();
+        let (keeper, taken_back) = open(store, Arc::new(Plain)).unwrap();
+        assert_eq!(keeper.locks().last(opening), 2);
+        assert_eq!(taken_back[0].what.locks, Some(2));
+    }
+}
