@@ -181,7 +181,9 @@ in debug builds only. If the page's process crashes, the window says so and load
 
 - **Without a screen:** what turns messages into menus, where the page may go, which id a window has. This is most of the code, kept free of GTK.
 - **With GTK, on every push:** the program itself in a headless Wayland session, driven through WebKit's own WebDriver: start, write, menu, second start, close, quit.
-  Whether WebDriver can drive our program is not tried yet; slice 1 finds out. If GTK is missing, the gate fails. Nothing skips itself.
+  Slice 1 found that it can: it starts our program, reads the page and runs script in it. It can't press keys or click (WebKit has not built that for GTK 4), and
+  what the page keeps lasts only as long as the driver. So keys, and what is there after a restart, are also tried by hand. These tests have a CI job of their own, which
+  fails without GTK; the gate leaves them out, as it does LibreOffice's.
 - **By hand, within the slice that brings it:** an input method, the Orca screen reader, 125 and 150 % scaling. Whether Orca reads an entry's key in GTK 4.14 is not known.
 - The scenarios of the documents stay in the browser tests. They are the same page.
 

@@ -755,6 +755,13 @@ _not_: have message, which is about steps and lock entries.
 **Frame**
 A message on a connection between devices: its length, the byte naming its kind, then the message (D3160).
 
+**Running program**
+The claudia program on threads of its own inside another program, such as the binary `claudia` or a desktop client (`RunningProgram`,
+D3321).
+
+**Core phase**
+What the core inside a desktop client is doing: off, starting, serving or stopping (`Phase`, #1259).
+
 **Program run id**
 The random number the program draws for each document once per run, kept nowhere; a connection's hello carries it, so
 that an end can tell it reached itself, or which of two connections to keep when two devices dialled each other

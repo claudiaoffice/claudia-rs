@@ -94,7 +94,8 @@ and items are private unless they must be public.
 - Layering, from bottom to top: the kernel (`claudia-core`); the parts that several apps share
   (`claudia-page`); the engines (`claudia-composes`, `claudia-computes`,
   `claudia-creates`); the services (search, language, fonts, typesetting, rendering, AI); the formats (import and
-  export); security (cryptography, the document file); the local server that hosts them. A crate depends only on
+  export); security (cryptography, the document file); the local server that hosts them; the desktop
+  clients, each with that server in its own program (D3321). A crate depends only on
   crates below it. Engines do not depend on each other; what two engines need moves into a crate below them.
 - `claudia-core` does no I/O and knows no app (CONTRIBUTING rule 7).
 - The UI (web and desktop shells) talks to the core only through the versioned protocol. It never reaches into the
