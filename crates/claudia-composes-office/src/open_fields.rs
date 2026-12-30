@@ -4,6 +4,8 @@
 
 use claudia_office::{LossEffect, LossKind};
 
+use crate::number_line::{NumberField, NumberLine};
+
 /// The fields that are open at a place of a text, each inside the one before.
 #[derive(Debug, Default)]
 pub(crate) struct OpenFields(Vec<OpenField>);
@@ -80,6 +82,19 @@ impl OpenFields {
         is_button.then(|| words.trim_start().to_owned())
     }
 
+    /// Tells `line` of the innermost field, which ends now, if it stands in no other.
+    pub(crate) fn tell_number(&self, line: &mut NumberLine) {
+        let [field] = &self.0[..] else { return };
+        let meaning = field.known.unwrap_or_else(|| meaning_of(&field.code));
+        if meaning == FieldMeaning::Harmless {
+            return;
+        }
+        match number_in(&field.code).filter(|_| field.known.is_none()) {
+            Some((number, is_plain)) => line.number(number, is_plain),
+            None => line.other_field(),
+        }
+    }
+
     /// Ends the innermost field. A field inside another belongs to it, as the page numbers belong to a table of contents, and
     /// is not told of.
     pub(crate) fn end(&mut self) -> Option<LostField> {
@@ -112,6 +127,21 @@ pub(crate) enum FieldMeaning {
     WorkedOut,
     /// It is something a person has another name for.
     Known(LossKind),
+}
+
+/// Which number of a page the field with `code` shows, and whether it does so in ordinary digits.
+fn number_in(code: &str) -> Option<(NumberField, bool)> {
+    let mut words = code.split_whitespace().map(str::to_uppercase);
+    let field = match words.next()?.as_str() {
+        "PAGE" => NumberField::Page,
+        "NUMPAGES" => NumberField::Pages,
+        _ => return None,
+    };
+    // How it is formatted: as before, or in Arabic digits.
+    Some((
+        field,
+        words.all(|word| ["\\*", "MERGEFORMAT", "ARABIC"].contains(&word.as_str())),
+    ))
 }
 
 /// What the field with `code` is to a person, by the first word of the code.
@@ -182,6 +212,24 @@ mod tests {
             " ",
         ] {
             assert_eq!(lost(code, true), None, "{code}");
+        }
+    }
+
+    #[test]
+    fn the_code_says_whether_a_field_is_the_number_of_a_page() {
+        let page = |is_plain| Some((NumberField::Page, is_plain));
+        for (code, number) in [
+            (" PAGE ", page(true)),
+            ("page \\* MERGEFORMAT", page(true)),
+            ("PAGE \\* Arabic \\* MERGEFORMAT", page(true)),
+            ("PAGE \\* roman", page(false)),
+            ("PAGE \\# 00", page(false)),
+            ("NUMPAGES", Some((NumberField::Pages, true))),
+            ("SECTIONPAGES", None),
+            ("PAGEREF here", None),
+            ("", None),
+        ] {
+            assert_eq!(number_in(code), number, "{code}");
         }
     }
 

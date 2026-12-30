@@ -12,8 +12,10 @@ use claudia_office_package::{ReadLimits, Unread};
 
 use super::blocks::WordText;
 use super::meanings::{Meaning, meaning_of};
+use super::pages::{self, SectionPages};
 use crate::last_change::LastChange;
 use crate::let_go::{LetGo, let_go};
+use crate::pages_of_text::InMargin;
 use crate::text_draft::TextDraft;
 
 /// By what the text refers to a note.
@@ -35,20 +37,24 @@ pub(super) struct FileContext {
     /// Those that the text refers to, in its order.
     pub(super) referred_to: VecDeque<NoteToPlace>,
     pub(super) last_change: LastChange,
+    pub(super) pages: SectionPages,
 }
 
 /// Reads the file `bytes` into one text.
 pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, LossReport), ReadError> {
     let file = WordFile::open(bytes, limits).map_err(why_not)?;
     let styles = file.styles()?;
+    let settings = file.settings()?;
     let mut context = FileContext {
         rules: styles.rules(),
+        pages: SectionPages::new(&settings),
         ..FileContext::default()
     };
     // Whether a paragraph or a word has one of them is asked there.
     let_go(LetGo::AskedForTheLook, styles);
     let mut text = TextDraft::default();
     let mut bodies = Vec::new();
+    let mut in_margins = BTreeMap::new();
     for part in file.parts() {
         match part {
             WordPart::Body(body) => bodies.push(body),
@@ -58,16 +64,19 @@ pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, Lo
                 text.lose_beside(LossKind::Comment, LossEffect::Gone, count);
             }
             WordPart::Header(part) | WordPart::Footer(part) => {
-                if shows_something(&part)? {
+                let shown = in_margin(&part, &context.rules)?;
+                if shown == InMargin::Something {
                     text.lose_beside(LossKind::HeaderOrFooter, LossEffect::Gone, 1);
                 }
+                in_margins.insert(part.name().to_owned(), shown);
             }
             WordPart::Macros => text.lose_beside(LossKind::Macro, LossEffect::Gone, 1),
         }
     }
     // The text comes last, as it has to know which notes there are.
-    for body in bodies {
-        text.append(read_body(&body, &mut context)?)?;
+    let text_part = bodies.first().map_or_default(BodyPart::name);
+    for body in &bodies {
+        text.append(read_body(body, &mut context)?)?;
     }
     // A note may refer to others. Each is referred to once only, so this ends.
     while let Some((note, words)) = context.referred_to.pop_front() {
@@ -75,8 +84,10 @@ pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, Lo
     }
     // Those nothing refers to any more: a tracked change took the place out, or nobody could find them in Word either.
     let_go(LetGo::NobodySeesIt, context.notes);
+    let page = context.pages.finish(&file, text_part, settings, &in_margins, &mut text);
     all_beside(&file.unread(), &mut text);
-    text.finish()
+    let (text, report) = text.finish()?;
+    Ok((text.on_page(page), report))
 }
 
 /// Reports what is unread around the parts of the file, which stands in no paragraph.
@@ -96,7 +107,7 @@ fn all_beside(unread: &[Unread], text: &mut TextDraft) {
 
 fn read_body(part: &BodyPart<'_>, context: &mut FileContext) -> Result<TextDraft, ReadError> {
     let mut body = part.read()?;
-    let mut text = WordText::new(body.shown_words(), context);
+    let mut text = WordText::of_file(body.shown_words(), context);
     while let Some(block) = body.next_block()? {
         text.block(block)?;
     }
@@ -175,19 +186,22 @@ fn count_comments(part: &PartToRead<'_, Comments>, text: &mut TextDraft) -> Resu
     Ok(count)
 }
 
-/// Whether a person sees anything in a header or footer. Word writes empty ones too, which are no loss.
-fn shows_something(part: &PartToRead<'_, HeaderOrFooter>) -> Result<bool, ReadError> {
+/// What a person sees in a header or footer, in a file whose styles say `rules`. Word writes empty ones too, which are no loss.
+fn in_margin(part: &PartToRead<'_, HeaderOrFooter>, rules: &StyleRules) -> Result<InMargin, ReadError> {
     let mut margin = part.read()?;
     // Which words look special does not matter, so it needs no styles.
     let mut context = FileContext::default();
     let mut text = WordText::new(margin.shown_words(), &mut context);
+    let mut looks_as_claudias = true;
     while let Some(block) = margin.next_item()? {
+        // claudia's has one paragraph, so with a second this is false for good.
+        looks_as_claudias &= text.draft.here() == 0 && pages::looks_as_claudias(&block, rules);
         text.block(block)?;
     }
     let draft = text.into_draft()?;
     // What is unknown in it is gone with it.
     let_go(LetGo::ReportedWithTheWhole, margin.finish()?);
-    Ok(draft.has_words() || draft.has_lost_a_thing())
+    Ok(draft.in_margin(looks_as_claudias))
 }
 
 fn why_not(error: OpenError) -> ReadError {

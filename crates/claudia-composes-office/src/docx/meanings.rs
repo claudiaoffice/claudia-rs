@@ -104,15 +104,12 @@ const ELEMENTS: &[Row] = &[
     Row(
         W,
         &[
-            "pgMar",
             "docGrid",
             "type",
-            "titlePg",
             "vAlign",
             "textDirection",
             "bidi",
             "rtlGutter",
-            "pgNumType",
             "footnotePr",
             "endnotePr",
             "noEndnote",

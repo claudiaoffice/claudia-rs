@@ -17,6 +17,9 @@ impl OdtText<'_, '_, '_> {
         let is_at_start = std::mem::take(&mut self.is_at_start);
         let rules = &self.context.rules;
         let breaks_page = (!is_at_start && rules.table_begins_page(&table)) || rules.table_ends_page(&table);
+        self.context
+            .pages
+            .begin(rules.table_master_page_of(&table), None, is_at_start);
         let Table { style, items, unread } = table;
         let_go(LetGo::ReportedWithTheWhole, style);
         let was_out = self.words.is_taken_out();

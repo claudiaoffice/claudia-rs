@@ -120,6 +120,7 @@ impl WordText<'_> {
         if let Some(words) = self.fields.words_in_code() {
             self.say_as_read(&words);
         }
+        self.fields.tell_number(&mut self.draft.number_line);
         if let Some((paragraph, kind, effect)) = self.fields.end()
             && self.links == 0
         {
@@ -166,11 +167,16 @@ impl WordText<'_> {
             fonts,
             no_proofing,
             hidden,
+            color,
+            size,
             languages,
             look_changed,
             unread,
         } = properties;
-        let_go(LetGo::AskedForTheLook, (style, no_proofing, hidden, languages, unread));
+        let_go(
+            LetGo::AskedForTheLook,
+            (style, no_proofing, hidden, color, size, languages, unread),
+        );
         // Only the mark of a paragraph has these.
         let_go(LetGo::NobodySeesIt, (inserted, deleted, moved_from, moved_to));
         self.marked_change(ChangeKind::NewLook, look_changed);

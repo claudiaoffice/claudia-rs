@@ -46,6 +46,9 @@ impl WordsLook {
             return;
         }
         draft.say(words);
+        if !fields.is_any_open() {
+            draft.number_line.say(words);
+        }
         if words.trim().is_empty() {
             return;
         }

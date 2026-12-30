@@ -1,12 +1,14 @@
 //! Fields: words that a program works out, and those that somebody fills in.
 
 use claudia_odf::{
-    CheckBoxMark, DropDown, Field, FieldDisplay, FieldMark, FieldWords, HiddenParagraph, HiddenText, Script, Span,
+    CheckBoxMark, DropDown, Field, FieldDisplay, FieldMark, FieldWords, HiddenParagraph, HiddenText, ParagraphItem,
+    STYLE, Script, Span, TEXT,
 };
 use claudia_office::{LossKind, ReadError};
 
 use super::blocks::OdtText;
 use crate::let_go::{LetGo, let_go};
+use crate::number_line::NumberField;
 use crate::open_fields::FieldMeaning;
 
 pub(super) const FORM_FIELD: FieldMeaning = FieldMeaning::Known(LossKind::FormField);
@@ -15,7 +17,11 @@ impl OdtText<'_, '_, '_> {
     pub(super) fn field(&mut self, field: Field) -> Result<(), ReadError> {
         // No list reads something unknown as a field.
         let words = field.words().cloned().unwrap_or_default();
-        self.tell_field(meaning_of(&field, &words), has_words(words.words.as_ref()));
+        let meaning = meaning_of(&field, &words);
+        if meaning != FieldMeaning::Harmless && number_in(&field).is_none() {
+            self.draft.number_line.other_field();
+        }
+        self.tell_field(meaning, has_words(words.words.as_ref()));
         let_go(LetGo::ItsWordsAreInTheText, field);
         self.field_beside(words)
     }
@@ -183,10 +189,19 @@ impl OdtText<'_, '_, '_> {
         }
     }
 
+    /// Which number of a page `item` shows, and whether it does so in ordinary digits; `None` if it stands in another field or was
+    /// taken out.
+    pub(super) fn number_of(&self, item: &ParagraphItem) -> Option<(NumberField, bool)> {
+        let ParagraphItem::Field(field) = item else { return None };
+        let number = number_in(field)?;
+        (!self.fields.is_any_open() && !self.words.is_taken_out()).then_some(number)
+    }
+
     fn end_field(&mut self) {
         if let Some(words) = self.fields.words_in_code() {
             self.show_other_words(&words);
         }
+        self.fields.tell_number(&mut self.draft.number_line);
         if let Some((paragraph, kind, effect)) = self.fields.end()
             && self.links == 0
         {
@@ -200,6 +215,26 @@ impl OdtText<'_, '_, '_> {
             self.end_field();
         }
     }
+}
+
+/// Which number of a page `field` shows, and whether it does so in ordinary digits. The number of the page before or after is none.
+fn number_in(field: &Field) -> Option<(NumberField, bool)> {
+    let (number, words) = if let Field::PageNumber(words) = field {
+        (NumberField::Page, words)
+    } else if let Field::PageCount(words) = field {
+        (NumberField::Pages, words)
+    } else {
+        return None;
+    };
+    let says = |name: &str| {
+        let mut unread = words.unread.iter();
+        let found = unread.find(|unread| unread.name.is(&TEXT, name) || unread.name.is(&STYLE, name));
+        found.map(|unread| unread.raw.as_str())
+    };
+    let is_of_this_page =
+        says("select-page").is_none_or(|page| page == "current") && says("page-adjust").is_none_or(|by| by == "0");
+    let is_plain = says("num-format").is_none_or(|digits| digits == "1");
+    (is_of_this_page && words.is_fixed != Some(true)).then_some((number, is_plain))
 }
 
 fn has_words(words: Option<&String>) -> bool {

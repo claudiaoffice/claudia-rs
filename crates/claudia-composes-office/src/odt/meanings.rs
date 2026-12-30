@@ -107,12 +107,8 @@ const ATTRIBUTES: &[Row] = &[
         &["use-soft-page-breaks", "global"],
         Harmless(LetGo::ForThePrograms),
     ),
-    // Of a kind of page: its name for people, the kind that follows, the drawings behind it.
-    Row(
-        STYLE,
-        &["display-name", "next-style-name"],
-        Harmless(LetGo::HowAllLooks),
-    ),
+    // Of a kind of page: its name for people, the drawings behind it.
+    Row(STYLE, &["display-name"], Harmless(LetGo::HowAllLooks)),
     Row(DRAW, &["style-name"], Harmless(LetGo::HowAllLooks)),
 ];
 
