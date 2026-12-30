@@ -6,7 +6,7 @@ use claudia_core::replication::{
     AllowAll, Branch, Dot, Key, LockKind, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_core::storage::{MemoryStore, SealedLock, SealedStep};
-use claudia_encrypt::PasswordCost;
+use claudia_encrypt::{KeySlotTry, PasswordCost, open_key_slot};
 
 use super::*;
 use crate::host::connections::LockEntries;
@@ -611,4 +611,35 @@ fn no_name_is_in_what_debug_prints() {
     let printed = format!("{:?} {invitee:?}", ana.host.listed_people());
     assert!(printed.contains("Editor") && printed.contains("Open"), "{printed}");
     assert!(!printed.contains("Ben") && !printed.contains("Ana"), "{printed}");
+}
+
+/// Must not break: E18.9. The key risk of coming in: until an owner's device confirms him, what others write is sealed for the pair of
+/// his invitation (D3260). Did his own slot not hold it, he could read nothing of it after a restart.
+#[test]
+fn must_not_break_who_came_in_keeps_what_the_invitation_receives_keys_with() {
+    let mut ana = Device::anas("keeps-the-pair");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let kept = ana.host.kept_people().unwrap();
+    let KeySlotTry::Opened { slots, .. } = open_slot(&kept, code.secret()) else {
+        panic!("the code opens its slot")
+    };
+    let invitations = slots[0].1.receiving.public().unwrap();
+    let mut ben = Device::locked("keeps-the-pair-ben");
+    ben.takes_all_of(&mut ana);
+    ben.ben_comes_in(&code).unwrap();
+    let KeySlotTry::Opened { slots, .. } = open_slot(&ben.host.kept_people().unwrap(), PASSWORD) else {
+        panic!("his password opens his slot")
+    };
+    let held = &slots[0].1;
+    assert_eq!(
+        held.invitation_receiving.as_ref().unwrap().public().unwrap(),
+        invitations
+    );
+    assert_ne!(held.receiving.public().unwrap(), invitations, "his own is another");
+}
+
+/// What Ben's name and `secret` open of `kept`.
+fn open_slot(kept: &claudia_core::storage::KeptPeople, secret: &str) -> KeySlotTry {
+    let slots: Vec<_> = kept.key_slots.iter().map(|slot| slot.bytes.as_slice()).collect();
+    open_key_slot(&slots, crate::sign_in::salt_of(THESIS), "Ben", secret).unwrap()
 }

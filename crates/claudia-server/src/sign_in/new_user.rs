@@ -49,6 +49,7 @@ impl NewKeys {
             user: self.user().0,
             signing: SigningKeyPair::of_private(&*self.signing.private()?)?,
             receiving: self.receiving,
+            invitation_receiving: None,
             key_records_secret: Secret::new(random::bytes()?),
             first_people_record: first.0,
         };

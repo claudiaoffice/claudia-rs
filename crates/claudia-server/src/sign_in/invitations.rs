@@ -164,7 +164,8 @@ pub(crate) fn come_in(
     let user = new.user();
     let public = new.public.clone();
     let make = || {
-        let (own, signing) = new.into_content(first)?;
+        let (mut own, signing) = new.into_content(first)?;
+        own.invitation_receiving = Some(content.receiving);
         let key_slot = KeySlotKey::derive(salt_of(id), name, password, cost)?.seal(&own)?;
         let record = PeopleRecord {
             signer: people_records::public_key(&content.signing),

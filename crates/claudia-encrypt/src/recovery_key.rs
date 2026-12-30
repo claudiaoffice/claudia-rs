@@ -120,6 +120,7 @@ mod tests {
             user,
             signing: SigningKeyPair::draw().unwrap(),
             receiving: ReceivingKeyPair::draw().unwrap(),
+            invitation_receiving: None,
             key_records_secret: Secret::new([7; 32]),
             first_people_record: [9; 32],
         }

@@ -11,6 +11,7 @@ fn content(user: u64) -> KeySlotContent {
         user,
         signing: SigningKeyPair::draw().unwrap(),
         receiving: ReceivingKeyPair::draw().unwrap(),
+        invitation_receiving: None,
         key_records_secret: Secret::new([7; 32]),
         first_people_record: [9; 32],
     }
@@ -72,13 +73,31 @@ fn a_slot_gives_back_what_it_holds_and_the_key_that_seals_the_next() {
     assert!(key.open(&key.seal(&held).unwrap()).is_some());
 }
 
+/// Whoever came in and isn't confirmed yet reads with the invitation's pair what was sealed for it, also after a restart.
+#[test]
+fn a_slot_also_holds_the_pair_of_an_invitation_and_looks_the_same_without_one() {
+    let key = key("Ben", "Secret123");
+    let pair = ReceivingKeyPair::draw().unwrap();
+    let with = KeySlotContent {
+        invitation_receiving: Some(ReceivingKeyPair::of_private(&pair.private()).unwrap()),
+        ..content(2)
+    };
+    let slots = [&with, &content(2)].map(|content| key.seal(content).unwrap());
+    assert_eq!(slots[0].len(), slots[1].len());
+    let [held, none] = slots.map(|slot| key.open(&slot).unwrap());
+    let held_pair = held.invitation_receiving.unwrap();
+    assert_eq!(held_pair.public().unwrap(), pair.public().unwrap());
+    assert_eq!(held.key_records_secret, with.key_records_secret, "what stands after it");
+    assert!(none.invitation_receiving.is_none());
+}
+
 /// The numbers of D3201: a change to any is a new version.
 #[test]
 fn the_bytes_of_a_slot_are_as_the_decision_says() {
     let key = key("Ana", "Secret123");
     let slot = key.seal(&content(1)).unwrap();
-    assert_eq!(KEY_SLOT, 241);
-    assert_eq!(slot.len(), 241);
+    assert_eq!(KEY_SLOT, 289);
+    assert_eq!(slot.len(), 289);
     assert_eq!(slot[..13], [1, 0, 0, 0, 32, 0, 0, 0, 1, 0, 0, 0, 4]);
     assert_eq!(slot[13..45], key.locator());
     assert_ne!(slot, key.seal(&content(1)).unwrap(), "a nonce of its own");
