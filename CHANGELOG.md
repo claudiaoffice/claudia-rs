@@ -55,6 +55,9 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Protocol 4: `snapshot` has the document's page, by default with margins of 2.5 cm, no more an inch. It no longer ends the window's typing, so its text can have
   provisional ids (D3289).
 - Document file: a step may set the register `page` (D3287). Older files have none.
+- Protocol 4 and document file: three new kinds of loss about the pages of an imported file, `various-pages`, `unusable-page` and `page-number` (D3292, D3293).
+  An older claudia tells of them as of losses that only a newer one knows.
+- Document file: the creating step of an imported document may set the register `page` (D3292).
 - The view of a compose is in format 2, with the page. Format 1 is still read (D3288).
 
 ### Sharing a document (E18.14)

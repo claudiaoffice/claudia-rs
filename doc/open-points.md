@@ -79,7 +79,12 @@ brings the owner only the points that the story touches. Rules:
 - **Words of an OpenDocument text that lie in another part.** The words of a chart, and of a text or a table inside the file, do not come
   in; the thing is only named, as for Word (D3281). *Matters when* people import such files, or with charts in texts. (#1234)
 - **Headers of pages that no paragraph uses.** An OpenDocument file can have kinds of pages that its text never comes to, and their headers
-  are given like others, so a report may count a header that nobody ever saw. *Matters when* a person is puzzled by it. (#1234)
+  are given like others, so a report may count a header that nobody ever saw. A Word file's for the first page or the left pages are too, when they are
+  switched off. For the page and its numbers only what people see counts (D3293). *Matters when* a person is puzzled by it. (#1234, #1236)
+- **"Page 3 of 5" in a footer turns no page numbers on,** as it has words (D3293). Word offers this form in its menu, so many files have it.
+  *Matters when* people miss the numbers. (#1239)
+- **Only the paper, the margins and the number of a page are kept of an imported file.** claudia has no pages of several kinds in one text, no columns
+  and no room for the binding; the import names them (D3292). *Matters when* people miss them. (#1239)
 - **A Word file from LibreOffice loses "the look" of plain words.** LibreOffice repeats the style's spacing on each paragraph of a Word file it
   saves again, and the import takes that for a look: 42 of 274 files. claudia-odf compares with the style that nobody chose; claudia-docx
   does not. *Matters when* people import Word files that went through LibreOffice. (#1236)
