@@ -118,3 +118,5 @@ None from outside: `claudia-page` uses `serde` and `serde_json` as `claudia-offi
 None survives. One did at first, in `list_steps`, and has a test now
 (`words_on_main_have_no_line_on_a_branch_that_lacks_them`). Five run into the time limit, since a window or a look at the file then waits for an answer
 that never comes: `serve_window`, `finish` and three in `check_file`, which only moved.
+
+On the change to D3207, under the same cap: 35 mutants, 34 caught and one that does not build.
