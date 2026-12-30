@@ -33,8 +33,10 @@ test("Ana's words typed before her device was killed appear on both devices afte
   const started = Date.now()
   await expect.poll(() => anaWindow.bar(), { message: "Ana's window connects again by itself", timeout: SHOW_MS, intervals: POLL }).toBe('')
   await drawWithin([anaWindow], [RED_FOX, FAR_AWAY], SHOW_MS)
-  await drawWithin([benWindow], [RED_FOX, FAR_AWAY], Math.max(WITHIN_5_SECONDS - (Date.now() - started), 0))
-  expect(await benWindow.marksHeld(), "Ben's window marks held words").toBe(false)
+  const leftOnceStarted = () => Math.max(WITHIN_5_SECONDS - (Date.now() - started), 0)
+  await drawWithin([benWindow], [RED_FOX, FAR_AWAY], leftOnceStarted())
+  // Her words come a moment before the release of her claim on them.
+  await expect.poll(() => benWindow.marksHeld(), { message: "Ben's window marks held words", timeout: leftOnceStarted(), intervals: POLL }).toBe(false)
 
   await anaWindow.caretAfter('dog')
   await anaWindow.type('s')
