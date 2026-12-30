@@ -492,14 +492,40 @@ fn what_is_read_as_not_here_is_not_read_before_the_file_says_so() {
     for step in twice {
         changed.append(step).unwrap();
     }
-    let (mut keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
+    let (keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
     assert_eq!(taken_back.len(), 1);
-    let nobodys = DroppedForGood::Opening(OpeningId::from_random(0xd0));
-    keeper.drop_for_good(&[nobodys]).unwrap();
     let seals = ToySeals::new(OpeningId::from_random(0x9e), &[BEN, CARLA]);
     let read = Replica::to_read(&keeper, Some(&*seals), &AllowAll).unwrap();
     assert_eq!(read.content(), ben.content());
     assert_eq!(read.history().steps().len(), bens_steps.len());
+}
+
+/// Nor is it read once something else was dropped for good meanwhile.
+#[test]
+fn what_is_read_as_not_here_stays_so_when_another_opening_is_dropped() {
+    let ben = bens_document(3);
+    let whole = ben.store().missing_from(&VersionVector::default()).unwrap();
+    let carlas: Vec<Dot> = whole
+        .iter()
+        .map(|step| step.id)
+        .filter(|id| id.opening == CARLA)
+        .collect();
+    let mut lacks_her_first = MemoryStore::default();
+    for record in ben.store().openings().unwrap() {
+        lacks_her_first.add_opening(record).unwrap();
+    }
+    for step in whole.iter().filter(|step| step.id != carlas[0]) {
+        lacks_her_first.append(step.clone()).unwrap();
+    }
+    let (mut keeper, _) = Keeper::open_checked(lacks_her_first, Arc::new(Toy)).unwrap();
+    let nobodys = DroppedForGood::Opening(OpeningId::from_random(0xd0));
+    keeper.drop_for_good(&[nobodys]).unwrap();
+    let seals = ToySeals::new(OpeningId::from_random(0x9e), &[BEN, CARLA]);
+    let read = Replica::to_read(&keeper, Some(&*seals), &AllowAll).unwrap();
+    assert!(
+        !read.history().is_undelivered(carlas[1]),
+        "her second doesn't follow what is here"
+    );
 }
 
 /// Each is up to 4 MiB: a device that sends many under one id must have each counted.
