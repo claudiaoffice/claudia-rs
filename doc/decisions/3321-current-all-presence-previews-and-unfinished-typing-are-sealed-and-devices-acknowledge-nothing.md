@@ -1,7 +1,7 @@
 ---
 id: D3321
 title: "Presence, previews and unfinished typing are sealed, and devices acknowledge nothing"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.9 Only the people I choose can read my document: step 4, part 4 (Taiga #994)"
@@ -32,4 +32,4 @@ new code in place of a forgotten password. One of another format stays saved, as
 
 **Notes.** *Example.* Ana's old laptop, where nobody is signed in, stands between her desktop and Ben. Ben sees her caret, and the laptop can't read where it is. *Why the record goes along each time,* and not once: it has
 about 500 bytes, and a device that missed it would show nobody. The record in the file is another one, made at the first step, so that neither says anything of the other. *Rejected:* keeping records that came along in a memory of their own, with limits, as the design had it.
-*Still visible* to who passes it on: how long a preview is, and when somebody is there. Second opinion: Fable, whose review found the planted record. Changes in part: D3095, D3163, D3162, D3167, D3175.
+*Still visible* to who passes it on: how long a preview is, and when somebody is there. Second opinion: Fable, whose review found the planted record. Changes in part: D3095, D3163, D3162, D3167, D3175. Agreed with the owner on 2026-12-30.

@@ -48,3 +48,5 @@ Amended by D3227 (Taiga #1210, 2026-12-23): a saved session that names what its 
 removed instead of kept.
 
 Amended 2026-12-26 by D3188: once documents are encrypted, recovery runs when the document is unlocked, not as it opens.
+
+Changed in part by D3321 (2026-12-30): unfinished typing that can't be opened is given up and its claim released.
