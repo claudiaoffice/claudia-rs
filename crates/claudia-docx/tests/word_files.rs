@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use claudia_docx::{Blocks, Comments, Document, HeaderOrFooter, NAMESPACES, Notes, OpenError, Styles, W};
+use claudia_docx::{Blocks, Comments, Document, HeaderOrFooter, NAMESPACES, Notes, OpenError, Settings, Styles, W};
 use claudia_office_package::conservation::{self, Finding};
 use claudia_office_package::{Error, Package, ReadLimits, Unread, UnreadKind, XmlReader};
 use reading::folder;
@@ -62,6 +62,7 @@ fn lost_of(bytes: &[u8]) -> Result<Option<BTreeSet<Finding>>, Error> {
         "footnotes" | "endnotes" => conservation::check_streamed::<Notes>(bytes, name, NAMESPACES),
         "comments" => conservation::check_streamed::<Comments>(bytes, name, NAMESPACES),
         "styles" => conservation::check::<Styles>(bytes, name, NAMESPACES),
+        "settings" => conservation::check::<Settings>(bytes, name, NAMESPACES),
         _ => return Ok(None),
     };
     found.map(Some)

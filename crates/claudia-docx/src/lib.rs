@@ -15,12 +15,12 @@
 //! [`write_word_file`] writes a new file.
 //!
 //! ```
-//! use claudia_docx::{Block, Paragraph, WordFile, WordPart, write_word_file};
+//! use claudia_docx::{Block, NewPages, Paragraph, WordFile, WordPart, write_word_file};
 //! use claudia_office_package::ReadLimits;
 //! use std::io::Cursor;
 //!
 //! let paragraph = Block::Paragraph(Paragraph::of_words("Dear Ben,"));
-//! let bytes = write_word_file(Cursor::new(Vec::new()), [paragraph.clone()])?.into_inner();
+//! let bytes = write_word_file(Cursor::new(Vec::new()), [paragraph.clone()], NewPages::default())?.into_inner();
 //!
 //! let file = WordFile::open(&bytes, ReadLimits::default())?;
 //! for part in file.parts() {
@@ -41,10 +41,12 @@ mod error;
 mod formula;
 mod inside;
 mod namespaces;
+mod page_length;
 mod paragraph;
 mod parts;
 mod properties;
 mod run;
+mod settings;
 mod shown_words;
 mod styles;
 mod word_file;
@@ -58,6 +60,7 @@ pub use drawing::{Drawing, DrawingFrame, DrawingItem, Graphic, GraphicData, VmlD
 pub use error::OpenError;
 pub use inside::{FoundInside, inside, names_inside};
 pub use namespaces::{NAMESPACES, W};
+pub use page_length::PageLength;
 pub use paragraph::{
     ContentControlProperties, InlineContentControl, Link, MarkedItems, Paragraph, ParagraphItem, SimpleField,
     TrackedItems,
@@ -67,14 +70,15 @@ pub use parts::{
     PartRoot,
 };
 pub use properties::{
-    Alignment, Fonts, HeaderReference, Languages, NamedValue, PageSize, ParagraphAlignment, ParagraphProperties,
-    RunProperties, SectionColumns, SectionProperties, Toggle, TrackedMark,
+    Alignment, Fonts, HeaderReference, Languages, NamedValue, PageMargins, PageNumbering, PageSize, PaperOrientation,
+    ParagraphAlignment, ParagraphProperties, RunProperties, SectionColumns, SectionProperties, Toggle, TrackedMark,
 };
 pub use run::{
     Break, BreakKind, CheckBox, CommentReference, DropDown, FieldCharacter, FieldCharacterKind, FormField,
     NoteReference, Number, Ruby, RubyWords, Run, RunItem, Sign, Symbol, Text, TextInput,
 };
+pub use settings::Settings;
 pub use shown_words::{Shown, ShownWords};
 pub use styles::{Style, StyleKind, StyleRules, Styles};
 pub use word_file::{BodyEnd, BodyPart, BodyReader, PartReader, PartToRead, WordFile, WordPart};
-pub use writer::write_word_file;
+pub use writer::{NewPages, complex_field, write_word_file};

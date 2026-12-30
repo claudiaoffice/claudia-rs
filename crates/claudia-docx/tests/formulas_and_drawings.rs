@@ -6,7 +6,7 @@
     reason = "helpers of tests: a failing one is the intended outcome"
 )]
 
-use claudia_docx::{FoundInside, Paragraph, ParagraphItem, SectionProperties, W, inside, names_inside};
+use claudia_docx::{FoundInside, PageLength, Paragraph, ParagraphItem, SectionProperties, W, inside, names_inside};
 use claudia_office_package::{ReadLimits, Unread, UnreadKind, XmlReader, XmlType};
 
 const DECLARED: &str = "xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' \
@@ -154,8 +154,14 @@ fn a_section_says_how_large_its_pages_are_and_how_many_columns_they_have() {
         "<w:pgSz w:w='16838' w:h='11906' w:orient='landscape'/><w:cols w:num='2' w:space='708'/><w:docGrid/>",
     );
     let page = section.page.unwrap();
-    assert_eq!((page.width, page.height), (Some(16838), Some(11906)));
-    assert_eq!(page.unread[0].name.local, "orient");
+    assert_eq!(
+        (page.width, page.height),
+        (
+            Some(PageLength::of_twentieths(16838)),
+            Some(PageLength::of_twentieths(11906))
+        )
+    );
+    assert_eq!(page.unread, []);
     assert_eq!(section.columns.unwrap().count, Some(2));
     assert_eq!(section.unread.len(), 1, "what lines the text sits on");
 }

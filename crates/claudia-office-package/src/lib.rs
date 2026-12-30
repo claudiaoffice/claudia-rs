@@ -6,12 +6,15 @@
 //!   come from the declaration, and whatever it does not name is kept as [`Unread`] where it was found.
 //! - [`conservation`] checks that what was read and what is unread is together everything a part holds.
 //!
+//! [`length_in_mpt`] reads lengths such as `21cm`, as most formats write some.
+//!
 //! No format is known here: no name of an element, no relationship, no part a file must have.
 
 pub mod conservation;
 #[doc(hidden)]
 pub mod declaration;
 mod error;
+mod length;
 mod limits;
 mod package;
 mod package_writer;
@@ -20,6 +23,7 @@ mod xml;
 
 pub use declaration::{StreamedXmlType, Streaming, XmlChoice, XmlType, XmlValue};
 pub use error::{Error, Limit};
+pub use length::{length_in_mpt, number_in_mpt};
 pub use limits::{ReadLimits, StopSignal};
 pub use package::{Package, PackagePart};
 pub use package_writer::{PackagePartWriter, PackageWriter};

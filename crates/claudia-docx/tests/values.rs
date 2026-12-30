@@ -10,8 +10,8 @@
 use std::io::Cursor;
 
 use claudia_docx::{
-    Block, Body, Cell, CheckBox, Document, FoundInside, NAMESPACES, OpenError, Paragraph, ParagraphItem, Row, Run,
-    RunItem, Shown, ShownWords, StyleRules, Styles, W, WordFile, WordPart, inside, write_word_file,
+    Block, Body, Cell, CheckBox, Document, FoundInside, NAMESPACES, NewPages, OpenError, Paragraph, ParagraphItem, Row,
+    Run, RunItem, Shown, ShownWords, StyleRules, Styles, W, WordFile, WordPart, inside, write_word_file,
 };
 use claudia_office_package::{
     Error, PackageWriter, ReadLimits, Unread, UnreadKind, XmlReader, XmlType, conservation, xml_type,
@@ -383,7 +383,9 @@ fn must_not_break_what_nests_as_deep_as_the_limits_allow_fits_the_stack() {
 }
 
 fn word_file(blocks: Vec<Block>) -> Vec<u8> {
-    write_word_file(Cursor::new(Vec::new()), blocks).unwrap().into_inner()
+    write_word_file(Cursor::new(Vec::new()), blocks, NewPages::default())
+        .unwrap()
+        .into_inner()
 }
 
 fn paragraphs(lines: &[&str]) -> Vec<Block> {
@@ -489,7 +491,7 @@ fn special_characters_are_written_as_word_has_them() {
 
 #[test]
 fn a_character_that_no_file_can_hold_is_an_error() {
-    let written = write_word_file(Cursor::new(Vec::new()), paragraphs(&["a\u{7}"]));
+    let written = write_word_file(Cursor::new(Vec::new()), paragraphs(&["a\u{7}"]), NewPages::default());
     assert!(matches!(written, Err(Error::CannotWrite(_))));
 }
 

@@ -6,6 +6,7 @@ use claudia_ooxml::OnOff;
 use claudia_ooxml::namespaces::R;
 
 use crate::namespaces::W;
+use crate::page_length::PageLength;
 
 xml_type! {
     /// Something that is so when it is there, unless it says otherwise.
@@ -78,6 +79,10 @@ xml_type! {
         child no_proofing: Toggle = W "noProof",
         /// Whether its words are hidden. See [`StyleRules::hides`](crate::StyleRules::hides).
         child hidden: Toggle = W "vanish",
+        /// Its colour, as `FF0000`, or `auto`.
+        child color: NamedValue = W "color",
+        /// How large its letters are, in halves of a point.
+        child size: NamedValue = W "sz",
         /// Its languages.
         child languages: Languages = W "lang",
         /// Someone changed how it looks. What it looked like before is `unread` in it.
@@ -126,12 +131,51 @@ xml_type! {
     }
 }
 xml_type! {
-    /// The size of a page, in twentieths of a point.
+    /// The size of a page as it lies.
     pub struct PageSize {
         /// From left to right.
-        attribute width: i64 = W "w",
+        attribute width: PageLength = W "w",
         /// From top to bottom.
-        attribute height: i64 = W "h",
+        attribute height: PageLength = W "h",
+        /// How the paper lies in the printer. A page is as wide and as high as it says, whatever stands here.
+        attribute orientation: PaperOrientation = W "orient",
+    }
+}
+xml_value! {
+    /// How the paper lies.
+    pub enum PaperOrientation {
+        /// Its short side is across.
+        Portrait = "portrait",
+        /// Its long side is across.
+        Landscape = "landscape",
+    }
+}
+xml_type! {
+    /// The margins of a page as it lies.
+    pub struct PageMargins {
+        /// Above the text. Below 0 it is as wide as without the sign, and a tall header then lies over the text.
+        attribute top: PageLength = W "top",
+        /// On the right.
+        attribute right: PageLength = W "right",
+        /// Below the text; below 0 as above it.
+        attribute bottom: PageLength = W "bottom",
+        /// On the left.
+        attribute left: PageLength = W "left",
+        /// From the upper edge of the paper to the header.
+        attribute header: PageLength = W "header",
+        /// From the lower edge of the paper to the footer.
+        attribute footer: PageLength = W "footer",
+        /// Extra room at one side for the binding.
+        attribute gutter: PageLength = W "gutter",
+    }
+}
+xml_type! {
+    /// How the pages of a section are counted.
+    pub struct PageNumbering {
+        /// In which digits: `decimal`, if it does not say, `lowerRoman` and others.
+        attribute format: String = W "fmt",
+        /// The number of its first page; one more than the page before, if it does not say.
+        attribute start: String = W "start",
     }
 }
 xml_type! {
@@ -142,7 +186,7 @@ xml_type! {
     }
 }
 xml_type! {
-    /// The pages of a section. Their margins and borders are `unread`.
+    /// The pages of a section. Their borders are `unread`.
     pub struct SectionProperties {
         /// Its headers.
         children headers: HeaderReference = W "headerReference",
@@ -150,8 +194,14 @@ xml_type! {
         children footers: HeaderReference = W "footerReference",
         /// How large a page is.
         child page: PageSize = W "pgSz",
+        /// Its margins.
+        child margins: PageMargins = W "pgMar",
+        /// How its pages are counted.
+        child numbering: PageNumbering = W "pgNumType",
         /// The columns of its text.
         child columns: SectionColumns = W "cols",
+        /// Whether its first page has a header and a footer of its own, those with `first`.
+        child has_first_page: Toggle = W "titlePg",
     }
 }
 xml_type! {
@@ -173,7 +223,17 @@ impl RunProperties {
     #[must_use]
     pub fn has_look(&self) -> bool {
         let has_fonts = self.fonts.as_ref().is_some_and(|fonts| !fonts.unread.is_empty());
-        has_fonts || self.unread.iter().any(says_something)
+        let has_color = self.color.as_ref().is_some_and(NamedValue::says_something);
+        let has_size = self.size.is_some();
+        has_fonts || has_color || has_size || self.unread.iter().any(says_something)
+    }
+}
+
+impl NamedValue {
+    /// Whether it says more than that there is nothing special.
+    fn says_something(&self) -> bool {
+        let is_special = |value: &String| !NOTHING_SPECIAL.contains(&value.as_str());
+        self.value.as_ref().is_some_and(is_special) || !self.unread.is_empty()
     }
 }
 
