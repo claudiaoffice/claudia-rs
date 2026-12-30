@@ -116,7 +116,7 @@ What printing must hold, besides the eight points below:
 2. **The page is the first value of a document that people change.** Until now only creating steps set registers. The
    write takes the way of D3304, with a lowering function, and is a step of its own, checked on receipt like any other: who may only look can't make one, and a page that leaves less than
    10 mm for the text, or isn't one, is refused by every device. Two pages chosen apart end as one, the same on every device (D3037).
-3. **Asking for a page ends nobody's typing,** neither Ana's own nor that of others.
+3. **Reading the page ends nobody's typing.** Changing it ends the typing of the window that does it, as D3304 says, and nobody else's.
 4. **Who may only look gets the page in their view.** They have no steps (D3198), so the view's form grows. A view
    without a page has the default one.
 5. **One default page:** A4 upright, 2.5 cm on every side, no page numbers. Today the snapshot says an inch and the window 2.5 cm.
