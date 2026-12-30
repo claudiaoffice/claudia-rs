@@ -11,6 +11,8 @@
 //! An [`OfficeFormat`] reads a file into the pieces of a document and writes one from them, never without the report. Why a file
 //! cannot be read is a [`ReadError`].
 //!
+//! A [`PageInFile`] is what a file says of its pages, and becomes the page of a document of any app.
+//!
 //! The crate has no words for people: the window says them, in the person's language.
 //!
 //! It stands above the engines, which never learn of losses or files, and below the mappings, which report them.
@@ -20,6 +22,7 @@ mod import_record;
 mod loss;
 mod loss_report;
 mod office_format;
+mod page_in_file;
 mod recorded_losses;
 mod shown_text;
 
@@ -33,4 +36,5 @@ pub use loss_report::LossReport;
 pub use office_format::{
     NextPiece, OfficeFile, OfficeFileKind, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError,
 };
+pub use page_in_file::{LengthInFile, PageInFile};
 pub use recorded_losses::{NewerLoss, RecordedLosses};
