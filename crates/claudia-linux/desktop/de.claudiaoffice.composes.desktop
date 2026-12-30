@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Claudia Composes
+GenericName=Word Processor
+GenericName[de]=Textverarbeitung
+Comment=Write texts, alone or together
+Comment[de]=Texte schreiben, allein oder gemeinsam
+Exec=claudia-linux --app composes
+Icon=de.claudiaoffice.composes
+Terminal=false
+StartupNotify=true
+Categories=Office;WordProcessor;GTK;
+Keywords=text;writing;document;
+Keywords[de]=Text;Schreiben;Dokument;

@@ -26,6 +26,7 @@ claudia-odf = { path = "crates/claudia-odf", version = "0.0.0" }
 claudia-office-package = { path = "crates/claudia-office-package", version = "0.0.0" }
 claudia-page = { path = "crates/claudia-page", version = "0.0.0" }
 claudia-ooxml = { path = "crates/claudia-ooxml", version = "0.0.0" }
+claudia-server = { path = "crates/claudia-server", version = "0.0.0" }
 claudia-protocol = { path = "crates/claudia-protocol", version = "0.0.0" }
 
 [workspace.lints.rust]

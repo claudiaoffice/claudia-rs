@@ -41,6 +41,10 @@ skip = [
     { crate = "getrandom@0.3", reason = "tungstenite 0.29 (axum's ws) is on rand 0.9; the rest on rand 0.10" },
     { crate = "rand_core@0.9", reason = "tungstenite 0.29 (axum's ws) is on rand 0.9; the rest on rand 0.10" },
     { crate = "r-efi@5", reason = "getrandom 0.3 (tungstenite 0.29, axum's ws) is on r-efi 5; getrandom 0.4 on 7" },
+    # Only while building the Linux desktop client (E18.12), to find GTK's libraries: webkit6, soup3 and libadwaita use
+    # system-deps 7, gtk4 uses 9. Go away when they move to system-deps 9.
+    { crate = "system-deps@7", reason = "webkit6 is on system-deps 7, gtk4 on 9; build-time only" },
+    { crate = "target-lexicon@0.12", reason = "system-deps 7 (webkit6) is on 0.12; build-time only" },
     # argon2 0.6 (claudia-encrypt, D3192) is on digest 0.11, while tungstenite's sha1, for the handshake of the windows'
     # WebSocket, is still on digest 0.10. Goes away when tungstenite moves to sha1 0.11.
     { crate = "block-buffer@0.10", reason = "sha1 0.10 (tungstenite) is on digest 0.10; argon2 on digest 0.11" },

@@ -121,11 +121,21 @@ fn crate_of(path: &str) -> Option<String> {
 ///
 /// Fails when the floors are not such TOML.
 pub fn shortfalls(measured: &BTreeMap<String, Lines>, floors: &str) -> Result<Vec<Shortfall>, CoverageError> {
+    shortfalls_on(std::env::consts::OS, measured, floors)
+}
+
+/// As [`shortfalls`], measured on `system`: a crate that `coverage.toml` says is for another one is empty there.
+fn shortfalls_on(
+    system: &str,
+    measured: &BTreeMap<String, Lines>,
+    floors: &str,
+) -> Result<Vec<Shortfall>, CoverageError> {
     let floors: Floors = toml::from_str(floors).map_err(CoverageError::Floors)?;
     let not_measured = floors
         .floors
         .keys()
         .filter(|krate| !measured.contains_key(*krate))
+        .filter(|krate| floors.only_on.get(*krate).is_none_or(|only| only == system))
         .map(|krate| Shortfall::NotMeasured { krate: krate.clone() });
     Ok(measured
         .iter()
@@ -172,6 +182,9 @@ struct LineCounts {
 #[derive(Deserialize)]
 struct Floors {
     floors: BTreeMap<String, f64>,
+    /// The crates that are empty on every system but one, and that one.
+    #[serde(default)]
+    only_on: BTreeMap<String, String>,
 }
 
 #[cfg(test)]
@@ -247,6 +260,13 @@ mod tests {
                 krate: "claudia-core".to_owned()
             }]
         );
+    }
+
+    #[test]
+    fn a_crate_for_one_system_is_missed_on_that_one_only() {
+        let floors = "[floors]\nclaudia-linux = 98.0\n[only_on]\nclaudia-linux = \"linux\"\n";
+        let missing = |system| shortfalls_on(system, &BTreeMap::new(), floors).unwrap().len();
+        assert_eq!((missing("linux"), missing("windows")), (1, 0));
     }
 
     #[test]

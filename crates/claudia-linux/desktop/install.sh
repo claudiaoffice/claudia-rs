@@ -1,0 +1,32 @@
+#!/bin/sh
+# Puts composes among the programs of this person's GNOME desktop, until claudia has a package (Taiga #1259). It starts the
+# program built in this checkout, so the checkout has to stay where it is.
+#
+#   crates/claudia-linux/desktop/install.sh            the release build
+#   crates/claudia-linux/desktop/install.sh debug      the debug build
+#   crates/claudia-linux/desktop/install.sh remove     takes composes away again; no document is touched
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+id=de.claudiaoffice.composes
+entry=$data/applications/$id.desktop
+icon=$data/icons/hicolor/scalable/apps/$id.svg
+
+if [ "${1:-release}" = remove ]; then
+    rm -f "$entry" "$icon"
+    echo "Claudia Composes is no longer among the programs."
+    exit 0
+fi
+
+program=$(cd "$here/../../.." && pwd)/target/${1:-release}/claudia-linux
+if [ ! -x "$program" ]; then
+    echo "There is no $program yet. Build it first: cargo build --release --bin claudia-linux" >&2
+    exit 1
+fi
+
+mkdir -p "$(dirname "$entry")" "$(dirname "$icon")"
+cp "$here/$id.svg" "$icon"
+# In quotes, as the path can have spaces.
+sed "s|^Exec=claudia-linux|Exec=\"$program\"|" "$here/$id.desktop" > "$entry"
+echo "Claudia Composes is among the programs now.."
