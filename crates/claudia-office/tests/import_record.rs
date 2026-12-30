@@ -10,7 +10,7 @@ use std::num::NonZeroU32;
 use claudia_composes::{EXCHANGE_TEXT_LIMIT, ExchangeText};
 use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Value};
 use claudia_core::storage::SealedStep;
-use claudia_exchange::ExchangeParagraph;
+use claudia_exchange::{ExchangeParagraph, PageSetup};
 use claudia_office::{
     FileFormat, ImportRecord, Loss, LossEffect, LossKind, LossReport, LossSpot, NewerLoss, RecordedImport,
     RecordedLosses,
@@ -265,11 +265,12 @@ fn must_not_break_the_longest_text_fits_with_the_largest_record() {
 
     let longest = "x".repeat(EXCHANGE_TEXT_LIMIT - 3);
     let mut step = ExchangeText::new(vec![ExchangeParagraph::new(&longest)])
+        .on_page(PageSetup::default().with_page_numbers(true))
         .creating_step()
         .unwrap();
     step.0.extend(beside);
     let mut ana = Replica::new(OpeningId::from_random(u64::MAX));
     let made = ana.create(AuthorId(u64::MAX), u64::MAX, step, &AllowAll).unwrap();
     let beside_the_text = SealedStep::seal(made).bytes.len() - EXCHANGE_TEXT_LIMIT;
-    assert!(beside_the_text < 42 * 1024, "{beside_the_text} bytes beside the text");
+    assert!(beside_the_text < 46 * 1024, "{beside_the_text} bytes beside the text");
 }

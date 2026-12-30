@@ -106,8 +106,8 @@ brings the owner only the points that the story touches. Rules:
 - **A panic's own message may quote a document.** Rust writes it to the standard error, where the log goes, before claudia catches the
   panic: for a file being read, and for every document host. A hook for the whole program could say where it happened, and not what.
   *Matters when* logs are sent to anybody. (#1233)
-- **Room for the report of a workbook or of slides.** With all 22 kinds of losses, each gone and changed with the longest details, the record
-  of an import takes 39 of the 64 KiB beside the text (D3248), and `recorded_losses.rs` reads no more than 64. *Matters when* the
+- **Room for the report of a workbook or of slides.** With all 25 kinds of losses, each gone and changed with the longest details, the record
+  of an import takes 45 of the 64 KiB beside the text (D3248), and `recorded_losses.rs` reads no more than 64. *Matters when* the
   first story after composes adds its kinds.
 - **Two names for importing.** The front page's button says "Open a File…", the menu "Import from Disk…" and the dialog "Import a file". The
   button opens no claudia file any more, so it could say "Import a File…". It needs the owner, as it is in the menu workbook's words.
