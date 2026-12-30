@@ -2,7 +2,7 @@
 //! anybody could. Nothing is made there until then, and then the meeting ends as if she had been there.
 
 use claudia_server::Error;
-use claudia_server::host::{EditRefusal, Have, HostOutput, KnownBranches, RequestToken, TextEdit, WindowEvent};
+use claudia_server::host::{EditRefusal, HostOutput, KnownBranches, RequestToken, TextEdit, WindowEvent};
 use claudia_server::program::{AuthorPlace, PlaceBranch};
 
 use crate::pair::{Pair, SOMEBODY, Who};

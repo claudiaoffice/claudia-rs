@@ -159,3 +159,56 @@ async fn must_not_break_what_is_written_after_ben_was_confirmed_is_sealed_with_n
     assert_eq!(openings.len(), 3);
     assert_eq!(epochs.len(), 2, "Ana's last opening has the keys that no code opened");
 }
+
+/// Every file below `folder`.
+fn files_below(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(files_below(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// Must not break: E18.9. The key risk of a stolen laptop: what stands beside the file, such as what Ana was typing as claudia was killed, or who wrote.
+#[tokio::test]
+async fn must_not_break_nothing_beside_the_file_says_what_is_written_or_by_whom() {
+    let scratch = Scratch::new("secret-beside");
+    let (id, mut words) = written_by_two(scratch.path()).await;
+    let ana = started(scratch.path());
+    let window = ana.open_as(id, "Annabelle", "Thesis-2027").await.unwrap();
+    let edit = TextEdit {
+        after: Some(WindowCharId::Real(id.creating_step())),
+        remove: None,
+        text: "cormorant".to_owned(),
+    };
+    window.replace_text(RequestToken("1".to_owned()), edit).await.unwrap();
+    words.push("cormorant");
+    // While she types: as a kill leaves it.
+    let files = files_below(scratch.path());
+    let session = files.iter().find(|file| {
+        file.file_name()
+            .is_some_and(|name| name.to_string_lossy().contains("session"))
+    });
+    assert!(
+        session.is_some_and(|file| std::fs::metadata(file).unwrap().len() > 50),
+        "it is saved: {files:?}"
+    );
+    for file in &files {
+        let bytes = std::fs::read(file).unwrap();
+        let decoded = decoded(&String::from_utf8_lossy(&bytes));
+        for word in &words {
+            assert!(
+                !holds(&bytes, word) && !holds(&decoded, word),
+                "{word} in {}",
+                file.display()
+            );
+        }
+    }
+    drop(window);
+    ana.stop().await;
+}

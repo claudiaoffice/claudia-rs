@@ -9,10 +9,11 @@
 use std::time::Duration;
 
 use claudia_core::people::{InvitationState, Role, WhyOut};
+use claudia_core::storage::Store;
 use claudia_server::connection::wire::Message;
 use claudia_server::host::{
-    AttachedWindow, EditRefusal, Have, Invitee, ListedPerson, PeopleBytes, RequestToken, ShownText, TextEdit,
-    WindowCharId, WindowEvent, WindowGone,
+    AttachedWindow, EditRefusal, Have, Invitee, ListedPerson, PeopleBytes, PlaceWindow, RequestToken, ShownText,
+    TextEdit, WindowCharId, WindowEvent, WindowGone, WindowPlace,
 };
 use claudia_server::{Error, UserName};
 
@@ -543,4 +544,39 @@ async fn must_not_break_a_device_asks_its_connections_for_keys_that_are_missing(
         }
     };
     tokio::time::timeout(WITHIN, has_them).await.unwrap();
+}
+
+/// Must not break: E18.9. Ben may only look: Ana sees where he is, though his opening has written nothing, and nothing of it stays in a file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn must_not_break_who_only_looks_is_seen_and_leaves_nothing_in_the_file() {
+    let a = Device::start("a", &[], &[]).await;
+    let mut anas = a.window().await;
+    types(&anas, "Hello world").await.unwrap();
+    let code = code_for(&a, &anas, ben(Role::Viewer)).await;
+    let b = Device::start("b", &[], &[a.address()]).await;
+    let bens = comes_in(&b, &code).await.unwrap();
+    reads(&bens, "Hello world").await;
+    bens.look(None);
+    let seen = async {
+        loop {
+            match anas.next_event().await {
+                Some(WindowEvent::People(places)) => {
+                    let is_ben = |place: &WindowPlace| {
+                        matches!(&place.window, PlaceWindow::OtherDevice(window) if window.name.as_deref() == Some("Ben"))
+                            && place.caret.is_some()
+                    };
+                    if places.iter().any(is_ben) {
+                        return;
+                    }
+                }
+                Some(_) => {}
+                None => tokio::time::sleep(WITHIN).await,
+            }
+        }
+    };
+    tokio::time::timeout(WITHIN, seen).await.unwrap();
+    for device in [&a, &b] {
+        let Ok(openings) = claudia_document_file::read(&device.file()).unwrap().openings();
+        assert_eq!(openings.len(), 2, "that which created it, and Ana's");
+    }
 }

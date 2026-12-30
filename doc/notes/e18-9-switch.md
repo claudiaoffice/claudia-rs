@@ -73,8 +73,8 @@ All else is as in part 3. *An unlocked device* has the same shares for openings 
 
 - **Unfinished typing** is sealed with a key made from the slot's secret, through `Seals`. A saved session of format 3 is passed over like any damaged one.
 - **Names of others** go from `place-<user>.toml`. They are looked up by the id.
-- **Presence and previews** are sealed and signed. The name and author in a presence go: the opening record says who it is. An opening that has written nothing sends its record along; others keep it in memory, not in the file, at most 64 from each connection. The keeper never takes one of these for a record that is here.
-  A locked device checks the signature and passes them on.
+- **Presence and previews** are sealed and signed, and each brings its opening's record along (D3321): so nothing has to be kept in memory for others. The name goes, the author's id stays
+  and is checked. A locked device checks the signatures and passes them on. What could not be read as it came is read once keys or people records come.
 - **No acknowledgements.** The message, the kind, and what keeps them go. Pruning brings them back.
 - What a step says of the people records its author knew is written as they change. It is judged only with #1231, but older documents would lack it then.
 
@@ -85,7 +85,7 @@ All else is as in part 3. *An unlocked device* has the same shares for openings 
 3. *Real keys* (built) for founding, signing in, inviting, coming in and confirming at once, as every test with an invitation needs all of it. Unused slots are derived from the people key of the first epoch. `known_to_everybody` is gone. While nobody is signed in, a device
    brings at most 1,024 new lines with keys, and 4 MiB of them.
 4. *Giving keys* (built) unasked, and what waits for keys. The code came with step 3; then came asking anew for a line that a record names, the reason and words for who can't type for now, and tests with several devices that give keys, one first or all at once.
-5. *Presence, previews, unfinished typing,* names, acknowledgements.
+5. *Presence, previews, unfinished typing,* names, acknowledgements (built, D3321). Tests search every file below the data folder while Ana types, and everything a stranger hears.
 6. *What is dropped,* and what a locked device takes.
 
 Each ends with all tests green.

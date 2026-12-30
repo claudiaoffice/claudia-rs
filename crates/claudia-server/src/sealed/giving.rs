@@ -36,6 +36,8 @@ pub struct EpochsNow {
     held: BTreeSet<PeopleRecordId>,
     /// What the user does to write; `None` when they can't for now.
     pub to_write: Option<EpochForWriting>,
+    /// The epoch that presence and previews are sealed with; `None` when somebody who is out can have the keys of all.
+    pub for_places: Option<PeopleRecordId>,
     /// What the user does so that everybody who counts reads everything.
     pub to_give: Option<EpochForWriting>,
 }
@@ -47,8 +49,14 @@ impl EpochsNow {
         let read = part.read();
         let epochs = Epochs::without_links(people, &read.records, read.keys.unopened())?;
         let held = read.keys.held();
+        let to_write = epochs.for_writing(user, &held);
+        let for_places = match to_write {
+            Some(EpochForWriting::Use(epoch)) => Some(epoch),
+            _ => epochs.newest_safe(&held),
+        };
         Some(Self {
-            to_write: epochs.for_writing(user, &held),
+            to_write,
+            for_places,
             to_give: epochs.to_give(user, &held),
             epochs,
             held,

@@ -365,8 +365,13 @@ fn who_is_not_confirmed_writes_unless_somebody_who_is_out_could_read_it() {
     records.add(9, "code 2", &[8], accepted(8, CAROL, "Carol"));
     records.add(10, "Ana", &[8], invited("Dave", Role::Editor, "code 3", &[]));
     assert_eq!(records.writing(CAROL, &[3, 7]), uses(7));
+    let safe = |records: &Records, held: &[u8]| records.epochs().newest_safe(&ids(held));
+    assert_eq!(safe(&records, &[3, 7]), Some(id(7)));
+    assert_eq!(safe(&records, &[3]), Some(id(3)));
+    assert_eq!(safe(&records, &[]), None);
     records.add(11, "Ana", &[10], voided(&[4]));
     assert!(records.cannot_write(CAROL, &[3, 7]));
+    assert_eq!(safe(&records, &[7]), None, "nor say where she is");
 }
 
 #[test]

@@ -266,7 +266,6 @@ async fn a_first_replica_whose_document_cannot_be_opened_ends_with_the_reason() 
 fn presence_of(opening: u64) -> PeerPlace {
     let body = crate::host::PresenceBody {
         author: AuthorId(opening),
-        name: String::new(),
         colour: crate::host::author_colour(AuthorId(opening)).to_owned(),
         branch: crate::host::PresenceBranch::Main,
         windows: vec![crate::host::PeerWindowPlace {

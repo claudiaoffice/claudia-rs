@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use claudia_core::people::Writers;
-use claudia_core::replication::{Dot, LockEntry, LockKind, Replica};
+use claudia_core::replication::{Dot, LockEntry};
 use claudia_core::storage::{Envelope, SealedLock, Store};
 
 use super::buffer_shares::Waiting;

@@ -50,7 +50,6 @@ fn made(rounds: u64) -> Vec<Came> {
         };
         let presence = PresenceBody {
             author,
-            name: "Ben".to_owned(),
             colour: "#d6477a".to_owned(),
             branch: PresenceBranch::Main,
             windows: Vec::new(),
@@ -366,7 +365,6 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
     let [from, to, _] = subscribed(&mut host);
     let presence = PresenceBody {
         author: AuthorId(9),
-        name: "Ben".to_owned(),
         colour: "#d6477a".to_owned(),
         branch: PresenceBranch::Main,
         windows: vec![crate::host::PeerWindowPlace {
@@ -375,7 +373,7 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
             selection: None,
         }],
     };
-    let bodies = [(5, presence.encode()), (6, vec![1, 0xff])];
+    let bodies = [(5, presence.encode()), (6, vec![crate::host::BODY_FORMAT, 0xff])];
     for (opening, body) in bodies {
         let place = PeerPlace::Presence {
             opening: OpeningId::from_random(opening),
@@ -391,7 +389,7 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
             counter: 4,
         },
         number: 1,
-        body: vec![1, 0xff],
+        body: vec![crate::host::BODY_FORMAT, 0xff],
     };
     assert_eq!(passed_on(&mut host, from, &Came::Place(preview)).len(), 2);
     let ana = |host: &mut DocumentHost<MemoryStore>| host.unlock(author_called("Ana"), people_of("Ana"), NOW).unwrap();
@@ -399,14 +397,14 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
     let names = |host: &DocumentHost<MemoryStore>| -> Vec<String> {
         host.peer_people().into_iter().map(|person| person.name).collect()
     };
-    assert_eq!(names(&host), ["Ben"]);
+    assert_eq!(names(&host), ["Writer 9"]);
     let again = subscribed(&mut host)[0];
     let known = host.subscribe_places(again, NOW);
     assert!(known.iter().all(|place| !matches!(place, PeerPlace::Preview { .. })));
     host.lock(NOW);
     assert_eq!(names(&host), Vec::<String>::new(), "nobody can read who is there");
     ana(&mut host);
-    assert_eq!(names(&host), ["Ben"], "he still is");
+    assert_eq!(names(&host), ["Writer 9"], "he still is");
 }
 
 /// Kept first, it would have the document taken for another at the next start.

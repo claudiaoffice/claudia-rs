@@ -19,6 +19,7 @@ mod history_lines;
 mod peer_places;
 mod presence;
 mod previews;
+mod sealed_places;
 mod sessions;
 mod shown_text;
 mod windows_shown;

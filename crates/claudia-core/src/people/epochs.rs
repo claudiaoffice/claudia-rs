@@ -384,6 +384,15 @@ impl Epochs {
         !epoch.unknown_reader && lacking(&epoch.readers, &self.now.holders).is_empty()
     }
 
+    /// The newest of the epochs `held` whose keys nobody can have who is out: for what is said now and kept nowhere, also by who may only look.
+    #[must_use]
+    pub fn newest_safe(&self, held: &BTreeSet<PeopleRecordId>) -> Option<PeopleRecordId> {
+        let is_safe = |id: &PeopleRecordId| self.get(*id).is_some_and(|epoch| self.is_safe(epoch));
+        self.newest(&held.iter().copied().filter(is_safe).collect())
+            .first()
+            .copied()
+    }
+
     /// Those of the epochs `held` that a new one follows: all that no other of them follows.
     #[must_use]
     pub fn to_follow(&self, held: &BTreeSet<PeopleRecordId>) -> BTreeSet<PeopleRecordId> {

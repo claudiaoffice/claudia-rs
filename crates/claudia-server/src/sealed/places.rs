@@ -8,6 +8,9 @@
 //! | 32 | The epoch |
 //! | | Sealed: the body (D3175) |
 //! | 96 | The opening's signature, over where it belongs, what it is for, its number, and the bytes before |
+//!
+//! Between devices the record of the opening goes before it, with its length in two bytes: who only looks has written nothing, so that their opening's
+//! record is in no file, and a preview often comes before the claim it is for.
 
 use claudia_core::storage::PeopleRecordId;
 use claudia_encrypt::{EpochKeys, Error, OpeningKey, SIGNATURE, SealedKind, SignedKind, VerifyingKey};
@@ -55,6 +58,20 @@ pub struct SealedPlace<'a> {
     /// The epoch it is sealed with.
     pub epoch: PeopleRecordId,
     sealed: &'a [u8],
+}
+
+/// `sealed`, a presence or preview, as it goes to other devices: after `record`, that of its opening. `None` when that is no record, as it is too long.
+#[must_use]
+pub fn with_record(record: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
+    let length = u16::try_from(record.len()).ok()?.to_be_bytes();
+    Some([&length[..], record, sealed].concat())
+}
+
+/// The record and the presence or preview in `bytes`, which [`with_record`] made.
+#[must_use]
+pub fn split_record(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (length, rest) = bytes.split_first_chunk()?;
+    rest.split_at_checked(usize::from(u16::from_be_bytes(*length)))
 }
 
 /// `body` for `what`, sealed with `keys`, those of the epoch `epoch`, and signed by `opening`, which is at `place`. `None` when the

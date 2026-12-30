@@ -7,7 +7,7 @@ use std::sync::Arc;
 use claudia_core::people::{People, Writers};
 use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
 use claudia_core::storage::{Checks, EpochKeysHash, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
-use claudia_encrypt::{DeviceId, OpeningKey, Secret, SigningKeyPair};
+use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, Secret, SigningKeyPair};
 
 use super::document::Document;
 use super::signing_in::SignedIn;
@@ -15,7 +15,9 @@ use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::Error;
 use crate::host::connections::{ConnectionEvent, ConnectionKey};
-use crate::sealed::{DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening, hash_of_line};
+use crate::sealed::{
+    DocumentBytes, DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening, Place, hash_of_line, seal_opening,
+};
 
 /// The most new openings that a locked document takes from one device until somebody signs in: a device that only has the access key could
 /// fill the disk with more (D3274).
@@ -62,6 +64,14 @@ impl Sealing {
         self.creating = None;
     }
 
+    /// Where what `opening` made belongs.
+    pub(super) fn place_of(&self, opening: OpeningId) -> Place {
+        Place {
+            document: DocumentBytes::of(self.document),
+            opening: opening.to_bytes(),
+        }
+    }
+
     /// What checks its steps without reading them.
     #[must_use]
     pub fn checks(&self) -> Arc<dyn Checks> {
@@ -86,6 +96,9 @@ pub(super) struct Reading {
     openers: Openers,
     /// The records of openings that could not be judged yet.
     unjudged: Vec<SealedOpening>,
+    /// The record of this opening that its presence brings along, and the epoch it is sealed with. Another than the one that is kept once something is
+    /// written, which others need for what is written alone.
+    for_places: Option<(PeopleRecordId, Vec<u8>)>,
 }
 
 impl Reading {
@@ -112,6 +125,7 @@ impl Reading {
             keyring: Keyring::default(),
             openers: Openers::default(),
             unjudged: Vec::new(),
+            for_places: None,
         })
     }
 
@@ -132,6 +146,36 @@ impl Reading {
         let (judged, unjudged): (Vec<_>, Vec<_>) = records.into_iter().partition(is_judged);
         self.unjudged = unjudged;
         judged.into_iter().map(|record| record.id).collect()
+    }
+
+    /// Who opened what.
+    pub(super) fn openers(&self) -> &Openers {
+        &self.openers
+    }
+
+    /// The opening's key.
+    pub(super) fn key(&self) -> &OpeningKey {
+        &self.own.key
+    }
+
+    /// Where what the opening makes belongs.
+    pub(super) fn own_place(&self) -> Place {
+        self.sealing.place_of(self.opening())
+    }
+
+    /// The record of this opening sealed with `keys`, those of `epoch`; made once for each epoch.
+    pub(super) fn record_for_places(&mut self, epoch: PeopleRecordId, keys: &EpochKeys) -> Option<Vec<u8>> {
+        if let Some((of, record)) = &self.for_places
+            && *of == epoch
+        {
+            return Some(record.clone());
+        }
+        let own = &self.own;
+        let document = self.own_place().document;
+        let record = seal_opening(document, (epoch, keys), &own.record(), &own.signing, &own.key);
+        let record = record.ok().flatten()?;
+        self.for_places = Some((epoch, record.clone()));
+        Some(record)
     }
 
     /// The keys it opens and seals with.

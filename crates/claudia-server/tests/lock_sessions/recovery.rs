@@ -88,6 +88,32 @@ fn a_saved_session_of_another_format_stays_and_the_document_opens() {
     assert_eq!(ana.saved_session(), Some(vec![1]), "the session stays saved");
 }
 
+/// Typing that nobody can read any more, as when Ana got a new code instead of a password she forgot, is given up: kept, it would hold her words for
+/// everybody else for good.
+#[test]
+fn unfinished_typing_that_cannot_be_read_is_given_up_and_its_claim_released() {
+    let mut ana = Device::new("unreadable", &[DOG]);
+    let window = ana.attach();
+    let brown = ana.after("brown");
+    ana.type_after(window, Some(brown), " red");
+    ana.kill();
+    ana.save_session(&[claudia_core::storage::SESSION_FORMAT, 0xff]);
+    let made = ana.start_again();
+    assert!(
+        matches!(
+            made[..],
+            [Event::Made(MadeHere::Lock(LockEntry {
+                kind: LockKind::Release { .. },
+                ..
+            }))]
+        ),
+        "{made:?}"
+    );
+    assert_eq!(ana.not_closed_cleanly(), [ana.opening()]);
+    ana.kill();
+    assert_eq!(ana.saved_session(), None);
+}
+
 /// Must not break: E18.13. The key risk of a backup put back: a claim of Ana's that the file no longer has comes back from
 /// Ben's device, and would hold her own words for good, as no opening ends it any more (D3227).
 #[test]

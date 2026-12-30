@@ -129,7 +129,8 @@ impl Keyring {
         lacked.into_iter().collect()
     }
 
-    fn keys_of(&self, epoch: PeopleRecordId) -> Option<EpochKeys> {
+    /// The keys of `epoch`, if they are on it.
+    pub(crate) fn keys_of(&self, epoch: PeopleRecordId) -> Option<EpochKeys> {
         let keys = self.0.read().unwrap_or_else(PoisonError::into_inner);
         keys.epochs.get(&epoch).cloned()
     }
@@ -177,29 +178,27 @@ impl Openers {
         people: &People,
         is_here: impl Fn(PeopleRecordId) -> bool,
     ) -> bool {
-        let epoch = epoch_of(&record.bytes);
-        // Who has fewer than all four keys can't tell.
-        let keys = epoch
-            .and_then(|epoch| keyring.keys_of(epoch))
-            .filter(|keys| keys.hashes().is_some());
-        let Some(keys) = keys else {
-            return false;
-        };
-        let opener = open_opening(&record.bytes, &keys).map_or(Some(Opener::Nobody), |opened| {
-            let user = opened.record.user;
-            let known = people.user(user).or_else(|| people.out(user).map(|(user, _)| user))?;
-            let key = known.keys.signing.0.as_slice().try_into().map(VerifyingKey);
-            if key.is_ok_and(|key| opened.is_signed_by(&key)) {
-                return Some(Opener::User(user, epoch));
-            }
-            // By a record that is not here yet, they may sign with another key.
-            let knows_all = opened.record.knew.iter().all(|&record| is_here(record));
-            knows_all.then_some(Opener::Nobody)
-        });
+        let opener = opener_of(record, keyring, people, is_here);
         if let Some(opener) = opener {
             self.insert(record.id, opener);
         }
         opener.is_some()
+    }
+
+    /// Whose the opening with `record` is, as [`judge`](Self::judge) tells it, but nothing is kept: of an opening that has written nothing, and may name
+    /// another epoch once it does. `None` when it can't be told yet; nobody's is an error.
+    pub(crate) fn user_by(
+        &self,
+        record: &SealedOpening,
+        keyring: &Keyring,
+        people: &People,
+        is_here: impl Fn(PeopleRecordId) -> bool,
+    ) -> Option<Result<AuthorId, NobodysOpening>> {
+        let known = self.of(record.id);
+        Some(match known.or_else(|| opener_of(record, keyring, people, is_here))? {
+            Opener::User(user, _) => Ok(user),
+            Opener::Nobody => Err(NobodysOpening),
+        })
     }
 
     /// Takes everybody at their word who opened something by `records`, as far as `keyring` opens them: for tests of what is in a file.
@@ -212,6 +211,35 @@ impl Openers {
         }
     }
 }
+
+/// Whose the opening with `record` is, by the keys of `keyring` and `people`; `None` when that can't be told yet.
+fn opener_of(
+    record: &SealedOpening,
+    keyring: &Keyring,
+    people: &People,
+    is_here: impl Fn(PeopleRecordId) -> bool,
+) -> Option<Opener> {
+    let epoch = epoch_of(&record.bytes);
+    // Who has fewer than all four keys can't tell.
+    let keys = epoch
+        .and_then(|epoch| keyring.keys_of(epoch))
+        .filter(|keys| keys.hashes().is_some())?;
+    open_opening(&record.bytes, &keys).map_or(Some(Opener::Nobody), |opened| {
+        let user = opened.record.user;
+        let known = people.user(user).or_else(|| people.out(user).map(|(user, _)| user))?;
+        let key = known.keys.signing.0.as_slice().try_into().map(VerifyingKey);
+        if key.is_ok_and(|key| opened.is_signed_by(&key)) {
+            return Some(Opener::User(user, epoch));
+        }
+        // By a record that is not here yet, they may sign with another key.
+        let knows_all = opened.record.knew.iter().all(|&record| is_here(record));
+        knows_all.then_some(Opener::Nobody)
+    })
+}
+
+/// No user of the document made an opening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NobodysOpening;
 
 /// What this opening signs with, and for whom.
 #[derive(Debug, Clone)]
@@ -228,6 +256,19 @@ pub struct OwnOpening {
     pub knew: BTreeSet<PeopleRecordId>,
     /// The secret in their key slot, for what is theirs alone.
     pub secret: Secret,
+}
+
+impl OwnOpening {
+    /// What the opening's record says.
+    #[must_use]
+    pub fn record(&self) -> OpeningRecord {
+        OpeningRecord {
+            user: self.user,
+            signed_with: sha256(&self.signing.public().0),
+            device: self.device,
+            knew: self.knew.clone(),
+        }
+    }
 }
 
 /// The opening and sealing for who is signed in, or only the opening.
@@ -310,12 +351,7 @@ fn sealed(made: Result<Option<Vec<u8>>, claudia_encrypt::Error>) -> Result<Vec<u
 impl Seals for DocumentSeals {
     fn opening_record(&self) -> Result<SealedOpening, NotSealed> {
         let own = self.own.as_ref().ok_or(NotSealed)?;
-        let record = OpeningRecord {
-            user: own.user,
-            signed_with: sha256(&own.signing.public().0),
-            device: own.device,
-            knew: own.knew.clone(),
-        };
+        let record = own.record();
         let id = OpeningId::from_bytes(own.key.id());
         let epoch = self.keyring.writes().ok_or(NotSealed)?;
         let keys = self.keyring.keys_of(epoch).ok_or(NotSealed)?;

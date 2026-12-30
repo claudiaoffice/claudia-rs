@@ -19,6 +19,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - **What is in a document is sealed with keys that only its users have** (D3193, D3275, D3320). Whoever finds its file reads the cover and nothing else. In protocol 1.1 *people have* and *people* (kinds 17 and 18) also
   carry the lines with these keys, first.
 - **Who can't type for now is told why** (D3276): an edit that waits for new keys is refused with `waits_for_keys`, and the window says so beside the caret. Keys that don't reach a device are asked for again.
+- **Where somebody is, what they are typing, and typing left by a crash are sealed too** (D3321). In protocol 1.1 the body of a presence and preview is the opening's record and sealed bytes, in format 2; the message
+  *acknowledgement* (kind 6) is gone. `place-<user>.toml` has no names.
 - A code that was used or replaced is told from a wrong one only on a device that had it before; elsewhere claudia says that the code is wrong.
 - **A document's name is in its cover, not in its creating step** (D3277). `GET /api/docs` and the files of a document take name and time from there; `modified` is when this device last kept a step.
 - `GET /debug/documents/{id}/fingerprint` answers 404 while the document is locked.

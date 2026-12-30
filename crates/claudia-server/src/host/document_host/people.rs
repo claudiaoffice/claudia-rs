@@ -80,6 +80,7 @@ where
             let answered = self.answer_the_people(from.is_none(), now);
             output.connections.extend(answered);
             let mut output = self.follow_the_people(before.as_ref(), output, now);
+            self.read_places();
             // It may be known now who opened what.
             output.extend(self.read_what_can_be(Vec::new(), now));
             output.extend(self.recover_if_it_waited(now));
@@ -87,6 +88,7 @@ where
         }
         if self.how_much_is_read() != read_before {
             self.give_keys_in_a_while(now);
+            self.read_places();
             output.extend(self.read_what_can_be(Vec::new(), now));
             output.extend(self.recover_if_it_waited(now));
         }

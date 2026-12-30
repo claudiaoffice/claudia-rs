@@ -3,8 +3,12 @@ use claudia_core::replication::AuthorId;
 use claudia_core::storage::MemoryStore;
 
 use super::*;
-use crate::host::{PeerWindow, PlaceWindow, RequestToken, TextEdit, WindowCharId, WindowEvent, WindowId, WindowPlace};
+use crate::host::{
+    BODY_FORMAT, PeerWindow, PlaceWindow, ReadBody, RequestToken, TextEdit, WindowCharId, WindowEvent, WindowId,
+    WindowPlace,
+};
 use crate::program::{DocumentFolder, Settings};
+use crate::signed_in::author_called;
 
 /// Ben's device, as another device: its opening.
 const BEN: OpeningId = OpeningId::from_random(0xbe2);
@@ -55,9 +59,8 @@ fn bens_presence(number: u64, branch: PresenceBranch) -> PeerPlace {
         opening: BEN,
         number,
         body: PresenceBody {
-            author: AuthorId(20),
-            name: "Ben".to_owned(),
-            colour: author_colour(AuthorId(20)).to_owned(),
+            author: author_called("Ben"),
+            colour: author_colour(author_called("Ben")).to_owned(),
             branch,
             windows: vec![PeerWindowPlace {
                 window: 0,
@@ -178,7 +181,7 @@ fn a_windows_caret_goes_to_the_connections_in_the_authors_presence_numbered_anew
     assert_eq!(*opening, host.folder.opening());
     assert!(*number > first[0].number());
     let body = presence_body(place);
-    assert_eq!((body.name.as_str(), body.branch), ("Ana", PresenceBranch::Main));
+    assert_eq!((body.author, body.branch), (author_called("Ana"), PresenceBranch::Main));
     assert_eq!(
         body.windows,
         [PeerWindowPlace {
@@ -244,7 +247,7 @@ fn a_device_just_subscribed_is_given_every_presence_known_and_the_authors_own() 
     let (later, _, _) = host.attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let known = host.subscribe_places(later, at(0));
     assert_eq!(known.len(), 2);
-    assert_eq!(presence_body(&known[0]).name, "Ana");
+    assert_eq!(presence_body(&known[0]).author, author_called("Ana"));
     assert_eq!(known[1], bens_presence(4, PresenceBranch::Main));
 }
 
@@ -295,9 +298,8 @@ fn presence_on_another_branch_or_naming_a_character_not_here_is_not_shown() {
     );
     assert_eq!(people(&offline, window.window), Vec::<Vec<_>>::new());
     let body = PresenceBody {
-        author: AuthorId(20),
-        name: String::new(),
-        colour: author_colour(AuthorId(20)).to_owned(),
+        author: author_called("Ben"),
+        colour: author_colour(author_called("Ben")).to_owned(),
         branch: PresenceBranch::Main,
         windows: vec![PeerWindowPlace {
             window: 3,
@@ -329,13 +331,13 @@ fn presence_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of_
     let malformed = PeerPlace::Presence {
         opening: BEN,
         number: 1,
-        body: vec![1, 0xff],
+        body: vec![BODY_FORMAT, 0xff],
     };
     assert_eq!(sent_to(&host.peer_place(came_on, &malformed, at(0)), other), []);
     let later = PeerPlace::Presence {
         opening: BEN,
         number: 1,
-        body: vec![2, 0xff],
+        body: vec![9, 0xff],
     };
     let output = host.peer_place(came_on, &later.clone(), at(0));
     assert_eq!(sent_to(&output, other), [later]);
@@ -350,7 +352,7 @@ fn presence_of_more_than_256_openings_is_not_kept() {
     let presence = |opening: u64| PeerPlace::Presence {
         opening: OpeningId::from_random(opening.into()),
         number: 1,
-        body: vec![2],
+        body: vec![9],
     };
     for opening in 0..u64::try_from(PRESENCE_OPENINGS).unwrap() {
         host.peer_place(came_on, &presence(1000 + opening), at(0));
@@ -430,14 +432,17 @@ fn bens_replica_with_claim(
         after: None,
         text: "\u{2029}fox".to_owned(),
     }]);
-    let creating = SealedStep::seal(ben.create(AuthorId(20), time, typing, &AllowAll).unwrap());
+    let creating = SealedStep::seal(ben.create(author_called("Ben"), time, typing, &AllowAll).unwrap());
     host.receive(None, &creating, at(seen)).unwrap();
     let holds = vec![DotRange {
         opening: BEN,
         first: 2,
         last: 4,
     }];
-    let claim = ben.claim(AuthorId(20), time, &Branch::Main, holds).unwrap().clone();
+    let claim = ben
+        .claim(author_called("Ben"), time, &Branch::Main, holds)
+        .unwrap()
+        .clone();
     host.receive_lock(&claim, at(seen));
     (ben, claim)
 }
@@ -572,13 +577,13 @@ fn a_preview_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of
     let malformed = PeerPlace::Preview {
         claim: bens_claim(3),
         number: 1,
-        body: vec![1, 0xff],
+        body: vec![BODY_FORMAT, 0xff],
     };
     assert_eq!(sent_to(&host.peer_place(came_on, &malformed, at(0)), other), []);
     let later = PeerPlace::Preview {
         claim: bens_claim(3),
         number: 1,
-        body: vec![2, 0xff],
+        body: vec![9, 0xff],
     };
     let output = host.peer_place(came_on, &later.clone(), at(0));
     assert_eq!(sent_to(&output, other), [later]);
@@ -604,7 +609,7 @@ fn a_preview_goes_when_its_claim_ends_and_one_of_a_claim_ended_is_not_kept() {
         .encode(),
     };
     host.peer_place(came_on, &preview(1), at(1));
-    let release = ben.release(AuthorId(20), 2, claim.id).unwrap().clone();
+    let release = ben.release(author_called("Ben"), 2, claim.id).unwrap().clone();
     host.receive_lock(&release, at(2));
     assert_eq!(previews(&host.tick(at(2)), window.window), None, "gone already");
     let (later, _) = host.attach(at(2)).unwrap();
@@ -692,6 +697,7 @@ fn the_places_wait_for_a_presence_to_be_forgotten_a_preview_or_claim_to_end_and_
     let resending = PeerPlaces {
         subscribed: BTreeSet::from([ben]),
         own_presence: Some(OwnSent {
+            plain: Vec::new(),
             number: 1,
             body: vec![],
             at: 40,
@@ -731,9 +737,8 @@ fn a_caret_on_a_character_here_is_shown_and_a_selection_one_of_whose_ends_is_not
     let (window, _) = host.attach(at(0)).unwrap();
     let came_on = connection(&mut host);
     let body = PresenceBody {
-        author: AuthorId(20),
-        name: "Ben".to_owned(),
-        colour: author_colour(AuthorId(20)).to_owned(),
+        author: author_called("Ben"),
+        colour: author_colour(author_called("Ben")).to_owned(),
         branch: PresenceBranch::Main,
         windows: vec![PeerWindowPlace {
             window: 0,
@@ -836,7 +841,7 @@ fn what_the_author_types_goes_to_the_connections_as_the_preview_of_their_claim_e
     let scratch = Scratch::new("own-preview");
     let mut host = scratch.host();
     let (mut ben, claim) = bens_replica_with_claim(&mut host, 0, 0);
-    let release = ben.release(AuthorId(20), 0, claim.id).unwrap().clone();
+    let release = ben.release(author_called("Ben"), 0, claim.id).unwrap().clone();
     host.receive_lock(&release, at(0));
     let (window, _) = host.attach(at(0)).unwrap();
     let ben = connection(&mut host);
@@ -894,7 +899,7 @@ fn ben_listed(id: u32) -> crate::host::PeerPerson {
     crate::host::PeerPerson {
         id,
         name: "Ben".to_owned(),
-        colour: author_colour(AuthorId(20)).to_owned(),
+        colour: author_colour(author_called("Ben")).to_owned(),
     }
 }
 
@@ -904,9 +909,8 @@ fn bens_presence_with_windows(number: u64, windows: &[u64]) -> PeerPlace {
         opening: BEN,
         number,
         body: PresenceBody {
-            author: AuthorId(20),
-            name: "Ben".to_owned(),
-            colour: author_colour(AuthorId(20)).to_owned(),
+            author: author_called("Ben"),
+            colour: author_colour(author_called("Ben")).to_owned(),
             branch: PresenceBranch::Main,
             windows: windows
                 .iter()
@@ -1001,7 +1005,7 @@ fn the_words_another_device_holds_are_shown_from_the_text_while_its_preview_is_n
     assert_eq!(host.deadline(), Some(at(longest)), "the claim's longest time");
     assert_eq!(held(&host.tick(at(longest - 1)), window.window), Vec::<Vec<_>>::new());
     assert_eq!(held(&host.tick(at(longest)), window.window), [vec![]]);
-    let _ = ben.release(AuthorId(20), longest, claim.id);
+    let _ = ben.release(author_called("Ben"), longest, claim.id);
 }
 
 #[test]
@@ -1042,7 +1046,7 @@ fn deleted_characters_a_claim_holds_take_no_place_in_its_words_but_where_they_st
         after: None,
         text: "\u{2029}fox".to_owned(),
     }]);
-    let creating = SealedStep::seal(ben.create(AuthorId(20), 0, typing, &AllowAll).unwrap());
+    let creating = SealedStep::seal(ben.create(author_called("Ben"), 0, typing, &AllowAll).unwrap());
     host.receive(None, &creating, at(0)).unwrap();
     let range = |first, last| DotRange {
         opening: BEN,
@@ -1053,7 +1057,7 @@ fn deleted_characters_a_claim_holds_take_no_place_in_its_words_but_where_they_st
         sequence: Key::of_document("body"),
         ranges: vec![range(2, 2), range(4, 4)],
     }]);
-    let deleted = SealedStep::seal(ben.make(AuthorId(20), 0, deleting, &AllowAll).unwrap());
+    let deleted = SealedStep::seal(ben.make(author_called("Ben"), 0, deleting, &AllowAll).unwrap());
     host.receive(None, &deleted, at(0)).unwrap();
     assert_eq!(
         host.held_in_the_text(&[range(2, 4)]),
@@ -1124,7 +1128,6 @@ fn the_windows_of_two_devices_keep_their_numbers_as_each_ones_presence_comes() {
         number: 1,
         body: PresenceBody {
             author: AuthorId(30),
-            name: "Carl".to_owned(),
             colour: author_colour(AuthorId(30)).to_owned(),
             branch: PresenceBranch::Main,
             windows: vec![PeerWindowPlace {
@@ -1149,7 +1152,7 @@ fn the_windows_of_two_devices_keep_their_numbers_as_each_ones_presence_comes() {
         ids,
         [
             ("Ben".to_owned(), FIRST_PEER_WINDOW_ID),
-            ("Carl".to_owned(), FIRST_PEER_WINDOW_ID + 1)
+            ("Writer 30".to_owned(), FIRST_PEER_WINDOW_ID + 1)
         ]
     );
 }
@@ -1170,14 +1173,17 @@ fn the_authors_presence_is_sent_again_at_once_when_the_clock_was_set_back() {
 #[test]
 fn a_presence_colour_that_is_not_rrggbb_is_replaced_by_the_authors_own() {
     let body = |colour: &str| PresenceBody {
-        author: AuthorId(20),
-        name: "Ben".to_owned(),
+        author: author_called("Ben"),
         colour: colour.to_owned(),
         branch: PresenceBranch::Main,
         windows: vec![],
     };
     assert_eq!(shown_colour(&body("#A0b1C2")), "#A0b1C2");
     for colour in ["red", "#a0b1c", "#a0b1c2d", "url(x)", "#a0b1cg", "a0b1c2d"] {
-        assert_eq!(shown_colour(&body(colour)), author_colour(AuthorId(20)), "{colour}");
+        assert_eq!(
+            shown_colour(&body(colour)),
+            author_colour(author_called("Ben")),
+            "{colour}"
+        );
     }
 }
