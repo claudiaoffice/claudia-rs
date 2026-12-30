@@ -203,16 +203,24 @@ fn pages_that_somebody_set_up_are_one_loss() {
         "fo:page-width='21cm' fo:page-height='21cm'>",
         "fo:border='none' fo:background-color='transparent' style:shadow='none' fo:border-top=''><style:background-image/>",
         "><style:columns fo:column-count='1'/>",
-        // The unit of one is missing, and the other says it.
-        "fo:page-width='30' fo:page-height='21cm'>",
     ] {
         assert_eq!(of_pages(plain), [], "{plain}");
     }
-    for special in [
+    // Wide pages come along.
+    for wide in [
         "fo:page-width='29.7cm' fo:page-height='21cm'>",
-        "fo:page-width='100mm' fo:page-height='9mm'>",
         "fo:page-width='11in' fo:page-height='21cm' style:print-orientation='landscape'>",
         "style:print-orientation='landscape'>",
+    ] {
+        assert_eq!(of_pages(wide), [], "{wide}");
+    }
+    for unusable in [
+        "fo:page-width='100mm' fo:page-height='9mm'>",
+        "fo:page-width='30' fo:page-height='21cm'>",
+    ] {
+        assert_eq!(of_pages(unusable), [(Changed, LossKind::UnusablePage, 1)], "{unusable}");
+    }
+    for special in [
         "><style:columns fo:column-count='2'/>",
         "fo:border='1pt solid #000000'>",
         "fo:border-left='1pt solid #000000'>",
