@@ -97,6 +97,10 @@ xml_type! {
         attribute state: String = FORM "state",
         /// Whether it is ticked now: `checked`, `unchecked` or `unknown`.
         attribute current_state: String = FORM "current-state",
+        /// Of one of several boxes, whether it is the one that is ticked now.
+        attribute is_chosen: bool = FORM "current-selected",
+        /// Whether it was at first.
+        attribute is_chosen_at_first: bool = FORM "selected",
         /// The entries of a list to choose from.
         children options: ControlOption = FORM "option",
         /// The entries of a list in which something else can be written too.
@@ -112,6 +116,8 @@ xml_type! {
         attribute label: String = FORM "label",
         /// Whether it is chosen now.
         attribute is_chosen: bool = FORM "current-selected",
+        /// Whether it was chosen at first. Programs write only this as long as nobody chose another.
+        attribute is_chosen_at_first: bool = FORM "selected",
     }
 }
 

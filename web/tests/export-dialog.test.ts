@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import ExportDialog from '~/components/dialogs/ExportDialog.vue'
-import { officeFormatsOf } from '~/lib/export-formats'
+import { formatLabel, officeFormatsOf } from '~/lib/export-formats'
 import { exportLossLine } from '~/lib/export-loss-words'
 import { useFileExport, type FileExport } from '~/lib/file-export'
 import { lossLine } from '~/lib/import-loss-words'
@@ -108,7 +108,7 @@ describe('the export dialog', () => {
 
 describe('the formats offered', () => {
   it('are those that this build writes', () => {
-    expect(officeFormatsOf('composes').map(({ ending }) => ending)).toEqual(['docx'])
+    expect(officeFormatsOf('composes').map(formatLabel)).toEqual(['Word (.docx)', 'OpenDocument (.odt)'])
     expect([officeFormatsOf('computes'), officeFormatsOf('creates')]).toEqual([[], []])
   })
 

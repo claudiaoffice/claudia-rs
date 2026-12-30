@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use claudia_core::replication::Primitives;
-use claudia_office::{FileFormat, ImportRecord, LossReport, ReadError, ReadLimits, StopSignal};
+use claudia_office::{FileFormat, ImportRecord, LossReport, OfficeFileKind, ReadError, ReadLimits, StopSignal};
 use claudia_protocol::handshake::App;
 use claudia_protocol::imports::{ImportRefusal, OtherFileKind};
 use tokio::sync::OwnedSemaphorePermit;
 
 use super::Imports;
-use crate::office_files::OfficeFileFormat;
+use crate::office_files::{OfficeFileFormat, to_protocol};
 
 /// What was read of a file: all that a document made of it starts with but its name, and what the person is told before.
 pub(crate) struct ReadFile {
@@ -32,6 +32,8 @@ pub(crate) struct Refused {
     pub(crate) named_as: Option<FileFormat>,
     /// What it is instead.
     pub(crate) looks_like: Option<OtherFileKind>,
+    /// The format to save it in, so that it is imported.
+    pub(crate) save_as: Option<FileFormat>,
 }
 
 impl From<ImportRefusal> for Refused {
@@ -40,6 +42,7 @@ impl From<ImportRefusal> for Refused {
             why,
             named_as: None,
             looks_like: None,
+            save_as: None,
         }
     }
 }
@@ -81,44 +84,74 @@ impl Imports {
     }
 }
 
-/// Reads the file `bytes`, called `name`, as the first of `formats` that it is.
+/// Reads the file `bytes`, called `name`, as the first of `formats` that it is. If it is of none, the refusal is the one of a
+/// format that knows it all the same (D3286), and only then goes by its name.
 fn read(formats: &[OfficeFileFormat], name: &str, bytes: &[u8], limits: &ReadLimits) -> Result<ReadFile, Refused> {
+    let mut known_as = None;
     for format in formats {
-        let (content, report) = match (format.read)(bytes, limits.clone()) {
-            Ok(read) => read,
+        let why = match (format.read)(bytes, limits.clone()) {
+            Ok((start, report)) => return Ok(to_import(name, format, start, report)),
             Err(ReadError::NotThisFormat) => continue,
-            Err(error) => return Err(refusal(error).into()),
+            Err(ReadError::SingleXmlFile(kind)) if format.holds(kind) => {
+                known_as = Some(single_xml_file(format.file_format));
+                continue;
+            }
+            Err(ReadError::OtherKind(kind) | ReadError::SingleXmlFile(kind)) => {
+                known_as = known_as.or(Some(other_kind(kind)));
+                continue;
+            }
+            Err(ReadError::PasswordProtected) => ImportRefusal::PasswordProtected,
+            Err(ReadError::Damaged) => ImportRefusal::Damaged,
+            Err(ReadError::TooLarge) => ImportRefusal::TooLarge,
+            // By its time only: whoever cancelled is not there to be told.
+            Err(ReadError::Stopped) => ImportRefusal::TookTooLong,
         };
-        let record = ImportRecord::new(name, format.file_format, report.clone());
-        let mut start = content;
-        start.0.extend(record.registers());
-        return Ok(ReadFile {
-            name: record.file_name().to_owned(),
-            format: format.file_format,
-            app: format.app,
-            report,
-            start,
-        });
+        return Err(why.into());
     }
-    let named_as = formats.iter().map(|format| format.file_format).find(|format| {
-        let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
-        ending.eq_ignore_ascii_case(format.code())
-    });
-    Err(Refused {
-        why: named_as.map_or(ImportRefusal::UnknownKind, |_| ImportRefusal::NotThisFormat),
-        named_as,
-        looks_like: is_picture(bytes).then_some(OtherFileKind::Picture),
-    })
+    Err(known_as.unwrap_or_else(|| known_to_none(formats, name, bytes)))
 }
 
-fn refusal(error: ReadError) -> ImportRefusal {
-    match error {
-        ReadError::NotThisFormat => ImportRefusal::NotThisFormat,
-        ReadError::PasswordProtected => ImportRefusal::PasswordProtected,
-        ReadError::Damaged => ImportRefusal::Damaged,
-        ReadError::TooLarge => ImportRefusal::TooLarge,
-        // By its time only: whoever cancelled is not there to be told.
-        ReadError::Stopped => ImportRefusal::TookTooLong,
+/// What was read of the file `name`: `start`, and the registers that keep where it came from.
+fn to_import(name: &str, format: &OfficeFileFormat, mut start: Primitives, report: LossReport) -> ReadFile {
+    let record = ImportRecord::new(name, format.file_format, report.clone());
+    start.0.extend(record.registers());
+    ReadFile {
+        name: record.file_name().to_owned(),
+        format: format.file_format,
+        app: format.app,
+        report,
+        start,
+    }
+}
+
+/// A file that would be imported if it were saved in the format `save_as`.
+fn single_xml_file(save_as: FileFormat) -> Refused {
+    Refused {
+        save_as: Some(save_as),
+        ..ImportRefusal::SingleXmlFile.into()
+    }
+}
+
+/// A file of `kind`, which no format reads.
+fn other_kind(kind: OfficeFileKind) -> Refused {
+    Refused {
+        looks_like: to_protocol::other_file_kind(kind),
+        ..ImportRefusal::UnknownKind.into()
+    }
+}
+
+/// A file that none of `formats` knows. Only then its name counts, which may claim that it is of one of them.
+fn known_to_none(formats: &[OfficeFileFormat], name: &str, bytes: &[u8]) -> Refused {
+    let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
+    let named_as = formats
+        .iter()
+        .map(|format| format.file_format)
+        .find(|format| ending.eq_ignore_ascii_case(format.code()));
+    let why = named_as.map_or(ImportRefusal::UnknownKind, |_| ImportRefusal::NotThisFormat);
+    Refused {
+        named_as,
+        looks_like: is_picture(bytes).then_some(OtherFileKind::Picture),
+        ..why.into()
     }
 }
 

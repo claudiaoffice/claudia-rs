@@ -8,19 +8,11 @@ use claudia_docx::{
 use claudia_office::{LossEffect, LossKind, ReadError};
 
 use super::blocks::WordText;
-use super::changes::ChangeKind;
 use super::parts::NoteKey;
-use super::signs::{UNREADABLE, is_sign_font, is_sign_number, shown_in};
+use crate::last_change::ChangeKind;
 use crate::let_go::{LetGo, let_go};
-
-/// What the run at hand says of its words.
-#[derive(Debug, Default)]
-pub(super) struct RunLook {
-    is_special: bool,
-    is_hidden: bool,
-    /// The font it names itself.
-    font: Option<String>,
-}
+use crate::signs::{UNREADABLE, is_sign_font, is_sign_number};
+use crate::words_look::{WordsLook, read_sign};
 
 impl WordText<'_> {
     pub(super) fn paragraph_items(&mut self, items: Vec<ParagraphItem>) -> Result<(), ReadError> {
@@ -143,10 +135,10 @@ impl WordText<'_> {
     }
 
     fn run(&mut self, run: Run) -> Result<(), ReadError> {
-        let mut look = RunLook {
+        let mut look = WordsLook {
             is_special: self.context.rules.run_has_look(&run),
             is_hidden: self.context.rules.hides(self.paragraph.properties.as_deref(), &run),
-            font: None,
+            ..WordsLook::default()
         };
         let Run {
             properties,
@@ -269,27 +261,42 @@ impl WordText<'_> {
         self.all_unread(unread)
     }
 
-    /// Adds `words` to the text, and tells what they lose: their look, that they were hidden, signs of their font.
+    /// Adds `words` to the text, and tells what they lose.
     pub(super) fn say(&mut self, words: &str) {
+        if let Some(words) = self.without_own_number(words) {
+            self.look().say(words, &mut self.draft, &mut self.fields);
+        }
+    }
+
+    /// As [`WordText::say`], for words that are none of a font of signs.
+    fn say_as_read(&mut self, words: &str) {
+        if let Some(words) = self.without_own_number(words) {
+            self.look().say_as_read(words, &mut self.draft, &mut self.fields);
+        }
+    }
+
+    /// How words at hand look: as their run and their paragraph say.
+    fn look(&self) -> WordsLook {
         let is_special = self.run.is_special || self.paragraph.is_special;
-        let font = self.run.font.take();
-        let has_sign_font = font.as_deref().is_some_and(is_sign_font);
-        // Without a font of its own, such a number is a sign only where a style may give it one. In a plain text it is a
-        // character that somebody has typed.
-        let has_unknown_font = font.is_none() && is_special;
-        let is_sign = |character| has_sign_font || (has_unknown_font && is_sign_number(character));
-        let words: String = words
-            .chars()
-            .map(|character| {
-                if is_sign(character) {
-                    self.sign(font.as_deref(), character)
-                } else {
-                    character
-                }
-            })
-            .collect();
-        self.run.font = font;
-        self.say_as_read(&words);
+        WordsLook {
+            is_special,
+            may_have_another_font: is_special,
+            ..self.run.clone()
+        }
+    }
+
+    /// `words` without the blanks after the number of the note they are in; `None` when there are no words.
+    fn without_own_number<'w>(&mut self, words: &'w str) -> Option<&'w str> {
+        let words = if self.follows_own_number {
+            words.trim_start()
+        } else {
+            words
+        };
+        if words.is_empty() {
+            return None;
+        }
+        self.follows_own_number = false;
+        Some(words)
     }
 
     /// Adds a sign that names its font itself.
@@ -297,44 +304,12 @@ impl WordText<'_> {
         let font = symbol.font.as_deref();
         let character = symbol.character().unwrap_or(UNREADABLE);
         let is_sign = is_sign_number(character) || character == UNREADABLE || font.is_some_and(is_sign_font);
-        let shown = if is_sign { self.sign(font, character) } else { character };
-        self.say_as_read(shown.encode_utf8(&mut [0; 4]));
-    }
-
-    /// What `character` of the font `font` reads as. A loss if nobody knows.
-    fn sign(&mut self, font: Option<&str>, character: char) -> char {
-        let shown = shown_in(font, character).filter(|shown| *shown != UNREADABLE);
-        if shown.is_none() {
-            match font {
-                Some(font) => self.draft.lose_named(LossKind::Symbol, LossEffect::Changed, font),
-                None => self.draft.lose(LossKind::Symbol, LossEffect::Changed),
-            }
-        }
-        shown.unwrap_or(UNREADABLE)
-    }
-
-    fn say_as_read(&mut self, words: &str) {
-        let words = if self.follows_own_number {
-            words.trim_start()
+        let shown = if is_sign {
+            read_sign(font, character, &mut self.draft)
         } else {
-            words
+            character
         };
-        if words.is_empty() {
-            return;
-        }
-        self.follows_own_number = false;
-        self.draft.say(words);
-        if words.trim().is_empty() {
-            return;
-        }
-        self.fields.show_words();
-        if self.run.is_special || self.paragraph.is_special {
-            self.draft.lose(LossKind::TextLook, LossEffect::Changed);
-        }
-        if self.run.is_hidden && !self.was_hidden {
-            self.draft.lose(LossKind::HiddenText, LossEffect::Changed);
-        }
-        self.was_hidden = self.run.is_hidden;
+        self.say_as_read(shown.encode_utf8(&mut [0; 4]));
     }
 
     fn field_character(&mut self, character: FieldCharacter) -> Result<(), ReadError> {

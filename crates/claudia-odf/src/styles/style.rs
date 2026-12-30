@@ -2,16 +2,21 @@
 
 use claudia_office_package::{xml_choice, xml_type, xml_value};
 
-use super::properties::{PageLayoutProperties, ParagraphProperties, SectionProperties, TextProperties};
+use super::font::FontFaces;
+use super::properties::{
+    PageLayoutProperties, ParagraphProperties, SectionProperties, TableProperties, TextProperties,
+};
 use super::rules::StyleRules;
 use crate::content::Block;
-use crate::namespaces::{LOEXT, OFFICE, STYLE};
+use crate::namespaces::{LOEXT, OFFICE, STYLE, TEXT};
 
 xml_type! {
     /// The part with the styles of a file.
     pub struct DocumentStyles {
         /// The version of the format.
         attribute version: String = OFFICE "version",
+        /// The fonts that the styles name.
+        child fonts: FontFaces = OFFICE "font-face-decls",
         /// The styles with names that people see.
         child named: Styles = OFFICE "styles",
         /// Those that programs made up for what is in this part: headers and footers. The text has its own.
@@ -29,6 +34,15 @@ xml_type! {
         children styles: Style = STYLE "style",
         /// How pages are.
         children page_layouts: PageLayout = STYLE "page-layout",
+        /// Whether the lines of the text have numbers.
+        child line_numbers: LineNumbers = TEXT "linenumbering-configuration",
+    }
+}
+xml_type! {
+    /// The numbers in front of the lines. `LibreOffice` writes into every file that there are none.
+    pub struct LineNumbers {
+        /// Whether they are shown.
+        attribute are_shown: bool = TEXT "number-lines",
     }
 }
 xml_value! {
@@ -72,7 +86,7 @@ xml_type! {
     }
 }
 xml_type! {
-    /// A style. What it says of tables and drawings is `unread`.
+    /// A style. What it says of drawings, and of the rows and cells of tables, is `unread`.
     pub struct Style {
         /// The name by which a text refers to it.
         attribute name: String = STYLE "name",
@@ -92,6 +106,8 @@ xml_type! {
         child text: TextProperties = STYLE "text-properties",
         /// What it says of sections.
         child section: SectionProperties = STYLE "section-properties",
+        /// What it says of tables.
+        child table: TableProperties = STYLE "table-properties",
     }
 }
 xml_type! {
@@ -157,7 +173,7 @@ impl DocumentStyles {
     /// [`BodyReader::style_rules`](crate::BodyReader::style_rules): both parts may have a style `P1`, and these are two.
     #[must_use]
     pub fn rules(&self) -> StyleRules {
-        StyleRules::of(self.named.as_ref(), self.automatic.as_ref())
+        StyleRules::of(self.named.as_ref(), self.automatic.as_ref(), &[self.fonts.as_ref()])
     }
 
     /// How the pages of the kind `page` are.

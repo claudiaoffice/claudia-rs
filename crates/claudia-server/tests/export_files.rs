@@ -1,6 +1,7 @@
-//! A window's text becomes a Word file (Taiga #1235): the scenarios of `doc/specs/e18-10/word-export.feature` as far as the
-//! program answers for them, over real connections. What a file loses, how long one is held and what stops it is tested in
-//! `window/exporting/tests.rs`; that `LibreOffice` opens the files, in `claudia-composes-office`.
+//! A window's text becomes a Word file or an `OpenDocument` text (Taiga #1235): the scenarios of `word-export.feature` and
+//! `opendocument.feature` in `doc/specs/e18-10` as far as the program answers for them, over real connections. What a file
+//! loses, how long one is held and what stops it is tested in `window/exporting/tests.rs`; that `LibreOffice` opens the files,
+//! in `claudia-composes-office`.
 
 #![expect(
     clippy::unwrap_used,
@@ -19,8 +20,8 @@ mod window_client;
 use std::io::Read;
 use std::time::Duration;
 
-use claudia_composes_office::{WordFormat, read_text};
-use claudia_office::ReadLimits;
+use claudia_composes_office::{ImportedText, OdtFormat, WordFormat, read_text};
+use claudia_office::{ReadError, ReadLimits};
 use common::Scratch;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -30,7 +31,38 @@ use window_client::{Client, serve, serve_once_free};
 /// How long a test waits before it fails.
 const PATIENCE: Duration = Duration::from_secs(40);
 
-const WORD: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/// A format that a text is exported to.
+#[derive(Clone, Copy)]
+struct TextFormat {
+    code: &'static str,
+    media_type: &'static str,
+    read: fn(&[u8], ReadLimits) -> Result<ImportedText, ReadError>,
+}
+
+const WORD: TextFormat = TextFormat {
+    code: "docx",
+    media_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    read: read_text::<WordFormat>,
+};
+/// Each scenario of a file's content holds for all of them.
+const TEXT_FORMATS: [TextFormat; 2] = [
+    WORD,
+    TextFormat {
+        code: "odt",
+        media_type: "application/vnd.oasis.opendocument.text",
+        read: read_text::<OdtFormat>,
+    },
+];
+
+impl TextFormat {
+    /// The paragraphs of `file`, in which nothing else is.
+    fn read(self, file: &[u8]) -> Vec<String> {
+        let imported = (self.read)(file, ReadLimits::default()).unwrap();
+        assert!(imported.report.is_empty());
+        let paragraphs = imported.text.paragraphs().iter();
+        paragraphs.map(|paragraph| paragraph.text().to_owned()).collect()
+    }
+}
 
 /// An answer over HTTP. The connection stays open until this is dropped.
 struct Response {
@@ -137,8 +169,8 @@ impl Window {
         self.ask("replace_text", json!({"after": after, "text": text})).await["cursor"].clone()
     }
 
-    async fn exports(&mut self) -> Value {
-        self.ask("export_office", json!({"format": "docx"})).await
+    async fn exports(&mut self, format: TextFormat) -> Value {
+        self.ask("export_office", json!({"format": format.code})).await
     }
 
     /// What it reads: the words of each paragraph, and every character's id.
@@ -156,45 +188,39 @@ fn words_of(answer: &Value) -> Vec<String> {
     answer["paragraphs"].as_array().unwrap().iter().map(words).collect()
 }
 
-/// The paragraphs of a Word file, in which nothing else is.
-fn read(file: &[u8]) -> Vec<String> {
-    let imported = read_text::<WordFormat>(file, ReadLimits::default()).unwrap();
-    assert!(imported.report.is_empty());
-    let paragraphs = imported.text.paragraphs().iter();
-    paragraphs.map(|paragraph| paragraph.text().to_owned()).collect()
-}
-
 /// Must not break: E18.10. The key risk of an export: the file lacks something Ana sees, such as what she typed just now. "Ana
 /// exports a text to Word", "The words Ana typed just now", and "The document stays as it is".
 #[tokio::test]
 async fn must_not_break_ana_exports_what_she_typed_just_now() {
-    let scratch = Scratch::new("export-report");
-    let (address, _stop) = serve(scratch.path()).await;
-    let mut window = Window::creates(&address, "Ana", "Dear Ben,\nMeet me at noon. Bring bread.").await;
-    let told = window.exports().await;
-    let mut file = fetch(&address, &told["export"]).await;
-    let bytes = file.bytes().await;
-    assert_eq!(read(&bytes), ["Dear Ben,", "Meet me at noon. Bring bread."]);
-    assert_eq!(
-        (&told["format"], &told["size"], &told["losses"]),
-        (&json!("docx"), &json!(bytes.len()), &json!([]))
-    );
-    assert_eq!(file.status, 200);
-    for header in [
-        &format!("content-type: {WORD}"),
-        "cache-control: no-store",
-        "x-content-type-options: nosniff",
-    ] {
-        assert!(file.headers.contains(header), "{header} in {}", file.headers);
+    for format in TEXT_FORMATS {
+        let scratch = Scratch::new(&format!("export-report-{}", format.code));
+        let (address, _stop) = serve(scratch.path()).await;
+        let mut window = Window::creates(&address, "Ana", "Dear Ben,\nMeet me at noon. Bring bread.").await;
+        let told = window.exports(format).await;
+        let mut file = fetch(&address, &told["export"]).await;
+        let bytes = file.bytes().await;
+        assert_eq!(format.read(&bytes), ["Dear Ben,", "Meet me at noon. Bring bread."]);
+        assert_eq!(
+            (&told["format"], &told["size"], &told["losses"]),
+            (&json!(format.code), &json!(bytes.len()), &json!([]))
+        );
+        assert_eq!(file.status, 200);
+        for header in [
+            format!("content-type: {}", format.media_type).as_str(),
+            "cache-control: no-store",
+            "x-content-type-options: nosniff",
+        ] {
+            assert!(file.headers.contains(header), "{header} in {}", file.headers);
+        }
+        // Saving went wrong: she can fetch it again.
+        assert_eq!(fetch(&address, &told["export"]).await.bytes().await, bytes);
+        // Nothing of it is in the history, and nothing of the text changed.
+        let before = window.ask("log", json!({})).await;
+        let again = window.exports(format).await;
+        assert_ne!(again["export"], told["export"]);
+        assert_eq!(window.ask("log", json!({})).await, before);
+        assert_eq!(window.paragraphs().await, format.read(&bytes));
     }
-    // Saving went wrong: she can fetch it again.
-    assert_eq!(fetch(&address, &told["export"]).await.bytes().await, bytes);
-    // Nothing of it is in the history, and nothing of the text changed.
-    let before = window.ask("log", json!({})).await;
-    let again = window.exports().await;
-    assert_ne!(again["export"], told["export"]);
-    assert_eq!(window.ask("log", json!({})).await, before);
-    assert_eq!(window.paragraphs().await, read(&bytes));
 }
 
 /// Must not break: E18.10. The key risk of a route that gives out files: somebody who only knows a document's id gets its text, or
@@ -204,7 +230,7 @@ async fn must_not_break_only_the_window_that_asked_can_name_a_file() {
     let scratch = Scratch::new("export-token");
     let (address, _stop) = serve(scratch.path()).await;
     let mut window = Window::creates(&address, "Ana", "Hi").await;
-    let told = window.exports().await;
+    let told = window.exports(WORD).await;
     for unknown in [&window.welcome["doc"], &json!(""), &json!("0".repeat(32))] {
         assert_eq!(fetch(&address, unknown).await.status, 404);
     }
@@ -217,7 +243,7 @@ async fn must_not_break_only_the_window_that_asked_can_name_a_file() {
     assert_eq!(post(&address, "/api/exports", "", b"{}").await.status, 400);
     window.ask("cancel_export", json!({})).await;
     assert_eq!(fetch(&address, &told["export"]).await.status, 404);
-    let told = window.exports().await;
+    let told = window.exports(WORD).await;
     window.client.close().await;
     let forgotten = async { while fetch(&address, &told["export"]).await.status != 404 {} };
     tokio::time::timeout(PATIENCE, forgotten)
@@ -231,7 +257,7 @@ async fn nobody_exports_a_locked_document() {
     let scratch = Scratch::new("export-locked");
     let (address, stop) = serve(scratch.path()).await;
     let mut window = Window::creates(&address, "Ana", "Hi").await;
-    let told = window.exports().await;
+    let told = window.exports(WORD).await;
     let id = window.welcome["doc"].as_str().unwrap().to_owned();
     drop((window, stop));
     let (address, _stop) = serve_once_free(scratch.path()).await;
@@ -251,8 +277,8 @@ async fn nobody_exports_a_locked_document() {
         welcome,
         last: 1,
     };
-    let told = window.exports().await;
-    assert_eq!(read(&fetch(&address, &told["export"]).await.bytes().await), ["Hi"]);
+    let told = window.exports(WORD).await;
+    assert_eq!(WORD.read(&fetch(&address, &told["export"]).await.bytes().await), ["Hi"]);
 }
 
 /// Every string of `value`, and every number of more than four digits, such as a time: what of a document names something.
@@ -270,97 +296,101 @@ fn names_in(value: &Value, names: &mut Vec<String>) {
 /// wrote it, on which computer or when. "What Ana deleted isn't in the file", "The file doesn't say who wrote the text".
 #[tokio::test]
 async fn must_not_break_only_the_text_leaves() {
-    let scratch = Scratch::new("export-only-the-text");
-    let (address, _stop) = serve(scratch.path()).await;
-    let renamed = post(&address, "/api/device/name", "", br#"{"name": "Zebulon's laptop"}"#).await;
-    assert_eq!(renamed.status, 204);
-    let mut window = Window::creates(&address, "Zebulon", "Dear Ben,\nMeet me at noon.").await;
-    window
-        .ask("add_user", json!({"user": "Quirina", "role": "editor"}))
-        .await;
-    // One deletion is in the history, the other only in the lock session.
-    let head = window.ask("paragraphs", json!({})).await["paragraphs"][0]["id"].clone();
-    for ends_the_session in [true, false] {
-        let first = window.types(&head, "B").await;
-        let last = window.types(&first, "en is always late.").await;
-        if ends_the_session {
-            window.ask("paragraphs", json!({})).await;
+    for format in TEXT_FORMATS {
+        let scratch = Scratch::new(&format!("export-only-the-text-{}", format.code));
+        let (address, _stop) = serve(scratch.path()).await;
+        let renamed = post(&address, "/api/device/name", "", br#"{"name": "Zebulon's laptop"}"#).await;
+        assert_eq!(renamed.status, 204);
+        let mut window = Window::creates(&address, "Zebulon", "Dear Ben,\nMeet me at noon.").await;
+        window
+            .ask("add_user", json!({"user": "Quirina", "role": "editor"}))
+            .await;
+        // One deletion is in the history, the other only in the lock session.
+        let head = window.ask("paragraphs", json!({})).await["paragraphs"][0]["id"].clone();
+        for ends_the_session in [true, false] {
+            let first = window.types(&head, "B").await;
+            let last = window.types(&first, "en is always late.").await;
+            if ends_the_session {
+                window.ask("paragraphs", json!({})).await;
+            }
+            let deleted = json!({"after": head, "remove": {"from": first, "to": last}, "text": ""});
+            window.ask("replace_text", deleted).await;
         }
-        let deleted = json!({"after": head, "remove": {"from": first, "to": last}, "text": ""});
-        window.ask("replace_text", deleted).await;
-    }
-    let told = window.exports().await;
-    let file = fetch(&address, &told["export"]).await.bytes().await;
-    assert_eq!(read(&file), ["Dear Ben,", "Meet me at noon."]);
+        let told = window.exports(format).await;
+        let file = fetch(&address, &told["export"]).await.bytes().await;
+        assert_eq!(format.read(&file), ["Dear Ben,", "Meet me at noon."]);
 
-    // Whatever the program tells of the document, but its text.
-    let mut names = Vec::new();
-    names_in(&window.ask("log", json!({})).await, &mut names);
-    names_in(&window.ask("roster", json!({})).await, &mut names);
-    names_in(&window.welcome, &mut names);
-    names_in(&told["export"], &mut names);
-    let paragraphs = window.ask("paragraphs", json!({})).await["paragraphs"].clone();
-    for paragraph in paragraphs.as_array().unwrap() {
-        names_in(&paragraph["id"], &mut names);
-        for chunk in paragraph["chunks"].as_array().unwrap() {
-            names_in(&chunk["series"], &mut names);
+        // Whatever the program tells of the document, but its text.
+        let mut names = Vec::new();
+        names_in(&window.ask("log", json!({})).await, &mut names);
+        names_in(&window.ask("roster", json!({})).await, &mut names);
+        names_in(&window.welcome, &mut names);
+        names_in(&told["export"], &mut names);
+        let paragraphs = window.ask("paragraphs", json!({})).await["paragraphs"].clone();
+        for paragraph in paragraphs.as_array().unwrap() {
+            names_in(&paragraph["id"], &mut names);
+            for chunk in paragraph["chunks"].as_array().unwrap() {
+                names_in(&chunk["series"], &mut names);
+            }
         }
-    }
-    let today = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        / 100_000;
-    names.push(today.to_string());
-    // What the history quotes of the text is in the file, of course; and these are the format's own words.
-    let own = ["main", "text", "composes"];
-    names.retain(|name| name.len() > 3 && !own.contains(&name.as_str()) && !read(&file).join("\n").contains(name));
-    for sure in ["Zebulon", "Quirina", "Report"] {
-        assert!(names.iter().any(|name| name == sure), "{sure} is asked for: {names:?}");
-    }
-    names.extend(["always late", "en is", "laptop", "Zebulon's"].map(str::to_owned));
-    let year = &names
-        .iter()
-        .find(|name| name.starts_with("20") && name.contains('T'))
-        .expect("a time")[..4];
-    let on_this_day = [
-        format!("{year}-"),
-        "dcterms".to_owned(),
-        "dc:creator".to_owned(),
-        "lastModified".to_owned(),
-    ];
-    names.extend(on_this_day);
+        let today = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            / 100_000;
+        names.push(today.to_string());
+        // What the history quotes of the text is in the file, of course; and these are the format's own words.
+        let own = ["main", "text", "composes"];
+        names.retain(|name| {
+            name.len() > 3 && !own.contains(&name.as_str()) && !format.read(&file).join("\n").contains(name)
+        });
+        for sure in ["Zebulon", "Quirina", "Report"] {
+            assert!(names.iter().any(|name| name == sure), "{sure} is asked for: {names:?}");
+        }
+        names.extend(["always late", "en is", "laptop", "Zebulon's"].map(str::to_owned));
+        let year = &names
+            .iter()
+            .find(|name| name.starts_with("20") && name.contains('T'))
+            .expect("a time")[..4];
+        let on_this_day = [
+            format!("{year}-"),
+            "dcterms".to_owned(),
+            "dc:creator".to_owned(),
+            "lastModified".to_owned(),
+        ];
+        names.extend(on_this_day);
 
-    let mut package = zip::ZipArchive::new(std::io::Cursor::new(&file)).unwrap();
-    assert_eq!(package.comment(), b"");
-    let mut everything = vec![(
-        "the file as it is".to_owned(),
-        String::from_utf8_lossy(&file).into_owned(),
-    )];
-    for index in 0..package.len() {
-        let mut part = package.by_index(index).unwrap();
-        let time = part.last_modified().unwrap();
-        assert_eq!(
-            (time.year(), time.month(), time.day()),
-            (1980, 1, 1),
-            "no time of its own"
+        let mut package = zip::ZipArchive::new(std::io::Cursor::new(&file)).unwrap();
+        assert_eq!(package.comment(), b"");
+        let mut everything = vec![(
+            "the file as it is".to_owned(),
+            String::from_utf8_lossy(&file).into_owned(),
+        )];
+        for index in 0..package.len() {
+            let mut part = package.by_index(index).unwrap();
+            let time = part.last_modified().unwrap();
+            assert_eq!(
+                (time.year(), time.month(), time.day()),
+                (1980, 1, 1),
+                "no time of its own"
+            );
+            assert_eq!((time.hour(), time.minute(), time.second()), (0, 0, 0));
+            assert!(part.comment().is_empty() && part.extra_data().as_deref().is_none_or(<[u8]>::is_empty));
+            let mut words = String::new();
+            part.read_to_string(&mut words).unwrap();
+            let name = part.name().unwrap().into_owned();
+            let words = format!("{name} {words}");
+            everything.push((name, words));
+        }
+        assert!(
+            everything.iter().any(|(_, words)| words.contains("Meet me at noon.")),
+            "it was unpacked"
         );
-        assert_eq!((time.hour(), time.minute(), time.second()), (0, 0, 0));
-        assert!(part.comment().is_empty() && part.extra_data().as_deref().is_none_or(<[u8]>::is_empty));
-        let mut words = String::new();
-        part.read_to_string(&mut words).unwrap();
-        let name = part.name().unwrap().into_owned();
-        let words = format!("{name} {words}");
-        everything.push((name, words));
-    }
-    assert!(
-        everything.iter().any(|(_, words)| words.contains("Meet me at noon.")),
-        "it was unpacked"
-    );
-    for (part, words) in &everything {
-        let words = words.to_lowercase();
-        for name in &names {
-            assert!(!words.contains(&name.to_lowercase()), "{name:?} is in {part}");
+        for (part, words) in &everything {
+            let words = words.to_lowercase();
+            for name in &names {
+                assert!(!words.contains(&name.to_lowercase()), "{name:?} is in {part}");
+            }
         }
     }
 }
@@ -369,42 +399,46 @@ async fn must_not_break_only_the_text_leaves() {
 /// is checked in `claudia-composes-office`.
 #[tokio::test]
 async fn words_that_are_easily_damaged_arrive_as_she_wrote_them() {
-    let scratch = Scratch::new("export-words");
-    let (address, _stop) = serve(scratch.path()).await;
-    let words = "Grüße, Žofie\n你好\n🙂\n👩‍👩‍👧\na < b & c > d\ntwo  spaces\tand a tab\none\n\nthree";
-    for text in [words, ""] {
-        let mut window = Window::creates(&address, "Ana", text).await;
-        let told = window.exports().await;
-        let file = fetch(&address, &told["export"]).await.bytes().await;
-        assert_eq!(read(&file), text.split('\n').collect::<Vec<_>>());
+    for format in TEXT_FORMATS {
+        let scratch = Scratch::new(&format!("export-words-{}", format.code));
+        let (address, _stop) = serve(scratch.path()).await;
+        let words = "Grüße, Žofie\n你好\n🙂\n👩‍👩‍👧\na < b & c > d\ntwo  spaces\tand a tab\none\n\nthree";
+        for text in [words, ""] {
+            let mut window = Window::creates(&address, "Ana", text).await;
+            let told = window.exports(format).await;
+            let file = fetch(&address, &told["export"]).await.bytes().await;
+            assert_eq!(format.read(&file), text.split('\n').collect::<Vec<_>>());
+        }
     }
 }
 
 /// "Ben sends the file back unchanged".
 #[tokio::test]
 async fn a_file_sent_back_unchanged_becomes_the_same_text() {
-    let scratch = Scratch::new("export-back");
-    let (address, _stop) = serve(scratch.path()).await;
-    let mut window = Window::creates(&address, "Ana", "Dear Ben,\nMeet me at noon.").await;
-    let told = window.exports().await;
-    let file = fetch(&address, &told["export"]).await.bytes().await;
-    let mut picked = post(&address, "/api/imports", "X-Claudia-Name: Report.docx\r\n", &file).await;
-    let mut line = String::new();
-    while !line.starts_with('{') {
-        line.clear();
-        assert!(picked.body.read_line(&mut line).await.unwrap() > 0);
+    for format in TEXT_FORMATS {
+        let scratch = Scratch::new(&format!("export-back-{}", format.code));
+        let (address, _stop) = serve(scratch.path()).await;
+        let mut window = Window::creates(&address, "Ana", "Dear Ben,\nMeet me at noon.").await;
+        let told = window.exports(format).await;
+        let file = fetch(&address, &told["export"]).await.bytes().await;
+        let mut picked = post(&address, "/api/imports", "X-Claudia-Name: Report\r\n", &file).await;
+        let mut line = String::new();
+        while !line.starts_with('{') {
+            line.clear();
+            assert!(picked.body.read_line(&mut line).await.unwrap() > 0);
+        }
+        let imported: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(imported["losses"], json!([]));
+        let mut client = Client::open(&address, "new").await;
+        client
+            .hello(json!({"create": true, "name": "Report", "import": imported["import"]}))
+            .await;
+        let welcome = client.frame().await["result"].clone();
+        let mut new = Window {
+            client,
+            welcome,
+            last: 1,
+        };
+        assert_eq!(new.paragraphs().await, window.paragraphs().await);
     }
-    let imported: Value = serde_json::from_str(&line).unwrap();
-    assert_eq!(imported["losses"], json!([]));
-    let mut client = Client::open(&address, "new").await;
-    client
-        .hello(json!({"create": true, "name": "Report", "import": imported["import"]}))
-        .await;
-    let welcome = client.frame().await["result"].clone();
-    let mut new = Window {
-        client,
-        welcome,
-        last: 1,
-    };
-    assert_eq!(new.paragraphs().await, window.paragraphs().await);
 }

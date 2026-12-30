@@ -2981,6 +2981,11 @@
           "const": "digital-signature"
         },
         {
+          "description": "What the text was before, kept inside the file.",
+          "type": "string",
+          "const": "earlier-version"
+        },
+        {
           "description": "Bold words, headings, lists: how the text looks. Its count says nothing.",
           "type": "string",
           "const": "text-look"
@@ -4933,6 +4938,17 @@
             }
           ]
         },
+        "save_as": {
+          "description": "With `single_xml_file`, always: the format to save it in, so that the device imports it.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FileFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "most_bytes": {
           "description": "With `file_too_large`: the most bytes a file may have.",
           "type": [
@@ -4962,9 +4978,14 @@
           "const": "not_this_format"
         },
         {
-          "description": "It is of a kind the device doesn't import, and doesn't claim otherwise.",
+          "description": "It is of a kind the device doesn't import: its name doesn't claim otherwise, or `looks_like` says what it is (D3286).",
           "type": "string",
           "const": "unknown_kind"
+        },
+        {
+          "description": "It is saved as a single XML file, and would be imported if it were saved in the format `save_as` (D3286).",
+          "type": "string",
+          "const": "single_xml_file"
         },
         {
           "description": "It can only be read with a password.",
@@ -5000,6 +5021,16 @@
           "description": "A picture.",
           "type": "string",
           "const": "picture"
+        },
+        {
+          "description": "A workbook.",
+          "type": "string",
+          "const": "spreadsheet"
+        },
+        {
+          "description": "Slides.",
+          "type": "string",
+          "const": "presentation"
         }
       ]
     },

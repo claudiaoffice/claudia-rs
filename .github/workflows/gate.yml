@@ -296,6 +296,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libreoffice-writer-nogui
       - name: LibreOffice reads what claudia exports
         run: cargo test --locked -p claudia-composes-office --test libreoffice -- --ignored
+      - name: LibreOffice saves an OpenDocument text of claudia-odf again
+        run: cargo test --locked -p claudia-odf --test writing -- --ignored
 
   # `npm audit` of every npm folder against the exceptions in npm-audit.toml (coding standards §7). It asks the npm
   # registry, so a new advisory turns it red in the weekly run, though nobody pushed.

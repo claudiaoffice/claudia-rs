@@ -151,6 +151,19 @@ A text while an import reads it: its paragraphs so far, the one at hand, and wha
 drafts of their own, put into the one they belong to.
 _not_: branch or step (glossary); nobody sees a text draft, and none is kept.
 
+**Words look**
+How words look in an office file as far as it matters for what is lost of them: special or plain, hidden, in a font of signs (`WordsLook`).
+_not_: word style (glossary), which is claudia's own.
+
+**Open field**
+A field of an office file whose end the import has not reached yet, inside others or not (`OpenFields`).
+
+**Control words**
+What a person reads in a field that a program draws over an OpenDocument text: what somebody typed, chose or ticked (`ReadInControl`, D3283).
+
+**Twin corpus**
+Texts that LibreOffice saved twice, as a Word file and as an OpenDocument text, to compare what claudia says of both.
+
 **To let go**
 To leave something of a file out on purpose, for one of a closed list of reasons (`LetGo`, D3253). What is not let go is mapped or
 a loss (glossary).
@@ -882,7 +895,8 @@ What an OpenDocument file is: a text, a table, a presentation, … (`OdfKind`, D
 _not_: office file format, which tells odt from docx.
 
 **Flat file**
-An OpenDocument file saved as a single XML file, and not as a package (`OpenError::Flat`, D3280).
+An OpenDocument file saved as a single XML file, and not as a package (`OpenError::Flat`, D3280). The protocol says `single_xml_file` where another
+format would help (D3286).
 
 **Beside the content**
 Macros, signatures and earlier versions of an OpenDocument file: counted, never read (`BesideTheContent`, D3280).

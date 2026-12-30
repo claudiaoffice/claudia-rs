@@ -3,16 +3,19 @@
 //! how a document is cut into them.
 
 use claudia_composes::ExchangeText;
-use claudia_composes_office::WordFormat;
+use claudia_composes_office::{OdtFormat, WordFormat};
 use claudia_core::replication::Primitives;
 use claudia_office::{
-    FileFormat, LossReport, OfficeFile, OfficeFormat, PieceReader, PieceWriter, ReadError, ReadLimits, StopSignal,
-    WriteError,
+    FileFormat, LossReport, OfficeFile, OfficeFileKind, OfficeFormat, PieceReader, PieceWriter, ReadError, ReadLimits,
+    StopSignal, WriteError,
 };
 use claudia_protocol::handshake::App;
 
-/// The formats this build imports and exports. A file is of the first that knows it.
-pub(crate) const OFFICE_FILE_FORMATS: &[OfficeFileFormat] = &[OfficeFileFormat::of::<WordFormat>()];
+/// The formats this build imports and exports, each with a code of its own. A file is of the first that knows it.
+pub(crate) const OFFICE_FILE_FORMATS: &[OfficeFileFormat] = &[
+    OfficeFileFormat::of::<WordFormat>(),
+    OfficeFileFormat::of::<OdtFormat>(),
+];
 
 /// Reads a whole file: what its document starts with, and what does not come along.
 type ReadWhole = fn(&[u8], ReadLimits) -> Result<(Primitives, LossReport), ReadError>;
@@ -69,7 +72,22 @@ impl AppPiece for ExchangeText {
     }
 }
 
+/// The app whose documents hold what a file of `kind` does; `None` when there is none.
+fn app_of(kind: OfficeFileKind) -> Option<App> {
+    match kind {
+        OfficeFileKind::Text => Some(App::Composes),
+        OfficeFileKind::Spreadsheet => Some(App::Computes),
+        OfficeFileKind::Presentation => Some(App::Creates),
+        OfficeFileKind::Other => None,
+    }
+}
+
 impl OfficeFileFormat {
+    /// Whether what a file of `kind` holds can be saved in this format.
+    pub(crate) fn holds(&self, kind: OfficeFileKind) -> bool {
+        app_of(kind) == Some(self.app)
+    }
+
     /// The format `F`, for documents of the app whose pieces it reads and writes.
     pub(crate) const fn of<F: OfficeFormat<Piece: AppPiece>>() -> Self {
         Self {
@@ -101,4 +119,42 @@ fn write_with<F: OfficeFormat<Piece: AppPiece>>(
         }
         writer.finish()
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An export asks for a format by its code, and takes the first.
+    #[test]
+    fn each_format_is_listed_once() {
+        let codes: Vec<_> = OFFICE_FILE_FORMATS.iter().map(|format| format.file_format).collect();
+        assert_eq!(codes, FileFormat::ALL, "all there are, Word first");
+    }
+
+    #[test]
+    fn a_format_holds_what_documents_of_its_app_hold() {
+        let kinds = [
+            OfficeFileKind::Text,
+            OfficeFileKind::Spreadsheet,
+            OfficeFileKind::Presentation,
+            OfficeFileKind::Other,
+        ];
+        let apps = [App::Composes, App::Computes, App::Creates];
+        let held = apps.map(|app| {
+            let format = OfficeFileFormat {
+                app,
+                ..OfficeFileFormat::of::<OdtFormat>()
+            };
+            kinds.map(|kind| format.holds(kind))
+        });
+        assert_eq!(
+            held,
+            [
+                [true, false, false, false],
+                [false, true, false, false],
+                [false, false, true, false]
+            ]
+        );
+    }
 }

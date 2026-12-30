@@ -14,10 +14,16 @@ export interface FileOnDisk {
   buffer: Buffer
 }
 
-/** The Word file `file` of `tests/office/docx`, called `name`. */
-export function wordFile(file: string, name = 'Report.docx'): FileOnDisk {
-  return { name, mimeType: 'application/octet-stream', buffer: readFileSync(join(ROOT, 'tests', 'office', 'docx', `${file}.docx`)) }
+/** The file `path` of `tests/office`, called `name`. */
+export function officeFile(path: string, name: string): FileOnDisk {
+  return { name, mimeType: 'application/octet-stream', buffer: readFileSync(join(ROOT, 'tests', 'office', path)) }
 }
+
+/** The Word file `file`, called `name`. */
+export const wordFile = (file: string, name = 'Report.docx') => officeFile(`docx/${file}.docx`, name)
+
+/** The OpenDocument text `file`, called `name`. */
+export const odtFile = (file: string, name = 'Letter.odt') => officeFile(`odt/${file}.odt`, name)
 
 /** The names on the front page of `device`. */
 export async function listed(device: HarnessDevice): Promise<string[]> {
@@ -50,6 +56,18 @@ export class ImportDialog {
     const chooser = this.page.waitForEvent('filechooser')
     await button.click()
     await (await chooser).setFiles(file)
+  }
+
+  /** Drops `file` on the front page. */
+  async drop(file: FileOnDisk): Promise<void> {
+    const dragged = await this.page.evaluateHandle(({ name, bytes }) => {
+      const data = new DataTransfer()
+      data.items.add(new File([Uint8Array.from(bytes)], name))
+      return data
+    }, { name: file.name, bytes: [...file.buffer] })
+    const onto = this.page.getByRole('main')
+    await onto.dispatchEvent('dragover', { dataTransfer: dragged })
+    await onto.dispatchEvent('drop', { dataTransfer: dragged })
   }
 
   button(name: string): Locator {

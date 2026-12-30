@@ -6,7 +6,7 @@ use claudia_office_package::{Error, Streaming, Unread, XmlReader, xml_choice, xm
 
 use crate::content::{Block, DeletionsOfPart, ShownWords};
 use crate::namespaces::{OFFICE, SCRIPT};
-use crate::styles::{DocumentStyles, StyleRules, Styles};
+use crate::styles::{DocumentStyles, FontFaces, StyleRules, Styles};
 
 xml_type! {
     /// The part with the content, of a file of any kind.
@@ -15,6 +15,8 @@ xml_type! {
         attribute version: String = OFFICE "version",
         /// Macros that stand right here.
         child scripts: Scripts = OFFICE "scripts",
+        /// The fonts that the styles in this part name.
+        child fonts: FontFaces = OFFICE "font-face-decls",
         /// The styles that programs made up for what is in this part.
         child automatic_styles: Styles = OFFICE "automatic-styles",
     } streams DocumentContentItem {}
@@ -76,6 +78,8 @@ pub struct BodyEnd {
     pub version: Option<String>,
     /// Macros that stand right here.
     pub scripts: Option<Scripts>,
+    /// The fonts that the automatic styles name.
+    pub fonts: Option<FontFaces>,
     /// The automatic styles of the text. [`BodyReader::style_rules`] says what they say.
     pub automatic_styles: Option<Styles>,
     /// What is unknown around the text.
@@ -125,8 +129,10 @@ impl<'f> BodyReader<'f> {
     /// What the styles say of the text: those of `styles`, and the automatic ones of the text.
     #[must_use]
     pub fn style_rules(&self, styles: &DocumentStyles) -> StyleRules {
-        let automatic = self.document.so_far().automatic_styles.as_ref();
-        StyleRules::of(styles.named.as_ref(), automatic)
+        let document = self.document.so_far();
+        // Of two fonts with one name, that of the text itself counts.
+        let fonts = [styles.fonts.as_ref(), document.fonts.as_ref()];
+        StyleRules::of(styles.named.as_ref(), document.automatic_styles.as_ref(), &fonts)
     }
 
     /// What the part has beside the text, after the last paragraph. Only now it counts as read.
@@ -141,12 +147,14 @@ impl<'f> BodyReader<'f> {
         let DocumentContent {
             version,
             scripts,
+            fonts,
             automatic_styles,
             unread,
         } = self.document.finish(&mut self.xml)?;
         self.xml.finish()?;
         self.end.version = version;
         self.end.scripts = scripts;
+        self.end.fonts = fonts;
         self.end.automatic_styles = automatic_styles;
         self.end.unread.extend(unread);
         Ok(self.end)

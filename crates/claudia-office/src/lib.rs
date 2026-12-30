@@ -30,5 +30,7 @@ pub use file_format::FileFormat;
 pub use import_record::{ImportRecord, RecordedImport};
 pub use loss::{Loss, LossEffect, LossKind, LossSpot};
 pub use loss_report::LossReport;
-pub use office_format::{NextPiece, OfficeFile, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError};
+pub use office_format::{
+    NextPiece, OfficeFile, OfficeFileKind, OfficeFormat, PieceReader, PieceWriter, ReadError, WriteError,
+};
 pub use recorded_losses::{NewerLoss, RecordedLosses};

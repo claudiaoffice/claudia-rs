@@ -75,7 +75,17 @@ brings the owner only the points that the story touches. Rules:
   in; the thing is only named, as for Word (D3281). *Matters when* people import such files, or with charts in texts. (#1234)
 - **Headers of pages that no paragraph uses.** An OpenDocument file can have kinds of pages that its text never comes to, and their headers
   are given like others, so a report may count a header that nobody ever saw. *Matters when* a person is puzzled by it. (#1234)
-- **A new OpenDocument text was never opened in Word** (D3282). *Matters when* the export to OpenDocument is offered to a person. (#1235)
+- **A Word file from LibreOffice loses "the look" of plain words.** LibreOffice repeats the style's spacing on each paragraph of a Word file it
+  saves again, and the import takes that for a look: 42 of 274 files. claudia-odf compares with the style that nobody chose; claudia-docx
+  does not. *Matters when* people import Word files that went through LibreOffice. (#1236)
+- **A section that begins on a new page is not told of for Word files,** as a page break is (D3252, D3285). *Matters when* somebody misses
+  the break. (#1236)
+- **Fields that ask for words are "text that updates itself" in Word files** (`FILLIN`, `ASK`), and form fields in OpenDocument texts (D3285).
+  *Matters when* the Word mapping is next touched. (#1236)
+- **A new OpenDocument text was never opened in Word** (D3282). The export dialog offers OpenDocument now. The owner opens a few files in Word, with those
+  for Word, before the export is offered to others. *Matters when* that happens. (#1235)
+- **Most words of the import and the export dialog are missing in the test language** (`xx.json`), so a text that isn't translatable doesn't
+  stand out there. *Matters when* somebody next checks the web UI in it. (#1233)
 - **Rows and cells that stand for many.** `claudia-odf` says how many (`Row::times`), and an empty sheet has a row that stands for a million.
   Whoever reads ods files has to stop at the last one with something in it. *Matters when* E18.6 or a later story reads ods files.
 - **Settings of a Word file are not read,** so nobody learns that it was protected against changes or was a mail merge (D3252).
@@ -86,7 +96,7 @@ brings the owner only the points that the story touches. Rules:
 - **A panic's own message may quote a document.** Rust writes it to the standard error, where the log goes, before claudia catches the
   panic: for a file being read, and for every document host. A hook for the whole program could say where it happened, and not what.
   *Matters when* logs are sent to anybody. (#1233)
-- **Room for the report of a workbook or of slides.** With all 21 kinds of losses, each gone and changed with the longest details, the record
+- **Room for the report of a workbook or of slides.** With all 22 kinds of losses, each gone and changed with the longest details, the record
   of an import takes 39 of the 64 KiB beside the text (D3248), and `recorded_losses.rs` reads no more than 64. *Matters when* the
   first story after composes adds its kinds.
 - **Two names for importing.** The front page's button says "Open a File…", the menu "Import from Disk…" and the dialog "Import a file". The

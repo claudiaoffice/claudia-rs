@@ -63,6 +63,8 @@ pub enum LossKind {
     EmbeddedFile,
     /// The signature that says who signed the file and that nobody changed it since.
     DigitalSignature,
+    /// What the text was before, kept as whole texts inside the file.
+    EarlierVersion,
     /// How words and paragraphs look: bold words, headings, lists.
     TextLook,
     /// How the text lies on its pages: page breaks, columns, pages wider than high.
@@ -93,7 +95,7 @@ pub enum LossKind {
 
 impl LossKind {
     /// Every kind of this build, as a report lists them.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Comment,
         Self::HeaderOrFooter,
         Self::Macro,
@@ -102,6 +104,7 @@ impl LossKind {
         Self::Chart,
         Self::EmbeddedFile,
         Self::DigitalSignature,
+        Self::EarlierVersion,
         Self::TextLook,
         Self::PageLayout,
         Self::TrackedChange,
@@ -129,6 +132,7 @@ impl LossKind {
             Self::Chart => "chart",
             Self::EmbeddedFile => "embedded-file",
             Self::DigitalSignature => "digital-signature",
+            Self::EarlierVersion => "earlier-version",
             Self::TextLook => "text-look",
             Self::PageLayout => "page-layout",
             Self::TrackedChange => "tracked-change",

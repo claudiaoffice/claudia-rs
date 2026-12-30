@@ -23,7 +23,7 @@ xml_type! {
     }
 }
 xml_type! {
-    /// A tracked change: one of the three.
+    /// A tracked change: one of the three, or several, if somebody took out what somebody else had put in.
     pub struct ChangedRegion {
         /// Its name, as the marks in the text have it.
         attribute id: String = XML "id",

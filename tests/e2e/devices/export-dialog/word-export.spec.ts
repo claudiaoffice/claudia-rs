@@ -1,39 +1,20 @@
 // doc/specs/e18-10/word-export.feature in the window (Taiga #1235): what the export dialog says, and the file that the browser
 // saves. What is in a file of any text is tested in Rust, and with LibreOffice (`crates/claudia-composes-office/tests`).
-import { test as base, expect } from '../harness/fixtures.js'
-import type { HarnessDevice } from '../harness/devices.js'
-import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs, makeScenarioDevice, startScenarioDevice } from '../harness/composes-window.js'
-import { DeviceSocket, ExportDialog, onDisk, partsOf, wordParagraphs, type ToldLoss } from '../harness/export-dialog.js'
+import { expect } from '../harness/fixtures.js'
+import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs, makeScenarioDevice } from '../harness/composes-window.js'
+import { ExportDialog, onDisk, partsOf, wordParagraphs, type ToldLoss } from '../harness/export-dialog.js'
 import { ImportDialog } from '../harness/import-dialog.js'
 import { allAreUsers, comeIn, inviteTo } from '../harness/inviting.js'
+import { REPORT, exportTest as test } from '../harness/office-tests.js'
 
-const REPORT = ['Dear Ben,', 'Meet me at noon.']
 const STAYS = 'This saves the text of Report as it is now. The history, the chat and who wrote what stay in claudia.'
 const COMMENTS: ToldLoss = { kind: 'comment', effect: 'gone', count: 2, details: [] }
 const LINKS: ToldLoss = { kind: 'link', effect: 'changed', count: 3, details: [] }
 
-/** Ana's window on "Report", with the background's two paragraphs, and what stands between it and her device. */
-interface Desk {
-  ana: HarnessDevice
-  report: ComposesWindow
-  between: DeviceSocket
-}
-
-const test = base.extend<{ desk: Desk }>({
-  desk: async ({ devices, openWindow }, use) => {
-    const ana = await startScenarioDevice(devices)
-    const window = await openWindow(ana)
-    const between = await DeviceSocket.of(window.page)
-    const report = await ComposesWindow.create(window, 'Report', 'Ana\'s window')
-    await report.write(...REPORT)
-    await use({ ana, report, between })
-  },
-})
-
 test('[must not break: E18.10] Ana exports a text to Word, and Ben sends it back unchanged', async ({ desk: { ana, report, between }, openWindow }) => {
   const exporting = await ExportDialog.on(report)
   await expect(exporting.dialog.getByText(STAYS)).toBeVisible()
-  await expect(exporting.dialog.getByLabel('Save as').getByRole('option')).toHaveText(['Word (.docx)', 'Markdown (.md)'])
+  await expect(exporting.dialog.getByLabel('Save as').getByRole('option')).toHaveText(['Word (.docx)', 'OpenDocument (.odt)', 'Markdown (.md)'])
   const file = await exporting.saves()
   expect([file.name, wordParagraphs(file)]).toEqual(['Report.docx', REPORT])
   await expect(exporting.dialog.getByRole('status')).toContainText('Saved.')
