@@ -89,3 +89,10 @@ finds two crates that use one name; E18.15 brings it.
 ## New dependencies
 
 None from outside: `claudia-page` uses `serde` and `serde_json` as `claudia-office` does.
+
+## Mutants
+
+`cargo mutants --in-diff` on the slice's code, under a cap of 20 GB, with 24 random cases for a property test: 102 mutants, 20 of which do not build.
+None survives. One did at first, in `list_steps`, and has a test now
+(`words_on_main_have_no_line_on_a_branch_that_lacks_them`). Five run into the time limit, since a window or a look at the file then waits for an answer
+that never comes: `serve_window`, `finish` and three in `check_file`, which only moved.

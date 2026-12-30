@@ -5,12 +5,14 @@
     reason = "helpers of the tests, where a panic is the failure wanted"
 )]
 
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitives, Replica, Step, Value};
+use claudia_core::replication::{
+    AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Registers, Replica, Step, Value,
+};
 use claudia_exchange::{PageMargins, PageOrientation, PageSetup};
 use claudia_server::host::{LineDescription, WindowEvent};
 use claudia_server::program::PlaceBranch;
 
-use crate::pair::{Pair, Who, document};
+use crate::pair::{MAIN, Pair, Who, document};
 
 const BOTH: [Who; 2] = [Who::Ana, Who::Ben];
 
@@ -154,18 +156,38 @@ fn a_page_changed_apart_counts_as_having_written_there() {
     assert_eq!(pair.text(Who::Ana), "Dear Ben");
 }
 
-/// A step of a changed claudia that sets the page to `value`, by somebody who may write.
-fn no_page(value: Value) -> Step<Primitives> {
-    let mut mallory = Replica::new(OpeningId::from_random(0x3a11));
+/// Only the page goes past the branches: what somebody types on main has no line for those who don't see it.
+#[test]
+fn words_on_main_have_no_line_on_a_branch_that_lacks_them() {
+    let mut pair = apart("page-only");
+    pair.types_after(Who::Ana, "Dear", " old");
+    pair.types_after(Who::Ben, "Ben", "!");
+    pair.link();
+    let before = pair.ana.host().history_lines(100).len();
+    let typed = Primitive::Insert {
+        sequence: Key::of_document("body"),
+        after: Some(MAIN),
+        text: "Oh. ".to_owned(),
+    };
+    pair.comes_to_both(&on_main(|_| typed));
+    assert_eq!(pair.text(Who::Ana), "Dear old Ben");
+    assert_eq!(pair.ana.host().history_lines(100).len(), before);
+}
+
+/// A step on main of somebody who may write, on a third device, that does what `lower` says.
+fn on_main(lower: impl FnOnce(&Registers) -> Primitive) -> Step<Primitives> {
+    let mut third = Replica::new(OpeningId::from_random(0x3a11));
     for step in document(&["Dear Ben"]).history().steps() {
-        mallory.receive(step.clone(), &AllowAll).unwrap();
+        third.receive(step.clone(), &AllowAll).unwrap();
     }
-    let set = mallory
-        .content()
-        .registers()
-        .setting(Key::of_document("page"), Some(value));
-    let step = mallory.make(AuthorId(5), 100, Primitives(vec![set]), &AllowAll);
+    let primitives = Primitives(vec![lower(third.content().registers())]);
+    let step = third.make(AuthorId(5), 100, primitives, &AllowAll);
     step.unwrap().clone()
+}
+
+/// A step of a changed claudia that sets the page to `value`.
+fn no_page(value: Value) -> Step<Primitives> {
+    on_main(|registers| registers.setting(Key::of_document("page"), Some(value)))
 }
 
 #[test]
