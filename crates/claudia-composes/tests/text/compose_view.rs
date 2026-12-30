@@ -7,6 +7,8 @@ use claudia_composes::{
 };
 use claudia_core::replication::{Branch, Dot, OpeningId, Replica, VersionVector};
 use claudia_core::storage::PeopleRecordId;
+use claudia_exchange::{PageMargins, PageOrientation, PageSetup};
+use claudia_page::{page_to_bytes, set_page};
 use proptest::prelude::*;
 
 use crate::common::{ANA, BEN, FIRST, HER, body, compose, delete, dot, event, insert, make, play, with_breaks};
@@ -105,9 +107,14 @@ fn made_from(steps: u64, locks: u64, people: u8) -> ComposeView {
     read(&(source, no_text)).unwrap_or_else(|error| unreachable!("an empty view is one: {error}"))
 }
 
+/// The view of version 1, before views had a page, that `encoded` makes.
 fn read(encoded: &impl serde::Serialize) -> Result<ComposeView, ComposeViewError> {
+    read_as(1, encoded)
+}
+
+fn read_as(format: u8, encoded: &impl serde::Serialize) -> Result<ComposeView, ComposeViewError> {
     let encoded = postcard::to_allocvec(encoded).unwrap_or_default();
-    ComposeView::from_bytes(&[&[COMPOSE_VIEW_FORMAT], encoded.as_slice()].concat())
+    ComposeView::from_bytes(&[&[format], encoded.as_slice()].concat())
 }
 
 /// Dora's view has more steps, Ben's last words among them; Ana's is made knowing that Ben is out.
@@ -152,6 +159,49 @@ fn a_view_names_what_it_was_made_from() {
     assert_eq!(view.source().people, people);
 }
 
+/// Whoever may only look prints the same pages as everybody else.
+#[test]
+fn a_view_has_the_page_of_the_document() {
+    let (mut ana, _) = compose();
+    assert_eq!(view(&ana).page(), &PageSetup::default());
+    let page = PageSetup::new(
+        419_528,
+        595_276,
+        PageOrientation::Landscape,
+        PageMargins::default(),
+        true,
+    );
+    let Ok(page) = page else {
+        unreachable!("A5 is a page");
+    };
+    let change = set_page(ana.content().registers(), &page);
+    make(&mut ana, HER, change.0);
+    let made = view(&ana);
+    assert_eq!(made.page(), &page);
+    assert_eq!(ComposeView::from_bytes(&made.to_bytes()), Ok(made));
+}
+
+#[test]
+fn a_view_without_a_page_has_the_default_one_and_one_with_no_sound_page_is_none() {
+    let source = || {
+        let nobody = BTreeSet::<PeopleRecordId>::new();
+        (
+            BTreeMap::from([(ANA, 3_u64)]),
+            BTreeMap::<OpeningId, u64>::new(),
+            nobody,
+        )
+    };
+    let text = || vec![(FIRST, "ab".to_owned())];
+    let old = read(&(source(), text()));
+    assert_eq!(old.as_ref().map(ComposeView::page), Ok(&PageSetup::default()));
+    let page = page_to_bytes(&PageSetup::default());
+    assert_eq!(read_as(2, &(source(), text(), page.clone())), old);
+    let too_small = String::from_utf8_lossy(&page).replace("595276", "5").into_bytes();
+    for bad in [too_small, Vec::new()] {
+        assert_eq!(read_as(2, &(source(), text(), bad)), Err(ComposeViewError::Malformed));
+    }
+}
+
 #[test]
 fn bytes_that_are_no_view_are_refused() {
     let (mut ana, _) = compose();
@@ -168,12 +218,12 @@ fn bytes_that_are_no_view_are_refused() {
     let mut changed = bytes;
     changed[0] = 0;
     assert_eq!(ComposeView::from_bytes(&changed), malformed);
-    changed[0] = 2;
-    let newer = ComposeViewError::NewerFormat { found: 2 };
+    changed[0] = 3;
+    let newer = ComposeViewError::NewerFormat { found: 3 };
     assert_eq!(ComposeView::from_bytes(&changed), Err(newer));
     assert_eq!(
         newer.to_string(),
-        "the view is in format 2, newer than format 1 that this version reads"
+        "the view is in format 3, newer than format 2 that this version reads"
     );
     assert_eq!(ComposeViewError::Malformed.to_string(), "the bytes are not a view");
 }

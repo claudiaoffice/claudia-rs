@@ -5,12 +5,17 @@ use std::collections::BTreeSet;
 
 use claudia_core::replication::{Dot, PARAGRAPH_BREAK, Replica, Sequence, SequenceElement, VersionVector};
 use claudia_core::storage::{PeopleRecordId, Store};
+use claudia_exchange::PageSetup;
+use claudia_page::{page_from_bytes, page_of, page_to_bytes};
 use serde::{Deserialize, Serialize};
 
 use crate::{TextChunk, body_key};
 
-/// The version of the bytes of a [`ComposeView`], their first byte.
-pub const COMPOSE_VIEW_FORMAT: u8 = 1;
+/// The version of the bytes of a [`ComposeView`], their first byte. Those of version 1 have no page.
+pub const COMPOSE_VIEW_FORMAT: u8 = 2;
+
+/// The version before the page came into a view.
+const WITHOUT_PAGE: u8 = 1;
 
 /// What the device that made a view knew: everything its text depends on. Two devices that know the same have the same text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,7 +28,7 @@ pub struct ViewSource {
     pub people: BTreeSet<PeopleRecordId>,
 }
 
-/// The body of a compose on main as it is now: its visible characters with their ids, and what it was made from. Nothing
+/// The body of a compose on main as it is now: its visible characters with their ids, its page, and what it was made from. Nothing
 /// deleted is in it, no id of something deleted, no history and nobody's name.
 ///
 /// The ids are those the characters have in the document, so a place in one view is found again in the next. That ids are
@@ -32,6 +37,7 @@ pub struct ViewSource {
 pub struct ComposeView {
     source: ViewSource,
     chunks: Vec<ViewChunk>,
+    page: PageSetup,
 }
 
 /// Visible characters one after the other with consecutive dots of one opening, paragraph breaks among them.
@@ -85,6 +91,7 @@ impl ComposeView {
                 people,
             },
             chunks,
+            page: page_of(replica.content().registers()),
         }
     }
 
@@ -92,6 +99,12 @@ impl ComposeView {
     #[must_use]
     pub fn source(&self) -> &ViewSource {
         &self.source
+    }
+
+    /// The page it is printed on (D3288).
+    #[must_use]
+    pub fn page(&self) -> &PageSetup {
+        &self.page
     }
 
     /// Its characters in order, each with its id, paragraph breaks among them.
@@ -143,27 +156,33 @@ impl ComposeView {
     /// Its bytes, to be sealed: the version, then the view encoded with `postcard`.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
-        [&[COMPOSE_VIEW_FORMAT], encode(&(&self.source, &self.chunks)).as_slice()].concat()
+        [
+            &[COMPOSE_VIEW_FORMAT],
+            encode(&(&self.source, &self.chunks, page_to_bytes(&self.page))).as_slice(),
+        ]
+        .concat()
     }
 
-    /// The view that `bytes` hold.
+    /// The view that `bytes` hold; one of version 1 has the default page.
     ///
     /// # Errors
     ///
     /// When they are of a newer version, or no view: one that names a character twice, or one that what it was made from doesn't
-    /// have, is none.
+    /// have, or has a page that can't be printed, is none.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ComposeViewError> {
         let (&format, encoded) = bytes.split_first().ok_or(ComposeViewError::Malformed)?;
         if format > COMPOSE_VIEW_FORMAT {
             return Err(ComposeViewError::NewerFormat { found: format });
         }
-        if format < COMPOSE_VIEW_FORMAT {
-            return Err(ComposeViewError::Malformed);
-        }
-        match postcard::take_from_bytes::<(ViewSource, Vec<ViewChunk>)>(encoded) {
-            Ok(((source, chunks), [])) if are_sound(&chunks, &source.steps) => Ok(Self { source, chunks }),
-            _ => Err(ComposeViewError::Malformed),
-        }
+        let read = match format {
+            COMPOSE_VIEW_FORMAT => decode::<(ViewSource, Vec<ViewChunk>, Vec<u8>)>(encoded)
+                .and_then(|(source, chunks, page)| Some((source, chunks, page_from_bytes(&page)?))),
+            WITHOUT_PAGE => decode(encoded).map(|(source, chunks)| (source, chunks, PageSetup::default())),
+            _ => None,
+        };
+        read.filter(|(source, chunks, _)| are_sound(chunks, &source.steps))
+            .map(|(source, chunks, page)| Self { source, chunks, page })
+            .ok_or(ComposeViewError::Malformed)
     }
 }
 
@@ -225,6 +244,14 @@ fn encode(view: &impl Serialize) -> Vec<u8> {
         reason = "postcard writes these types to a growing vector without failing"
     )]
     postcard::to_allocvec(view).expect("a view always encodes")
+}
+
+/// What `bytes` hold and nothing after it.
+fn decode<T: for<'a> Deserialize<'a>>(bytes: &[u8]) -> Option<T> {
+    match postcard::take_from_bytes(bytes) {
+        Ok((read, [])) => Some(read),
+        _ => None,
+    }
 }
 
 /// How many dots the characters of `text` take.
