@@ -175,6 +175,10 @@ pub(crate) fn come_in(
     let Some((first, invitation, (codes_signing, codes_receiving), part, people)) = open else {
         return Err(why);
     };
+    // The code stays open: they come in with a newer claudia.
+    if part.needs_a_newer_version(&people) {
+        return Err(Error::MadeByNewerVersion);
+    }
     let new = NewKeys::draw().map_err(Error::Cryptography)?;
     let user = new.user();
     let public = new.public.clone();

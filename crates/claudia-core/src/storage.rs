@@ -18,7 +18,7 @@ mod seals;
 
 pub use checks::{Checks, EntryHash, Envelope, OpeningMark, Plain, SealedOpening, TakeBack};
 pub use cover::CoverLine;
-pub use keeper::{Checked, KeepError, Keeper, TakenBack};
+pub use keeper::{Checked, Gone, KeepError, Keeper, TakenBack};
 pub use limits::{DROPPED_LIMIT, OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
 pub use people::{

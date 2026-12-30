@@ -46,7 +46,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
     };
     let record = people_records::id_of(&people_records::signed(&founded, &signing)?);
-    let people = claudia_core::people::People::of(record, &[(record, founded)].into()).ok_or("no people")?;
+    let here = [(record, founded)].into();
+    let people = claudia_core::people::People::of(record, &here).ok_or("no people")?;
     let keyring = Keyring::of(record, EpochKeys::draw()?);
     let checks: Arc<dyn Checks> = Arc::new(DocumentChecks::new(document));
     let seals = |key: &Arc<OpeningKey>, openers: Openers| -> Arc<dyn Seals> {
@@ -116,7 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let begun = Instant::now();
     let openers = Openers::default();
     for record in kept.openings()? {
-        openers.judge(&record, &keyring, &people, |_| true);
+        openers.judge(&record, &keyring, &people, &here);
     }
     println!("judged who opened what: {:.2?}", begun.elapsed());
     let key = Arc::new(OpeningKey::draw()?);

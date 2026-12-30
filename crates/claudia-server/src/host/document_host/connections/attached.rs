@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{Dot, VersionVector};
+use claudia_core::replication::{Dot, OpeningId, VersionVector};
+use claudia_core::storage::DROPPED_LIMIT;
 
 use claudia_encrypt::DeviceId;
 
@@ -48,6 +49,7 @@ impl AttachedConnections {
             caught_up_received: false,
             offered: 0,
             offered_first: None,
+            drops: VersionVector::default(),
             asks: 0,
         };
         self.attached.insert(key, attached);
@@ -160,6 +162,36 @@ impl AttachedConnections {
         }
     }
 
+    /// Keeps that the other end of `connection` dropped `openings` for good: as many as a device remembers.
+    pub(crate) fn drops(&mut self, connection: ConnectionKey, openings: &[OpeningId]) {
+        if let Some(attached) = self.attached.get_mut(&connection) {
+            let openings = openings.iter().take(DROPPED_LIMIT);
+            let all_of = |&opening| Dot {
+                opening,
+                counter: u64::MAX,
+            };
+            attached.drops = openings.map(all_of).collect();
+        }
+    }
+
+    /// `theirs`, a have of the other end of `connection`, with what it dropped as if it were there.
+    pub(crate) fn with_what_it_drops(&self, connection: ConnectionKey, mut theirs: Have) -> Have {
+        if let Some(attached) = self.attached.get(&connection) {
+            theirs.steps.join(&attached.drops);
+            theirs.locks.join(&attached.drops);
+        }
+        theirs
+    }
+
+    /// Of what was offered to each connection, so many fewer steps are here now.
+    pub(crate) fn offered_fewer(&mut self, fewer: &[(ConnectionKey, usize)]) {
+        for (connection, fewer) in fewer {
+            if let Some(attached) = self.attached.get_mut(connection) {
+                attached.offered = attached.offered.saturating_sub(*fewer);
+            }
+        }
+    }
+
     /// The connections subscribed to people records and key slots, in the order they attached.
     pub(in crate::host::document_host) fn subscribed_to_people(&self) -> impl Iterator<Item = ConnectionKey> + '_ {
         let subscribed = self
@@ -249,6 +281,8 @@ pub(super) struct Attached {
     pub(super) offered: usize,
     /// The document's creating step, if it was here as that pass began: it goes first.
     pub(super) offered_first: Option<Dot>,
+    /// The openings the other end dropped for good, as it said last: it wants nothing they made.
+    drops: VersionVector,
     /// How often it was asked anew since something it brought was kept.
     asks: u32,
 }

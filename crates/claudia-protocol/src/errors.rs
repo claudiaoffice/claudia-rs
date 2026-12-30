@@ -37,6 +37,8 @@ pub enum ErrorCode {
     NameTaken,
     /// An older version of the core made the document, which this one can't open.
     MadeByOlderVersion,
+    /// The document is of a kind this version of the core doesn't know: a newer one can open it (D3277).
+    MadeByNewerVersion,
     /// What a hello with `import` names is not held any more: nothing was made, and the file can be sent again (D3255).
     ImportGone,
     /// The file of an export could not be made: nothing is held, and the window can ask again (D3256).

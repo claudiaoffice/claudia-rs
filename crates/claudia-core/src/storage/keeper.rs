@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::{
-    Checks, CoverLine, DroppedKeySlot, EntryHash, Envelope, OpeningMark, Plain, SealedEpochKeys, SealedKeySlot,
-    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget, UnsealError,
+    Checks, CoverLine, DroppedForGood, DroppedKeySlot, EntryHash, Envelope, OpeningMark, Plain, SealedEpochKeys,
+    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget, UnsealError,
 };
 use crate::replication::{Dot, OpenError, OpeningId, VersionVector};
 
@@ -25,6 +25,17 @@ pub struct KeepError<E> {
     pub kept: Vec<Dot>,
     /// Why the store failed.
     pub error: E,
+}
+
+/// What went as openings were dropped for good.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gone {
+    /// The steps that were kept, each with how many had been kept before it.
+    pub steps: Vec<(usize, Dot)>,
+    /// The steps that waited.
+    pub waiting: Vec<Dot>,
+    /// The lock entries that waited.
+    pub waiting_locks: Vec<Dot>,
 }
 
 /// What the keeper knows of an opening.
@@ -81,6 +92,8 @@ pub struct Keeper<S> {
     waiting_locks: Waiting<SealedLock>,
     /// The openings that signed something that doesn't follow what is kept: they made two different ones under one id.
     forked: BTreeSet<OpeningId>,
+    /// Those dropped for good, as far as the store remembers them.
+    dropped: BTreeSet<OpeningId>,
     /// What is still in the store and read as not here.
     not_here: Vec<TakeBack>,
     /// What stands on what the last call kept.
@@ -107,6 +120,7 @@ impl<S> Keeper<S> {
             waiting_steps: BTreeMap::new(),
             waiting_locks: BTreeMap::new(),
             forked: BTreeSet::new(),
+            dropped: BTreeSet::new(),
             not_here: Vec::new(),
             just_kept: Vec::new(),
             just_dropped: Vec::new(),
@@ -182,19 +196,74 @@ impl<S: Store> Keeper<S> {
     /// What is known of `opening`: its record is here, or needs none.
     fn known(&mut self, opening: OpeningId) -> Option<&mut Known> {
         if !self.openings.contains_key(&opening) {
-            let mark = self.checks.without_record(opening)?;
+            let mark = self
+                .checks
+                .without_record(opening)
+                .filter(|_| !self.is_dropped(opening))?;
             self.openings.insert(opening, Known::new(mark));
         }
         self.openings.get_mut(&opening)
     }
 
-    /// Keeps the record of an opening, and says whether it is new and its opening signed it: one that is not is passed over.
+    /// Whether `opening` was dropped for good: nothing of it is kept again.
+    #[must_use]
+    pub fn is_dropped(&self, opening: OpeningId) -> bool {
+        self.dropped.contains(&opening)
+    }
+
+    /// Drops openings, with all they made, and people records for good (D3320), whether they are here or not. Returns what went.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails: then nothing is dropped.
+    pub fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<Gone, S::Error> {
+        self.store.drop_for_good(dropped)?;
+        let openings: BTreeSet<OpeningId> = dropped
+            .iter()
+            .filter_map(|what| match what {
+                DroppedForGood::Opening(opening) => Some(*opening),
+                DroppedForGood::PeopleRecord(_) => None,
+            })
+            .collect();
+        let goes = |id: Dot| openings.contains(&id.opening);
+        let order = self.order.iter().enumerate();
+        let steps = order.map(|(number, envelope)| (number, envelope.id));
+        let gone = Gone {
+            steps: steps.filter(|&(_, id)| goes(id)).collect(),
+            waiting: self
+                .waiting_steps
+                .keys()
+                .map(|&(id, _)| id)
+                .filter(|&id| goes(id))
+                .collect(),
+            waiting_locks: self
+                .waiting_locks
+                .keys()
+                .map(|&(id, _)| id)
+                .filter(|&id| goes(id))
+                .collect(),
+        };
+        self.order.retain(|envelope| !goes(envelope.id));
+        self.waiting_steps.retain(|&(id, _), _| !goes(id));
+        self.waiting_locks.retain(|&(id, _), _| !goes(id));
+        for &opening in &openings {
+            self.openings.remove(&opening);
+            self.steps.forget(opening);
+            self.locks.forget(opening);
+            self.not_here.retain(|back| back.opening != opening);
+        }
+        self.dropped.extend(openings);
+        Ok(gone)
+    }
+
+    /// Keeps the record of an opening, and says whether it is new and its opening signed it: one that is not is passed over, and so is one dropped for
+    /// good.
     ///
     /// # Errors
     ///
     /// When the store fails.
     pub fn keep_opening(&mut self, record: SealedOpening) -> Result<bool, S::Error> {
-        if self.openings.contains_key(&record.id) {
+        if self.openings.contains_key(&record.id) || self.is_dropped(record.id) {
             return Ok(false);
         }
         let Some(mark) = self.checks.opening(&record) else {

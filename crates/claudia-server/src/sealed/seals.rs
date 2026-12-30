@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use claudia_core::people::People;
+use claudia_core::people::{People, PeopleChange, PeopleRecord};
 use claudia_core::replication::{AuthorId, Dot, LockEntry, OpeningId, Primitives, Step};
 use claudia_core::storage::{
     Checks, EntryHash, Envelope, NotSealed, Opened, OpeningMark, PeopleRecordId, SealedLock, SealedOpening, SealedStep,
@@ -169,16 +169,17 @@ impl Openers {
         openers.insert(opening, opener);
     }
 
-    /// Judges `record`, opened with those of `keyring`, by `people`, the people that the records make of which `is_here` tells whether one is here. Says
+    /// Judges `record`, opened with those of `keyring`, by `people`, the people that the records `here` make. Says
     /// whether it is judged now: it is not while its keys, its user or theirs may still be on their way.
+    #[expect(clippy::must_use_candidate, reason = "it is asked again as more comes")]
     pub fn judge(
         &self,
         record: &SealedOpening,
         keyring: &Keyring,
         people: &People,
-        is_here: impl Fn(PeopleRecordId) -> bool,
+        here: &BTreeMap<PeopleRecordId, PeopleRecord>,
     ) -> bool {
-        let opener = opener_of(record, keyring, people, is_here);
+        let opener = opener_of(record, keyring, people, here);
         if let Some(opener) = opener {
             self.insert(record.id, opener);
         }
@@ -192,13 +193,21 @@ impl Openers {
         record: &SealedOpening,
         keyring: &Keyring,
         people: &People,
-        is_here: impl Fn(PeopleRecordId) -> bool,
+        here: &BTreeMap<PeopleRecordId, PeopleRecord>,
     ) -> Option<Result<AuthorId, NobodysOpening>> {
         let known = self.of(record.id);
-        Some(match known.or_else(|| opener_of(record, keyring, people, is_here))? {
+        Some(match known.or_else(|| opener_of(record, keyring, people, here))? {
             Opener::User(user, _) => Ok(user),
             Opener::Nobody => Err(NobodysOpening),
         })
+    }
+
+    /// The openings that are nobody's.
+    #[must_use]
+    pub fn nobodys(&self) -> Vec<OpeningId> {
+        let openers = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let nobodys = openers.iter().filter(|(_, opener)| **opener == Opener::Nobody);
+        nobodys.map(|(&opening, _)| opening).collect()
     }
 
     /// Takes everybody at their word who opened something by `records`, as far as `keyring` opens them: for tests of what is in a file.
@@ -217,9 +226,13 @@ fn opener_of(
     record: &SealedOpening,
     keyring: &Keyring,
     people: &People,
-    is_here: impl Fn(PeopleRecordId) -> bool,
+    here: &BTreeMap<PeopleRecordId, PeopleRecord>,
 ) -> Option<Opener> {
     let epoch = epoch_of(&record.bytes);
+    let begins = epoch.and_then(|epoch| here.get(&epoch));
+    if begins.is_some_and(|record| !matches!(record.change, PeopleChange::EpochBegun { .. })) {
+        return Some(Opener::Nobody);
+    }
     // Who has fewer than all four keys can't tell.
     let keys = epoch
         .and_then(|epoch| keyring.keys_of(epoch))
@@ -232,7 +245,7 @@ fn opener_of(
             return Some(Opener::User(user, epoch));
         }
         // By a record that is not here yet, they may sign with another key.
-        let knows_all = opened.record.knew.iter().all(|&record| is_here(record));
+        let knows_all = opened.record.knew.iter().all(|record| here.contains_key(record));
         knows_all.then_some(Opener::Nobody)
     })
 }

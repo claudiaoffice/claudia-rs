@@ -95,6 +95,8 @@ pub enum Error {
     NobodyInvited,
     /// An older version of claudia made the document: nobody is a user of it.
     MadeByOlderVersion,
+    /// The document is of a kind this version doesn't know (D3277).
+    MadeByNewerVersion,
     /// A write to the document's store failed in this run: the document stays closed until the program restarts
     /// (D3093).
     StoreFailed,
@@ -167,6 +169,7 @@ impl std::fmt::Display for Error {
             Self::ImportGone => write!(f, "the file is not held any more; choose it again to import it"),
             Self::NoUserName => write!(f, "whoever creates a document needs a name"),
             Self::MadeByOlderVersion => write!(f, "an older version of claudia made the document"),
+            Self::MadeByNewerVersion => write!(f, "the document needs a newer version of claudia"),
             Self::DocumentHostEnded => write!(f, "the document could not be opened; try again"),
             Self::Stopping => write!(f, "claudia is stopping"),
             Self::StoreFailed => write!(
@@ -208,6 +211,7 @@ impl std::error::Error for Error {
             | Self::NoUserName
             | Self::ImportGone
             | Self::MadeByOlderVersion
+            | Self::MadeByNewerVersion
             | Self::DocumentHostEnded
             | Self::Stopping => None,
         }
@@ -346,6 +350,10 @@ mod tests {
             (
                 Error::MadeByOlderVersion,
                 "an older version of claudia made the document",
+            ),
+            (
+                Error::MadeByNewerVersion,
+                "the document needs a newer version of claudia",
             ),
         ];
         for (error, said) in cases {

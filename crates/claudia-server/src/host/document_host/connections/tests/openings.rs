@@ -10,7 +10,7 @@ use claudia_encrypt::{DeviceId, OpeningKey};
 use super::*;
 use crate::Error;
 use crate::host::connections::{ConnectionChannels, ConnectionRequest};
-use crate::host::{PeopleBytes, Sealing, ToPeer};
+use crate::host::{PeerPlace, PeopleBytes, Sealing, ToPeer};
 use crate::program::DocumentId;
 use crate::sealed_document::{DEVICE, NewDocument, nothing_but_a_paragraph, seals};
 use crate::signed_in::{add_people, founder, founders_part};
@@ -305,4 +305,283 @@ fn a_connection_that_closed_brings_no_openings() {
     };
     assert_eq!(bring(Some(closed)), 0);
     assert_eq!(bring(None), 1);
+}
+
+/// A device connected to `host`, caught up.
+fn connected(host: &mut DocumentHost<MemoryStore>, device: u8) -> ConnectionKey {
+    let to = ToPeer {
+        device: DeviceId([device; 32]),
+        replaces_one: false,
+    };
+    let (connection, have, _) = host.attach_connection(to, NOW);
+    host.catch_up(connection, &have, 0).unwrap();
+    host.caught_up_received(connection, NOW);
+    connection
+}
+
+/// What somebody made with the document's keys who says to be Ana and can't sign as she does: the record of their opening, and `count` steps.
+fn pretends(id: DocumentId, whole: &MemoryStore, count: usize) -> (SealedOpening, Vec<SealedStep>) {
+    let checks = Sealing::new(id.creating_step(), DEVICE).checks();
+    let (keeper, _) = Keeper::open_checked(whole.clone(), checks).unwrap();
+    let key = Arc::new(OpeningKey::draw().unwrap());
+    let who = crate::host::SlotHolder {
+        signing: Arc::new(claudia_encrypt::SigningKeyPair::draw().unwrap()),
+        ..founder(id).holder()
+    };
+    let seals = seals(&key, &who, &founders_part(id), &keeper.openings().unwrap());
+    let opening = OpeningId::from_bytes(key.id());
+    let mut replica = Replica::unlock_sealed(opening, keeper, Some(seals), &AllowAll).unwrap();
+    for _ in 0..count {
+        replica.make(who.user, 0, typing("junk"), &AllowAll).unwrap();
+    }
+    let steps = replica
+        .store()
+        .missing_from(&claudia_core::replication::VersionVector::default());
+    let steps = steps.unwrap().into_iter().filter(|step| step.id.opening == opening);
+    let record = replica.store().opening(opening).unwrap().unwrap();
+    (record, steps.collect())
+}
+
+/// `written`, whole.
+fn whole(count: usize) -> (DocumentId, Vec<SealedStep>, MemoryStore) {
+    let (id, steps, mut store) = written(count);
+    for step in &steps {
+        store.append(step.clone()).unwrap();
+    }
+    (id, steps, store)
+}
+
+/// Must not break: E18.9. The key risk of a relay where nobody is signed in: what a stranger wrote in Ana's name comes with her own text. As she signs in it goes for good, the
+/// rest stays, and no device sends it again.
+#[test]
+fn must_not_break_what_nobody_of_the_document_wrote_goes_as_ana_signs_in_and_never_comes_back() {
+    let (id, steps, store) = whole(3);
+    let (record, junk) = pretends(id, &store, 4);
+    let scratch = Scratch::new("nobodys");
+    let sealing = || Sealing::new(id.creating_step(), DEVICE);
+    let mut host = sealed_host(&scratch, id, sealing(), store);
+    let (stranger, slow) = (connected(&mut host, 8), connected(&mut host, 9));
+    host.take_openings(Some(stranger), vec![record.clone()], NOW);
+    for step in &junk {
+        host.receive(Some(stranger), step, NOW).unwrap();
+    }
+    assert_eq!(host.keeper().number_kept(), steps.len() + 4, "nobody can tell yet");
+    // One that is being caught up has got everything.
+    host.catch_up(slow, &Have::default(), 0).unwrap();
+    assert_eq!(host.connections.attached[&slow].offered, steps.len() + 4);
+
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    let check = |host: &mut DocumentHost<MemoryStore>| {
+        assert_eq!(host.keeper().number_kept(), steps.len());
+        assert_eq!(host.have().steps.last(record.id), 0);
+        assert_eq!(host.people_have().unwrap().dropped_openings, [record.id]);
+        host.take_openings(Some(stranger), vec![record.clone()], NOW);
+        host.receive(Some(stranger), &junk[0], NOW).unwrap();
+        assert_eq!(host.keeper().number_kept(), steps.len());
+        assert_eq!(host.opening_records(&[record.id]).unwrap(), []);
+    };
+    check(&mut host);
+    assert_eq!(host.connections.attached[&slow].offered, steps.len());
+    assert_eq!(
+        host.replica().unwrap().history().buffered(),
+        0,
+        "and nothing waits for it"
+    );
+    let store = host.store().clone();
+    drop(host);
+    let mut again = sealed_host(&scratch, id, sealing(), store);
+    connected(&mut again, 8);
+    check(&mut again);
+}
+
+/// A device that dropped something for good says so, and is not sent it: not by one where nobody is signed in either.
+#[test]
+fn what_another_device_dropped_for_good_is_not_sent_to_it_and_stays_here() {
+    let (id, steps, store) = whole(2);
+    let (record, junk) = pretends(id, &store, 2);
+    let scratch = Scratch::new("they-dropped");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    let from = connected(&mut host, 8);
+    host.take_openings(Some(from), vec![record.clone()], NOW);
+    for step in &junk {
+        host.receive(Some(from), step, NOW).unwrap();
+    }
+    let to = connected(&mut host, 9);
+    let theirs = crate::host::PeopleHave {
+        dropped_openings: vec![record.id],
+        ..host.people_have().unwrap()
+    };
+    host.lacking_people(to, &theirs).unwrap();
+    let part = host.catch_up(to, &Have::default(), 0).unwrap();
+    assert_eq!(part, CatchUpPart::LastSteps(steps.clone()));
+    let locks = host.with_what_it_drops(to, Have::default()).locks;
+    assert_eq!(locks.last(record.id), u64::MAX);
+    assert_eq!(
+        host.keeper().number_kept(),
+        steps.len() + 2,
+        "their word drops nothing here"
+    );
+}
+
+/// While Ana is signed in, what is nobody's is never kept at all; and one whose record somebody changed says nothing of the opening.
+#[test]
+fn while_somebody_is_signed_in_what_is_nobodys_is_not_kept() {
+    let (id, steps, store) = whole(1);
+    let (record, _) = pretends(id, &store, 1);
+    let (opening, seals) = another_opening(id, &store.openings().unwrap());
+    let anas = seals.opening_record().unwrap();
+    let scratch = Scratch::new("never-kept");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    let from = connected(&mut host, 8);
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    let mut changed = anas.clone();
+    changed.bytes[150] ^= 1;
+    host.take_openings(Some(from), vec![record.clone(), changed], NOW);
+    assert_eq!(host.opening_records(&[record.id, opening]).unwrap(), []);
+    assert_eq!(host.people_have().unwrap().dropped_openings, [record.id]);
+    host.take_openings(Some(from), vec![anas.clone()], NOW);
+    assert_eq!(host.opening_records(&[opening]).unwrap(), [anas]);
+    assert_eq!(host.keeper().number_kept(), steps.len());
+}
+
+/// Must not break: E18.9. A stranger makes up openings of epochs nobody began: a locked device keeps none. An honest one whose epoch is still on its way is asked for as that
+/// comes.
+#[test]
+fn must_not_break_an_opening_is_kept_only_once_the_record_of_its_epoch_is_here() {
+    let (id, steps, store) = whole(1);
+    let mut without_people = MemoryStore::default();
+    let records = store.openings().unwrap();
+    without_people
+        .add_opening(
+            records
+                .iter()
+                .find(|record| record.id == steps[0].id.opening)
+                .unwrap()
+                .clone(),
+        )
+        .unwrap();
+    without_people.append(steps[0].clone()).unwrap();
+    let scratch = Scratch::new("epoch-first");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), without_people);
+    let from = connected(&mut host, 8);
+    let late: Vec<SealedOpening> = records
+        .into_iter()
+        .filter(|record| record.id != steps[0].id.opening)
+        .collect();
+    host.take_openings(Some(from), late.clone(), NOW);
+    assert_eq!(host.opening_records(&[late[0].id]).unwrap(), []);
+    let asks = |output: &HostOutput| {
+        let asked = output.connections.iter();
+        asked
+            .filter(|(_, event)| matches!(event, ConnectionEvent::AskAnew(_)))
+            .count()
+    };
+    let mut people = founder(id).people.clone();
+    let epoch = crate::sealed::epoch_of(&late[0].bytes).unwrap();
+    let begins = |record: &Vec<u8>| crate::sealed::read_people_record(record).unwrap().id == epoch;
+    let (begins, others): (Vec<_>, Vec<_>) = std::mem::take(&mut people.records).into_iter().partition(begins);
+    let of = |records| PeopleBytes {
+        records,
+        ..PeopleBytes::default()
+    };
+    assert_eq!(asks(&host.take_people(Some(from), of(others), NOW).unwrap()), 0);
+    assert_eq!(asks(&host.take_people(Some(from), of(begins), NOW).unwrap()), 1);
+    host.take_openings(Some(from), late.clone(), NOW);
+    assert_eq!(host.opening_records(&[late[0].id]).unwrap(), late);
+}
+
+/// A people record that can never count goes too, is passed on to nobody, and is told as here, so that it isn't sent again. So does one of a record that is here in other bytes.
+#[test]
+fn a_people_record_that_can_never_count_is_dropped_and_not_passed_on() {
+    let (id, _, store) = whole(1);
+    let scratch = Scratch::new("people-junk");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    let (from, to) = (connected(&mut host, 8), connected(&mut host, 9));
+    let have = host.people_have().unwrap();
+    host.lacking_people(to, &have).unwrap();
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    // One that says for which epochs it is sealed, as all do but those a document is founded with.
+    let ben = crate::host::Invitee::New {
+        name: "Ben".to_owned(),
+        role: claudia_core::people::Role::Editor,
+    };
+    let (name, first) = host.may_invite(&ben).unwrap();
+    let cost = claudia_encrypt::PasswordCost::cheap();
+    let (_, made) = crate::sign_in::invitations::invitation(id, first, &name, cost).unwrap();
+    host.invite(&ben, made, NOW).unwrap();
+    let mut broken = host.kept_people().unwrap().records.pop().unwrap().bytes;
+    if let Some(last) = broken.last_mut() {
+        *last ^= 1;
+    }
+    let junk = PeopleBytes {
+        records: vec![broken.clone()],
+        ..PeopleBytes::default()
+    };
+    let before = host.kept_people().unwrap();
+    let output = host.take_people(Some(from), junk, NOW).unwrap();
+    assert!(
+        !output
+            .connections
+            .iter()
+            .any(|(_, event)| matches!(event, ConnectionEvent::People(_)))
+    );
+    assert_eq!(host.kept_people().unwrap(), before);
+    let hash = claudia_core::storage::SealedRecordHash(claudia_encrypt::sha256(&broken));
+    assert!(host.people_have().unwrap().records.contains(&hash));
+}
+
+/// Must not break: E18.9. While Ana is signed in, a stranger could make her file longer without end with what is dropped at once. What somebody of the document signed is still taken.
+#[test]
+fn must_not_break_a_device_that_brought_too_much_junk_brings_only_what_a_user_signed() {
+    let (id, _, store) = whole(1);
+    let scratch = Scratch::new("junk-share");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store.clone());
+    let from = connected(&mut host, 8);
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    // Each opening is nobody's: only so many are remembered.
+    let nobodys: Vec<SealedOpening> = (0..3).map(|_| pretends(id, &store, 1).0).collect();
+    host.new_openings.fill_junk(DeviceId([8; 32]), 1);
+    host.take_openings(Some(from), nobodys, NOW);
+    assert_eq!(host.people_have().unwrap().dropped_openings.len(), 1);
+    let anas = founder(id).people.records.clone();
+    let records = [anas.clone(), vec![b"junk".to_vec()]].concat();
+    assert_eq!(host.records_taken(from, records), anas);
+}
+
+/// Checking a signature takes long: a device that goes on sending forged ones is not listened to any more, until it connects anew.
+#[test]
+fn a_connection_that_brings_forged_presence_is_not_listened_to_for_long() {
+    let (id, _, store) = whole(1);
+    let scratch = Scratch::new("forged");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store.clone());
+    let (stranger, honest) = (connected(&mut host, 8), connected(&mut host, 9));
+    // Ana's other device, seen from here.
+    let there = Scratch::new("forged-there");
+    let mut anas = sealed_host(&there, id, Sealing::new(id.creating_step(), DEVICE), store);
+    anas.sign_in(founder(id).holder(), NOW).unwrap();
+    let to_here = connected(&mut anas, 7);
+    let mut presence = anas.subscribe_places(to_here, NOW);
+    let presence = presence.remove(0);
+    let forged = |number| {
+        let PeerPlace::Presence { opening, body, .. } = presence.clone() else {
+            panic!("a presence");
+        };
+        PeerPlace::Presence { opening, number, body }
+    };
+    let is_kept = |host: &mut DocumentHost<MemoryStore>, from, place: &PeerPlace| {
+        host.peer_place(from, place, NOW);
+        let connection = connected(host, 10);
+        host.subscribe_places(connection, NOW).contains(place)
+    };
+    for number in 100..163 {
+        assert!(!is_kept(&mut host, stranger, &forged(number)));
+    }
+    let mut also = forged(163);
+    let PeerPlace::Presence { body, .. } = &mut also else {
+        panic!("a presence");
+    };
+    body.clear();
+    assert!(!is_kept(&mut host, stranger, &also));
+    assert!(!is_kept(&mut host, stranger, &presence), "not listened to any more");
+    assert!(is_kept(&mut host, honest, &presence));
 }

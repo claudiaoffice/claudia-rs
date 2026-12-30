@@ -54,6 +54,11 @@ impl VersionVector {
     pub(crate) fn advance_to(&mut self, last: Dot) {
         self.0.insert(last.opening, last.counter);
     }
+
+    /// Nothing of `opening` is here any more.
+    pub(crate) fn forget(&mut self, opening: OpeningId) {
+        self.0.remove(&opening);
+    }
 }
 
 impl FromIterator<Dot> for VersionVector {

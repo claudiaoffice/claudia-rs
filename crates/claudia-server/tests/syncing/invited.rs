@@ -418,13 +418,14 @@ async fn ben_may_only_look() {
     };
     tokio::time::timeout(WITHIN, has_it).await.unwrap();
     assert_eq!(text(&anas).await, "Oh. Hello world");
-    // One that says it is Ana's isn't even read, as she didn't sign it.
+    // One that says it is Ana's isn't even kept, as she didn't sign it (D3320).
     let ana = anas.welcome().present[0].author;
     let forged = Author::signed_in(&b.file(), "Ben", BENS).by(ana).types("No", 1);
     a.types(&forged).await;
-    a.keeps(&forged).await;
     assert!(!anas.version_vector_now().await.unwrap().contains(forged[0].id));
     assert_eq!(text(&anas).await, "Oh. Hello world");
+    let Ok(kept) = claudia_document_file::read(&a.file()).unwrap().step(forged[0].id);
+    assert_eq!(kept, None);
 }
 
 /// Ana has the document open on the laptop Ben wants to come in on: he is told so, and his code is not used up.

@@ -187,6 +187,11 @@ impl Locks {
         self.undelivered.openings_judged(openings);
     }
 
+    /// What `openings` made is gone: none of these entries was delivered.
+    pub(crate) fn openings_dropped(&mut self, openings: &BTreeSet<OpeningId>) {
+        self.undelivered.dropped(openings);
+    }
+
     /// The step `step` was delivered, up to its dot `last`: the entries that follow it are to be looked at again.
     pub(crate) fn step_delivered(&mut self, step: Dot, last: Dot) {
         self.undelivered.delivered(Missing::Step(step), Missing::Step(last));

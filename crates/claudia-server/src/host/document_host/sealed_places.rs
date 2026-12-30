@@ -1,7 +1,9 @@
 //! Presence and previews as they travel (D3162, D3196): each is sealed for who counts and signed by its opening, whose record it brings along. A device where
 //! nobody is signed in checks the signatures alone, and passes them on.
 
-use claudia_core::people::People;
+use std::collections::BTreeMap;
+
+use claudia_core::people::{People, PeopleRecord};
 use claudia_core::replication::{AuthorId, OpeningId};
 use claudia_core::storage::{PeopleRecordId, SealedOpening, Store};
 
@@ -21,6 +23,8 @@ pub(super) enum PlaceRead<T> {
     Unread,
     /// It is none, or nobody made it who may.
     Never,
+    /// Its opening didn't sign it: whoever sent it could tell.
+    Forged,
 }
 
 /// The record of an opening that came with its presence or a preview, checked: it comes along each time, and checking it takes long.
@@ -56,7 +60,7 @@ where
             };
         };
         let Some((record, sealed)) = split_record(body) else {
-            return PlaceRead::Never;
+            return PlaceRead::Forged;
         };
         let place = sealing.place_of(opening);
         let hash = sha256(record);
@@ -70,10 +74,10 @@ where
             })
         });
         let Some(mut known) = known else {
-            return PlaceRead::Never;
+            return PlaceRead::Forged;
         };
         let Some(checked) = check_place(what, sealed, &place, &known.key) else {
-            return PlaceRead::Never;
+            return PlaceRead::Forged;
         };
         self.places.records.insert(opening, known.clone());
         let Some(signed_in) = self.signed_in() else {
@@ -86,10 +90,10 @@ where
             id: opening,
             bytes: record.to_vec(),
         };
-        let is_here = |record| part.read().records.contains_key(&record);
+        let here = &part.read().records;
         let user = match known.user {
             Some(user) => user,
-            None => match reading.user_by(&record, &signed_in.people, is_here) {
+            None => match reading.user_by(&record, &signed_in.people, here) {
                 None => return PlaceRead::Unread,
                 Some(Err(_)) => return PlaceRead::Never,
                 Some(Ok(user)) => user,
@@ -129,9 +133,9 @@ impl Reading {
         &self,
         record: &SealedOpening,
         people: &People,
-        is_here: impl Fn(PeopleRecordId) -> bool,
+        here: &BTreeMap<PeopleRecordId, PeopleRecord>,
     ) -> Option<Result<AuthorId, crate::sealed::NobodysOpening>> {
-        self.openers().user_by(record, self.keyring(), people, is_here)
+        self.openers().user_by(record, self.keyring(), people, here)
     }
 
     /// `body` for `what` of this opening, sealed with the keys of `epoch`, after the opening's record, sealed with them too.

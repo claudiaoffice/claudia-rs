@@ -691,6 +691,46 @@ fn must_not_break_who_came_in_keeps_what_the_invitation_receives_keys_with() {
     assert_ne!(held.receiving.public().unwrap(), invitations, "his own is another");
 }
 
+/// A newer claudia made it: whoever has their password is told so, and a code is not used up. What anybody can change in the file says nothing.
+#[test]
+fn a_document_of_a_kind_not_known_says_that_a_newer_claudia_is_needed() {
+    let mut ana = Device::anas("newer-ana");
+    let code = ana.invites_ben(Role::Editor).unwrap();
+    let cover = |app| claudia_core::people::Cover {
+        title: "Thesis".to_owned(),
+        description: String::new(),
+        keywords: Vec::new(),
+        app,
+        created: 1,
+    };
+    let sets = |ana: &mut Device, app, replaces: BTreeSet<_>| {
+        let change = PeopleChange::CoverSet {
+            cover: cover(app),
+            replaces,
+        };
+        let record = ana.host.signed_by_the_owner(change).unwrap();
+        ana.takes(&Thing::Record(record.clone()));
+    };
+    let known: BTreeSet<_> = {
+        let part = ana.host.signed_in().unwrap().part.as_ref().unwrap();
+        let covers = part.read().records.iter();
+        covers
+            .filter(|(_, record)| matches!(record.change, PeopleChange::CoverSet { .. }))
+            .map(|(&id, _)| id)
+            .collect()
+    };
+    sets(&mut ana, claudia_core::people::DocumentApp::Unknown(9), known);
+    let mut desktop = Device::locked("newer-desktop");
+    desktop.takes_all_of(&mut ana);
+    let before = desktop.host.kept_people().unwrap();
+    let refused = desktop.host.sign_in(founder(THESIS).holder(), NOW);
+    assert!(matches!(refused, Err(Error::MadeByNewerVersion)), "{refused:?}");
+    assert_eq!(desktop.host.user(), None);
+    let refused = desktop.ben_comes_in(&code);
+    assert!(matches!(refused, Err(Error::MadeByNewerVersion)), "{refused:?}");
+    assert_eq!(desktop.host.kept_people().unwrap(), before, "the code is not used");
+}
+
 /// Must not break: E18.9. The key risk of a code that got lost: Ben isn't confirmed yet, and hears that Carol's old code is out before the keys come that it
 /// doesn't open. What he types, or had typed before a crash, isn't for whoever has that code: it waits for these keys, and isn't lost.
 #[test]

@@ -51,6 +51,8 @@ function refusedWords(code: string | undefined, signedIn: string | null, documen
       return t('Choose a password of at least 8 characters, with a capital letter, a small letter and a digit.')
     case 'made_by_older_version':
       return olderVersionWords(document)
+    case 'made_by_newer_version':
+      return t('“{doc}” needs a newer version of claudia. This version can’t open it.', { doc: document })
     default:
       return null
   }

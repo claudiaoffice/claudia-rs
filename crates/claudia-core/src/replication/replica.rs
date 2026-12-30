@@ -20,8 +20,8 @@ use super::{
     Rights, Stacks, Step, Undone,
 };
 use crate::storage::{
-    BlobAddress, EntryHash, Envelope, KeepError, Keeper, MemoryStore, NotSealed, Opened, OverLimit, SealedLock,
-    SealedStep, Seals, Store, UnsealError, unseal,
+    BlobAddress, DroppedForGood, EntryHash, Envelope, Gone, KeepError, Keeper, MemoryStore, NotSealed, Opened,
+    OverLimit, SealedLock, SealedStep, Seals, Store, UnsealError, unseal,
 };
 
 /// One device's replica of a document (glossary: replica), as far as M1 has built it: its history, its branches with
@@ -181,6 +181,22 @@ impl<S: Store> Replica<S> {
     ) -> Result<Received, ReceiveError<S::Error>> {
         self.replicated.openings_judged(openings);
         self.deliver_kept(Ok(Vec::new()), Came::Unread, rights)
+    }
+
+    /// Drops openings that nobody of the document made, and people records, for good, as [`Keeper::drop_for_good`] does: nothing of these openings may have
+    /// been delivered.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails: then nothing is dropped.
+    pub fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<Gone, S::Error> {
+        let gone = self.keeper.drop_for_good(dropped)?;
+        let openings = dropped.iter().filter_map(|what| match what {
+            DroppedForGood::Opening(opening) => Some(*opening),
+            DroppedForGood::PeopleRecord(_) => None,
+        });
+        self.replicated.openings_dropped(&openings.collect());
+        Ok(gone)
     }
 
     /// How many steps and lock entries are kept and lack what they follow, so that it is worth asking others for it.

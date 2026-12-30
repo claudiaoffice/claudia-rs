@@ -4436,6 +4436,7 @@
   "“Died” counts the last 5 minutes; three hold a document closed.": "„Beendet“ zählt die letzten 5 Minuten; drei halten ein Dokument geschlossen.",
   "“{channel}” needs a column of numbers": "„{channel}“ braucht eine Spalte mit Zahlen",
   "“{channel}” needs a column of numbers or dates": "„{channel}“ braucht eine Spalte mit Zahlen oder Datumswerten",
+  "“{doc}” needs a newer version of claudia. This version can’t open it.": "„{doc}“ braucht eine neuere Version von claudia. Diese Version kann es nicht öffnen.",
   "“{doc}” was made by an older version of claudia. This version can’t open it.": "„{doc}“ wurde mit einer älteren Version von claudia erstellt. Diese Version kann es nicht öffnen.",
   "“{family}” cannot be kept in the document; check the files again": "„{family}“ kann nicht im Dokument mitgeführt werden; prüfen Sie die Dateien erneut",
   "“{family}” cannot be replaced by “{by}”": "„{family}“ kann nicht durch „{by}“ ersetzt werden",

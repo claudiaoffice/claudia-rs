@@ -788,9 +788,14 @@ impl ConnectionSender {
 
     /// Catch-up's lock entries for `theirs`, asked for after the last part of steps; `None` when
     /// the document host has ended or cannot read its store.
-    pub(crate) async fn lock_catch_up(&self, theirs: Have) -> Option<Vec<LockEntries>> {
+    pub(crate) async fn lock_catch_up(&self, connection: ConnectionKey, theirs: Have) -> Option<Vec<LockEntries>> {
         let (answer, answered) = oneshot::channel();
-        self.send(ConnectionRequest::LockCatchUp { theirs, answer }).await?;
+        self.send(ConnectionRequest::LockCatchUp {
+            connection,
+            theirs,
+            answer,
+        })
+        .await?;
         answered.await.ok()
     }
 

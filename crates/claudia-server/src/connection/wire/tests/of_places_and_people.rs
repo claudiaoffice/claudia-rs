@@ -65,9 +65,21 @@ fn each_kind() -> [(Message, u8, Vec<u8>); 8] {
                 epoch_keys: vec![EpochKeysHash([2; 32])],
                 records: vec![SealedRecordHash([3; 32])],
                 key_slots: vec![KeySlotHash([4; 32]), KeySlotHash([5; 32])],
+                dropped_openings: vec![OpeningId::from_bytes([6; 16])],
             }),
             17,
-            [&[1][..], &[2; 32], &[1], &[3; 32], &[2], &[4; 32], &[5; 32]].concat(),
+            [
+                &[1][..],
+                &[2; 32],
+                &[1],
+                &[3; 32],
+                &[2],
+                &[4; 32],
+                &[5; 32],
+                &[1],
+                &[6; 16],
+            ]
+            .concat(),
         ),
         (
             Message::People(PeopleBytes {
@@ -185,6 +197,7 @@ proptest! {
                 epoch_keys: hashes.iter().copied().map(EpochKeysHash).collect(),
                 records: hashes.iter().copied().map(SealedRecordHash).collect(),
                 key_slots: hashes.iter().copied().map(KeySlotHash).collect(),
+                dropped_openings: hashes.iter().map(|&[first, ..]| OpeningId::from_random(first.into())).collect(),
             }),
             Message::People(PeopleBytes { epoch_keys: bytes.clone(), records: bytes.clone(), key_slots: bytes }),
         ];

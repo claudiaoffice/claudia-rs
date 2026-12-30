@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use claudia_core::people::Writers;
 use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received, Replica};
-use claudia_core::storage::{EntryHash, Envelope, KeepError, Keeper, SealedOpening, SealedStep, Store};
+use claudia_core::storage::{DroppedForGood, EntryHash, Envelope, KeepError, Keeper, SealedOpening, SealedStep, Store};
 
 #[cfg(doc)]
 use super::buffer_shares::ASK_ANEW_AFTER;
@@ -219,6 +219,7 @@ where
     ///
     /// When the store cannot be read.
     pub fn catch_up(&mut self, connection: ConnectionKey, theirs: &Have, sent: usize) -> Result<CatchUpPart, S::Error> {
+        let theirs = &self.with_what_it_drops(connection, theirs.clone());
         let attached = self.connections.attached.get(&connection);
         let from = attached.filter(|_| sent > 0).map_or(0, |attached| attached.offered);
         let (mut part, mut bytes, mut offered) = (Vec::new(), 0, from);
@@ -254,6 +255,29 @@ where
         }
         self.connections.subscribe(connection);
         Ok(CatchUpPart::LastSteps(part))
+    }
+
+    /// How many of the steps offered to each connection in the pass going on `dropped` made.
+    pub(super) fn offered_of(&self, dropped: &[DroppedForGood]) -> Vec<(ConnectionKey, usize)> {
+        let goes = |id: &Dot| dropped.contains(&DroppedForGood::Opening(id.opening));
+        let going_on = self
+            .connections
+            .attached
+            .iter()
+            .filter(|(_, attached)| attached.offered > 0);
+        going_on
+            .map(|(&connection, attached)| {
+                let first = attached.offered_first;
+                let others = self.keeper().kept_from(0).filter(|&id| Some(id) != first);
+                let offered = first.into_iter().chain(others).take(attached.offered);
+                (connection, offered.filter(goes).count())
+            })
+            .collect()
+    }
+
+    /// `theirs`, a have of the other end of `connection`, with what it dropped for good as if it were there.
+    pub(crate) fn with_what_it_drops(&self, connection: ConnectionKey, theirs: Have) -> Have {
+        self.connections.with_what_it_drops(connection, theirs)
     }
 
     /// The records of `openings`, which go before the first thing each made; none of one that needs no record.

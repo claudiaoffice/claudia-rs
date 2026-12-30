@@ -4,20 +4,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use claudia_core::people::{People, Writers};
+use claudia_core::people::{People, PeopleRecord, Writers};
 use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
-use claudia_core::storage::{Checks, EpochKeysHash, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
-use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, Secret, SigningKeyPair};
+use claudia_core::storage::{
+    Checks, DroppedForGood, EpochKeysHash, PeopleRecordId, SealedOpening, SealedRecordHash, SealedStep, Seals, Store,
+};
+use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, Secret, SigningKeyPair, sha256};
 
+use super::buffer_shares::Waiting;
 use super::document::Document;
 use super::signing_in::SignedIn;
 use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::Error;
+use crate::host::PeopleBytes;
 use crate::host::connections::{ConnectionEvent, ConnectionKey};
 use crate::sealed::{
-    DocumentBytes, DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening, Place, hash_of_line,
-    seal_opening_of_places,
+    DocumentBytes, DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening, Place, epoch_of, hash_of_line,
+    read_people_record, seal_opening_of_places,
 };
 
 /// The most new openings that a locked document takes from one device until somebody signs in: a device that only has the access key could
@@ -30,6 +34,9 @@ const NEW_OPENINGS_BYTES: usize = 256 * 1024 * 1024;
 /// The most lines with epochs' keys that no record names, as far as is known here, that are taken from one device until somebody signs in anew, and their bytes
 /// together.
 const NEW_LINES: (usize, usize) = (1024, 4 * 1024 * 1024);
+
+/// The most epochs that openings were passed over for, as the record that begins them was not here, and that are waited for.
+const EPOCHS_AWAITED: usize = 256;
 
 /// How a document is sealed. A document host without it keeps everything in the clear, as in tests of what it does.
 #[derive(Debug, Clone)]
@@ -136,14 +143,11 @@ impl Reading {
         &mut self,
         new: Vec<SealedOpening>,
         people: &People,
-        here: &BTreeSet<PeopleRecordId>,
+        here: &BTreeMap<PeopleRecordId, PeopleRecord>,
     ) -> Vec<OpeningId> {
         let mut records = std::mem::take(&mut self.unjudged);
         records.extend(new);
-        let is_judged = |record: &SealedOpening| {
-            self.openers
-                .judge(record, &self.keyring, people, |id| here.contains(&id))
-        };
+        let is_judged = |record: &SealedOpening| self.openers.judge(record, &self.keyring, people, here);
         let (judged, unjudged): (Vec<_>, Vec<_>) = records.into_iter().partition(is_judged);
         self.unjudged = unjudged;
         judged.into_iter().map(|record| record.id).collect()
@@ -201,11 +205,20 @@ impl Reading {
     }
 }
 
-/// What came since somebody last signed in of openings that were not here then, and how much each device brought of it.
+/// What came since somebody last signed in of openings that were not here then and that nobody could judge yet, and how much each device brought of it.
 #[derive(Debug, Default)]
 pub(super) struct NewOpenings {
-    openings: BTreeSet<OpeningId>,
+    /// The openings, each with the device that brought its record.
+    openings: BTreeMap<OpeningId, DeviceId>,
     brought: BTreeMap<DeviceId, (usize, usize)>,
+    /// How many bytes of what each opening made a device brought.
+    bytes: BTreeMap<(OpeningId, DeviceId), usize>,
+    /// What each device brought that was dropped for good: how many people records and openings, and their bytes.
+    junk: BTreeMap<DeviceId, (usize, usize)>,
+    /// The ids of the people records here, once they were asked for.
+    records_here: Option<BTreeSet<PeopleRecordId>>,
+    /// The epochs that openings were passed over for, as the record that begins them is not here.
+    epochs_awaited: BTreeSet<PeopleRecordId>,
     /// The lines with epochs' keys that each device brought, but for those a record names, and how many bytes each has.
     lines: BTreeMap<DeviceId, BTreeMap<EpochKeysHash, usize>>,
     /// Whether something was passed over: it is asked for as somebody signs in.
@@ -217,6 +230,12 @@ impl NewOpenings {
     #[cfg(test)]
     pub(super) fn brought_by(&self, device: DeviceId) -> (usize, usize) {
         self.brought.get(&device).copied().unwrap_or_default()
+    }
+
+    /// `device` brought junk, but for `room` things that are still taken.
+    #[cfg(test)]
+    pub(super) fn fill_junk(&mut self, device: DeviceId, room: usize) {
+        self.junk.insert(device, (NEW_LINES.0 - room, 0));
     }
 
     /// Whether the line `line` of `bytes` bytes with an epoch's keys is taken from `device`, `named` being those that records name: these always are. One
@@ -246,7 +265,7 @@ impl NewOpenings {
         let takes = *openings < NEW_OPENINGS;
         if takes {
             *openings += 1;
-            self.openings.insert(opening);
+            self.openings.insert(opening, device);
         }
         self.passed_over |= !takes;
         takes
@@ -255,16 +274,60 @@ impl NewOpenings {
     /// Whether `bytes` sealed bytes of what `opening` made, not here yet, are taken from `device`. Whoever brought the opening's record: anybody can
     /// hand that on, and would use up somebody else's share, or have it use up theirs.
     fn takes_of(&mut self, opening: OpeningId, device: DeviceId, bytes: usize) -> bool {
-        if !self.openings.contains(&opening) {
+        if !self.openings.contains_key(&opening) {
             return true;
         }
         let (_, brought) = self.brought.entry(device).or_default();
         let takes = brought.saturating_add(bytes) <= NEW_OPENINGS_BYTES;
         if takes {
             *brought += bytes;
+            *self.bytes.entry((opening, device)).or_default() += bytes;
         }
         self.passed_over |= !takes;
         takes
+    }
+
+    /// Whose `opening` is is known now: what it made counts for no share any more.
+    fn judged(&mut self, opening: OpeningId) {
+        let Some(device) = self.openings.remove(&opening) else {
+            return;
+        };
+        if let Some((openings, _)) = self.brought.get_mut(&device) {
+            *openings = openings.saturating_sub(1);
+        }
+        let (first, last) = (DeviceId([0; 32]), DeviceId([u8::MAX; 32]));
+        let brought: Vec<_> = self
+            .bytes
+            .range((opening, first)..=(opening, last))
+            .map(|(&key, _)| key)
+            .collect();
+        for key in brought {
+            let bytes = self.bytes.remove(&key).unwrap_or_default();
+            if let Some((_, brought)) = self.brought.get_mut(&key.1) {
+                *brought = brought.saturating_sub(bytes);
+            }
+        }
+    }
+
+    /// Whether `device` may still bring what turns out to be dropped for good: each makes the file longer until the next start.
+    fn may_bring_junk(&self, device: DeviceId) -> bool {
+        let (things, bytes) = self.junk.get(&device).copied().unwrap_or_default();
+        things < NEW_LINES.0 && bytes < NEW_LINES.1
+    }
+
+    /// `device` brought something of `bytes` bytes that is dropped for good.
+    fn brought_junk(&mut self, device: DeviceId, bytes: usize) {
+        let (things, all) = self.junk.entry(device).or_default();
+        *things += 1;
+        *all += bytes;
+    }
+
+    /// `epoch` is waited for, for whose sake an opening was passed over.
+    fn awaits(&mut self, epoch: PeopleRecordId) {
+        self.passed_over = true;
+        if self.epochs_awaited.len() < EPOCHS_AWAITED {
+            self.epochs_awaited.insert(epoch);
+        }
     }
 }
 
@@ -272,23 +335,37 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// Takes in the records of openings `records` that `from` brought, at `now`: those whose opening signed them are kept. When somebody is
-    /// signed in, what waited to be known by whom it is, is read.
+    /// Takes in the records of openings `records` that `from` brought, at `now`: those whose opening signed them are kept, once the people record is here that
+    /// begins their epoch. When somebody is signed in, one that is nobody's is dropped for good at once, and what waited to be known by whom it is, is read.
     pub fn take_openings(
         &mut self,
         from: Option<ConnectionKey>,
         records: Vec<SealedOpening>,
         now: HostNow,
     ) -> HostOutput {
-        let is_limited = self.is_limited();
         let mut kept = Vec::new();
+        let mut nobodys = Vec::new();
         for record in records {
-            if self.keeper().knows_opening(record.id) {
+            if self.keeper().knows_opening(record.id) || self.keeper().is_dropped(record.id) {
                 continue;
             }
             let device = from.and_then(|from| self.connections.device(from));
-            if is_limited && device.is_some_and(|device| !self.new_openings.takes(record.id, device)) {
-                continue;
+            match self.is_nobodys(&record) {
+                Some(false) => {}
+                Some(true) => {
+                    if device.is_none_or(|device| self.new_openings.may_bring_junk(device)) {
+                        nobodys.push(DroppedForGood::Opening(record.id));
+                        if let Some(device) = device {
+                            self.new_openings.brought_junk(device, record.bytes.len());
+                        }
+                    }
+                    continue;
+                }
+                None => {
+                    if !self.takes_unjudged(&record, device) {
+                        continue;
+                    }
+                }
             }
             match self.keeper_mut().keep_opening(record.clone()) {
                 Ok(true) => kept.push(record),
@@ -301,16 +378,147 @@ where
                 }
             }
         }
+        self.drop_for_good(&nobodys);
         if kept.is_empty() {
             return HostOutput::default();
         }
         self.read_what_can_be(kept, now)
     }
 
+    /// Whether the opening of `record` is nobody's, whatever still comes; `None` while that can't be told.
+    fn is_nobodys(&self, record: &SealedOpening) -> Option<bool> {
+        let signed_in = self.signed_in()?;
+        let (reading, part) = (signed_in.reading.as_ref()?, signed_in.part.as_ref()?);
+        // One that its opening didn't sign says nothing of it: anybody can change a copy.
+        reading.sealing.checks().opening(record)?;
+        let user = reading
+            .openers
+            .user_by(record, &reading.keyring, &signed_in.people, &part.read().records)?;
+        Some(user.is_err())
+    }
+
+    /// Whether `record`, which can't be judged yet, is taken from `device`: the record that begins its epoch has to be here, and each device brings only so many.
+    fn takes_unjudged(&mut self, record: &SealedOpening, device: Option<DeviceId>) -> bool {
+        // This is a first copy, whose user accepted it from that device.
+        let Some(device) = device.filter(|_| self.signed_in().is_some() || !self.is_first_copy) else {
+            return true;
+        };
+        let Some(epoch) = epoch_of(&record.bytes) else {
+            return false;
+        };
+        if self.sealing.is_some() && !self.is_people_record_here(epoch) {
+            self.new_openings.awaits(epoch);
+            return false;
+        }
+        self.new_openings.takes(record.id, device)
+    }
+
+    /// Whether a people record with the id `id` is here, as it says in the clear.
+    fn is_people_record_here(&mut self, id: PeopleRecordId) -> bool {
+        if self.new_openings.records_here.is_none() {
+            let Ok(kept) = self.store().people() else { return false };
+            let ids = kept
+                .records
+                .iter()
+                .filter_map(|record| Some(read_people_record(&record.bytes)?.id));
+            self.new_openings.records_here = Some(ids.collect());
+        }
+        let here = self.new_openings.records_here.as_ref();
+        here.is_some_and(|here| here.contains(&id))
+    }
+
+    /// Asks every connection caught up anew, if `news` has a people record that openings were passed over for.
+    pub(super) fn ask_for_openings_of(&mut self, news: &PeopleBytes) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let mut has_come = false;
+        for record in &news.records {
+            let Some(clear) = read_people_record(record) else {
+                continue;
+            };
+            if let Some(here) = &mut self.new_openings.records_here {
+                here.insert(clear.id);
+            }
+            has_come |= self.new_openings.epochs_awaited.remove(&clear.id);
+        }
+        let caught_up: Vec<ConnectionKey> = self.connections.caught_up().filter(|_| has_come).collect();
+        self.ask_anew(caught_up)
+    }
+
     /// Whether `bytes` sealed bytes of what `opening` made, not here yet, are taken from `from`.
     pub(super) fn takes_of(&mut self, from: Option<ConnectionKey>, opening: OpeningId, bytes: usize) -> bool {
+        if self.keeper().is_dropped(opening) {
+            return false;
+        }
         let device = from.and_then(|from| self.connections.device(from));
-        !self.is_limited() || device.is_none_or(|device| self.new_openings.takes_of(opening, device, bytes))
+        device.is_none_or(|device| self.new_openings.takes_of(opening, device, bytes))
+    }
+
+    /// Those of `records`, of people, that are taken from `from`: once it brought too many that were dropped for good, only what somebody of the document signed.
+    pub(super) fn records_taken(&self, from: ConnectionKey, mut records: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        let device = self.connections.device(from);
+        if device.is_some_and(|device| !self.new_openings.may_bring_junk(device)) {
+            records.retain(|record| self.is_a_users(record));
+        }
+        records
+    }
+
+    /// Drops for good what of the people records and openings here can never count (D3320), and takes it out of `news`, which `from` brought. Nobody knows while the
+    /// document is locked.
+    pub(super) fn drop_what_never_counts(&mut self, from: Option<ConnectionKey>, news: &mut PeopleBytes) {
+        let mut to_drop = Vec::new();
+        if let Some(part) = self.signed_in_mut().and_then(|signed_in| signed_in.part.as_mut()) {
+            let records = part.take_to_drop().into_iter().map(SealedRecordHash);
+            to_drop.extend(records.map(DroppedForGood::PeopleRecord));
+        }
+        let Some(signed_in) = self.signed_in() else { return };
+        if let Some(reading) = &signed_in.reading {
+            let creating = reading.sealing.document.opening;
+            let openings = reading.openers.nobodys().into_iter();
+            let openings = openings.filter(|&opening| self.keeper().knows_opening(opening) && opening != creating);
+            to_drop.extend(openings.map(DroppedForGood::Opening));
+        }
+        let device = from.and_then(|from| self.connections.device(from));
+        news.records.retain(|record| {
+            let goes = to_drop.contains(&DroppedForGood::PeopleRecord(SealedRecordHash(sha256(record))));
+            if let Some(device) = device.filter(|_| goes) {
+                self.new_openings.brought_junk(device, record.len());
+            }
+            !goes
+        });
+        self.drop_for_good(&to_drop);
+    }
+
+    /// Drops `what` for good, and all that counts what is kept by its number follows.
+    fn drop_for_good(&mut self, what: &[DroppedForGood]) {
+        if what.is_empty() || self.write_failed {
+            return;
+        }
+        let offered = self.offered_of(what);
+        let gone = match self.replica_mut() {
+            Some(replica) => replica.drop_for_good(what),
+            None => self.keeper_mut().drop_for_good(what),
+        };
+        self.close_if_not_kept(&gone);
+        let Ok(gone) = gone else { return };
+        self.connections.offered_fewer(&offered);
+        self.buffer_shares.kept(gone.waiting.into_iter().map(Waiting::Step));
+        self.buffer_shares
+            .kept(gone.waiting_locks.into_iter().map(Waiting::Lock));
+        if gone.steps.is_empty() {
+            return;
+        }
+        tracing::info!(
+            steps = gone.steps.len(),
+            "steps that nobody of the document made were dropped"
+        );
+        let fewer = |number: usize| number - gone.steps.iter().filter(|&&(before, _)| before < number).count();
+        let mut met = self.met.clone();
+        for meeting in &mut met.unjudged {
+            meeting.kept_before = fewer(meeting.kept_before);
+            meeting.kept_since = fewer(meeting.kept_since);
+        }
+        met.together_once = met.together_once.map(fewer);
+        self.keep_met_or_close(met);
+        self.keep_last_entries();
     }
 
     /// Those of `lines`, with epochs' keys, that are taken from `from`: only so many that no record names, also while somebody is signed in, as each makes
@@ -338,12 +546,6 @@ where
         part.map_or_default(|(part, people)| part.read().named_lines(people))
     }
 
-    /// Whether a device can bring only so much: nobody is signed in who could tell what it is, and this is not a first copy, whose user
-    /// accepted it from that device and can't sign in before it is whole.
-    pub(super) fn is_limited(&self) -> bool {
-        self.signed_in().is_none() && !self.is_first_copy
-    }
-
     /// Somebody signed in: what devices bring from now on is judged as it comes. Every connection is asked anew, if something was passed over.
     pub(super) fn no_new_openings(&mut self) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let passed_over = std::mem::take(&mut self.new_openings).passed_over;
@@ -369,10 +571,12 @@ where
         else {
             return HostOutput::default();
         };
-        let here = part
-            .as_ref()
-            .map_or_default(|part| part.read().records.keys().copied().collect());
-        let mut judged = reading.judge(new, people, &here);
+        let nothing = BTreeMap::new();
+        let here = part.as_ref().map_or(&nothing, |part| &part.read().records);
+        let mut judged = reading.judge(new, people, here);
+        for &opening in &judged {
+            self.new_openings.judged(opening);
+        }
         // Something of theirs came before the keys of its epoch.
         judged.extend(reading.keyring.no_longer_lacked());
         if judged.is_empty() {
@@ -385,6 +589,7 @@ where
             received
         });
         let mut output = HostOutput::default();
+        self.drop_what_never_counts(None, &mut PeopleBytes::default());
         self.keep_who_also_wrote_as_delivered(&received);
         self.follow_a_delivery(&received, &mut output, now);
         self.finish(output, now, ShownTextChange::Any { cause: None })
@@ -441,6 +646,33 @@ mod tests {
         assert!(new.takes_of(one, ANA, NEW_OPENINGS_BYTES), "Ana's");
         // One that was here before anybody brought something is not counted.
         assert!(new.takes_of(opening(usize::MAX), ANA, usize::MAX));
+    }
+
+    /// What Ben wrote while his acceptance was on its way fills no share for good.
+    #[test]
+    fn an_opening_that_is_judged_counts_for_no_share_any_more() {
+        let mut new = NewOpenings::default();
+        assert!((0..NEW_OPENINGS).all(|number| new.takes(opening(number), ANA)));
+        assert!(new.takes_of(opening(0), ANA, NEW_OPENINGS_BYTES - 7) && new.takes_of(opening(0), STRANGER, 5));
+        assert!(new.takes_of(opening(1), ANA, 7) && !new.takes_of(opening(1), ANA, 1));
+        new.judged(opening(0));
+        assert_eq!(new.brought_by(ANA), (NEW_OPENINGS - 1, 7));
+        assert_eq!(new.brought_by(STRANGER), (0, 0));
+        assert!(new.takes(opening(NEW_OPENINGS), ANA) && !new.takes(opening(NEW_OPENINGS + 1), ANA));
+        new.judged(opening(NEW_OPENINGS + 5));
+        assert_eq!(new.brought_by(ANA).0, NEW_OPENINGS, "one that was here before");
+    }
+
+    #[test]
+    fn a_device_brings_only_so_much_that_is_dropped_for_good() {
+        let mut new = NewOpenings::default();
+        for _ in 0..NEW_LINES.0 {
+            assert!(new.may_bring_junk(STRANGER));
+            new.brought_junk(STRANGER, 1);
+        }
+        assert!(!new.may_bring_junk(STRANGER) && new.may_bring_junk(ANA));
+        new.brought_junk(ANA, NEW_LINES.1);
+        assert!(!new.may_bring_junk(ANA));
     }
 
     /// Must not break: E18.9. The same of lines with keys: each makes the file longer until the next start, also while Ana is signed in. Those that a record

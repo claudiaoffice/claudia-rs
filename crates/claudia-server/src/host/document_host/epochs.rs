@@ -116,7 +116,7 @@ where
         }
         if lacking.is_empty() {
             self.asking_for_keys.end();
-        } else if !lacking.is_subset(&self.lines_asked_for) {
+        } else if !lacking.is_subset(&self.lines_asked_for) && self.asking_for_keys.deadline().is_none() {
             self.asking_for_keys.begin(now);
         }
         self.lines_asked_for = lacking;

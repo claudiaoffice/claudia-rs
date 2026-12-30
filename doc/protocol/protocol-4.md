@@ -522,6 +522,7 @@ type ErrorCode =
   | 'code_wrong' | 'code_used' | 'code_replaced'             // to a hello with a one-time code (D3195)
   | 'name_taken'                     // to `add_user`: somebody is called so, or invited
   | 'made_by_older_version'
+  | 'made_by_newer_version'          // the document is of a kind this version doesn't know (D3277)
   | 'waits_for_keys'                 // to an edit: new keys come first, from an owner's or editor's claudia (D3276)
   | 'import_gone'                    // to a hello with import (D3255)
   | 'export_failed' | 'export_cancelled'                     // to `export_office` (D3256)

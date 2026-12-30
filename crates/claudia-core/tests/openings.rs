@@ -15,8 +15,8 @@ use claudia_core::replication::{
     RecoverError, Replica, SaveError, VersionVector,
 };
 use claudia_core::storage::{
-    EntryHash, Keeper, MemoryStore, NotSealed, SEALED_SESSION_FORMAT, SESSION_FORMAT, SealedLock, SealedOpening,
-    SealedStep, Store, UnsealError,
+    DroppedForGood, EntryHash, Gone, Keeper, MemoryStore, NotSealed, SEALED_SESSION_FORMAT, SESSION_FORMAT, SealedLock,
+    SealedOpening, SealedStep, Store, UnsealError,
 };
 use proptest::prelude::*;
 use sealed_toys::{Toy, ToySeals, hash, record, user_of};
@@ -755,4 +755,42 @@ fn a_session_that_cannot_be_sealed_is_not_saved() {
     let mut fails = Replica::unlock_sealed(CARLA, keeper, Some(Arc::new(seals)), &AllowAll).unwrap();
     assert_eq!(fails.save_session(&session), Err(SaveError::NotSealed(NotSealed)));
     assert_eq!(fails.store().session(), Ok(None));
+}
+
+/// Must not break: E18.9. The key risk of dropping for good: an opening that is nobody's comes back from the next device, or what others wrote goes with it.
+#[test]
+fn must_not_break_an_opening_dropped_for_good_is_gone_and_never_kept_again() {
+    let mut keeper = keeper();
+    let (bens, carlas) = (steps(BEN, &["a", "b"]), steps(CARLA, &["c", "d", "e"]));
+    let claims = locks(CARLA, &["claim", "release", "again"]);
+    for id in [BEN, CARLA] {
+        assert!(keeper.keep_opening(record(id)).unwrap());
+    }
+    for step in [&carlas[0], &bens[0], &bens[1], &carlas[2]] {
+        keep(&mut keeper, step);
+    }
+    keep_lock(&mut keeper, &claims[0]);
+    keep_lock(&mut keeper, &claims[2]);
+    let gone = keeper.drop_for_good(&[DroppedForGood::Opening(CARLA)]).unwrap();
+    let expected = Gone {
+        steps: vec![(0, carlas[0].id)],
+        waiting: vec![carlas[2].id],
+        waiting_locks: vec![claims[2].id],
+    };
+    assert_eq!(gone, expected);
+    let check = |keeper: &mut Keeper<MemoryStore>| {
+        assert!(keeper.is_dropped(CARLA) && !keeper.is_dropped(BEN));
+        assert_eq!((keeper.number_kept(), keeper.first_step()), (2, Some(bens[0].id)));
+        assert_eq!((keeper.steps().last(CARLA), keeper.locks().last(CARLA)), (0, 0));
+        assert_eq!(keeper.steps().last(BEN), 4);
+        assert_eq!((keeper.waiting(), keeper.locks_waiting()), (0, 0));
+        assert!(!keeper.keep_opening(record(CARLA)).unwrap());
+        assert_eq!((keep(keeper, &carlas[0]), keep_lock(keeper, &claims[0])), (0, 0));
+        let records = keeper.openings().unwrap();
+        assert_eq!(records, [record(BEN)]);
+    };
+    check(&mut keeper);
+    let (mut again, taken_back) = Keeper::open_checked(keeper.store().clone(), Arc::new(Toy)).unwrap();
+    assert_eq!(taken_back, []);
+    check(&mut again);
 }

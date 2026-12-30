@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::{Keeper, Known};
 use crate::replication::{Dot, LockFloor, OpenError, OpeningId, ReplayError, VersionVector};
-use crate::storage::{Checks, EntryHash, Envelope, OpeningMark, Store, TakeBack, UnsealError, unseal};
+use crate::storage::{Checks, DroppedForGood, EntryHash, Envelope, OpeningMark, Store, TakeBack, UnsealError, unseal};
 
 /// Something read as not here, as it was changed or doesn't follow what is before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,9 +136,17 @@ pub(super) fn open<S: Store>(store: S, checks: Arc<dyn Checks>) -> Result<Checke
     locks.check_signatures(|id, entry| mark_of(id).is_some_and(|mark| checks.is_lock_signed(entry, &mark)));
 
     let taken_back = taken_back(&false_records, &steps, &locks);
+    let dropped = store.dropped().map_err(OpenError::Store)?;
     let mut keeper = Keeper::empty(store, checks);
     keeper.not_here = taken_back.iter().map(|back| back.what).collect();
     keeper.locks = pruned;
+    keeper.dropped = dropped
+        .into_iter()
+        .filter_map(|what| match what {
+            DroppedForGood::Opening(opening) => Some(opening),
+            DroppedForGood::PeopleRecord(_) => None,
+        })
+        .collect();
     keeper.openings = marks.into_iter().map(|(id, mark)| (id, Known::new(mark))).collect();
     let mut order: Vec<(usize, Envelope)> = steps
         .fitting

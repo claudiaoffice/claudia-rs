@@ -159,6 +159,9 @@ where
         let mut part = PeoplePart::new(DocumentBytes::of(who.document), who.own);
         part.take_in(&kept);
         let people = part.people(who.first_people_record).ok_or(Error::WrongNameOrPassword)?;
+        if part.needs_a_newer_version(&people) {
+            return Err(Error::MadeByNewerVersion);
+        }
         self.unlock_for(who.user, people, Some((who.signing, part)), is_theirs, now)
     }
 
@@ -217,6 +220,7 @@ where
         self.settle_what_was_met(&mut output, now);
         self.go_on_alone(&mut output, now);
         self.meet_who_is_connected(now, &mut output);
+        self.drop_what_never_counts(None, &mut PeopleBytes::default());
         self.keep_last_entries();
         Ok(self.finish(output, now, ShownTextChange::OnlyByWhatIsMade))
     }
@@ -249,7 +253,7 @@ where
                 let mut reading =
                     Reading::begin(sealing, Arc::clone(signing), part.own().secret.clone(), user, &people)?;
                 epochs.hang_on(part, reading.keyring());
-                reading.judge(records, &people, &part.read().records.keys().copied().collect());
+                reading.judge(records, &people, &part.read().records);
                 Some(reading)
             }
         };

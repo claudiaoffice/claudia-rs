@@ -122,6 +122,11 @@ impl<P: Payload> History<P> {
         self.undelivered.openings_judged(openings);
     }
 
+    /// What `openings` made is gone: none of these steps was delivered.
+    pub(crate) fn openings_dropped(&mut self, openings: &BTreeSet<OpeningId>) {
+        self.undelivered.dropped(openings);
+    }
+
     /// Makes a step in this opening, after everything this replica has, on main, and delivers it checked by `rights`,
     /// as every other replica will (D3042): the creating step, a new document, when nothing is delivered yet, even if
     /// another document's steps wait (a replica refuses that: [`Replica::create`](super::Replica::create)). Its command was checked

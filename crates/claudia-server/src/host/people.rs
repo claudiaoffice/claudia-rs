@@ -3,9 +3,10 @@
 
 use std::collections::BTreeSet;
 
+use claudia_core::replication::OpeningId;
 use claudia_core::storage::{
-    EpochKeysHash, KeptPeople, KeySlotHash, SEALED_LIMIT, SealedEpochKeys, SealedKeySlot, SealedPeopleRecord,
-    SealedRecordHash,
+    DroppedForGood, EpochKeysHash, KeptPeople, KeySlotHash, SEALED_LIMIT, SealedEpochKeys, SealedKeySlot,
+    SealedPeopleRecord, SealedRecordHash,
 };
 use claudia_encrypt::sha256;
 use serde::{Deserialize, Serialize};
@@ -33,20 +34,31 @@ const KEY_SLOT_LIMIT: usize = 4096;
 pub struct PeopleHave {
     /// The lines with epochs' keys.
     pub epoch_keys: Vec<EpochKeysHash>,
-    /// The people records.
+    /// The people records, and those dropped for good.
     pub records: Vec<SealedRecordHash>,
     /// The key slots, and those dropped, which it does not want again.
     pub key_slots: Vec<KeySlotHash>,
+    /// The openings it dropped for good: it wants nothing they made (D3320).
+    pub dropped_openings: Vec<OpeningId>,
 }
 
 impl PeopleHave {
-    /// What a device that keeps `people` has.
-    pub(super) fn of(people: &KeptPeople) -> Self {
+    /// What a device that keeps `people` and dropped `dropped` for good has.
+    pub(super) fn of(people: &KeptPeople, dropped: &[DroppedForGood]) -> Self {
+        let mut records: Vec<_> = people.records.iter().map(|record| record.hash).collect();
+        let mut dropped_openings = Vec::new();
+        for &what in dropped {
+            match what {
+                DroppedForGood::Opening(opening) => dropped_openings.push(opening),
+                DroppedForGood::PeopleRecord(hash) => records.push(hash),
+            }
+        }
         let here = people.key_slots.iter().map(|slot| slot.hash);
         Self {
             epoch_keys: people.epoch_keys.iter().map(|line| line.hash).collect(),
-            records: people.records.iter().map(|record| record.hash).collect(),
+            records,
             key_slots: here.chain(people.dropped_key_slots.keys().copied()).collect(),
+            dropped_openings,
         }
     }
 
@@ -214,12 +226,12 @@ mod tests {
     #[test]
     fn an_end_is_not_sent_what_it_has_nor_a_slot_it_dropped() {
         let people = kept(&[7, 8], &[9, 10]);
-        assert_eq!(PeopleHave::of(&people).lacks(people.clone()), []);
+        assert_eq!(PeopleHave::of(&people, &[]).lacks(people.clone()), []);
         let dropped = KeptPeople {
             dropped_key_slots: [(people.key_slots[0].hash, None)].into(),
             ..KeptPeople::default()
         };
-        let lacking = PeopleHave::of(&dropped).lacks(people.clone());
+        let lacking = PeopleHave::of(&dropped, &[]).lacks(people.clone());
         assert_eq!(lacking.len(), 1);
         assert_eq!(lacking[0].records.len(), 2);
         assert_eq!(lacking[0].key_slots, [people.key_slots[1].bytes.clone()]);

@@ -148,6 +148,17 @@ impl Undelivered {
         }
     }
 
+    /// Nothing of `openings` is here any more.
+    pub(crate) fn dropped(&mut self, openings: &BTreeSet<OpeningId>) {
+        let stays = |id: &Dot| !openings.contains(&id.opening);
+        self.places.retain(|id, _| stays(id));
+        self.to_look_at.retain(|(_, id)| stays(id));
+        self.lacking.retain(|_, waiting| {
+            waiting.retain(stays);
+            !waiting.is_empty()
+        });
+    }
+
     /// How many lack a step or lock entry that is not here: not those that wait to be known by whom they are, nor those that never can be
     /// delivered, as asking for what they lack brings nothing.
     pub(crate) fn lacking(&self) -> usize {

@@ -526,6 +526,7 @@ export type ErrorCode =
   | 'code_replaced'
   | 'name_taken'
   | 'made_by_older_version'
+  | 'made_by_newer_version'
   | 'import_gone'
   | 'export_failed'
   | 'export_cancelled'

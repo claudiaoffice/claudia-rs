@@ -21,6 +21,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - **Who can't type for now is told why** (D3276): an edit that waits for new keys is refused with `waits_for_keys`, and the window says so beside the caret. Keys that don't reach a device are asked for again.
 - **Where somebody is, what they are typing, and typing left by a crash are sealed too** (D3321). In protocol 1.1 the body of a presence and preview is the opening's record and sealed bytes, in format 2; the message
   *acknowledgement* (kind 6) is gone. `place-<user>.toml` has no names.
+- **What nobody of the document wrote is dropped for good** (D3320), and no device sends it again: *people have* names the openings dropped. A locked document takes an opening only once the record is here that begins its epoch.
+- Opening a document of a kind this version doesn't know answers `made_by_newer_version` (D3277).
 - A code that was used or replaced is told from a wrong one only on a device that had it before; elsewhere claudia says that the code is wrong.
 - **A document's name is in its cover, not in its creating step** (D3277). `GET /api/docs` and the files of a document take name and time from there; `modified` is when this device last kept a step.
 - `GET /debug/documents/{id}/fingerprint` answers 404 while the document is locked.

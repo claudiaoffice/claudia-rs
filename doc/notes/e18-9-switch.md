@@ -64,10 +64,14 @@ The creating step no longer holds the title.
 ## What a locked device takes
 
 An opening record only if the people record it names as its epoch is here. If one is passed over for that, its epoch is remembered (at most 256), and every connection caught up is asked anew once a record with that id comes, not at every record.
-All else is as in part 3. *An unlocked device* has the same shares for openings it can't judge yet.
+All else is as in part 3. *An unlocked device* has the same shares for openings it can't judge yet. What an opening took of a share is given back once it is known whose it is. A first copy has no shares.
 
-**Dropped for good** only while somebody is signed in who has all four keys, and only what D3320 says. What an opening made goes with it: it stays in the file until the next compaction, and is passed on to nobody. Dropped ones are named to other devices in
-*people have*; what another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest line of them is forgotten: that costs one more refusal. An acceptance that a confirmation names is always kept.
+**Dropped for good** only while somebody is signed in, and only what D3320 says. An opening that is nobody's isn't even kept if it comes while somebody is signed in; one that came before goes as they sign in, with all it made. Nothing of it was ever delivered. What counts steps by their
+number (meetings to be judged, a catch-up that goes on) follows. Its bytes stay in the file until the next compaction. A people record that is dropped is passed on to nobody.
+Dropped ones are named in *people have*: records among the others, openings in a list of their own, and the other end sends nothing these made. What another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest line of them is forgotten: that
+costs one more refusal. Each device may bring 1,024 things, and 4 MiB, that are dropped, until somebody signs in anew: then only what a user of the document signed is taken from it.
+
+**Also limited:** a connection that brought 64 presences or previews their openings didn't sign is not listened to for these any more. Missing lines with keys are asked for in one round at a time, so that made-up ones don't have devices talk without end.
 
 ## Beside the file, and between devices
 
@@ -81,12 +85,12 @@ All else is as in part 3. *An unlocked device* has the same shares for openings 
 ## Order of work
 
 1. *Bytes and lines* (built): the slot with the invitation's pair and the two records, the kernel's store, the file's lines.
-2. *The cover* (built), the list, first copies, the title. These work with the placeholder keys, and nothing reads a locked document any more. Still to come: opening a document of a kind this version doesn't know says that a newer claudia is needed (D3277).
+2. *The cover* (built), the list, first copies, the title. These work with the placeholder keys, and nothing reads a locked document any more.
 3. *Real keys* (built) for founding, signing in, inviting, coming in and confirming at once, as every test with an invitation needs all of it. Unused slots are derived from the people key of the first epoch. `known_to_everybody` is gone. While nobody is signed in, a device
    brings at most 1,024 new lines with keys, and 4 MiB of them.
 4. *Giving keys* (built) unasked, and what waits for keys. The code came with step 3; then came asking anew for a line that a record names, the reason and words for who can't type for now, and tests with several devices that give keys, one first or all at once.
 5. *Presence, previews, unfinished typing,* names, acknowledgements (built, D3321). Tests search every file below the data folder while Ana types, and everything a stranger hears.
-6. *What is dropped,* and what a locked device takes.
+6. *What is dropped,* and what a locked device takes (built). Also that opening a document of a kind this version doesn't know says that a newer claudia is needed (D3277): by the cover that counts, as somebody signs in or comes in with a code, which stays open then.
 
 Each ends with all tests green.
 

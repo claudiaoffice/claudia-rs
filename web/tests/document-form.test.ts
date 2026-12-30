@@ -272,6 +272,7 @@ describe('who is not let in', () => {
   it('is told what a password needs, and that an older version made the document', async () => {
     expect(await said('weak_password', {}, 'create')).toBe('Choose a password of at least 8 characters, with a capital letter, a small letter and a digit.')
     expect(await said('made_by_older_version')).toBe('“Thesis” was made by an older version of claudia. This version can’t open it.')
+    expect(await said('made_by_newer_version')).toBe('“Thesis” needs a newer version of claudia. This version can’t open it.')
     expect(await said('held')).toBe('in the device’s words')
   })
 

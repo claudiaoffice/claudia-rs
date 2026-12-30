@@ -20,7 +20,7 @@ where
     ///
     /// When the store cannot be read.
     pub fn people_have(&self) -> Result<PeopleHave, S::Error> {
-        Ok(PeopleHave::of(&self.store().people()?))
+        Ok(PeopleHave::of(&self.store().people()?, &self.store().dropped()?))
     }
 
     /// The people records and key slots the other end of `connection`, which has `theirs`, lacks, in parts. From now on the
@@ -36,6 +36,7 @@ where
     ) -> Result<Vec<PeopleBytes>, S::Error> {
         let lacking = theirs.lacks(self.store().people()?);
         self.connections.subscribe_to_people(connection);
+        self.connections.drops(connection, &theirs.dropped_openings);
         Ok(lacking)
     }
 
@@ -56,6 +57,7 @@ where
         people.check_limits()?;
         if let Some(from) = from {
             people.epoch_keys = self.lines_taken(from, people.epoch_keys);
+            people.records = self.records_taken(from, people.records);
         }
         let most = if from.is_some() {
             Most {
@@ -71,11 +73,14 @@ where
         let mut news = PeopleBytes::default();
         let kept = self.keep_people(people, most, &mut news);
         self.close_if_not_kept(&kept);
+        self.drop_what_never_counts(from, &mut news);
         self.ask_for_lacking_lines(now);
+        let asked = self.ask_for_openings_of(&news);
         let mut output = HostOutput {
             connections: self.to_subscribed_to_people(from, news),
             ..HostOutput::default()
         };
+        output.connections.extend(asked);
         if self.people() != before.as_ref() {
             let answered = self.answer_the_people(from.is_none(), now);
             output.connections.extend(answered);
@@ -216,7 +221,7 @@ where
 
     /// Whether a user of the document signed the people record in `bytes`, or one of the first who came with a code, as far as is
     /// known: nobody is while it is locked.
-    fn is_a_users(&self, bytes: &[u8]) -> bool {
+    pub(super) fn is_a_users(&self, bytes: &[u8]) -> bool {
         self.people().is_some_and(|people| {
             let part = self.signed_in().and_then(|signed_in| signed_in.part.as_ref());
             let record = part.and_then(|part| part.opens(bytes));

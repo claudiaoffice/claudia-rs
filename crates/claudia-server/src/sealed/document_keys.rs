@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
 
-use claudia_core::people::{People, PeopleChange, PeopleRecord};
+use claudia_core::people::{DocumentApp, People, PeopleChange, PeopleRecord};
 use claudia_core::storage::{EpochKeysHash, KeptPeople, PeopleRecordId};
 use claudia_encrypt::{
     AccessKey, EntryKey, EntryMarks, EpochKeyHashes, EpochKeys, KeySlotContent, ReceivingKeyPair, Secret,
@@ -192,6 +192,11 @@ impl PeoplePart {
         Arc::clone(&self.own)
     }
 
+    /// The hashes of the bytes that are to be dropped for good, each only once.
+    pub fn take_to_drop(&mut self) -> BTreeSet<[u8; 32]> {
+        std::mem::take(&mut self.reading.read.to_drop)
+    }
+
     /// Whether the line `line` is here.
     #[must_use]
     pub fn has_line(&self, line: EpochKeysHash) -> bool {
@@ -220,6 +225,14 @@ impl PeoplePart {
     #[must_use]
     pub fn people(&self, first: PeopleRecordId) -> Option<People> {
         People::of(first, &self.read().records)
+    }
+
+    /// Whether the document, whose people are `people`, is of a kind this version doesn't know, by the cover that counts (D3277): not by the line in the clear, which
+    /// anybody can change.
+    #[must_use]
+    pub fn needs_a_newer_version(&self, people: &People) -> bool {
+        let cover = people.cover(&self.read().records);
+        cover.is_some_and(|cover| matches!(cover.app, DocumentApp::Unknown(_)))
     }
 
     /// The people record in `bytes`, not kept yet, if the keys here open it.

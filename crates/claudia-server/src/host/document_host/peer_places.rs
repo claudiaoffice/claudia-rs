@@ -32,6 +32,10 @@ pub const PRESENCE_OPENINGS: usize = 256;
 /// would keep out those of who is there (D3321).
 pub(super) const PRESENCES_UNREAD: usize = 64;
 
+/// How many presences and previews that their openings didn't sign one connection may bring, until none from it is looked at any more: checking each takes long, and
+/// no honest device passes one on.
+const FORGED_PLACES: u32 = 64;
+
 /// Of how many openings the greatest number is remembered once their presence is forgotten.
 const NUMBERS_KEPT: usize = 4096;
 
@@ -53,6 +57,8 @@ pub(super) struct PeerPlaces {
     /// The number of the last presence read of each opening, also once it is forgotten: an older one that somebody sends again would show who has long
     /// left.
     last_numbers: BTreeMap<OpeningId, u64>,
+    /// How many each connection brought that were forged.
+    forged: BTreeMap<ConnectionKey, u32>,
     /// The number the next presence or preview of this device's own takes: one that grows, for every key.
     next_number: u64,
     /// This device's presence as last sent.
@@ -201,6 +207,14 @@ where
     /// kept of its key, and then passed on to every other connection subscribed; one of this device's own coming back
     /// is passed over.
     pub fn peer_place(&mut self, connection: ConnectionKey, place: &PeerPlace, now: HostNow) -> HostOutput {
+        if self
+            .places
+            .forged
+            .get(&connection)
+            .is_some_and(|&forged| forged >= FORGED_PLACES)
+        {
+            return HostOutput::default();
+        }
         let news = match place {
             PeerPlace::Presence { opening, number, body } => {
                 self.presence_came(connection, *opening, *number, body, now)
@@ -219,6 +233,7 @@ where
     pub fn forget_places_of(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
         let places = &mut self.places;
         places.subscribed.remove(&connection);
+        places.forged.remove(&connection);
         places.presences.retain(|_, presence| {
             presence.came_on.remove(&connection);
             !presence.came_on.is_empty()
@@ -450,7 +465,7 @@ where
                 return true;
             }
             match self.read_presence(opening, presence.number, &presence.body) {
-                PlaceRead::Never => return false,
+                PlaceRead::Never | PlaceRead::Forged => return false,
                 PlaceRead::Unread => {}
                 PlaceRead::Read(read, _) => {
                     windows.push((opening, windows_of(Some(&read))));
@@ -465,7 +480,7 @@ where
                 return true;
             }
             match self.read_preview(claim, preview.number, &preview.body) {
-                PlaceRead::Never => return false,
+                PlaceRead::Never | PlaceRead::Forged => return false,
                 PlaceRead::Unread => {}
                 PlaceRead::Read(read, typist) => (preview.read, preview.typist) = (Some(read), typist),
             }
@@ -513,6 +528,7 @@ where
         }
         let read = match self.read_presence(opening, number, body) {
             PlaceRead::Never => return false,
+            PlaceRead::Forged => return self.is_forged(connection),
             PlaceRead::Unread => None,
             PlaceRead::Read(read, _) => Some(read),
         };
@@ -536,6 +552,12 @@ where
         );
         self.name_peer_windows(opening, &windows);
         true
+    }
+
+    /// `connection` brought something its opening didn't sign: no news.
+    fn is_forged(&mut self, connection: ConnectionKey) -> bool {
+        *self.places.forged.entry(connection).or_default() += 1;
+        false
     }
 
     /// Whether there is room for the presence of `opening` that `connection` brought and that `is_read` here, or not. One that is takes the place of one that
@@ -637,6 +659,7 @@ where
         };
         let (read, typist) = match self.read_preview(claim, number, body) {
             PlaceRead::Never => return false,
+            PlaceRead::Forged => return self.is_forged(connection),
             PlaceRead::Unread => (None, None),
             PlaceRead::Read(read, typist) => (Some(read), typist),
         };

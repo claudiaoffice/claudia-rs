@@ -223,6 +223,8 @@ pub(crate) enum ConnectionRequest {
     },
     /// Catch-up's lock entries for `theirs`, after the last part of steps (D3162).
     LockCatchUp {
+        /// The connection.
+        connection: ConnectionKey,
         /// What the other has.
         theirs: Have,
         /// Where they go; dropped when the store cannot be read.
@@ -384,7 +386,12 @@ impl ConnectionChannels {
             | ConnectionRequest::Locks { .. }
             | ConnectionRequest::Openings { .. }
             | ConnectionRequest::CatchUp { .. } => {}
-            ConnectionRequest::LockCatchUp { theirs, answer } => {
+            ConnectionRequest::LockCatchUp {
+                connection,
+                theirs,
+                answer,
+            } => {
+                let theirs = host.with_what_it_drops(connection, theirs);
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));
             }
