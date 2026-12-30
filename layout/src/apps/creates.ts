@@ -12,6 +12,7 @@
  * @module
  */
 import { type DisplayItem, type DisplayList, type DisplayPage, type Rect, walk } from '../display/list'
+import { drawMissingSigns } from '../display/signs'
 import { contentBox, type PageGeometry, pageGeometry } from '../flow/paper'
 import type { FontSet } from '../fonts/fontset'
 import type { FontResolver } from '../fonts/resolve'
@@ -184,6 +185,7 @@ export function layoutSlides(doc: SlideDocument, fonts: FontSet, resolver: FontR
     pages.push({ width: geometry.width, height: geometry.height, items })
   }
   if (numbers) pageNumberItems(fonts, pages, numbers, sheet.paragraph(BODY).style)
+  notes.push(...drawMissingSigns(fonts, pages))
 
   const used: string[] = []
   for (const page of pages) for (const it of walk(page.items)) if (it.kind === 'image' && !used.includes(it.image)) used.push(it.image)

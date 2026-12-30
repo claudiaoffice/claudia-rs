@@ -17,13 +17,14 @@
  */
 import type { NoteReason } from '../notes'
 import { fromBase64, sha256Hex, utf8Decode, utf8Encode } from '../bytes'
-import { type DisplayItem, type Gradient, type GradientStop, type GroupItem, type Matrix, type Paint, type PathItem, type PathOp, type Rect } from '../display/list'
+import { type DisplayItem, type Gradient, type GradientStop, type GroupItem, type Matrix, type Paint, type PathItem, type PathOp, type Rect, runGlyphs } from '../display/list'
 import type { FaceRef, FontSet } from '../fonts/fontset'
 import type { FontResolver } from '../fonts/resolve'
 import { decodeBmp, isBmp } from '../image/bmp'
 import { decodeGif, isGif } from '../image/gif'
 import { isJpeg, readJpeg } from '../image/jpeg'
 import { decodePng, isPng } from '../image/png'
+import { CONTROL_CHARACTERS } from '../text/paragraph'
 import { parseColor } from '../text/css'
 import type { Rgba } from '../text/style'
 import { mulDivRound } from '../units'
@@ -630,6 +631,7 @@ class Drawer {
       y: number
       gids: number[]
       dx: number[]
+      rise: number[]
       chars: string[]
       text: string
       width: number
@@ -655,7 +657,7 @@ class Drawer {
       if ((st.stroke ?? 'none') !== 'none') this.notes.add(NOTES.textStroke)
       const paint = this.paint(st.fill, st['fill-opacity'], null, { ...state, style: st })
       const color: Rgba | null = paint ? ('kind' in paint ? paint.stops[0]!.color : paint) : null
-      const shaped = fonts.shape(r.face, p.text)
+      const shaped = fonts.shape(r.face, p.text.replace(CONTROL_CHARACTERS, ''))
       const upem = fonts.metrics(r.face).unitsPerEm
       let adv = 0
       const dx: number[] = []
@@ -664,7 +666,7 @@ class Drawer {
         adv += shaped.advances[g]!
       }
       const width = mulDivRound(adv, size, upem)
-      const run: Run = { face: r.face, size, color: color ?? { r: 0, g: 0, b: 0, a: 0 }, x: Math.round(penX * parts.s), y: Math.round(penY * parts.s), gids: shaped.gids, dx, chars: shaped.chars, text: p.text, width }
+      const run: Run = { face: r.face, size, color: color ?? { r: 0, g: 0, b: 0, a: 0 }, x: Math.round(penX * parts.s), y: Math.round(penY * parts.s), gids: shaped.gids, dx, rise: shaped.yOffsets.map((up) => mulDivRound(up, size, upem)), chars: shaped.chars, text: p.text, width }
       if (color) chunks.at(-1)!.runs.push(run)
       else chunks.at(-1)!.runs.push({ ...run, gids: [] })
       penX += width / parts.s
@@ -684,7 +686,7 @@ class Drawer {
           color: run.color,
           x: run.x + shift,
           y: run.y,
-          glyphs: run.gids.map((gid, i) => ({ gid, dx: run.dx[i]!, chars: run.chars[i]! })),
+          glyphs: runGlyphs(run),
           text: run.text,
         })
       }

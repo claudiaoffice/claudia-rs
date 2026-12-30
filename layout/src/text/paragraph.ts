@@ -36,8 +36,9 @@ export interface PlacedWord {
   /** the text drawn: soft hyphens left out, a hyphen added where the word is broken */
   text: string
   gids: number[]
-  /** where each glyph is drawn, from `x` */
+  /** where each glyph is drawn, from `x`, and how far above the baseline */
   dx: number[]
+  rise: number[]
   /** the characters each glyph stands for (`''` for the second glyph of a cluster) */
   chars: string[]
   /** UTF-16 offset of the word in the paragraph text, and how many characters of it the word stands for */
@@ -116,12 +117,13 @@ export interface ParagraphOptions {
 
 interface Piece {
   w: number
-  /** the shaped text: the source with soft hyphens taken out */
+  /** the shaped text: the source without the characters {@link unseen} names */
   text: string
   /** source offset of each character of `text`, and of its end (`text.length + 1` entries) */
   src: number[]
   gids: number[]
   dx: number[]
+  rise: number[]
   chars: string[]
   /** cumulative advances in mpt, gids.length + 1 long */
   cum: number[]
@@ -202,6 +204,12 @@ const RAGGED_EM = 3
 
 const NEWLINES = [0x0a, 0x0d, 0x85, 0x2028, 0x2029]
 const SOFT_HYPHEN = '­'
+/** The control characters but the tab: no font has them, and nobody sees them. */
+// eslint-disable-next-line no-control-regex
+export const CONTROL_CHARACTERS = /[\u0000-\u0008\u000A-\u001F\u007F-\u009F]/g
+const CONTROLS = new RegExp(CONTROL_CHARACTERS.source)
+/** Whether a character of the text is left out before shaping. */
+const unseen = (character: string): boolean => character === SOFT_HYPHEN || CONTROLS.test(character)
 const HYPHEN_CHARS = new Set(['-', '‐', '‒', '–'])
 const LETTERS = /\p{L}[\p{L}\p{M}]*/gu
 
@@ -237,7 +245,7 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
     let shaped = ''
     const src: number[] = []
     for (let i = 0; i < source.length; i++) {
-      if (source[i] === SOFT_HYPHEN) continue
+      if (unseen(source[i]!)) continue
       shaped += source[i] === '\t' ? ' ' : source[i]
       src.push(offset + i)
     }
@@ -260,12 +268,12 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
         cum[i + 1]! += extra
       }
     }
-    return { w: cum[cum.length - 1]!, text: shaped, src, gids: s.gids, dx, chars: s.chars, cum }
+    return { w: cum[cum.length - 1]!, text: shaped, src, gids: s.gids, dx, rise: s.yOffsets.map(toMpt), chars: s.chars, cum }
   }
 
   // the hyphen drawn where a word is broken
   const hyphenShape = fonts.shape(style.face, '-', shapeOptions)
-  const hyphenGlyphs = hyphenShape.gids.map((gid, i) => ({ gid, dx: toMpt(hyphenShape.xOffsets[i]!) }))
+  const hyphenGlyphs = hyphenShape.gids.map((gid, i) => ({ gid, dx: toMpt(hyphenShape.xOffsets[i]!), rise: toMpt(hyphenShape.yOffsets[i]!) }))
   const hyphenW = toMpt(hyphenShape.advances.reduce((a, b) => a + b, 0)) + style.letterSpacing
 
   /** glyph index that starts the cluster beginning at text index t of the piece, or -1 */
@@ -302,7 +310,7 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
     let end = seg.length
     while (end > 0 && (seg.charCodeAt(end - 1) === 0x20 || seg.charCodeAt(end - 1) === 0x09)) end--
     const source = seg.slice(0, end)
-    const word = end > 0 && source.replaceAll(SOFT_HYPHEN, '') !== '' ? shapePiece(source, segStart) : null
+    const word = [...source].some((c) => !unseen(c)) ? shapePiece(source, segStart) : null
     const manual: number[] = []
     const auto: number[] = []
     let explicit = false
@@ -321,7 +329,7 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
           if (source[i] === SOFT_HYPHEN) {
             const g = starts.get(shapedIndex)
             if (g !== undefined && g > 0 && !manual.includes(g)) manual.push(g)
-          } else shapedIndex++
+          } else if (!unseen(source[i]!)) shapedIndex++
         }
       } else if (hyphenator && !partOfSoft) {
         for (const m of word.text.matchAll(LETTERS)) {
@@ -444,6 +452,7 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
           for (let g = 0; g < placed.gids.length; g++) {
             prev.gids.push(placed.gids[g]!)
             prev.dx.push(placed.dx[g]! + prev.w)
+            prev.rise.push(placed.rise[g]!)
             prev.chars.push(placed.chars[g]!)
           }
           prev.w += placed.w
@@ -500,9 +509,11 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
     return {
       x,
       w: w.cum[g1]! - base,
-      text: chars.join(''),
+      // a word that runs from right to left has its glyphs in the order they are drawn, not in that of its text
+      text: chars.length === w.chars.length ? w.text : chars.join(''),
       gids: w.gids.slice(g0, g1),
       dx: w.dx.slice(g0, g1).map((d) => d - base),
+      rise: w.rise.slice(g0, g1),
       chars,
       offset: w.src[a]!,
       length: w.src[b]! - w.src[a]!,
@@ -513,6 +524,7 @@ export function layoutParagraph(fonts: FontSet, style: ParagraphStyle, text: str
     hyphenGlyphs.forEach((h, i) => {
       placed.gids.push(h.gid)
       placed.dx.push(placed.w + h.dx)
+      placed.rise.push(h.rise)
       placed.chars.push(i === 0 ? '-' : '')
     })
     placed.w += hyphenW

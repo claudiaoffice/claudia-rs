@@ -36,6 +36,8 @@ const SAID: Record<NoteReason, (t: Say, v: NoteValues, name: (tag: string) => st
     t('there are no hyphenation patterns for {language}', { ...v, ...(typeof v.language === 'string' ? { language: name(v.language) } : {}) }),
   'the text has no language set': (t) => t('the text has no language set'),
   'the presentation has no language set': (t) => t('the presentation has no language set'),
+  'the font has no letters for {signs}': (t, v) => t('the font has no letters for {signs}', { ...v }),
+  'the font has no letters for {signs} and {more} more': (t, v) => t('the font has no letters for {signs} and {more} more', { ...v }),
   'there is nothing to print': (t) => t('there is nothing to print'),
   '“{sheet}” has nothing to print': (t, v) => t('“{sheet}” has nothing to print', { ...v }),
   '“{sheet}” makes more than {pages} pages; the rest is not printed': (t, v) => t('“{sheet}” makes more than {pages} pages; the rest is not printed', { ...v }),
@@ -49,4 +51,15 @@ const SAID: Record<NoteReason, (t: Say, v: NoteValues, name: (tag: string) => st
  *  a language its tag stands for ("German" for `de`, E17.7); the tag itself by default. */
 export function reasonText(note: Pick<Note, 'reason' | 'values'>, say: Say = translate, name: (tag: string) => string = (tag) => tag): string {
   return note.reason ? SAID[note.reason](say, note.values ?? {}, name) : ''
+}
+
+/** The sentence the preview says a note in, in the reader's language (`say` and `name` as for `reasonText`). */
+export function noteSentence(note: Note, t: Say = translate, name?: (tag: string) => string): string {
+  const reason = reasonText(note, t, name)
+  if (note.kind === 'font') return t('“{requested}” is not on this server; the preview and the PDF use {used} for it.', { requested: note.requested ?? '', used: note.used ?? '' })
+  if (note.kind === 'hyphenation') return t('Not hyphenated: {reason}.', { reason })
+  if (note.kind === 'sheet') return t('Sheet: {reason}.', { reason })
+  if (note.kind === 'signs') return t('Some signs can\'t be printed: {reason}. A box stands in their place, and the rest is printed.', { reason })
+  if (note.partial) return t('A picture is printed without some of it: {reason}.', { reason })
+  return t('An object cannot be printed: {reason}.', { reason })
 }

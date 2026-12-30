@@ -52,7 +52,6 @@ import { composesScrapbookHost } from '~/lib/scrapbook-composes'
 import { SPELLING, actionOf, glossesAt, glassesOf, glossesToDraw, nextGloss, type GlossView } from '~/lib/glasses'
 import { loadLanguageData, type LanguageData } from '~/lib/language-data'
 import { NO_LANGUAGE, documentChoices, installedChoices, languageItems, type LanguageChoice, type LanguageTarget } from '~/lib/language-menu'
-import { printAssets } from '~/lib/print/assets'
 import GlossPopover from '~/components/text/GlossPopover.vue'
 
 const props = defineProps<{ session: ComposesWindowSession }>()
@@ -250,7 +249,7 @@ async function openLanguageMenu(target: LanguageTarget, at = editor.value?.caret
   if (!state.box) editor.value?.syncCaret() // a caret in a box of a table stays there
   const choices =
     target === 'document'
-      ? documentChoices((await printAssets()).languages, state.language ?? null, locale.value)
+      ? documentChoices((await printSource.assets()).languages, state.language ?? null, locale.value)
       : installedChoices(await (languageData ??= loadLanguageData()), locale.value)
   if (languageData && (await languageData) === 'failed') languageData = null // asked again next time
   languageMenu.value = { ...at, target, choices }

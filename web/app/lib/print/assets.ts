@@ -46,11 +46,13 @@ export function documentCatalogue(catalogue: Catalogue, faces: readonly Face[]):
   }
 }
 
-/** claudia's own fonts as a catalogue (D3290). There is one family yet, so it stands for the generic ones too. */
-function ownCatalogue(): Catalogue & { fonts: ListedFont[] } {
-  const fonts = ownFonts.fonts.map(({ family, style, weight, italic, sha256, axes, outlines, file }): ListedFont => ({ family, style, weight, italic, sha256, axes, outlines: outlines as ListedFont['outlines'], file }))
+/** claudia's own fonts (D3290). */
+const OWN_FONTS: readonly ListedFont[] = ownFonts.fonts.map(({ outlines, ...font }) => ({ ...font, outlines: outlines as ListedFont['outlines'] }))
+
+/** `fonts` as the only ones there are: the first family stands for the generic ones, and for every other. */
+function catalogueOf(fonts: readonly ListedFont[]): Catalogue {
   const { family } = fonts[0]!
-  return { fonts, substitutions: {}, generics: { serif: family, 'sans-serif': family, monospace: family, fallback: family } }
+  return { fonts: [...fonts], substitutions: {}, generics: { serif: family, 'sans-serif': family, monospace: family, fallback: family } }
 }
 
 /** The shaping engine, from the files of the web build. `Error` with a message for people if it can't be had. */
@@ -89,8 +91,8 @@ export class PrintAssets {
   /** What a device prints with: the shaping engine and claudia's own fonts, all of them files of the web build. No
    *  server and no internet is asked, and no word is hyphenated. */
   static async own(): Promise<PrintAssets> {
-    const catalogue = ownCatalogue()
-    return new PrintAssets(new FontSet(await shapingEngine()), new FontResolver(catalogue), catalogue, new Map(catalogue.fonts.map((f) => [f.sha256, f])), false, [])
+    const catalogue = catalogueOf(OWN_FONTS)
+    return new PrintAssets(new FontSet(await shapingEngine()), new FontResolver(catalogue), catalogue, new Map(OWN_FONTS.map((f) => [f.sha256, f])), false, [])
   }
 
   /** Load the shaping engine and the server's catalogue. `Error` with a message for people if either fails. */

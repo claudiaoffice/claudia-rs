@@ -227,15 +227,17 @@ export function drawnOf(o: VisualObject, assets: Assets): Drawn {
 
 /**
  * Something the person should know about the pages: a font that was replaced, an object that cannot be printed (or
- * not all of it), words that are not hyphenated because the language is not known or has no patterns.
+ * not all of it), words that are not hyphenated because the language is not known or has no patterns, signs the font
+ * does not have.
  */
 export interface Note {
-  kind: 'font' | 'object' | 'hyphenation' | 'sheet' | 'pages' | 'wrap'
+  kind: 'font' | 'object' | 'hyphenation' | 'sheet' | 'pages' | 'wrap' | 'signs'
   /** for `font`: the family the style asked for and the one used */
   requested?: string
   used?: string
   /** for `object`: its id and why; for `hyphenation`, `sheet` (a scale that had to be raised, a sheet with nothing
-   *  to print), `pages` (page references that did not settle) and `wrap` (text round objects that did not settle): why */
+   *  to print), `pages` (page references that did not settle), `wrap` (text round objects that did not settle)
+   *  and `signs` (signs the font does not have): why */
   object?: string
   /** an English template (D1708): a client says it in its own words */
   reason?: NoteReason

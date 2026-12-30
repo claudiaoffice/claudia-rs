@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { HARFBUZZ_PIN, readSfnt, writePdf } from '@claudia/layout'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrintAssets } from '~/lib/print/assets'
+import { pageSvg } from '~/lib/print/paint'
 import own from '~/lib/print/own-fonts.json'
 import { DEFAULT_PAGE } from '~/lib/print/setup'
 import { textSource } from '~/lib/print/source'
@@ -106,6 +107,17 @@ describe('printing a text on a device', () => {
     const pdf = writePdf(pages.list.pages, assets.fonts, () => undefined, { title: 'Report' })
     expect(new TextDecoder('latin1').decode(pdf.slice(0, 5))).toBe('%PDF-')
     expect([...asked].sort()).toEqual([...files.keys()].sort())
+  })
+
+  it('names the signs its fonts do not have, and the preview shows a box for each as the PDF does', async () => {
+    onlyTheWebBuild()
+    const source = textSource(deviceWindow(['Hello 你好 🙂 there']))
+    const pages = await source.layOut(await source.assets())
+    expect(pages.notes).toEqual([{ kind: 'signs', reason: 'the font has no letters for {signs}', values: { signs: '你 好 🙂' } }])
+    const shown = pageSvg(pages.list.pages[0]!, () => undefined)
+    expect(shown).not.toMatch(/[你好🙂]/u) // the browser would draw them with a font of the computer
+    expect(shown.match(/<path/g)).toHaveLength(3)
+    expect(shown).toContain('>there</text>')
   })
 
   it('breaks no words and says nothing about it, whatever a style asks for', async () => {
