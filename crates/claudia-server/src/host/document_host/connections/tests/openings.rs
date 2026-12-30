@@ -225,18 +225,18 @@ fn what_a_device_brings_counts_once_and_only_while_nobody_is_signed_in() {
     let (connection, ..) = host.attach_connection(to, NOW);
     host.take_openings(Some(connection), vec![another.record.clone()], NOW);
     let [first, second] = &another.claims;
+    let bytes = another.step.bytes.len() + first.bytes.len() + second.bytes.len();
     for _ in 0..2 {
         host.receive(Some(connection), &another.step, NOW).unwrap();
         // The second waits for the first as it comes, and comes again meanwhile.
         for claim in [second, second, first, first] {
             host.receive_locks(Some(connection), &locks(&[claim]), NOW).unwrap();
         }
+        assert_eq!(host.new_openings.brought_by(device), (1, bytes));
     }
     let have = host.have();
     assert!(have.steps.contains(another.step.id));
     assert!(have.locks.contains(second.id));
-    let bytes = another.step.bytes.len() + first.bytes.len() + second.bytes.len();
-    assert_eq!(host.new_openings.brought_by(device), (1, bytes));
 
     let scratch = Scratch::new("not-counted");
     let mut host = another.host(&scratch);
