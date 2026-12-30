@@ -657,7 +657,8 @@ class Drawer {
       if ((st.stroke ?? 'none') !== 'none') this.notes.add(NOTES.textStroke)
       const paint = this.paint(st.fill, st['fill-opacity'], null, { ...state, style: st })
       const color: Rgba | null = paint ? ('kind' in paint ? paint.stops[0]!.color : paint) : null
-      const shaped = fonts.shape(r.face, p.text.replace(CONTROL_CHARACTERS, ''))
+      const text = p.text.replace(CONTROL_CHARACTERS, '')
+      const shaped = fonts.shape(r.face, text)
       const upem = fonts.metrics(r.face).unitsPerEm
       let adv = 0
       const dx: number[] = []
@@ -666,7 +667,7 @@ class Drawer {
         adv += shaped.advances[g]!
       }
       const width = mulDivRound(adv, size, upem)
-      const run: Run = { face: r.face, size, color: color ?? { r: 0, g: 0, b: 0, a: 0 }, x: Math.round(penX * parts.s), y: Math.round(penY * parts.s), gids: shaped.gids, dx, rise: shaped.yOffsets.map((up) => mulDivRound(up, size, upem)), chars: shaped.chars, text: p.text, width }
+      const run: Run = { face: r.face, size, color: color ?? { r: 0, g: 0, b: 0, a: 0 }, x: Math.round(penX * parts.s), y: Math.round(penY * parts.s), gids: shaped.gids, dx, rise: shaped.yOffsets.map((up) => mulDivRound(up, size, upem)), chars: shaped.chars, text, width }
       if (color) chunks.at(-1)!.runs.push(run)
       else chunks.at(-1)!.runs.push({ ...run, gids: [] })
       penX += width / parts.s

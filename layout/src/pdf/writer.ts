@@ -93,7 +93,8 @@ interface GlyphText {
   text: string
   own: boolean
 }
-const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/u
+const ADDED = /[\p{M}\p{Default_Ignorable_Code_Point}]/u
 
 /** The text of each glyph of a run. A glyph has one text in a PDF, so a letter whose accents are glyphs of their own must
  *  not take them along: every plain letter of the file would be searched and copied with them. */
@@ -104,11 +105,16 @@ function* glyphTexts(glyphs: readonly RunGlyph[]): Generator<[number, GlyphText]
     const sign = glyphs.slice(i, next)
     i = next
     const whole = sign[0]!.chars
-    const seen = whole.replace(INVISIBLE, '')
-    const letters = [...whole.normalize('NFC')]
-    if (sign.length > 1 && letters.length === sign.length) {
-      for (const [k, glyph] of sign.entries()) yield [glyph.gid, { text: letters[k]!, own: letters[k]!.replace(INVISIBLE, '') !== '' }]
-    } else if (whole) yield [sign[0]!.gid, { text: seen || whole, own: sign.length === 1 && seen !== '' }]
+    // the last characters, one for each glyph but the first, if they are accents or can't be seen
+    const parts = [...whole.normalize('NFD')]
+    const base = parts.length - sign.length + 1
+    if (sign.length > 1 && base > 0 && parts.slice(base).every((part) => ADDED.test(part))) {
+      yield [sign[0]!.gid, { text: parts.slice(0, base).join('').normalize('NFC'), own: true }]
+      for (const [k, part] of parts.slice(base).entries()) yield [sign[k + 1]!.gid, { text: part, own: !INVISIBLE.test(part) }]
+    } else if (whole) {
+      const seen = [...whole].filter((character) => !INVISIBLE.test(character)).join('')
+      yield [sign[0]!.gid, { text: seen || whole, own: sign.length === 1 && seen !== '' }]
+    }
   }
 }
 

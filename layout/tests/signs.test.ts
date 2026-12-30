@@ -25,6 +25,7 @@ const doc = (texts: string[], extra: Partial<TextDocument> = {}): TextDocument =
   page: PAGE,
   ...extra,
 })
+const INTER = () => resolver.resolve('Inter', 400, false, 12000)!.face
 const layOut = (...texts: string[]) => layoutText(doc(texts), fonts, resolver)
 const signs = (notes: readonly Note[]) => notes.filter((n) => n.kind === 'signs').map((n) => n.values)
 const items = (pages: readonly DisplayPage[]) => pages.flatMap((p) => [...walk(p.items)])
@@ -108,7 +109,7 @@ describe('signs that the font of a text does not have', () => {
 
   it('are named in a presentation, words in a picture among them', () => {
     const object = { w: 400, h: 100, style: 'body-text', rotation: 0, x: 0, y: 0 }
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="5" y="20">ok 好</text></svg>'
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40"><text x="5" y="20">ok\u0085 好吗</text></svg>'
     const slides = {
       slides: [
         {
@@ -123,7 +124,7 @@ describe('signs that the font of a text does not have', () => {
       images: [{ id: 'pic', format: 'svg', svg }],
       print: { layout: 'slides', page: PAGE },
     } as unknown as SlideDocument
-    expect(signs(layoutSlides(slides, fonts, resolver).notes)).toEqual([{ signs: '你 好' }])
+    expect(signs(layoutSlides(slides, fonts, resolver).notes)).toEqual([{ signs: '你 好 吗' }])
   })
 
   it('are named in a workbook', () => {
@@ -148,6 +149,18 @@ describe('accents above and below each other', () => {
 
   it('leave plain letters searchable: a letter does not take the accents of another place along', async () => {
     expect((await pdfText(layOut('q\u0323\u0301 a\u200Db ❤️ 1\u00A0/\u00A02 quite able').list.pages)).normalize('NFD')).toMatch(/^q\u0323\u0301\s*ab\s*❤\uFE0F?\s*1\s\/\s2\s*quite\s*able$/)
+  })
+
+  it.each([
+    ['one of its two accents', '\u1EBF', '\u00EA\u0301', 'ê'],
+    ['its accent', 'é', 'e\u0301', 'e'],
+    ['two accents', '\u1EBF', 'e\u0302\u0301', 'e'],
+  ])('keep in the PDF what the font draws as a glyph of its own: %s', async (_, letter, drawn, plain) => {
+    // no starter font lacks such a letter, so the glyphs of its parts stand for one sign here
+    const parts = [...drawn].map((part) => fonts.shape(INTER(), part).gids[0]!)
+    const run = (glyphs: GlyphRun['glyphs'], x: number): GlyphRun => ({ kind: 'glyphs', face: INTER(), size: 12000, color: { r: 0, g: 0, b: 0, a: 255 }, x, y: 50000, glyphs, text: '' })
+    const pages = [{ width: 200000, height: 100000, items: [run(parts.map((gid, i) => ({ gid, dx: i * 6000, chars: i ? '' : letter })), 10000), run([{ gid: parts[0]!, dx: 0, chars: plain }], 90000)] }]
+    expect((await pdfText(pages)).normalize('NFC').replace(/\s/g, '')).toBe(letter + plain)
   })
 
   it('leave the glyphs of other words as they were', () => {
