@@ -25,6 +25,7 @@
  * @module
  */
 import { type DisplayItem, type DisplayList, type DisplayPage, type GroupItem, type PathOp, type Rect, rectPath, walk } from '../display/list'
+import { drawMissingSigns } from '../display/signs'
 import { decorationItems, lineItems } from '../display/text'
 import { turnedBounds } from '../display/turning'
 import { contentBox, type Orientation, type PageGeometry, pageGeometry } from '../flow/paper'
@@ -473,6 +474,8 @@ export function layoutSheet(doc: SheetDocument, fonts: FontSet, resolver: FontRe
     pageMap.push({ sheet: doc.sheets[0]?.id ?? '', kind: 'sheet', rows: [0, 0], cols: [0, 0], scale: ONE })
     if (!notes.some((n) => n.kind === 'sheet')) notes.push({ kind: 'sheet', reason: 'there is nothing to print' })
   }
+
+  notes.push(...drawMissingSigns(fonts, pages))
 
   const used: string[] = []
   for (const p of pages) for (const it of walk(p.items)) if (it.kind === 'image' && !used.includes(it.image)) used.push(it.image)

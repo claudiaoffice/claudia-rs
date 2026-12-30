@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, reactive, ref } from 'vue'
 
 const layOut = vi.fn()
-vi.mock('~/lib/print/assets', () => ({ printAssets: async () => ({}) }))
-vi.mock('~/lib/print/source', () => ({ textSource: () => ({ layOut }) }))
+vi.mock('~/lib/print/source', () => ({ textSource: () => ({ assets: async () => ({}), layOut }) }))
 
 const { usePageNumbers } = await import('~/lib/print/page-numbers')
 

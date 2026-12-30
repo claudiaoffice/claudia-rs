@@ -648,6 +648,18 @@ Main of one document as a device holds it: its heads, its pending steps and cros
 is not empty and every register set; equal on two devices exactly when their mains are (D3100).
 _not_: main (glossary) itself.
 
+**Own font**
+A font that claudia brings along as a file of its web build, to print with on a device (`own-fonts.json`, D3290).
+_not_: kept font, which is in a document; stand-in font, which a document is shown in for want of another.
+
+**Print assets**
+What pages are laid out with besides the document: the shaping engine and the fonts, on a device claudia's own (`PrintAssets`).
+
+**Missing sign**
+What a person sees as one sign (a letter with its accents, an emoji of several characters) and the font has no glyph for: a box on the page, named in a
+note (`drawMissingSigns`, D3291).
+_not_: missing font.
+
 ## Tests
 
 **Harness device**

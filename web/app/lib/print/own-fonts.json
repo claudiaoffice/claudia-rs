@@ -1,0 +1,26 @@
+{
+  "note": "The fonts claudia brings along for printing (D3290): files of the web build in public/fonts, open fonts at a pinned commit of github.com/google/fonts. scripts/own-fonts.mjs checks every file by SHA-256 before each build, and the browser checks a font again when it loads it.",
+  "fonts": [
+    {
+      "family": "Inter",
+      "style": "Regular",
+      "weight": 400,
+      "italic": false,
+      "axes": [
+        { "tag": "opsz", "min": 14, "default": 14, "max": 32 },
+        { "tag": "wght", "min": 100, "default": 400, "max": 900 }
+      ],
+      "outlines": "truetype",
+      "file": "/fonts/inter/Inter-29160a80.ttf",
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "size": 876576,
+      "source": "https://raw.githubusercontent.com/google/fonts/38f49ace70adb7c6cfa5953562eba3fd59a01cb7/ofl/inter/Inter%5Bopsz,wght%5D.ttf",
+      "licence": {
+        "name": "OFL-1.1",
+        "file": "/fonts/inter/OFL.txt",
+        "sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+        "source": "https://raw.githubusercontent.com/google/fonts/38f49ace70adb7c6cfa5953562eba3fd59a01cb7/ofl/inter/OFL.txt"
+      }
+    }
+  ]
+}

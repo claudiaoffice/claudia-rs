@@ -3,7 +3,6 @@
 // only in Page view, only while the text has a table that shows pages, and once the typing has paused.
 import { onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
 import type { ComposesWindowSession } from '../window-session'
-import { printAssets } from './assets'
 import { textSource } from './source'
 
 /** How long the text has to rest before it is laid out again, in ms. */
@@ -20,7 +19,8 @@ export function usePageNumbers(session: ComposesWindowSession, on: () => boolean
   async function layOut() {
     const mine = ++run
     try {
-      const laid = await textSource(session).layOut(await printAssets())
+      const source = textSource(session)
+      const laid = await source.layOut(await source.assets())
       if (mine === run && wanted()) pages.value = laid.pageOf ?? null
     } catch {
       if (mine === run) pages.value = null // no fonts (an older server): the table shows no pages, as in flow

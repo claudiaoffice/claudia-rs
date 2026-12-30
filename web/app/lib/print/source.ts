@@ -24,7 +24,7 @@ import {
   type SlideLayout,
   type SlideObject as LayoutSlideObject,
 } from '@claudia/layout'
-import type { PrintAssets } from './assets'
+import { ownPrintAssets, serverPrintAssets, type PrintAssets } from './assets'
 import { copyOf, markOf, movedSince, type Mark } from './frozen'
 import { printedContainers, printedImages, textDocument, type PrintedText } from './document'
 import { DEFAULT_PAGE, DEFAULT_PRINT, describe, LAYOUTS, MARGINS, mm, NO_MARGIN, SLIDE_PAPERS, TEXT_PAPERS, withLayout, withSlidePaper, type MarginChoice } from './setup'
@@ -106,6 +106,8 @@ export interface PrintSource {
   prepare(): Promise<void>
   /** the pictures the document holds */
   images(): readonly PrintImage[]
+  /** the fonts this document is laid out with: claudia's own on a device, those of its server otherwise */
+  assets(): Promise<PrintAssets>
   layOut(assets: PrintAssets): Promise<PrintPages>
   /** the status line under the pages */
   status(pages: PrintPages, page: PageSetupData): string
@@ -128,6 +130,9 @@ export function pdfOfPages(assets: PrintAssets, pages: PrintPages, images: Map<s
   const info = { title: source.title(), ...(lang ? { lang } : {}), producer: source.producer }
   return writePdf(pages.list.pages, assets.fonts, (id) => images.get(id) ?? pages.embedded.get(id), info, pages.outline?.length ? { outline: pages.outline } : {})
 }
+
+/** The notes worth telling: none about hyphenation where words are never hyphenated. */
+const toldNotes = (notes: Note[], assets: PrintAssets): Note[] => (assets.hyphenates ? notes : notes.filter((note) => note.kind !== 'hyphenation'))
 
 /** No layout choice: the `layouts`/`layout`/`setLayout` of a document that prints one way. */
 const ONE_WAY = { layouts: [] as const, layout: () => null, setLayout: () => {} }
@@ -185,6 +190,8 @@ export function textSource(session: ComposesWindowSession): PrintSource {
       }
     },
     images: () => Object.values(frozen.value?.content.images ?? state.images),
+    // a window that gets no fonts from a server is one of a device
+    assets: () => (session.fonts ? serverPrintAssets() : ownPrintAssets()),
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const doc = textDocument({ ...(frozen.value?.content ?? live()), page: page(), language: language() }, tables)
@@ -195,7 +202,8 @@ export function textSource(session: ComposesWindowSession): PrintSource {
         Promise.all(stated.map(async (l) => [l, await assets.hyphenator(l)] as const)),
         assets.ensure(fontsNeeded(doc, assets.resolver)),
       ])
-      return layoutText(doc, assets.fonts, assets.resolver, { hyphenator, hyphenators: new Map(found) })
+      const pages = layoutText(doc, assets.fonts, assets.resolver, { hyphenator, hyphenators: new Map(found) })
+      return { ...pages, notes: toldNotes(pages.notes, assets) }
     },
     status: (pages, page) => describe(page, pages.list.pages.length),
     producer: 'claudia composes',
@@ -273,6 +281,7 @@ export function slideSource(session: SlideSession): PrintSource {
     thaw: () => void (frozen.value = null),
     prepare: async () => {},
     images: () => frozen.value?.images ?? Object.values(state.images),
+    assets: serverPrintAssets,
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const doc = frozen.value ? { ...frozen.value.doc, print: frozen.value.print, language: frozen.value.language ?? null } : slideDocument(session)
@@ -391,6 +400,7 @@ export function sheetSource(session: Session, window: SheetWindow): PrintSource 
     thaw: () => void (frozen.value = null),
     prepare: async () => {},
     images: () => Object.values(state.images),
+    assets: serverPrintAssets,
     async layOut(shared) {
       const assets = shared.withDocument(session.fonts?.shown() ?? []) // the files the editors draw with (E3.13 h)
       const asked = request()

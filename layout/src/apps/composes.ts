@@ -17,6 +17,7 @@ import type { ParagraphStyle } from '../text/style'
 import { insets, lineItems } from '../display/text'
 import { NO_DECORATION } from '../text/css'
 import { type DisplayList, type DisplayPage, type PathOp, type Rect, rectPath, walk } from '../display/list'
+import { drawMissingSigns } from '../display/signs'
 import { turnedBounds } from '../display/turning'
 import { type Exclusion, MIN_SLOT_EM, type Wrap } from '../flow/exclusions'
 import { type FlowBlock, type FlowItem, type FlowPage, type FlowTable, flowItems, locate, paginate } from '../flow/paginate'
@@ -646,6 +647,8 @@ export function layoutText(doc: TextDocument, fonts: FontSet, resolver: FontReso
 
   // ---- page numbers, centred in the bottom margin (the same in every app)
   if (p.page_numbers) pageNumberItems(fonts, pages, geometry, sheet.paragraph(BODY).style)
+
+  notes.push(...drawMissingSigns(fonts, pages))
 
   const outline: OutlineEntry[] = []
   for (const [i, at] of starts) {

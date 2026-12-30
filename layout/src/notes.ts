@@ -37,6 +37,9 @@ export const NOTE_REASONS = [
   'there are no hyphenation patterns for {language}',
   'the text has no language set',
   'the presentation has no language set',
+  // signs drawn as boxes (`kind: 'signs'`): each once in the order they are read, a space between
+  'the font has no letters for {signs}',
+  'the font has no letters for {signs} and {more} more',
   // a sheet (`kind: 'sheet'`)
   'there is nothing to print',
   '“{sheet}” has nothing to print',

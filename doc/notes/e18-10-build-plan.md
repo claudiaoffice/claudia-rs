@@ -1,4 +1,4 @@
-# E18.10: building the import and the export of Word files and OpenDocument texts
+# E18.10: building the import and the export of Word files and OpenDocument texts, and printing
 
 Dec 27, 2026 · the coordinator's plan for task #1233, with #1236 and #1237. The architecture is
 `e18-10-architecture.md`, the rules are D3240 to D3243, the behaviour is `doc/specs/e18-10/word-import.feature`.
@@ -88,6 +88,47 @@ What OpenDocument must hold, besides the eight points below:
 8. **Nothing but the text leaves,** as for Word: no names, ids, dates or deleted words in any part, `meta.xml` among them.
 9. **LibreOffice reads every export** in the same CI job, and what it saves again comes back the same.
 
+## The slices of printing
+
+Dec 30, 2026 · task #1239. The behaviour is `doc/specs/e18-10/printing.feature`. The preview, the layout library and the PDF writer are
+there, from the predecessor. What is missing is what a server gave them: the document's page and the fonts.
+
+| Slice | Builds | Needs | Touches |
+| --- | --- | --- | --- |
+| L · Page of the document | the page as a value of the document: paper, orientation, margins, page numbers; `set_page`, the `page` event and the page in the snapshot; its line in the history; the page in the view of who may only look | — | `claudia-composes`, `claudia-protocol`, `claudia-server` |
+| M · Fonts and signs | claudia's own fonts beside the web build, pinned and checked; the print assets without a server's catalogue; the layout names the signs that no font has | — | `layout`, `web/app/lib/print`, the build of `web` |
+| N · Page in Word and OpenDocument files | the page to and from docx and odt, in the exchange values and both mappings | L | `claudia-docx`, `claudia-odf`, `claudia-composes-office`, `claudia-composes` |
+| O · Print preview on the device | File > Print on protocol 4, the page from the session, the preview's sentences, the PDF's name, the tests in the browser | L, M | `web`, `tests/e2e` |
+
+L and M run side by side, as they share no file. N and O follow, and can run side by side too. O goes into main after N: from O on
+people can change the page, and an export must then neither drop it nor claim that everything is in the file. N was not in the
+agreed scenarios. The owner decided on 2026-12-30 that it is built; its own scenarios are agreed before it starts.
+
+**Beside E18.15** (`doc/notes/three-apps-architecture.md`). Changing the page is the first command that is not typing, so L builds the one way
+for every command (D3304), and no more of it than the page needs. L is in main before E18.15's slice "Texts have names" changes the document host. O builds on
+the shared window session (D3305), so it starts once that is in main.
+
+What printing must hold, besides the eight points below:
+
+1. **One page for three apps.** The page's type says nothing of paragraphs. It stands where computes and creates can use it, and
+   a made-up document of another app proves it. What only a sheet or a presentation has (scale, handouts) is not built.
+2. **The page is the first value of a document that people change.** Until now only creating steps set registers. The
+   write takes the way of D3304, with a lowering function, and is a step of its own, checked on receipt like any other: who may only look can't make one, and a page that leaves less than
+   10 mm for the text, or isn't one, is refused by every device. Two pages chosen apart end as one, the same on every device (D3037).
+3. **Asking for a page ends nobody's typing,** neither Ana's own nor that of others.
+4. **Who may only look gets the page in their view.** They have no steps (D3198), so the view's form grows. A view
+   without a page has the default one.
+5. **One default page:** A4 upright, 2.5 cm on every side, no page numbers. Today the snapshot says an inch and the window 2.5 cm.
+6. **Pages need nothing from outside the device.** A test lays out pages with every other address blocked. The fonts are files of
+   claudia's build with their licences, checked by SHA-256 as today.
+7. **No sign goes missing silently.** What no font has is a note of the layout with the signs in it, for a combined emoji the whole
+   of it. It holds for every app that uses the layout library.
+8. **The preview is still one component.** What the device does not have yet (language, exit record) is left out because the
+   source says so, not because a dialog asks which protocol it runs on.
+9. **The preview stands still** also for others' typing that is no step yet, and has Ana's own last words. It takes the text as
+   the export does (D3258).
+10. **Nothing but the text leaves,** as for the exports: a test searches the PDF, its streams unpacked, for deleted words, names and ids.
+
 ## What must hold for six formats
 
 Checked in the review of every slice. A slice proves its part with a small test, not with a promise.
@@ -112,7 +153,8 @@ Checked in the review of every slice. A slice proves its part with a small test,
   (`CONTRIBUTING.md`, "Definition of done").
 - A design question goes to Fable first. What is settled that way is a decision marked undecided, for the owner. The
   numbers, of the range in `ranges.md`: A 3244 to 3246, B 3247 to 3249, C 3250 and 3251, D 3252 and 3253, E 3254 to 3256,
-  F 3257, G 3256 and 3258, H 3259. From the second range: I 3280 to 3282, J 3283 to 3285, K 3286 and 3287.
+  F 3257, G 3256 and 3258, H 3259. From the second range: I 3280 to 3282, J 3283 to 3285, K 3286. Printing: L 3287 to 3289,
+  M 3290 and 3291, N 3292 and 3293, O 3294 and 3295.
 - Read `doc/open-points.md` first. New words go into `doc/vocabulary.md`, as composite words that clash with nothing:
   the kernel has `Content`, the glossary has "place" and "original".
 - Code from the Python core is GPL. In the six file libraries it is a reference for behaviour, never copied or translated
