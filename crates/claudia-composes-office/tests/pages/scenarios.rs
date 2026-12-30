@@ -62,6 +62,7 @@ fn nobody_has_changed_the_page() {
         "fo:page-width=\"595.276pt\"",
         "fo:page-height=\"841.890pt\"",
         "style:print-orientation=\"portrait\"",
+        "style:num-format=\"1\"",
         "fo:margin-top=\"70.866pt\"",
         "fo:margin-right=\"70.866pt\"",
         "fo:margin-bottom=\"70.866pt\"",

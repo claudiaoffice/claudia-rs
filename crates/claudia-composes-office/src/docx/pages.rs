@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use claudia_docx::{
-    Alignment, Block, HeaderReference, PageLength, PageMargins, PageNumbering, PageSize, PaperOrientation, Paragraph,
+    Alignment, Block, HeaderReference, PageLength, PageMargins, PageNumbering, PageSize, PaperOrientation,
     ParagraphItem, SectionColumns, SectionProperties, Settings, StyleRules, Toggle, WordFile,
 };
 use claudia_exchange::PageSetup;
@@ -206,10 +206,7 @@ pub(super) fn looks_as_claudias(block: &Block, rules: &StyleRules) -> bool {
     let Block::Paragraph(paragraph) = block else {
         return false;
     };
-    let mut bare = Paragraph {
-        items: Vec::new(),
-        ..paragraph.clone()
-    };
+    let mut bare = paragraph.clone();
     let alignment = bare
         .properties
         .as_mut()

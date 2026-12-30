@@ -79,6 +79,15 @@ fn the_page_of_a_word_file_goes_on_in_an_opendocument_text() {
     assert_eq!(odt.text, report_on(page));
 }
 
+/// Nothing but what the file says of it tells how a square page lies.
+#[test]
+fn a_square_page_lies_as_before() {
+    let margins = alike(tenths(250));
+    for orientation in ORIENTATIONS {
+        goes_there_and_back(PageSetup::new(tenths(2000), tenths(2000), orientation, margins, false).unwrap());
+    }
+}
+
 /// Each program counts the pages itself, so the numbers are fields.
 #[test]
 fn page_numbers_are_fields() {

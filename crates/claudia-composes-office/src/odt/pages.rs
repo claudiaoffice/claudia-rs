@@ -41,10 +41,10 @@ impl NamedPages {
         self.are_counted_otherwise |= number.is_some_and(|number| !is_at_start || number != "1");
         match page {
             Some(page) if is_at_start => self.first = Some(page.to_owned()),
-            Some(page) if !self.later.contains(page) => {
+            Some(page) => {
                 self.later.insert(page.to_owned());
             }
-            _ => {}
+            None => {}
         }
     }
 }

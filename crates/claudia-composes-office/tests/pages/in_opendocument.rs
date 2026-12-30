@@ -44,6 +44,7 @@ fn text(body: &str, layouts: &str, pages: &str) -> Vec<u8> {
     let looks = [
         look("Own", "center", "fo:font-size='9pt' style:font-size-asian='9pt' fo:color='#595959' loext:opacity='100%'"),
         look("Centred", "center", ""),
+        look("Pale", "center", "fo:color='#595959'"),
         look("Large", "center", "fo:font-size='12pt' fo:color='#595959'"),
         look("Red", "center", "fo:font-size='9pt' fo:color='#ff0000'"),
         look("Right", "end", "fo:font-size='9pt' fo:color='#595959'"),
@@ -245,6 +246,7 @@ fn a_footer_with_nothing_but_the_number_turns_page_numbers_on() {
         p("Standard", NUMBERS),
         p("Centred", NUMBERS),
         p("Large", NUMBERS),
+        p("Pale", NUMBERS),
         p("Red", NUMBERS),
         p("Right", NUMBERS),
         p("Bold", NUMBERS),
@@ -281,6 +283,9 @@ fn a_footer_with_nothing_but_the_number_turns_page_numbers_on() {
         told.1 && told.0.contains(&(LossEffect::Changed, LossKind::PageNumber, 1)),
         "{told:?}"
     );
+    let taken_out = format!("<text:change-start text:change-id='c'/>{number}<text:change-end text:change-id='c'/>");
+    let told = with_margins(&footer(&format!("{deleted}{}", p("Standard", &taken_out))));
+    assert!(!told.1, "a number that was taken out is none: {told:?}");
     let spanned = format!("<text:span text:style-name='Small'>{NUMBERS}</text:span>");
     for own in [p("Own", NUMBERS), p("Centred", &spanned)] {
         assert_eq!(with_margins(&footer(&own)), (vec![], true), "claudia's own: {own}");
