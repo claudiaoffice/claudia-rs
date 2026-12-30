@@ -1,5 +1,5 @@
 //! `LibreOffice` opens what claudia exports, and reads the same words: the scenarios "in Word and `LibreOffice`" of
-//! `doc/specs/e18-10/word-export.feature` and `opendocument.feature`. And what it saves in either format is told of in the same way.
+//! `doc/specs/e18-10/word-export.feature` and `opendocument.feature`, and the pages of `page-in-files.feature`. And what it saves in either format is told of in the same way.
 //! These tests start `LibreOffice`, so they run only when they are asked for, and fail
 //! where it is missing; the job "libreoffice" of the gate runs them on every push:
 //!
@@ -11,6 +11,7 @@
 
 #![expect(
     clippy::unwrap_used,
+    clippy::expect_used,
     clippy::panic,
     reason = "helpers of tests: a failing one is the intended outcome"
 )]
@@ -20,7 +21,7 @@ use std::process::Command;
 
 use claudia_composes::{EXCHANGE_TEXT_LIMIT, ExchangeText};
 use claudia_composes_office::{ImportedText, OdtFormat, WordFormat, read_text, write_text};
-use claudia_exchange::ExchangeParagraph;
+use claudia_exchange::{ExchangeParagraph, PageMargins, PageOrientation, PageSetup};
 use claudia_office::{Loss, LossEffect, LossKind, OfficeFormat};
 use claudia_office_package::{ReadLimits, StopSignal};
 
@@ -59,7 +60,12 @@ fn saved_as(kind: &str, folder: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 /// Exports `lines`, a paragraph each, to the file `name` of the format `F` in `folder`.
 fn exported<F: OfficeFormat<Piece = ExchangeText>>(folder: &Path, name: &str, lines: &[&str]) -> PathBuf {
     let paragraphs = lines.iter().map(|line| ExchangeParagraph::new(line)).collect();
-    let file = write_text::<F>(ExchangeText::new(paragraphs), StopSignal::never()).unwrap();
+    written::<F>(folder, name, ExchangeText::new(paragraphs))
+}
+
+/// Exports `text` to the file `name` of the format `F` in `folder`.
+fn written<F: OfficeFormat<Piece = ExchangeText>>(folder: &Path, name: &str, text: ExchangeText) -> PathBuf {
+    let file = write_text::<F>(text, StopSignal::never()).unwrap();
     let path = folder.join(name).with_extension(F::FILE_FORMAT.code());
     std::fs::write(&path, file.bytes).unwrap();
     path
@@ -163,6 +169,174 @@ fn reads_what_was_written<F: OfficeFormat<Piece = ExchangeText>>(test: &str) {
         .collect();
     for ((name, lines), flat) in texts.iter().zip(saved_as("fodt", &folder, &files)) {
         assert_eq!(paragraphs(&flat), *lines, "{name}");
+    }
+}
+
+/// A page that was printed, in points.
+struct PrintedPage {
+    width: f64,
+    height: f64,
+    /// Each with its left and its upper edge.
+    words: Vec<(String, f64, f64)>,
+}
+
+/// The pages of the PDF `pdf`.
+fn pages_of_pdf(pdf: &Path) -> Vec<PrintedPage> {
+    let program = Command::new("pdftotext").arg("-bbox").arg(pdf).arg("-").output();
+    let output = program.expect("pdftotext, of poppler-utils");
+    assert!(output.status.success(), "{}", pdf.display());
+    let page = |xml: &str| {
+        let number = |tag: &str, name: &str| -> f64 {
+            let (_, value) = tag.split_once(&format!("{name}=\"")).unwrap();
+            value.split('"').next().unwrap().parse().unwrap()
+        };
+        let words = xml.split("<word ").skip(1).map(|word| {
+            let (tag, word) = word.split_once('>').unwrap();
+            let (word, _) = word.split_once("</word>").unwrap();
+            (word.to_owned(), number(tag, "xMin"), number(tag, "yMin"))
+        });
+        PrintedPage {
+            width: number(xml, "width"),
+            height: number(xml, "height"),
+            words: words.collect(),
+        }
+    };
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split("<page ")
+        .skip(1)
+        .map(page)
+        .collect()
+}
+
+fn page(sides: (u32, u32), orientation: PageOrientation, margin: u32, page_numbers: bool) -> PageSetup {
+    let margins = PageMargins {
+        top: margin,
+        right: margin,
+        bottom: margin,
+        left: margin,
+    };
+    PageSetup::new(sides.0, sides.1, orientation, margins, page_numbers).unwrap()
+}
+
+/// Must not break: E18.10. The key risk of the page in an export: Ben sees another page than Ana chose. "Ana exports a text with a
+/// page of her own": in `LibreOffice` both files have it. Measured on the pages that it prints.
+#[test]
+#[ignore = "needs LibreOffice: cargo test -p claudia-composes-office --test libreoffice -- --ignored"]
+fn must_not_break_libreoffice_shows_the_page_that_ana_chose() {
+    use PageOrientation::{Landscape, Portrait};
+    let a4 = (595_276, 841_890);
+    let pages = [
+        ("default", page(a4, Portrait, 70_866, false)),
+        ("a5", page((419_528, 595_276), Portrait, 70_866, false)),
+        ("landscape", page(a4, Landscape, 70_866, false)),
+        ("square", page((566_929, 566_929), Portrait, 70_866, false)),
+        ("wide-margins", page(a4, Portrait, 99_213, false)),
+        ("numbers", page(a4, Portrait, 70_866, true)),
+        ("letter-numbers", page((612_000, 792_000), Landscape, 36_000, true)),
+    ];
+    let folder = folder("pages");
+    let lines: Vec<String> = (1..=130).map(|number| format!("Line{number}")).collect();
+    let text = ExchangeText::new(lines.iter().map(|line| ExchangeParagraph::new(line)).collect());
+    let mut files = Vec::new();
+    for (name, page) in &pages {
+        let text = text.clone().on_page(*page);
+        files.push(written::<WordFormat>(&folder, &format!("{name}-word"), text.clone()));
+        files.push(written::<OdtFormat>(&folder, &format!("{name}-odt"), text));
+    }
+    let pdfs = saved_as("pdf", &folder, &files);
+    for (pdf, (_, page)) in pdfs.iter().zip(pages.iter().flat_map(|page| [page, page])) {
+        let printed = pages_of_pdf(pdf);
+        assert!(printed.len() > 1, "{}: more than one page", pdf.display());
+        for (number, sheet) in printed.iter().enumerate() {
+            let name = format!("{}, page {}", pdf.display(), number + 1);
+            let below = lies_on(page, sheet, number + 1 == printed.len(), &name);
+            if page.has_page_numbers() {
+                is_numbered(
+                    sheet,
+                    &below,
+                    (number + 1, printed.len()),
+                    f64::from(page.margins().bottom) / 1e3,
+                    &name,
+                );
+            } else {
+                assert!(below.is_empty(), "{name}: {below:?}");
+            }
+        }
+    }
+}
+
+/// Expects the lines of the text on `sheet` as `page` has them, and gives what else stands there.
+fn lies_on(page: &PageSetup, sheet: &PrintedPage, is_last: bool, name: &str) -> Vec<(String, f64, f64)> {
+    let (short, long) = (f64::from(page.short_side()) / 1e3, f64::from(page.long_side()) / 1e3);
+    let (width, height) = match page.orientation() {
+        PageOrientation::Portrait => (short, long),
+        PageOrientation::Landscape => (long, short),
+    };
+    let is_so_large = (sheet.width - width).abs() < 0.2 && (sheet.height - height).abs() < 0.2;
+    assert!(is_so_large, "{name}: {} × {}", sheet.width, sheet.height);
+    let margin = f64::from(page.margins().left) / 1e3;
+    let (text, others): (Vec<_>, Vec<_>) = sheet
+        .words
+        .iter()
+        .cloned()
+        .partition(|(word, ..)| word.starts_with("Line"));
+    assert!(
+        text.iter().all(|(_, left, _)| (left - margin).abs() < 0.5),
+        "{name}: the margin on the left"
+    );
+    let (top, last) = (text.first().unwrap().2, text.last().unwrap().2);
+    assert!((top - margin).abs() < 2.0, "{name}: the margin on top is {top}");
+    assert!(last < height - margin - 9.0, "{name}: the margin below, {last}");
+    // Unless it is the last page, there is no more room for another line.
+    assert!(
+        is_last || last > height - margin - 32.0,
+        "{name}: the margin below, {last}"
+    );
+    others
+}
+
+/// Expects "1 / 3" in the middle of the margin below.
+fn is_numbered(sheet: &PrintedPage, below: &[(String, f64, f64)], of: (usize, usize), margin: f64, name: &str) {
+    let shown: Vec<&str> = below.iter().map(|(word, ..)| word.as_str()).collect();
+    assert_eq!(shown, [&of.0.to_string(), "/", &of.1.to_string()], "{name}");
+    let (_, left, top) = below[1];
+    assert!((left - sheet.width / 2.0).abs() < 8.0, "{name}: at {left}");
+    assert!(
+        (top + 5.4 - (sheet.height - margin / 2.0)).abs() < 3.0,
+        "{name}: at {top}"
+    );
+}
+
+/// What `LibreOffice` saves of claudia's file still has claudia's page, also after it went through the other format, and nothing is told
+/// of as lost.
+#[test]
+#[ignore = "needs LibreOffice: cargo test -p claudia-composes-office --test libreoffice -- --ignored"]
+fn the_page_comes_back_from_libreoffice() {
+    let folder = folder("pages-back");
+    let pages = [
+        PageSetup::default(),
+        page((419_528, 595_276), PageOrientation::Landscape, 36_000, true),
+        page((612_000, 792_000), PageOrientation::Portrait, 99_213, true),
+        page((566_929, 566_929), PageOrientation::Portrait, 70_866, false),
+    ];
+    let mut files = Vec::new();
+    for (number, page) in pages.iter().enumerate() {
+        let text = ExchangeText::new(vec![ExchangeParagraph::new("Dear Ben,")]).on_page(*page);
+        files.push(written::<WordFormat>(&folder, &format!("{number}-word"), text.clone()));
+        files.push(written::<OdtFormat>(&folder, &format!("{number}-odt"), text));
+    }
+    let as_word = saved_as("docx", &folder, &files);
+    let as_odt = saved_as("odt", &folder, &files);
+    for ((word, odt), page) in as_word
+        .iter()
+        .zip(&as_odt)
+        .zip(pages.iter().flat_map(|page| [page, page]))
+    {
+        for (back, name) in [(imported::<WordFormat>(word), word), (imported::<OdtFormat>(odt), odt)] {
+            assert_eq!(told(&back), [], "{}", name.display());
+            assert_eq!(back.text.page(), *page, "{}", name.display());
+        }
     }
 }
 
