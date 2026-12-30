@@ -91,7 +91,8 @@ scenarios, a check that every done story has a marked test or an exemption.
 **Rule.** Crates have explicit boundaries and a small public surface. Dependencies point one way, there are no cycles,
 and items are private unless they must be public.
 
-- Layering, from bottom to top: the kernel (`claudia-core`); the engines (`claudia-composes`, `claudia-computes`,
+- Layering, from bottom to top: the kernel (`claudia-core`); the parts that several apps share
+  (`claudia-page`); the engines (`claudia-composes`, `claudia-computes`,
   `claudia-creates`); the services (search, language, fonts, typesetting, rendering, AI); the formats (import and
   export); security (cryptography, the document file); the local server that hosts them. A crate depends only on
   crates below it. Engines do not depend on each other; what two engines need moves into a crate below them.
