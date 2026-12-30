@@ -38,7 +38,7 @@ pub struct PeopleHave {
     pub records: Vec<SealedRecordHash>,
     /// The key slots, and those dropped, which it does not want again.
     pub key_slots: Vec<KeySlotHash>,
-    /// The openings it dropped for good: it wants nothing they made (D3320).
+    /// The openings it dropped for good: it wants nothing they made (D3360).
     pub dropped_openings: Vec<OpeningId>,
 }
 

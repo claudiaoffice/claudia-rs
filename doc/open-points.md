@@ -259,11 +259,11 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
-- **Some junk of the people part stays in the file.** What can never count is dropped as somebody signs in (D3320). But a record that names an epoch nobody here knows, or says that a later version made it, may still
+- **Some junk of the people part stays in the file.** What can never count is dropped as somebody signs in (D3360). But a record that names an epoch nobody here knows, or says that a later version made it, may still
   count one day, and so may a key slot that no record names. A place that can connect can send up to 4,096 such records and 1,024 slots (D3205). They keep out nobody whom a record names, once somebody is signed in; while the document is
   locked it passes honest ones over, an invitation too. *Matters when* only devices with a new enough access key can connect (#1226, part 5): then it is known whose device brought them. (#1226)
 - **An editor can begin epochs without end.** Records signed by a user are kept however many there are (D3205), so an editor with a changed
-  claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). D3320 keeps such epochs, as a
+  claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). D3360 keeps such epochs, as a
   device that is offline may use one. *Matters when* somebody can be removed (#1231): then an owner can stop it. (#1226)
 - **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably

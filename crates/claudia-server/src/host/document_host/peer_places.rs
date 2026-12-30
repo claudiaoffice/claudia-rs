@@ -29,7 +29,7 @@ pub const PRESENCE_RESENT: u64 = 2;
 pub const PRESENCE_OPENINGS: usize = 256;
 
 /// The most of these that one connection may have brought and that can't be read here, as while nobody is signed in: anybody can make up openings, and
-/// would keep out those of who is there (D3321).
+/// would keep out those of who is there (D3361).
 pub(super) const PRESENCES_UNREAD: usize = 64;
 
 /// How many presences and previews that their openings didn't sign one connection may bring, until none from it is looked at any more: checking each takes long, and

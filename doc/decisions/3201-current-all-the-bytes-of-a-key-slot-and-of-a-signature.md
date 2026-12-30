@@ -50,4 +50,4 @@ anybody can make a second signature that counts, and so give Ana's record a seco
 Rust's standard library; characters that Unicode has not assigned yet could change with a new one. Second opinion: Fable. Agreed with the owner on
 2026-12-27.
 
-Changed in part by D3320 (2026-12-30): a slot also holds the invitation's key pair to receive with, and is 289 bytes long.
+Changed in part by D3360 (2026-12-30): a slot also holds the invitation's key pair to receive with, and is 289 bytes long.

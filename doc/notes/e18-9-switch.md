@@ -32,7 +32,7 @@ the newest epoch they have that nobody can read who is out.
 - **`Invited` and `Accepted` name their lines** (built), and `Invited` says which epochs they open. So everybody knows what a code reads, and no junk can crowd these lines out. The records' version is 3.
 - **Junk:** every device brings at most 1,024 lines, and 4 MiB of them, that no record names, until somebody signs in anew. As somebody signs in, 256 of these are kept, and 4 MiB; the oldest go. Which lines the own secret and the marks were tried on is remembered.
 - **A record is sealed** for every epoch here that no other follows; one that begins an epoch, for those it follows; what a document is founded with, for the first epoch without a name. *One that gives keys* also for an epoch that each
-  who gets them can read already (`Epochs::sealed_for`, built, D3320).
+  who gets them can read already (`Epochs::sealed_for`, built, D3360).
 
 ## What is written when
 
@@ -66,7 +66,7 @@ The creating step no longer holds the title.
 An opening record only if the people record it names as its epoch is here. If one is passed over for that, its epoch is remembered (at most 256), and every connection caught up is asked anew once a record with that id comes, not at every record.
 All else is as in part 3. *An unlocked device* has the same shares for openings it can't judge yet. What an opening took of a share is given back once it is known whose it is. A first copy has no shares.
 
-**Dropped for good** only while somebody is signed in, and only what D3320 says. An opening that is nobody's isn't even kept if it comes while somebody is signed in; one that came before goes as they sign in, with all it made. Nothing of it was ever delivered. What counts steps by their
+**Dropped for good** only while somebody is signed in, and only what D3360 says. An opening that is nobody's isn't even kept if it comes while somebody is signed in; one that came before goes as they sign in, with all it made. Nothing of it was ever delivered. What counts steps by their
 number (meetings to be judged, a catch-up that goes on) follows. Its bytes stay in the file until the next compaction. A people record that is dropped is passed on to nobody.
 Dropped ones are named in *people have*: records among the others, openings in a list of their own, and the other end sends nothing these made. What another device dropped makes nobody drop anything. The list has at most 4,096 entries, and the oldest line of them is forgotten: that
 costs one more refusal. Each device may bring 1,024 things, and 4 MiB, that are dropped, until somebody signs in anew: then only what a user of the document signed is taken from it.
@@ -79,7 +79,7 @@ costs one more refusal. Each device may bring 1,024 things, and 4 MiB, that are 
 
 - **Unfinished typing** is sealed with a key made from the slot's secret, through `Seals`. A saved session of format 3 is passed over like any damaged one.
 - **Names of others** go from `place-<user>.toml`. They are looked up by the id.
-- **Presence and previews** are sealed and signed, and each brings its opening's record along (D3321): so nothing has to be kept in memory for others. The name goes, the author's id stays
+- **Presence and previews** are sealed and signed, and each brings its opening's record along (D3361): so nothing has to be kept in memory for others. The name goes, the author's id stays
   and is checked. A locked device checks the signatures and passes them on. What could not be read as it came is read once keys or people records come.
 - **No acknowledgements.** The message, the kind, and what keeps them go. Pruning brings them back.
 - What a step says of the people records its author knew is written as they change. It is judged only with #1231, but older documents would lack it then.
@@ -91,7 +91,7 @@ costs one more refusal. Each device may bring 1,024 things, and 4 MiB, that are 
 3. *Real keys* (built) for founding, signing in, inviting, coming in and confirming at once, as every test with an invitation needs all of it. Unused slots are derived from the people key of the first epoch. `known_to_everybody` is gone. While nobody is signed in, a device
    brings at most 1,024 new lines with keys, and 4 MiB of them.
 4. *Giving keys* (built) unasked, and what waits for keys. The code came with step 3; then came asking anew for a line that a record names, the reason and words for who can't type for now, and tests with several devices that give keys, one first or all at once.
-5. *Presence, previews, unfinished typing,* names, acknowledgements (built, D3321). Tests search every file below the data folder while Ana types, and everything a stranger hears.
+5. *Presence, previews, unfinished typing,* names, acknowledgements (built, D3361). Tests search every file below the data folder while Ana types, and everything a stranger hears.
 6. *What is dropped,* and what a locked device takes (built). Also that opening a document of a kind this version doesn't know says that a newer claudia is needed (D3277): by the cover that counts, as somebody signs in or comes in with a code, which stays open then.
 
 Each ends with all tests green.

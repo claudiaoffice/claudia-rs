@@ -25,4 +25,5 @@ Python predecessor and are only used by decisions imported from it (`README.md`)
 | D3260–D3279 | E18.9 M9 Cryptography, people and peers | 2026-12-27 | open |
 | D3280–D3299 | E18.10 Import, export, printing | 2026-12-29 | open |
 | D3300–D3319 | E18.15 Text, tables and slides on one device | 2026-12-30 | open |
-| D3320–D3339 | E18.9 M9 Cryptography, people and peers | 2026-12-30 | open |
+| D3320–D3339 | E18.12 The Linux desktop client | 2026-12-30 | open |
+| D3360–D3379 | E18.9 M9 Cryptography, people and peers | 2026-12-30 | open |

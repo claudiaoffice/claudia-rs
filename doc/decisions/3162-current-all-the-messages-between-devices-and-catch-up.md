@@ -153,4 +153,4 @@ the next step or the next connection.
 Changed in part by D3265 (2026-12-29): *have*, catch-up and passing on count what is kept, delivered or not, and catch-up no longer
 promises that each step follows its parents. While kept steps wait, others are asked anew five times, no longer every 2 s.
 
-Changed in part by D3321 (2026-12-30): no acknowledgements are sent, and the body of a presence or preview is sealed, signed and brings its opening's record along.
+Changed in part by D3361 (2026-12-30): no acknowledgements are sent, and the body of a presence or preview is sealed, signed and brings its opening's record along.

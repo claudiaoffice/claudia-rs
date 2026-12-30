@@ -51,7 +51,7 @@ where
     /// When the folder's files cannot be read or written.
     pub(super) fn fit_to_the_file(&mut self, taken_back: bool) -> Result<(), Error> {
         let kept = self.folder.last_entries()?;
-        // What was dropped for good as claudia was killed is not in the file either (D3320).
+        // What was dropped for good as claudia was killed is not in the file either (D3360).
         let is_gone = |last: Dot| !self.has_step(last) && !self.keeper().is_dropped(last.opening);
         let went_back = taken_back || kept.is_some_and(|last| is_gone(last.step));
         let crashed = self.folder.is_after_a_crash();

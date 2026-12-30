@@ -211,7 +211,7 @@ impl<S: Store> Keeper<S> {
         self.dropped.contains(&opening)
     }
 
-    /// Drops openings, with all they made, and people records for good (D3320), whether they are here or not. Returns what went.
+    /// Drops openings, with all they made, and people records for good (D3360), whether they are here or not. Returns what went.
     ///
     /// # Errors
     ///

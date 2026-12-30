@@ -50,4 +50,4 @@ device learns of one it has never met; the cut prunes nothing, so they cost only
 the other's caught up is when this end has what the other had, the earliest moment its acknowledgement says something
 worth passing on.
 
-Changed in part by D3321 (2026-12-30): no acknowledgements are sent until locks are pruned.
+Changed in part by D3361 (2026-12-30): no acknowledgements are sent until locks are pruned.

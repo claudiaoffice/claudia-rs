@@ -486,7 +486,7 @@ where
         records
     }
 
-    /// Drops for good what of the people records and openings here can never count (D3320), and takes it out of `news`, which `from` brought. Nobody knows while the
+    /// Drops for good what of the people records and openings here can never count (D3360), and takes it out of `news`, which `from` brought. Nobody knows while the
     /// document is locked.
     pub(super) fn drop_what_never_counts(&mut self, from: Option<ConnectionKey>, news: &mut PeopleBytes) {
         let mut to_drop = Vec::new();

@@ -51,7 +51,7 @@ pub(crate) struct Index {
     pub(crate) dropped_key_slots: BTreeMap<KeySlotHash, Option<SpentCode>>,
     /// The lines that say so.
     pub(crate) drops: Vec<Place>,
-    /// What was dropped for good last, the oldest first, each with the line that says so (D3320).
+    /// What was dropped for good last, the oldest first, each with the line that says so (D3360).
     pub(crate) dropped: VecDeque<(DroppedForGood, Place)>,
     /// Whether the line of a dropped key slot is still in the file: it is compacted at the next opening, whatever its
     /// size, as an old password or a used code opens that slot (D3203).

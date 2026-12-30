@@ -49,4 +49,4 @@ removed instead of kept.
 
 Amended 2026-12-26 by D3188: once documents are encrypted, recovery runs when the document is unlocked, not as it opens.
 
-Changed in part by D3321 (2026-12-30): unfinished typing that can't be opened is given up and its claim released.
+Changed in part by D3361 (2026-12-30): unfinished typing that can't be opened is given up and its claim released.

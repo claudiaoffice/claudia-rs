@@ -418,7 +418,7 @@ async fn ben_may_only_look() {
     };
     tokio::time::timeout(WITHIN, has_it).await.unwrap();
     assert_eq!(text(&anas).await, "Oh. Hello world");
-    // One that says it is Ana's isn't even kept, as she didn't sign it (D3320).
+    // One that says it is Ana's isn't even kept, as she didn't sign it (D3360).
     let ana = anas.welcome().present[0].author;
     let forged = Author::signed_in(&b.file(), "Ben", BENS).by(ana).types("No", 1);
     a.types(&forged).await;
@@ -453,7 +453,7 @@ async fn two_people_on_one_computer() {
 }
 
 /// Must not break: E18.9. The same over real connections: Ana's laptop invites Ben while her desktop, not connected, confirms Carol with new keys. Once all
-/// are connected, Ben gets these without asking and reads what Carol wrote with them (D3276, D3320).
+/// are connected, Ben gets these without asking and reads what Carol wrote with them (D3276, D3360).
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn must_not_break_who_was_invited_apart_reads_what_was_written_with_other_keys() {
     let laptop = Device::start("laptop", &[], &[]).await;

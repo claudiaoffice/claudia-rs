@@ -1,5 +1,5 @@
 ---
-id: D3321
+id: D3361
 title: "Presence, previews and unfinished typing are sealed, and devices acknowledge nothing"
 status: current
 applies-to: all
@@ -9,7 +9,7 @@ supersedes: []
 superseded-by: []
 ---
 
-# D3321 · Presence, previews and unfinished typing are sealed, and devices acknowledge nothing
+# D3361 · Presence, previews and unfinished typing are sealed, and devices acknowledge nothing
 
 **Presence and previews** travel as D3274 says, and each brings the record of its opening along: two bytes with the record's length, the record, then the sealed bytes. So every device
 can check any of them by itself. Whoever only looks is seen too, though their opening has written nothing, and signing in to read leaves nothing in the file. A device where nobody is

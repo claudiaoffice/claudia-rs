@@ -1,6 +1,6 @@
 # E18.9 · Real keys and the cover
 
-Part 4 of step 4 (plan and what was built: `doc/notes/e18-9-switch.md`). The decisions are D3320 and D3321, on top of D3264 and D3274 to D3279. It is merged together with parts 2 and 3. After it, whoever finds a document's file reads its cover and nothing else.
+Part 4 of step 4 (plan and what was built: `doc/notes/e18-9-switch.md`). The decisions are D3360 and D3361, on top of D3264 and D3274 to D3279. It is merged together with parts 2 and 3. After it, whoever finds a document's file reads its cover and nothing else.
 
 | What | Where |
 | --- | --- |
@@ -14,7 +14,7 @@ Part 4 of step 4 (plan and what was built: `doc/notes/e18-9-switch.md`). The dec
 
 ## What to know before changing it
 
-- **A record that gives keys must open for who gets them** (D3320). By the records they have the keys then, so nobody gives them again. The property `who_counts_reads_everything_that_was_done_apart` lets two devices act apart; keep it when the rules change.
+- **A record that gives keys must open for who gets them** (D3360). By the records they have the keys then, so nobody gives them again. The property `who_counts_reads_everything_that_was_done_apart` lets two devices act apart; keep it when the rules change.
 - **Everything said of a line with keys is tried,** never only the first: anybody with an old people key can say something false about it.
 - **The line of the cover is a hint.** Anybody can change it in the file. What counts is the owner's record, so nothing is refused by the line.
 - **The record that goes along with a presence is another kind** than the one in the file. Were they alike, a stranger could plant it, and that device would never take what the opening writes.

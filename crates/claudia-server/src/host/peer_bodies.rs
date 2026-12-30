@@ -12,7 +12,7 @@ pub const BODY_FORMAT: u8 = 2;
 /// The most bytes of a presence or preview body: a larger one is not kept (D3163).
 pub const BODY_LIMIT: usize = 64 * 1024;
 
-/// The most bytes of a body as it travels: besides the body itself, what seals it and its opening's record (D3321).
+/// The most bytes of a body as it travels: besides the body itself, what seals it and its opening's record (D3361).
 pub const SEALED_BODY_LIMIT: usize = BODY_LIMIT + 4 * 1024;
 
 /// The colours an author is drawn in, picked by the author's id: protocol 3's.
