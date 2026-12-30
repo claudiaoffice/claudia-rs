@@ -34,12 +34,15 @@ the document file (CONTRIBUTING rule 5). Newest first.
   with 4400, says that it is not held any more (D3255). Both are additions. Protocol 4 stays 4.0, as it is not released yet (D3006).
 - Protocol 4 and document file: a new kind of loss, `earlier-version`, for earlier versions of a text kept inside an OpenDocument file. An older
   claudia tells of it as of a loss that only a newer one knows.
+- HTTP: `POST /api/imports` takes OpenDocument texts too. `ImportRefused` has a new reason, `single_xml_file`, with `save_as`, the format that
+  helps; `looks_like` can be `spreadsheet` or `presentation` (D3286).
 
 ### Export (E18.10)
 
 - Protocol 4: `export_office` makes a Word file of what the window shows and answers with its size and with what it can't hold (`FileToSave`);
   `cancel_export` gives it up. New error codes: `export_failed` and `export_cancelled` (D3256). An `export_office` is answered later than
   requests that came after it.
+- Protocol 4: `export_office` makes OpenDocument texts too, with the format `odt`.
 - HTTP: `POST /api/exports` gives the file that a window made, by the token of `FileToSave` (`FetchFile`), as long as the window holds it.
 - Protocol 4: import and export tell losses and formats with the same types. `ImportLoss`, `ImportLossKind`, `ImportLossEffect` and
   `ImportedFormat` are now `Loss`, `LossKind`, `LossEffect` and `FileFormat`; on the wire nothing changed.

@@ -487,8 +487,9 @@ type FileToImport = {                                    // 200, the first line;
 type ImportEnded = { ended: 'used' | 'expired' | 'replaced' | 'stopping' }   // the last line, unless the page went first
 type ImportRefused = {                                   // 400, 413 or 422, the whole answer
   error: 'bad_request' | 'not_this_format' | 'unknown_kind' | 'password_protected' | 'damaged' | 'too_large'
-       | 'file_too_large' | 'took_too_long'
-  named_as?: 'docx' | 'odt'; looks_like?: 'picture'; most_bytes?: number
+       | 'file_too_large' | 'took_too_long' | 'single_xml_file'
+  named_as?: 'docx' | 'odt'; looks_like?: 'picture' | 'spreadsheet' | 'presentation'; most_bytes?: number
+  save_as?: 'docx' | 'odt'                               // with single_xml_file: saved in it, the file would be imported (D3286)
 }
 ```
 

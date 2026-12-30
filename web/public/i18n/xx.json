@@ -4242,5 +4242,10 @@
   "＋ Place": "[＋ Plàcé~~~]",
   "Earlier version": "[Éàrlîér vérsîôn~~~~~~]",
   "Earlier versions ({count})": "[Éàrlîér vérsîôns ({count})~~~~~~~~~~]",
-  "Only the text as it was last saved comes in.": "[Ônly thé téxt às ît wàs làst sàvéd cômés în.~~~~~~~~~~~~~~~~~~]"
+  "Only the text as it was last saved comes in.": "[Ônly thé téxt às ît wàs làst sàvéd cômés în.~~~~~~~~~~~~~~~~~~]",
+  "claudia imports Word and OpenDocument texts here.": "[clàûdîà împôrts Wôrd ànd ÔpénDôcûmént téxts héré.~~~~~~~~~~~~~~~~~~~~]",
+  "Word and OpenDocument texts, or drop one anywhere on this page.": "[Wôrd ànd ÔpénDôcûmént téxts, ôr drôp ôné ànywhéré ôn thîs pàgé.~~~~~~~~~~~~~~~~~~~~~~~~~]",
+  "It is a table with another name.": "[Ît îs à tàblé wîth ànôthér nàmé.~~~~~~~~~~~~~]",
+  "It is a presentation with another name.": "[Ît îs à préséntàtîôn wîth ànôthér nàmé.~~~~~~~~~~~~~~~~]",
+  "Save it as {ending} in the program it comes from, then import it again.": "[Sàvé ît às {ending} în thé prôgràm ît cômés frôm, thén împôrt ît àgàîn.~~~~~~~~~~~~~~~~~~~~~~~~~~~~]"
 }
