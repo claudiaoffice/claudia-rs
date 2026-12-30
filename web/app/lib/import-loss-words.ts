@@ -53,7 +53,19 @@ const WORDS: LossTable['kinds'] = {
   },
   'page-layout': {
     title: () => always(t('The layout of the pages')),
-    changed: () => always(t('The words come in without page breaks, columns, borders and wide pages.')),
+    changed: () => always(t('The words come in without page breaks, columns, borders and extra room for the binding.')),
+  },
+  'various-pages': {
+    title: () => always(t('Pages of several kinds')),
+    changed: () => always(t('All pages will be alike, as the first one is.')),
+  },
+  'unusable-page': {
+    title: () => always(t('The page')),
+    changed: () => always(t('claudia can’t have a page as in this file. It will be changed to A4 upright, with margins of 2.5 cm.')),
+  },
+  'page-number': {
+    title: () => always(t('The page numbers')),
+    changed: () => always(t('They will look different: small and in the middle at the bottom of every page, such as 1 / 3.')),
   },
   'tracked-change': {
     title: () => [t('Tracked change'), t('Tracked changes ({count})')],

@@ -175,7 +175,7 @@ const KINDS = [...readFileSync('app/lib/protocol-4.generated.ts', 'utf8').match(
 
 describe('the words for a loss', () => {
   it('are there for each kind, gone and changed, one and several, and never a word of a file format', () => {
-    expect(KINDS).toHaveLength(22)
+    expect(KINDS).toHaveLength(25)
     for (const kind of KINDS) {
       for (const effect of ['gone', 'changed'] as const) {
         for (const count of [1, 7]) {
@@ -189,9 +189,16 @@ describe('the words for a loss', () => {
 
   it('say how many there are, but for what has a count that says nothing', () => {
     const without = KINDS.filter((kind) => !['gone', 'changed'].some((effect) => lossLine(loss(kind, effect as 'gone', 7)).title.includes('(7)')))
-    expect(without).toEqual(['header-or-footer', 'macro', 'digital-signature', 'text-look', 'page-layout'])
+    expect(without).toEqual(['header-or-footer', 'macro', 'digital-signature', 'text-look', 'page-layout', 'various-pages', 'unusable-page', 'page-number'])
     expect(lossLine(TWO_FOOTNOTES).title).toBe('Footnotes (2)')
     expect(lossLine(loss('footnote', 'changed')).title).toBe('Footnote')
+  })
+
+  it('say of the page what becomes of it', () => {
+    expect(lossLine(loss('page-layout', 'changed')).hint).toMatch(/without page breaks, columns, borders and extra room for the binding/)
+    expect(lossLine(loss('various-pages', 'changed'))).toMatchObject({ title: 'Pages of several kinds', hint: expect.stringMatching(/^All pages will be alike/) })
+    expect(lossLine(loss('unusable-page', 'changed'))).toMatchObject({ title: 'The page', hint: expect.stringMatching(/will be changed to A4 upright, with margins of 2\.5 cm/) })
+    expect(lossLine(loss('page-number', 'changed'))).toMatchObject({ title: 'The page numbers', hint: expect.stringMatching(/^They will look different/) })
   })
 
   it('say that earlier versions kept in the file stay out', () => {
