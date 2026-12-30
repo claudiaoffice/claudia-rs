@@ -49,3 +49,5 @@ could change it. The id has 64 random bits, enough to be another in every docume
 anybody can make a second signature that counts, and so give Ana's record a second id (Fable). *Case:* the tables are those of
 Rust's standard library; characters that Unicode has not assigned yet could change with a new one. Second opinion: Fable. Agreed with the owner on
 2026-12-27.
+
+Changed in part by D3300 (2026-12-30): a slot also holds the invitation's key pair to receive with, and is 289 bytes long.
