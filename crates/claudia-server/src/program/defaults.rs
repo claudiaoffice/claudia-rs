@@ -56,7 +56,8 @@ pub(super) fn working_folder() -> Option<PathBuf> {
 }
 
 /// The web build of the checkout this program was built from; `None` when it is not built, or the checkout is gone.
-pub(super) fn web_build() -> Option<PathBuf> {
+#[must_use]
+pub fn web_build() -> Option<PathBuf> {
     web_build_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join(WEB_BUILD))
 }
 

@@ -13,6 +13,7 @@ mod open_files;
 mod openings;
 mod place;
 pub(crate) mod random;
+mod running_program;
 mod settings;
 pub(crate) mod versioned;
 mod working_folder;
@@ -28,12 +29,14 @@ use tokio::sync::watch;
 pub use command_line::CommandLine;
 pub use data_folder::DataFolder;
 pub(crate) use data_folder::NewDocument;
+pub use defaults::web_build;
 pub use document_folder::DocumentFolder;
 pub(crate) use document_folder::LastEntries;
 pub use document_id::DocumentId;
 pub(crate) use document_id::DotText;
 pub use met::{Met, UnjudgedMeeting};
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
+pub use running_program::{ProgramStop, RunningProgram};
 pub use settings::Settings;
 pub(crate) use working_folder::{FileInFolder, FileNow, FileOfDocument, LastHost, NotToOpen, SET_ASIDE};
 
@@ -114,6 +117,17 @@ impl Program {
     #[must_use]
     pub fn listen(&self) -> Option<SocketAddr> {
         self.listen
+    }
+
+    /// Says in the log where the documents, what belongs to the device and the web build are.
+    fn log_folders(&self) {
+        tracing::info!(folder = %self.data().working_folder().display(), "keeping the documents");
+        tracing::info!(folder = %self.data().path().display(), "keeping what belongs to this device");
+        if let Some(web) = &self.web {
+            tracing::info!(folder = %web.display(), "serving the web build");
+        } else {
+            tracing::warn!("{}", crate::web::NO_WEB_BUILD);
+        }
     }
 
     /// Opens every document of the data folder (D3091), then serves the web build and the documents' `WebSocket`s on
@@ -212,7 +226,7 @@ enum OtherDevices {
 /// As [`Program::start`]; when the port cannot be taken, or serving fails.
 pub fn run(mut line: CommandLine) -> Result<(), Error> {
     log_to_standard_error();
-    line.web = line.web.or_else(defaults::web_build);
+    line.web = line.web.or_else(web_build);
     if line.until_input_closes {
         run_until(line, interrupted_or_input_closed)
     } else {
@@ -221,45 +235,25 @@ pub fn run(mut line: CommandLine) -> Result<(), Error> {
 }
 
 /// Runs the program `line` describes until the future `shutdown` makes completes; `shutdown` is called before the
-/// program says it listens, so that a stop from then on ends it cleanly.
+/// program starts, so that a stop from then on ends it cleanly.
 fn run_until(line: CommandLine, shutdown: fn() -> std::io::Result<Stop>) -> Result<(), Error> {
-    let port = line.port;
-    let mut program = Program::start(line)?;
-    program.open_files = open_files::raise();
-    let runtime = tokio::runtime::Runtime::new().map_err(Error::Serve)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(Error::Serve)?;
     runtime.block_on(async move {
         let shutdown = shutdown().map_err(Error::Serve)?;
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let listener = TcpListener::bind(address)
-            .await
-            .map_err(|source| Error::Bind { address, source })?;
-        let address = listener.local_addr().map_err(Error::Serve)?;
-        tracing::info!(%address, "listening");
-        let devices = if let Some(address) = program.listen() {
-            Some(bind_for_devices(address).await?)
-        } else {
-            tracing::info!("not listening for devices: the settings file turns it off");
-            None
-        };
-        tracing::info!(folder = %program.data().working_folder().display(), "keeping the documents");
-        tracing::info!(folder = %program.data().path().display(), "keeping what belongs to this device");
-        if let Some(web) = &program.web {
-            tracing::info!(folder = %web.display(), "serving the web build");
-        } else {
-            tracing::warn!("{}", crate::web::NO_WEB_BUILD);
+        let running = RunningProgram::start(line).await?;
+        let stopper = running.stopper();
+        let mut ended = std::pin::pin!(running.ended());
+        tokio::select! {
+            ended = &mut ended => ended,
+            () = shutdown => {
+                stopper.stop();
+                ended.await
+            }
         }
-        program.serve_with_devices(listener, devices, shutdown).await
     })
-}
-
-/// The listener for other devices at `address`, said in the log after the browser's (D3160).
-async fn bind_for_devices(address: SocketAddr) -> Result<TcpListener, Error> {
-    let listener = TcpListener::bind(address)
-        .await
-        .map_err(|source| Error::Bind { address, source })?;
-    let address = listener.local_addr().map_err(Error::Serve)?;
-    tracing::info!(%address, "listening for devices");
-    Ok(listener)
 }
 
 /// Sends the logs to the standard error, from level info up, coloured only on a terminal.
@@ -377,6 +371,34 @@ mod tests {
         let stopped = run_until(line(), || Ok(Box::pin(std::future::ready(()))));
         let _ = std::fs::remove_dir_all(&data);
         assert!(stopped.is_ok(), "{stopped:?}");
+    }
+
+    /// Whoever started the program in a terminal finds their documents by it.
+    #[test]
+    fn the_log_says_where_the_folders_are_and_how_to_get_a_missing_web_build() {
+        let data = std::env::temp_dir().join(format!("claudia-server-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let line = |web: Option<PathBuf>| CommandLine {
+            data: Some(data.clone()),
+            port: 0,
+            listen: None,
+            web,
+            debug: false,
+            debug_clock_offset: 0,
+            until_input_closes: false,
+        };
+        let log = crate::logged::Logged::from_now_on();
+        Program::start(line(None)).unwrap().log_folders();
+        Program::start(line(Some("the-web-build".into())))
+            .unwrap()
+            .log_folders();
+        let said = log.lines().join("\n");
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(said.contains(&data.display().to_string()), "{said}");
+        assert!(
+            said.contains("npm run build") && said.contains("the-web-build"),
+            "{said}"
+        );
     }
 
     /// The handler of Ctrl-C can be put in place, on every system. It stays in this test's process, which nextest

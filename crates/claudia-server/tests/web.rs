@@ -105,3 +105,23 @@ async fn a_path_of_the_web_client_is_answered_with_its_page() {
     );
     assert_eq!(get(&address, "/docs/x").await.1, "<p>claudia</p>");
 }
+
+/// After an update, the first start shows the newer pages: neither a browser nor a desktop client keeps the old ones.
+#[tokio::test]
+async fn nothing_of_the_web_build_is_kept_by_who_asked_for_it() {
+    let scratch = Scratch::new("web-not-kept");
+    let web = scratch.path().join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<p>claudia</p>").unwrap();
+    std::fs::write(web.join("app.js"), "let a = 1;").unwrap();
+    let (address, _stop) = serve(&scratch, Some(&web)).await;
+    for path in ["/", "/app.js", "/docs/x"] {
+        let mut stream = TcpStream::connect(&address).await.unwrap();
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"), "{path}: {response}");
+        assert!(response.contains("cache-control: no-store\r\n"), "{path}: {response}");
+    }
+}
