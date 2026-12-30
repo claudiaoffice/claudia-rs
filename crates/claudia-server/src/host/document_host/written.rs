@@ -22,8 +22,8 @@ pub(super) fn lacks_what_was_written(
 ) -> bool {
     let mut has_or_needs_not = theirs.clone();
     for step in history.steps().iter().filter(|step| !is_writing(step)) {
-        // Only right after what is there: nothing that was written before it is passed over.
-        if step.id.counter == has_or_needs_not.last(step.id.opening) + 1 {
+        // Only right after what is there: nothing that was written before it is passed over. The other end may say any number.
+        if step.id.counter.checked_sub(1) == Some(has_or_needs_not.last(step.id.opening)) {
             has_or_needs_not.join(&[step.last()].into_iter().collect());
         }
     }

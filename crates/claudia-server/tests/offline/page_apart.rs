@@ -6,10 +6,10 @@
 )]
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Branch, Key, OpeningId, Primitive, Primitives, Registers, Replica, Step, Value,
+    AllowAll, AuthorId, Branch, Dot, Key, OpeningId, Primitive, Primitives, Registers, Replica, Step, Value,
 };
 use claudia_exchange::{PageMargins, PageOrientation, PageSetup};
-use claudia_server::host::{LineDescription, WindowEvent};
+use claudia_server::host::{Have, LineDescription, WindowEvent};
 use claudia_server::program::{AuthorPlace, PlaceBranch};
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -415,6 +415,26 @@ fn a_branch_with_nothing_but_a_page_is_none_that_somebody_wrote_on() {
     meet(&mut pair, Meets::TheSecondTime);
     assert_eq!(told_of_others(&mut pair, Who::Ana), (0, false));
     assert_eq!(pair.text(Who::Ben), ANAS);
+}
+
+/// A changed claudia that says it has more of every opening than there can be brings no document down.
+#[test]
+fn a_device_that_says_it_has_everything_harms_nobody_who_changed_the_page() {
+    let mut pair = apart("page-has-everything");
+    pair.sets_page(Who::Ana, &a5());
+    let hers = pair.ana.host().have().steps;
+    let everything = hers.lasts().map(|last| Dot {
+        counter: u64::MAX,
+        ..last
+    });
+    let theirs = Have {
+        steps: everything.collect(),
+        ..Have::default()
+    };
+    let connection = pair.attach_another(Who::Ana, theirs);
+    pair.caught_up_on(Who::Ana, connection);
+    assert_eq!(pair.ana.place(), AuthorPlace::default());
+    assert_eq!(pair.ana.host().page(), a5());
 }
 
 /// What happens to the two devices, one after the other.
