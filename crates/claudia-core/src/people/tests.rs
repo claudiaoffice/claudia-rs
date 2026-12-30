@@ -348,3 +348,42 @@ fn what_a_document_is_called_reaches_no_log() {
     assert!(!said.contains("Thesis") && !said.contains("rivers"), "{said}");
     assert!(said.contains("Composes"), "{said}");
 }
+
+/// A later version has more apps. Were its cover no record here, whoever changes the description with this version would take the kind
+/// away, and a document this version can't show would be gone from its list (D3277).
+#[test]
+fn a_cover_keeps_an_app_this_version_does_not_know() {
+    let record = |app| PeopleRecord {
+        signer: PublicKey(vec![1; 97]),
+        knew: [].into(),
+        change: PeopleChange::CoverSet {
+            cover: Cover {
+                title: "Thesis".to_owned(),
+                description: String::new(),
+                keywords: Vec::new(),
+                app,
+                created: 7,
+            },
+            replaces: [].into(),
+        },
+    };
+    let apps = [
+        (1, DocumentApp::Composes),
+        (2, DocumentApp::Computes),
+        (3, DocumentApp::Creates),
+        (0, DocumentApp::Unknown(0)),
+        (200, DocumentApp::Unknown(200)),
+    ];
+    for (number, app) in apps {
+        assert_eq!((DocumentApp::from(number), u8::from(app)), (app, number));
+        let bytes = record(app).to_bytes();
+        assert_eq!(PeopleRecord::of_bytes(&bytes), Some(record(app)));
+        // The app's one byte is the only one that differs, whatever it is.
+        let texts = record(DocumentApp::Composes).to_bytes();
+        let differing = bytes.iter().zip(&texts).filter(|(one, other)| one != other);
+        assert_eq!(
+            (bytes.len(), differing.count()),
+            (texts.len(), usize::from(number != 1))
+        );
+    }
+}
