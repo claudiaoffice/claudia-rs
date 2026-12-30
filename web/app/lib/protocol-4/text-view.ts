@@ -64,6 +64,8 @@ export interface TextViewOptions {
 
 /** The text view: keys in, `replace_text` and `look` out, protocol 4's `text` and `named` in, and what to draw. */
 export class TextView {
+  readonly actions = ['edit.copy', 'edit.cut', 'edit.paste', 'edit.paste-as-plain', 'edit.nonbreaking-hyphen'] as const
+
   private windowText: WindowParagraph[] = []
   private windowCharacters: WindowCharacter[] = []
   private drawn: DrawnCharacter[] = []

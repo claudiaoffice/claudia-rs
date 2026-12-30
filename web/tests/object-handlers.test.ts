@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFINITIONS } from '~/lib/menus.generated'
 import { handlerGaps } from '~/lib/menus/assemble'
-import { CONTAINER_KINDS, objectHandlers, workspaceObjectHandlers, type ObjectTarget, type ObjectWorkspace } from '~/lib/menus/object-handlers'
+import { CONTAINER_KINDS, objectHandlers, SHAPE_KINDS, workspaceObjectHandlers, type ObjectTarget, type ObjectWorkspace } from '~/lib/menus/object-handlers'
 
 const t = (msgid: string) => msgid
 
@@ -20,6 +20,7 @@ function workspace(over: Partial<ObjectWorkspace> = {}): ObjectWorkspace {
     insertImage: vi.fn(),
     insertTextBox: vi.fn(),
     insertContainer: vi.fn(),
+    shapes: { insert: vi.fn(), library: () => SHAPE_KINDS.map((id) => ({ id })) },
     dialog: vi.fn(),
     ...over,
   }
@@ -87,6 +88,7 @@ describe("the object entries of a workspace's menus", () => {
         'format.rotate-by',
         'view.authors',
         ...CONTAINER_KINDS.map((kind) => `insert.container.${kind}`),
+        ...SHAPE_KINDS.map((kind) => `insert.shape.${kind}`),
       ].sort(),
     )
   })
@@ -100,6 +102,21 @@ describe("the object entries of a workspace's menus", () => {
     expect(w.insertImage).toHaveBeenCalledOnce()
     expect(w.insertTextBox).toHaveBeenCalledOnce()
     expect(vi.mocked(w.insertContainer).mock.calls.map(([kind]) => kind)).toEqual([...CONTAINER_KINDS])
+  })
+
+  it('inserts each shape that the library has, and says why where it cannot', () => {
+    const insert = vi.fn()
+    const shapesOf = (shapes: Partial<ObjectWorkspace['shapes']>) =>
+      workspaceObjectHandlers(t, target(), workspace({ shapes: { insert, library: () => [{ id: 'circle' }], ...shapes } }))
+    const handlers = shapesOf({})
+    for (const kind of SHAPE_KINDS) handlers[`insert.shape.${kind}`]!.run()
+    expect(insert.mock.calls).toEqual([['circle'], ['rectangle'], ['triangle']])
+    expect(handlers['insert.shape.circle']!.notNow?.()).toBeNull()
+    expect(handlers['insert.shape.triangle']!.notNow?.()).toBe('This server offers no such shape.')
+    const elsewhere = shapesOf({ notNow: () => 'Show a slide first.' })
+    expect(elsewhere['insert.shape.circle']!.notNow?.()).toBe('Show a slide first.')
+    expect(elsewhere['insert.shape.triangle']!.notNow?.()).toBe('Show a slide first.')
+    expect(shapesOf({ notNow: () => null })['insert.shape.triangle']!.notNow?.()).toBe('This server offers no such shape.')
   })
 
   it('steps through the objects, opens the styles and colours, and makes a reference', () => {
