@@ -6,6 +6,7 @@ from odt_package import (
     TEXT,
     OdfFile,
     flat,
+    page_layout,
     password,
     password_of_each_part,
     with_large_text,
@@ -363,6 +364,40 @@ def _margins() -> OdfFile:
     return OdfFile(p("The text"), margins=header + left + footer)
 
 
+def _paper(width: str, height: str, upright: str = "2.54cm", beside: str = "2.54cm") -> str:
+    margins = f'fo:margin-top="{upright}" fo:margin-bottom="{upright}" '
+    margins += f'fo:margin-left="{beside}" fo:margin-right="{beside}"'
+    return f'fo:page-width="{width}" fo:page-height="{height}" {margins}'
+
+
+def _on_pages(says: str, inside: str = "") -> OdfFile:
+    return OdfFile(p("The text"), layout=page_layout(says, inside))
+
+
+def _wide_page_between() -> OdfFile:
+    begins = [
+        f'<style:style style:name="{name}" style:family="paragraph" style:parent-style-name="Standard" '
+        f'style:master-page-name="{page}"/>'
+        for name, page in (("P1", "Wide"), ("P2", "Standard"))
+    ]
+    wide = page_layout(_paper("29.7cm", "21cm") + ' style:print-orientation="landscape"', name="WidePage")
+    return OdfFile(
+        p("Before the table.") + p("", "P1") + table(tuple(p(cell) for cell in "abcdefgh")) + p("After the table.", "P2"),
+        automatic="".join(begins),
+        layout=page_layout(_paper("21cm", "29.7cm")) + wide,
+        more_pages='<style:master-page style:name="Wide" style:page-layout-name="WidePage"/>',
+    )
+
+
+def _footer(words: str) -> OdfFile:
+    right = style("Right", "paragraph", '<style:paragraph-properties fo:text-align="end"/>', "Standard")
+    return OdfFile(
+        p("The text"),
+        named=STANDARD + right,
+        margins=f"<style:footer>{p(words, 'Right')}</style:footer>",
+    )
+
+
 ODF_FILES: dict[str, OdfFile] = {
     "letter.odt": OdfFile(p("Dear Ben,") + p("thank you for the bread.") + p("") + p("Ana")),
     "letter-of-libreoffice.odt": _letter_of_libreoffice(),
@@ -415,6 +450,14 @@ ODF_FILES: dict[str, OdfFile] = {
     ),
     "drawings.odt": _drawings(),
     "objects.odt": _objects(),
+    "letter-paper.odt": OdfFile(p("Dear Ana,"), layout=page_layout(_paper("8.5in", "11in", "3cm", "2cm"))),
+    "page-number-at-the-right.odt": _footer("<text:page-number>3</text:page-number>"),
+    "footer-with-words.odt": _footer("Draft, page <text:page-number>3</text:page-number>"),
+    "wide-page-between.odt": _wide_page_between(),
+    "margins-without-room.odt": _on_pages(_paper("21cm", "29.7cm", beside="10.2cm")),
+    "two-columns.odt": _on_pages(_paper("21cm", "29.7cm"), '<style:columns fo:column-count="2"/>'),
+    "page-border.odt": _on_pages(_paper("21cm", "29.7cm") + ' fo:border="0.5pt solid #000000"'),
+    "room-for-binding.odt": _on_pages(_paper("21cm", "29.7cm") + ' loext:margin-gutter="1cm"'),
     "macro.odt": _macro(),
     "signed.odt": _signed(),
     "picture-from-the-internet.odt": OdfFile(
