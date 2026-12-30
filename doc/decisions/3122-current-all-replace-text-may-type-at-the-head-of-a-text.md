@@ -23,3 +23,6 @@ suggestion), a second method for what `replace_text` says with one more value, a
 (`replace_text` stays one method). *Cost:* a nullable field in the generated types; a client must not send null where it
 means "the start of a paragraph", which is after its break. For #1053. Agreed with the owner on 2026-12-18 (Taiga
 #1050).
+
+Superseded in part, 2026-12-30, by D3302: `null` is gone; the head of a text is `{ head: TextId }`. That `replace_text` may put
+text at the head of a text stands. The code follows with Taiga #1257.

@@ -82,7 +82,10 @@ brings the owner only the points that the story touches. Rules:
   the break. (#1236)
 - **Fields that ask for words are "text that updates itself" in Word files** (`FILLIN`, `ASK`), and form fields in OpenDocument texts (D3285).
   *Matters when* the Word mapping is next touched. (#1236)
-- **A new OpenDocument text was never opened in Word** (D3282). *Matters when* the export to OpenDocument is offered to a person. (#1235)
+- **A new OpenDocument text was never opened in Word** (D3282). The export dialog offers OpenDocument now. The owner opens a few files in Word, with those
+  for Word, before the export is offered to others. *Matters when* that happens. (#1235)
+- **Most words of the import and the export dialog are missing in the test language** (`xx.json`), so a text that isn't translatable doesn't
+  stand out there. *Matters when* somebody next checks the web UI in it. (#1233)
 - **Rows and cells that stand for many.** `claudia-odf` says how many (`Row::times`), and an empty sheet has a row that stands for a million.
   Whoever reads ods files has to stop at the last one with something in it. *Matters when* E18.6 or a later story reads ods files.
 - **Settings of a Word file are not read,** so nobody learns that it was protected against changes or was a mail merge (D3252).
@@ -148,9 +151,6 @@ brings the owner only the points that the story touches. Rules:
 - **A place that stays before what is typed at it.** Today what is typed at a place goes after it (D3123). *Matters when* a
   comment or a highlight needs an end that doesn't grow. It then needs rules before a deleted character, before a
   paragraph break and at the end of the text. (#1110)
-- **A text without a paragraph break** reads as empty. In a composes text this never happens. Either such a text gets a
-  read of its own, or every text gets a break. *Matters when* table cells (E18.4) or text boxes (E18.5) become texts of
-  their own. (#1114)
 - **How lists and holders merge.** This covers slides, layouts, stacked objects, reordered rows, groups and parent styles.
   D3047 and D3049 are agreed for now only (the owner, 2026-12-20). What is wrong with them:
   two people move one thing at once and the earlier move is lost, though decision 12 of the peer-to-peer design promises a

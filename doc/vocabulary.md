@@ -895,7 +895,8 @@ What an OpenDocument file is: a text, a table, a presentation, … (`OdfKind`, D
 _not_: office file format, which tells odt from docx.
 
 **Flat file**
-An OpenDocument file saved as a single XML file, and not as a package (`OpenError::Flat`, D3280).
+An OpenDocument file saved as a single XML file, and not as a package (`OpenError::Flat`, D3280). The protocol says `single_xml_file` where another
+format would help (D3286).
 
 **Beside the content**
 Macros, signatures and earlier versions of an OpenDocument file: counted, never read (`BesideTheContent`, D3280).

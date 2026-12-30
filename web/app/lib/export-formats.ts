@@ -1,5 +1,5 @@
 // What the export dialog offers. Another file format of another program is an entry here, and nothing in the dialog changes
-// (E18.10). A format that this build can't write has none: OpenDocument comes with Taiga #1234.
+// (E18.10). The first one is chosen as the dialog opens.
 import { translate as t } from './i18n'
 import { FORMAT_WORDS } from './import-formats'
 import type { App, FileFormat } from './protocol-4.generated'
@@ -16,6 +16,7 @@ export interface ExportFormat {
 
 const WRITTEN_BY_THE_DEVICE: readonly (ExportFormat & { app: App })[] = [
   { app: 'composes', kind: FORMAT_WORDS.docx.kind, ending: 'docx', writtenBy: { device: 'docx' } },
+  { app: 'composes', kind: FORMAT_WORDS.odt.kind, ending: 'odt', writtenBy: { device: 'odt' } },
 ]
 
 /** The formats of other programs that a document of `app` can be saved as. */

@@ -40,6 +40,9 @@ pub struct ImportRefused {
     /// With `not_this_format` and `unknown_kind`: what it is instead, if the device can tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looks_like: Option<OtherFileKind>,
+    /// With `single_xml_file`, always: the format to save it in, so that the device imports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_as: Option<FileFormat>,
     /// With `file_too_large`: the most bytes a file may have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub most_bytes: Option<u64>,
@@ -53,8 +56,10 @@ pub enum ImportRefusal {
     BadRequest,
     /// It is not what its name says.
     NotThisFormat,
-    /// It is of a kind the device doesn't import, and doesn't claim otherwise.
+    /// It is of a kind the device doesn't import: its name doesn't claim otherwise, or `looks_like` says what it is (D3286).
     UnknownKind,
+    /// It is saved as a single XML file, and would be imported if it were saved in the format `save_as` (D3286).
+    SingleXmlFile,
     /// It can only be read with a password.
     PasswordProtected,
     /// It is broken.
@@ -73,6 +78,10 @@ pub enum ImportRefusal {
 pub enum OtherFileKind {
     /// A picture.
     Picture,
+    /// A workbook.
+    Spreadsheet,
+    /// Slides.
+    Presentation,
 }
 
 /// The last line of an answer that stayed open: what was read is forgotten. When the connection only ends, it is too.
@@ -135,10 +144,17 @@ mod tests {
             error: ImportRefusal::NotThisFormat,
             named_as: Some(FileFormat::Docx),
             looks_like: Some(OtherFileKind::Picture),
+            save_as: None,
             most_bytes: None,
         };
         let wire = json!({"error": "not_this_format", "named_as": "docx", "looks_like": "picture"});
         assert_eq!(serde_json::to_value(&refused).unwrap(), wire);
+        let flat = json!({"error": "single_xml_file", "save_as": "odt"});
+        let refused = serde_json::from_value::<ImportRefused>(flat).unwrap();
+        assert_eq!(
+            (refused.error, refused.save_as),
+            (ImportRefusal::SingleXmlFile, Some(FileFormat::Odt))
+        );
         let damaged = serde_json::from_value::<ImportRefused>(json!({"error": "damaged"})).unwrap();
         assert_eq!((damaged.error, damaged.named_as), (ImportRefusal::Damaged, None));
     }
