@@ -202,7 +202,7 @@ flowchart TB
 - **There is no one session object for all three,** because the views need different things under the same name: `selection` is a place in the text for composes and a
   list of objects for slides. Two views on one document could still share the modules.
 - `ObjectsSession` (composes) and `SlideHost` (creates, computes) describe the same things twice; E18.5 makes them one.
-- **Each module says which menu actions it does.** Today `BUILT_ACTIONS` is one list for composes. With one list per module, "All Styles…"
+- **Each module says which menu actions it does.** `BUILT_ACTIONS` was one list for composes until #1255. With one list per module, "All Styles…"
   works in all three apps on the day the styles module does it.
 - **The welcome's `app` picks the window that opens.** Creates and computes first get a **plain window**: the frame with everything that is for every document, the menus
   of their app, and an empty page that says that slides or tables aren't in this build yet. What isn't built says so, as in composes (D3108).

@@ -13,6 +13,13 @@ import { WELCOME, ScriptedSocket } from './scripted-device'
 
 const BEN = { id: 7, user: 'Ben', color: '#3cb44b' }
 
+/** The session of a window that shows nothing of its document yet. */
+class PlainSession extends DeviceDocumentSession {
+  protected override allSent = () => Promise.resolve(true)
+  protected override shownText = () => ''
+  protected override dropUnsent = () => {}
+}
+
 /** A window of creates on a device, welcomed, with `features` as its app's modules. */
 async function plainWindow(welcome: Partial<Welcome> = {}, features: WindowFeature[] = []) {
   const sockets: ScriptedSocket[] = []
@@ -29,7 +36,7 @@ async function plainWindow(welcome: Partial<Welcome> = {}, features: WindowFeatu
     })
   const device = reactive(emptyDocumentWindow('creates'))
   const state = reactive(documentFields(device, '')) as BaseState
-  const session = new DeviceDocumentSession({ device, state, features, actions: [] }, makeSocket, { sleep: time.sleep })
+  const session = new PlainSession({ device, state, features, actions: [] }, makeSocket, { sleep: time.sleep })
   const opening = session.open()
   sockets[0]!.open()
   sockets[0]!.answer(1, { ...WELCOME, ...welcome })
@@ -83,14 +90,13 @@ describe('a document window without anything of its app', () => {
     expect([state.canUndo, state.canRedo]).toEqual([false, false])
   })
 
-  it('has nothing to wait for before a file is made, and no words to save when its file is gone', async () => {
+  it('says that a file for another program is not built, where the device makes none of such a document', async () => {
     const { session, sockets } = await plainWindow()
     await session.flush()
     const made = session.officeFiles.make('docx')
     await flush()
     sockets[0]!.refuse(sockets[0]!.last('export_office')!.id, 'not_in_this_build', 'not yet')
     expect(await made).toEqual({ refused: 'not_built' })
-    expect(session.lostFile.text()).toBe('')
   })
 
   it('says that the device is lost, and connects again', async () => {

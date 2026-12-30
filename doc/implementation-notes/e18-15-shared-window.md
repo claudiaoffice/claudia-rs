@@ -17,8 +17,9 @@ only composes windows open on a device so far. The empty windows of creates and 
 
 - **An app's window brings three things** (`WindowParts`): what its session keeps, what its components draw, and the modules it has
   besides those of every window. For composes that is the text view.
-- **What a window knows better than the shared session** are three small methods: whether everything is sent, which text it
-  shows, and how to let go of what isn't sent. A window without a text answers "yes", "none" and "nothing to do".
+- **What only the app's window knows** are three small methods: whether everything is sent, which text it shows, and how to let go
+  of what isn't sent. They are abstract, so that no app can forget one: an export would lack the last words, or the last copy of
+  a lost file would come out empty.
 - **Menu actions** (D3108). A module names those it does in `actions`: the text view the clipboard, the invitations *Share…*.
   The window's frame and the app's own window name theirs. `builtActions` is all of them together, in place of the one list
   `BUILT_ACTIONS`.

@@ -24,7 +24,7 @@ export interface ComposesWindowState extends DocumentWindowState, TextViewState 
 const COMPOSES_ACTIONS = ['view.page', 'file.manage.export'] as const
 
 /** A document window's session, with the members that only the tables of composes answer for. */
-const DocumentSession = DeviceDocumentSession as new (
+const DocumentSession = DeviceDocumentSession as abstract new (
   ...parts: ConstructorParameters<typeof DeviceDocumentSession<ComposesWindowState, TextState>>
 ) => DeviceDocumentSession<ComposesWindowState, TextState> & NotBuiltInComposes
 

@@ -104,7 +104,7 @@ export interface WindowParts<Kept extends DocumentWindowState, Drawn extends Bas
 
 /** The session of a document window on its device: it puts the device link, people, other devices, the history and the modules
  *  of its app together over one reactive state, and gives the window's components what they ask for. */
-export class DeviceDocumentSession<Kept extends DocumentWindowState = DocumentWindowState, Drawn extends BaseState = BaseState>
+export abstract class DeviceDocumentSession<Kept extends DocumentWindowState = DocumentWindowState, Drawn extends BaseState = BaseState>
   extends NotBuiltSession
   implements DocumentWindowSession
 {
@@ -145,19 +145,16 @@ export class DeviceDocumentSession<Kept extends DocumentWindowState = DocumentWi
     this.link = new DeviceLink(this.device, makeSocket, (welcome, socket) => this.welcome(welcome, socket), options)
   }
 
-  // ---------------------------------------------------------------------------- what the window of an app knows better
+  // ---------------------------------------------------------------------------- what only the window of an app knows
+  // Abstract on purpose: an app that forgot one would lose words, of a file or of the last copy there is.
   /** Resolves once everything done in this window is sent: whether the device has it. */
-  protected allSent(): Promise<boolean> {
-    return Promise.resolve(true)
-  }
+  protected abstract allSent(): Promise<boolean>
 
   /** All of the text the window shows, a line for each paragraph. */
-  protected shownText(): string {
-    return ''
-  }
+  protected abstract shownText(): string
 
   /** Lets go of what is not sent yet. */
-  protected dropUnsent(): void {}
+  protected abstract dropUnsent(): void
 
   // ---------------------------------------------------------------------------- the connection
   /** Connect, or take a socket the device already welcomed; a refused hello is thrown. */
