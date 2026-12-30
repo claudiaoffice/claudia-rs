@@ -134,6 +134,7 @@ fn the_codes_never_change_and_each_names_one_thing() {
             "chart",
             "embedded-file",
             "digital-signature",
+            "earlier-version",
             "text-look",
             "page-layout",
             "tracked-change",

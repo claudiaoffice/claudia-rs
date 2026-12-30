@@ -2,7 +2,7 @@
 //! `J` in Wingdings is a smiling face, and `m` in the font Symbol is the µ of 5 µm.
 
 /// Stands for a sign that no letter is known for, so that a reader sees that something is missing: `5 \u{fffd}m`, not `5 m`.
-pub(super) const UNREADABLE: char = '\u{fffd}';
+pub(crate) const UNREADABLE: char = '\u{fffd}';
 
 /// The greek letters of the font Symbol, at the places of `A` to `Z` and of `a` to `z`.
 const CAPITALS: &str = "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ";
@@ -69,7 +69,7 @@ const OF_WINGDINGS: &[(u8, char)] = &[
 ];
 
 /// Whether the characters of the font `name` are signs.
-pub(super) fn is_sign_font(name: &str) -> bool {
+pub(crate) fn is_sign_font(name: &str) -> bool {
     let name = name.to_lowercase();
     ["wingdings", "webdings", "symbol", "zapfdingbats", "mt extra", "marlett"]
         .iter()
@@ -81,12 +81,12 @@ pub(super) fn is_sign_font(name: &str) -> bool {
 }
 
 /// Whether `character` is a number that programs give the signs of such fonts.
-pub(super) fn is_sign_number(character: char) -> bool {
+pub(crate) fn is_sign_number(character: char) -> bool {
     matches!(character, '\u{f000}'..='\u{f0ff}')
 }
 
 /// What `character` shows in the sign font `font`, as a character that shows it in any font. `None` when none is known.
-pub(super) fn shown_in(font: Option<&str>, character: char) -> Option<char> {
+pub(crate) fn shown_in(font: Option<&str>, character: char) -> Option<char> {
     if matches!(character, '\u{a0}' | '\u{ad}') {
         // A blank or a hyphen that nobody sees, in whatever font.
         return Some(character);

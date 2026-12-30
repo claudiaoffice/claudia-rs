@@ -18,6 +18,7 @@ const WORDS: LossTable['kinds'] = {
   chart: { title: () => [t('Chart'), t('Charts ({count})')] },
   'embedded-file': { title: () => [t('File inside the document'), t('Files inside the document ({count})')] },
   'digital-signature': { title: () => always(t('Digital signature')) },
+  'earlier-version': { title: () => [t('Earlier version'), t('Earlier versions ({count})')] },
   'text-look': { title: () => always(t('The look of the words')) },
   'page-layout': { title: () => always(t('The layout of the pages')) },
   'tracked-change': { title: () => [t('Tracked change'), t('Tracked changes ({count})')] },

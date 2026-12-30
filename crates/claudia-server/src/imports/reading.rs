@@ -86,7 +86,7 @@ fn read(formats: &[OfficeFileFormat], name: &str, bytes: &[u8], limits: &ReadLim
     for format in formats {
         let (content, report) = match (format.read)(bytes, limits.clone()) {
             Ok(read) => read,
-            Err(ReadError::NotThisFormat) => continue,
+            Err(ReadError::NotThisFormat | ReadError::OtherKind(_) | ReadError::SingleXmlFile(_)) => continue,
             Err(error) => return Err(refusal(error).into()),
         };
         let record = ImportRecord::new(name, format.file_format, report.clone());
@@ -113,7 +113,9 @@ fn read(formats: &[OfficeFileFormat], name: &str, bytes: &[u8], limits: &ReadLim
 
 fn refusal(error: ReadError) -> ImportRefusal {
     match error {
-        ReadError::NotThisFormat => ImportRefusal::NotThisFormat,
+        ReadError::NotThisFormat | ReadError::OtherKind(_) | ReadError::SingleXmlFile(_) => {
+            ImportRefusal::NotThisFormat
+        }
         ReadError::PasswordProtected => ImportRefusal::PasswordProtected,
         ReadError::Damaged => ImportRefusal::Damaged,
         ReadError::TooLarge => ImportRefusal::TooLarge,

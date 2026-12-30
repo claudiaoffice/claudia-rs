@@ -2981,6 +2981,11 @@
           "const": "digital-signature"
         },
         {
+          "description": "What the text was before, kept inside the file.",
+          "type": "string",
+          "const": "earlier-version"
+        },
+        {
           "description": "Bold words, headings, lists: how the text looks. Its count says nothing.",
           "type": "string",
           "const": "text-look"

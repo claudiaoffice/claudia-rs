@@ -58,7 +58,7 @@ fn a_plain_letter_from_libreoffice_looks_like_nothing_special() {
     assert_eq!(
         unread
             .iter()
-            .filter(|name| **name != "font-face-decls" && **name != "version")
+            .filter(|name| **name != "version")
             .copied()
             .collect::<Vec<_>>(),
         expected

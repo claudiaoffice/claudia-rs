@@ -3,11 +3,9 @@
 mod blocks;
 mod changes;
 mod drawings;
-mod fields;
 mod meanings;
 mod parts;
 mod runs;
-mod signs;
 mod unknown;
 mod writing;
 

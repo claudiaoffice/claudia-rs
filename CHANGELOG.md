@@ -39,6 +39,8 @@ the document file (CONTRIBUTING rule 5). Newest first.
   `ImportEnded`.
 - Protocol 4: a `hello` with `create` takes `import`, the file the new document is made of; the new error code `import_gone`, closing
   with 4400, says that it is not held any more (D3255). Both are additions. Protocol 4 stays 4.0, as it is not released yet (D3006).
+- Protocol 4 and document file: a new kind of loss, `earlier-version`, for earlier versions of a text kept inside an OpenDocument file. An older
+  claudia tells of it as of a loss that only a newer one knows.
 
 ### Export (E18.10)
 

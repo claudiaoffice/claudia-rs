@@ -45,6 +45,6 @@ mod text;
 
 pub use content::*;
 pub use file::*;
-pub use namespaces::NAMESPACES;
+pub use namespaces::{DRAW, FO, LOEXT, MATH, NAMESPACES, OFFICE, STYLE, SVG, TABLE, TEXT};
 pub use styles::*;
 pub use text::*;
