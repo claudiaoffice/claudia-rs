@@ -1,5 +1,7 @@
 // E18.2, rule "From starting claudia to an empty text" (doc/specs/e18-2/typing-with-history.feature): a real device and
 // the web build, opened at its plain address, as a person who just started claudia opens it.
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test as base, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice } from '../harness/devices.js'
 import { IDLE_PASSED_MS, keptParagraphs, SHOW_MS, shownDocument, startScenarioDevice, waitForText } from '../harness/composes-window.js'
@@ -58,6 +60,22 @@ test('The text is in the list and opens again after claudia was restarted', asyn
   await expect(again.page.getByRole('heading', { level: 1 })).toHaveText('Thesis')
   await expect(again.page.getByTitle('Cleo (you)')).toBeVisible()
   await expect(again.page.getByTestId('text')).toContainText('Hello world', { timeout: SHOW_MS })
+})
+
+// E18.12 (doc/specs/e18-12/linux-client.feature): in the browser it was always empty.
+test('A text that was opened here is under the documents opened before, until its file is gone', async ({ device, front: { page }, front }) => {
+  const before = page.locator('.mine')
+  await expect(before).toContainText('Nothing opened here yet.')
+  const doc = await create(front, 'Thesis', 'Ana')
+  await page.goto(`${device.url}/`)
+  await expect(before.getByTitle(doc, { exact: true })).toContainText('Thesis')
+  await expect(before.getByRole('listitem')).toHaveCount(1)
+
+  expect(await device.stop()).toBe(0)
+  rmSync(join(device.workingFolder, 'Thesis.claudia'))
+  await device.start()
+  await page.goto(`${device.url}/`)
+  await expect(before).toContainText('Nothing opened here yet.')
 })
 
 // Must not break: E18.13 (doc/specs/e18-13/one-file.feature).

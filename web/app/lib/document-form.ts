@@ -204,6 +204,7 @@ export function useDocumentForm(options: DocumentFormOptions) {
     })
     remember('claudia.user', typed.user)
     remember('claudia.doc', session.state.doc)
+    options.keepOpened(session.state.app, session.state.doc)
     options.opened(session)
   }
 

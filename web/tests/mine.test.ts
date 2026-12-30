@@ -13,6 +13,7 @@ import {
   rememberOpened,
   setInCollection,
   stillShown,
+  withoutMissing,
 } from '~/lib/mine'
 
 function memoryStorage() {
@@ -131,5 +132,13 @@ describe('the collection shown on the front page', () => {
     expect(stillShown('Finance', left)).toBeNull()
     expect(stillShown('Teaching', left)).toBe('Teaching')
     expect(stillShown(null, left)).toBeNull()
+  })
+})
+
+describe('documents that are gone', () => {
+  it('are left out where their list is known, and kept elsewhere', () => {
+    const entry = (origin: string, app: string, id: string) => ({ origin, app, id, opened: '' })
+    const [here, gone, otherApp, elsewhere] = [entry('http://a', 'composes', '1'), entry('http://a', 'composes', '2'), entry('http://a', 'creates', '1'), entry('http://b', 'composes', '2')]
+    expect(withoutMissing([here, gone, otherApp, elsewhere], 'http://a', [{ app: 'composes', id: '1' }])).toEqual([here, elsewhere])
   })
 })

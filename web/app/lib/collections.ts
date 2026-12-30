@@ -1,4 +1,4 @@
-// Mine and the collections of the start page (D443, CODE-39): the documents opened before from this browser, the
+// Mine and the collections of the start page (D443, CODE-39): the documents opened before here, the
 // collections a person puts them in, and the collection shown. Kept in this browser, never on a server.
 
 import { ref, type Ref } from 'vue'
