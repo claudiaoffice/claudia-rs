@@ -151,9 +151,6 @@ brings the owner only the points that the story touches. Rules:
 - **A place that stays before what is typed at it.** Today what is typed at a place goes after it (D3123). *Matters when* a
   comment or a highlight needs an end that doesn't grow. It then needs rules before a deleted character, before a
   paragraph break and at the end of the text. (#1110)
-- **A text without a paragraph break** reads as empty. In a composes text this never happens. Either such a text gets a
-  read of its own, or every text gets a break. *Matters when* table cells (E18.4) or text boxes (E18.5) become texts of
-  their own. (#1114)
 - **How lists and holders merge.** This covers slides, layouts, stacked objects, reordered rows, groups and parent styles.
   D3047 and D3049 are agreed for now only (the owner, 2026-12-20). What is wrong with them:
   two people move one thing at once and the earlier move is lost, though decision 12 of the peer-to-peer design promises a

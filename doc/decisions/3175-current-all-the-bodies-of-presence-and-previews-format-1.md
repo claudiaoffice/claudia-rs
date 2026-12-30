@@ -42,3 +42,6 @@ design skeleton's §3.5 sketched, with two changes. The caret is optional, as a 
 have a selection; and a caret at the head of the text is `Start`, as a text anchor is (D3123), rather than a text anchor
 nested inside. The colour is picked by the author's id from protocol 3's three colours, as the welcome does: Taiga
 #1061's comment from #1056's review asks that colours be chosen by connection, which the web's drawing decides (#1056).
+
+Superseded in part, 2026-12-30, by D3302: format 1 gives way to format 2, in which a caret at the start of a text and a preview
+with nothing before it name their text. All else stands. The code follows with Taiga #1257.
