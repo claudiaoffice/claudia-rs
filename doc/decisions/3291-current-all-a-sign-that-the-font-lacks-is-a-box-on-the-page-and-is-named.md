@@ -1,7 +1,7 @@
 ---
 id: D3291
 title: "A sign that the font lacks is a box on the page, in the preview as on paper, and is named before anything is printed"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.10 Import, export, printing: slice M (Taiga #1239)"
@@ -27,3 +27,5 @@ runs split by font: about 70 lines and their tests. It matters once titles are d
 where a paragraph is laid out. Paragraphs are laid out several times, SVG pictures not at all there.
 
 Second opinion (Fable): the same on the finished pages as the place, on the box, and on no other font yet.
+
+Agreed by the owner on 2026-12-30.

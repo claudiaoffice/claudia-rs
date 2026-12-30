@@ -1,7 +1,7 @@
 ---
 id: D3290
 title: "claudia prints with a font of its own: Inter, kept in the repository and part of the web build"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.10 Import, export, printing: slice M (Taiga #1239)"
@@ -29,3 +29,5 @@ worse than a box. No font of the starter set has ☐, ✔ or ☎.
 The windows of computes and creates, and of texts that still run on a server, print with that server's fonts as before.
 
 Second opinion (Fable): the same on Inter alone and on keeping it in the repository.
+
+Agreed by the owner on 2026-12-30.

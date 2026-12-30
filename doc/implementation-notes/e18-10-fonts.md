@@ -1,6 +1,6 @@
 # E18.10 · claudia's own font for printing, and the signs it does not have
 
-Slice M of `doc/notes/e18-10-build-plan.md` (Taiga #1239). Decisions: D3290 (the font), D3291 (missing signs), both for the owner.
+Slice M of `doc/notes/e18-10-build-plan.md` (Taiga #1239). Decisions: D3290 (the font), D3291 (missing signs). The owner agreed to both and to the new sentences on 2026-12-30.
 
 | Where | What |
 | --- | --- |
