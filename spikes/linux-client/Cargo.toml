@@ -1,0 +1,33 @@
+# A throwaway trial for E18.12: can one GTK program hold the core and show the three apps?
+[package]
+name = "linux-client"
+version = "0.1.0"
+edition = "2024"
+description = "Trial of the Linux desktop client: GTK around the web UI, the Rust core in the same process"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lints.rust]
+# One of the questions of the trial: does gtk-rs work under the workspace's rule?
+unsafe_code = "forbid"
+
+[dependencies]
+adw = { package = "libadwaita", version = "0.9.2", features = ["v1_5"] }
+claudia-server = { path = "../../crates/claudia-server" }
+gdk4-wayland = "0.11"
+gio = { version = "0.22", features = ["v2_80"] }
+glib-unix = "0.22"
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_12"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }
+tracing-subscriber = "0.3"
+webkit = { package = "webkit6", version = "0.6.1" }
+
+# As the main workspace: without optimising, hashing a password takes a minute.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[workspace]
