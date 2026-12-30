@@ -216,6 +216,12 @@ pub(crate) fn protocol_error(refusal: &EditRefusal, author: &str) -> ProtocolErr
             Some(false),
         ),
         EditRefusal::NotAllowed => (ErrorCode::Forbidden, "You may only look at this document.", None, None),
+        EditRefusal::NotBuilt => (
+            ErrorCode::NotInThisBuild,
+            "This is not in this build of claudia.",
+            None,
+            None,
+        ),
         EditRefusal::DocumentClosing => (
             ErrorCode::NotSaved,
             "The document could not be saved and closes.",

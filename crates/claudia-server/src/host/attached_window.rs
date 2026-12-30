@@ -4,11 +4,12 @@
 use claudia_composes::ExchangeText;
 use claudia_core::replication::VersionVector;
 use claudia_core::storage::PeopleRecordId;
+use claudia_exchange::PageSetup;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{
-    Attached, AttachedWindow, HistoryLine, Invitee, KnownBranches, ListedPerson, MadeInvitation, WINDOW_EVENTS,
-    WindowCharId, WindowEvent, WindowGone, WindowId, WindowRequest,
+    Attached, AttachedWindow, EditRefusal, HistoryLine, Invitee, KnownBranches, ListedPerson, MadeInvitation,
+    RequestToken, ShownDocument, WINDOW_EVENTS, WindowCharId, WindowEvent, WindowGone, WindowId, WindowRequest,
 };
 use crate::Error;
 use crate::program::DocumentId;
@@ -59,6 +60,46 @@ impl AttachedWindow {
         let (answer, answered) = oneshot::channel();
         let window = self.window;
         let _ = self.requests.send(WindowRequest::TextToExport { window, answer });
+        async move { answered.await.ok() }
+    }
+
+    /// The page of the document (protocol 4's `page`); `None` when the document host has ended. Sent at once, the answer
+    /// borrowing nothing.
+    pub fn page(&self) -> impl Future<Output = Option<PageSetup>> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let window = self.window;
+        let _ = self.requests.send(WindowRequest::Page { window, answer });
+        async move { answered.await.ok() }
+    }
+
+    /// Makes `page` the page of the document (protocol 4's `set_page`) for the window's request `token`. Sent at once, the
+    /// answer borrowing nothing; the events it causes come first.
+    ///
+    /// # Errors
+    ///
+    /// Why it was refused; [`EditRefusal::DocumentClosing`] when the document host has ended.
+    pub fn set_page(
+        &self,
+        token: RequestToken,
+        page: PageSetup,
+    ) -> impl Future<Output = Result<(), EditRefusal>> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let window = self.window;
+        let _ = self.requests.send(WindowRequest::SetPage {
+            window,
+            token,
+            page,
+            answer,
+        });
+        async move { answered.await.unwrap_or(Err(EditRefusal::DocumentClosing)) }
+    }
+
+    /// The document as the window shows it (protocol 4's `snapshot`), its live session going on; `None` when the document
+    /// host has ended. Sent at once, the answer borrowing nothing.
+    pub fn shown_document(&self) -> impl Future<Output = Option<ShownDocument>> + Send + use<> {
+        let (answer, answered) = oneshot::channel();
+        let window = self.window;
+        let _ = self.requests.send(WindowRequest::ShownDocument { window, answer });
         async move { answered.await.ok() }
     }
 

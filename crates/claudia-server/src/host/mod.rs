@@ -20,6 +20,7 @@ use claudia_composes::ExchangeText;
 use claudia_core::replication::VersionVector;
 use claudia_core::storage::{KeptPeople, PeopleRecordId, Store};
 use claudia_document_file::FileState;
+use claudia_exchange::PageSetup;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use connections::{
@@ -29,10 +30,10 @@ pub use connections::{
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
     AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
-    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, Invitee, ListedPerson, MadeHere,
-    MadeInvitation, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson, PeerWindow,
-    PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownParagraph, ShownText,
-    ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
+    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, Invitee, LineDescription, ListedPerson,
+    MadeHere, MadeInvitation, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson,
+    PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownDocument, ShownParagraph,
+    ShownText, ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };
 pub use first_replica::FIRST_REPLICA_WITHIN;
 pub(crate) use first_replica::serve_first_replica;
@@ -139,6 +140,31 @@ pub(crate) enum WindowRequest {
         window: WindowId,
         /// Where the text goes.
         answer: oneshot::Sender<ShownText>,
+    },
+    /// The page of the document (protocol 4's `page`): nothing changes by asking.
+    Page {
+        /// The window.
+        window: WindowId,
+        /// Where it goes.
+        answer: oneshot::Sender<PageSetup>,
+    },
+    /// Make the page of the document another (protocol 4's `set_page`): answered once stored, after its events.
+    SetPage {
+        /// The window that asks.
+        window: WindowId,
+        /// The window's request, echoed as the cause of the line in the history (D3011).
+        token: RequestToken,
+        /// The page.
+        page: PageSetup,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<(), EditRefusal>>,
+    },
+    /// The document as `window` shows it (protocol 4's `snapshot`): nothing changes by asking.
+    ShownDocument {
+        /// The window.
+        window: WindowId,
+        /// Where it goes.
+        answer: oneshot::Sender<ShownDocument>,
     },
     /// The text `window` shows, for an export: nothing changes by asking (E18.10).
     TextToExport {
@@ -257,6 +283,9 @@ impl WindowRequest {
             | Self::Look { window, .. }
             | Self::ShownTextNow { window, .. }
             | Self::TextToExport { window, .. }
+            | Self::Page { window, .. }
+            | Self::SetPage { window, .. }
+            | Self::ShownDocument { window, .. }
             | Self::Branches { window, .. }
             | Self::ListedPeople { window, .. }
             | Self::MayInvite { window, .. }
@@ -663,6 +692,28 @@ where
                 // waiting is gone: its detach follows.
                 if let Some(text) = text {
                     let _ = answer.send(text);
+                }
+            }
+            WindowRequest::Page { answer, .. } => {
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(self.host.page());
+            }
+            WindowRequest::SetPage {
+                window,
+                token,
+                page,
+                answer,
+            } => {
+                let (done, output) = self.host.set_page(window, token, &page, self.clock.now());
+                // Events before the answer (D3005).
+                self.send(output);
+                // As above.
+                let _ = answer.send(done);
+            }
+            WindowRequest::ShownDocument { window, answer } => {
+                // As for the text shown.
+                if let Some(shown) = self.host.shown_document(window) {
+                    let _ = answer.send(shown);
                 }
             }
             WindowRequest::TextToExport { window, answer } => {

@@ -12,7 +12,7 @@ use claudia_protocol::table::METHODS;
 use super::exporting::{Answered, WindowExport};
 use super::frames::Request;
 use super::methods::Answer;
-use super::{frames, history_to_protocol, host_to_protocol, methods, people_methods};
+use super::{frames, history_to_protocol, host_to_protocol, methods, page_methods, people_methods};
 use crate::documents::Documents;
 use crate::host::{AttachedWindow, WindowEvent};
 
@@ -112,6 +112,8 @@ where
         "presence" => methods::presence(window, params),
         "paragraphs" => methods::paragraphs(socket, window).await?,
         "snapshot" => methods::snapshot(socket, window).await?,
+        "page" => page_methods::page(socket, window).await?,
+        "set_page" => page_methods::set_page(socket, window, &id, params).await?,
         "log" => methods::log(socket, window, params).await?,
         "branches" => methods::branches(socket, window).await?,
         "roster" => people_methods::roster(socket, window).await?,
@@ -182,6 +184,7 @@ fn event_frames(event: WindowEvent, author: &str) -> Vec<String> {
         WindowEvent::Text { cause, operations } => {
             frames::event("text", &host_to_protocol::text_event_batch(cause.as_ref(), &operations))
         }
+        WindowEvent::Page(page) => frames::event("page", &page_methods::page_event(&page)),
         WindowEvent::Named { session, names } => {
             frames::event("named", &host_to_protocol::named_event(session, &names))
         }
