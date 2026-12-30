@@ -6,7 +6,7 @@
     reason = "helpers of tests: a failing one is the intended outcome"
 )]
 
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 
 use claudia_docx::{
     Block, BodyEnd, NamedValue, NewPages, PageLength, PageMargins, PageSize, PaperOrientation, Paragraph,
@@ -14,6 +14,7 @@ use claudia_docx::{
     write_word_file,
 };
 use claudia_office_package::{Package, ReadLimits, XmlReader, XmlType};
+use claudia_ooxml::{OoxmlWriter, RelationshipType};
 
 fn read<T: XmlType>(root: &str, inside: &str) -> T {
     let xml =
@@ -114,6 +115,53 @@ fn a_new_file_has_the_pages_it_was_given() {
 }
 
 #[test]
+fn each_thing_that_is_said_of_the_pages_alone_is_in_the_file() {
+    let size = NewPages {
+        margins: None,
+        ..landscape()
+    };
+    let margins = NewPages {
+        size: None,
+        ..landscape()
+    };
+    for pages in [size, margins] {
+        let bytes = written(pages.clone());
+        let file = WordFile::open(&bytes, ReadLimits::default()).unwrap();
+        let section = end_of(&file).sections.remove(0);
+        assert_eq!((section.page, section.margins), (pages.size, pages.margins));
+        let raw = Package::open(&bytes, ReadLimits::default())
+            .unwrap()
+            .read_part("word/document.xml")
+            .unwrap();
+        let raw = String::from_utf8(raw).unwrap();
+        assert!(
+            !raw.contains("xmlns:r="),
+            "without a footer it names no other part: {raw}"
+        );
+    }
+}
+
+#[test]
+fn the_settings_are_read_from_the_file() {
+    let mut writer = OoxmlWriter::new(Cursor::new(Vec::new()));
+    let main = "word/document.xml";
+    let parts = [
+        (main, "document", "<w:body/>"),
+        ("word/settings.xml", "settings", "<w:mirrorMargins/>"),
+    ];
+    for (name, root, inside) in parts {
+        let mut part = writer.start_part(name, "application/xml").unwrap();
+        let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        write!(part, "<w:{root} xmlns:w='{w}'>{inside}</w:{root}>").unwrap();
+    }
+    writer.relate("", RelationshipType::MAIN_PART, main);
+    writer.relate(main, RelationshipType::office("settings"), "word/settings.xml");
+    let bytes = writer.finish().unwrap().into_inner();
+    let file = WordFile::open(&bytes, ReadLimits::default()).unwrap();
+    assert!(file.settings().unwrap().has_mirrored_margins.is_some());
+}
+
+#[test]
 fn a_new_file_that_says_nothing_of_its_pages_has_no_section() {
     let bytes = written(NewPages::default());
     let file = WordFile::open(&bytes, ReadLimits::default()).unwrap();
@@ -156,6 +204,13 @@ fn a_new_file_has_its_footer_on_every_page() {
         10,
         "each piece of a field has its look: {raw}"
     );
+    for kind in ["begin", "separate", "end"] {
+        assert_eq!(
+            raw.matches(&format!("w:fldCharType=\"{kind}\"")).count(),
+            2,
+            "{kind}: {raw}"
+        );
+    }
     assert!(
         raw.contains("> PAGE </w:instrText>") && raw.contains("> NUMPAGES </w:instrText>"),
         "{raw}"

@@ -197,6 +197,8 @@ fn a_new_text_has_the_pages_and_the_footer_it_was_given() {
     };
     let layout = styles.layout_of(&styles.master.as_ref().unwrap().pages[0]).unwrap();
     assert_eq!(layout.properties, numbered().layout);
+    // The kind of page that a text has if it names none.
+    assert_eq!(styles.master.as_ref().unwrap().pages[0].name, said("Standard"));
     let [MasterPageItem::Footer(footer)] = &items[..] else {
         panic!("{items:?}")
     };

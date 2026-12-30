@@ -90,11 +90,7 @@ impl PageInFile {
         let height = self.height.or(default.long_side()).ok_or(PageRefusal::PaperSize)?;
         let (short, long) = paper(width.min(height), width.max(height));
         let says_no_size = self.width == LengthInFile::Unsaid && self.height == LengthInFile::Unsaid;
-        let lies_across = if says_no_size || width == height {
-            self.lies_across
-        } else {
-            width > height
-        };
+        let lies_across = width > height || (self.lies_across && (says_no_size || width == height));
         let orientation = if lies_across {
             PageOrientation::Landscape
         } else {
