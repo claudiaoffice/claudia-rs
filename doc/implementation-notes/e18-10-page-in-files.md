@@ -105,3 +105,10 @@ in both formats, 262 have the same page in both. Six differ by less than 0.01 mm
 ## Dependencies
 
 None new for the program. `claudia-office` now uses `claudia-exchange`, as its layer may. The LibreOffice tests start `pdftotext`. No code comes from the Python core.
+
+## Mutants
+
+`cargo mutants --in-diff` on the slice's code, under a cap of 14 GB, with 24 random cases for a property test. In the libraries 202 mutants, 11 of which do not build; in
+the mapping 283, 18 of which do not build; in the server 4. 14 survived at first: 11 have a test now, and 3 showed code that could be simpler and is gone. Two run into the time limit, since fields
+then never end (`end_field` in both formats).
+No build was killed.
