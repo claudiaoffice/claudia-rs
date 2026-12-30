@@ -11,12 +11,10 @@ const FOLLOWED_MS = 15_000
 /** Ana's typing goes on for longer than the test takes: her words stay held. */
 const STILL_TYPING = 'format = 1\n[locks]\nidle = 300\nlongest = 300\nradius = 3\n'
 
-/** Whether `device` has the document `doc`. */
+/** Whether `device` lists the document `doc`. */
 async function has(device: HarnessDevice, doc: string): Promise<boolean> {
-  return keptParagraphs(device, doc).then(
-    () => true,
-    () => false,
-  )
+  const list = (await (await fetch(`${device.url}/api/docs`)).json()) as { documents: { id: string }[] }
+  return list.documents.some(({ id }) => id === doc)
 }
 
 test('[must not break: E18.13] Ben edits the words Ana was typing in when he copied the file', async ({ devices, openWindow }) => {

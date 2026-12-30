@@ -294,7 +294,7 @@ where
         let waited = waits(self.keeper());
         let received = self.take_in(from, sealed)?;
         if !received.kept.is_empty() {
-            self.changed = Some(now.wall_seconds);
+            self.has_changed(now);
         }
         let kept = &received.kept;
         let undelivered = |replica: &Replica<S>| kept.iter().any(|&id| replica.history().is_undelivered(id));

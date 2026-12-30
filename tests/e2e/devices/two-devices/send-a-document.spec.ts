@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { expect, test, type HarnessWindow } from '../harness/fixtures.js'
 import type { HarnessDevice, HarnessDevices } from '../harness/devices.js'
 import { ComposesWindow, IDLE_PASSED_MS, SHOW_MS, keptParagraphs, makeScenarioDevice } from '../harness/composes-window.js'
+import { unlock } from '../harness/scripted-window.js'
 
 /** How long the document may take to be on the other device: far more than on any network at home. */
 const ARRIVES_MS = 15_000
@@ -70,6 +71,8 @@ test('[must not break: E18.14] Ben accepts', async ({ devices, openWindow }) => 
   const arrived = bens.getByTestId('offer').filter({ hasText: 'Thesis is on Ben’s laptop now.' })
   await expect(arrived).toBeVisible({ timeout: ARRIVES_MS })
   expect(ben.filesSeen()).toEqual(['Thesis.claudia'])
+  // Nobody is invited: only Ana can read it, on Ben's device too.
+  await unlock(ben, anas.doc, ana.author)
   expect(await ben.fingerprint(anas.doc)).toMatchObject({ main: (await ana.fingerprint(anas.doc)).main })
   await arrived.getByRole('button', { name: 'Open…' }).click()
   await expect(bens.locator('input[name=document]')).toHaveValue('Thesis')

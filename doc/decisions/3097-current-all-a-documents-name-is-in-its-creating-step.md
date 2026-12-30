@@ -26,3 +26,5 @@ to choose from the list when more than one document has the name they typed.
 would call it differently. The creating step's first dot is still the document's id, as a register uses no dot
 (D3048). Once undo is served to windows (it is not yet), it must not take the creating step back, or the name would go
 with it. Second opinion (Fable): agreed. Adds to D3111.
+
+Changed in part by D3277 (2026-12-30): the name is in the document's cover, no longer in its creating step. A first copy shows the name it was offered with until somebody signs in.

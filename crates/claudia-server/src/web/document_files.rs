@@ -41,7 +41,7 @@ struct Answer {
 #[derive(Serialize)]
 struct File {
     name: String,
-    /// When its last step was made, in whole seconds since 1970; `null` when the file cannot be read.
+    /// When a device last kept a step in it, as its cover says, in whole seconds since 1970; `null` when the file cannot be read.
     modified: Option<u64>,
     in_use: bool,
 }

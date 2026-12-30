@@ -68,9 +68,9 @@ fn change_the_cover(data: &Path, change: impl FnOnce(&mut CoverLine)) {
 async fn must_not_break_a_locked_document_is_listed_by_its_cover_alone() {
     let scratch = Scratch::new("cover-list");
     let id = anas_thesis(scratch.path()).await;
-    let (document, cover) = cover_in(&file(scratch.path())).unwrap();
-    let cover = cover.unwrap();
-    assert_eq!(document, id.creating_step());
+    let said = cover_in(&file(scratch.path())).unwrap();
+    let cover = said.cover.unwrap();
+    assert_eq!((said.document, said.steps), (id.creating_step(), 1));
     assert_eq!((cover.title.as_str(), cover.app), ("Thesis", DocumentApp::Composes));
     assert_eq!((cover.created, cover.changed), (Some(CREATED), Some(CREATED)));
     let ana = documents(scratch.path());
@@ -128,7 +128,7 @@ async fn must_not_break_a_cover_somebody_changed_in_the_file_is_put_right_as_its
     assert_eq!(listed(&ana).await.name.as_deref(), Some("Thesis"));
     drop(window);
     ana.stop().await;
-    let (_, cover) = cover_in(&file(scratch.path())).unwrap();
+    let cover = cover_in(&file(scratch.path())).unwrap().cover;
     let cover = cover.unwrap();
     assert_eq!((cover.title.as_str(), cover.created), ("Thesis", Some(CREATED)));
 }
@@ -142,6 +142,6 @@ async fn a_kind_of_document_this_version_doesn_t_know_is_listed() {
     let ana = documents(scratch.path());
     assert_eq!(listed(&ana).await.app, DocumentApp::Unknown(9));
     ana.stop().await;
-    let (_, cover) = cover_in(&file(scratch.path())).unwrap();
+    let cover = cover_in(&file(scratch.path())).unwrap().cover;
     assert_eq!(cover.unwrap().app, DocumentApp::Unknown(9));
 }

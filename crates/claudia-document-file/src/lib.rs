@@ -25,7 +25,7 @@ use claudia_core::replication::Dot;
 pub use error::Error;
 pub(crate) use error::io_error;
 pub use json_lines::{FileAt, FileState, JsonLinesStore};
-pub use reading::{cover_in, read};
+pub use reading::{FileCover, cover_in, read};
 pub use record::FORMAT as FILE_FORMAT;
 
 /// Whether the file at `file` ends with a whole line. One that does not was cut short by a crash, or is still being

@@ -5,6 +5,7 @@
 import { test, expect } from '../harness/fixtures.js'
 import { CHAIN, CONVERGE_MS, START, are, converge, startMesh } from '../harness/convergence.js'
 import { keptParagraphs } from '../harness/composes-window.js'
+import { unlock } from '../harness/scripted-window.js'
 
 const [FIRST = '', SECOND = '', THIRD = ''] = START
 
@@ -49,6 +50,7 @@ test("Two ends of a chain that each wrote alone while the middle was down: the e
     const cleosLink = mesh.link(cleo, ben)
     await cleosLink.cut()
     await ben.start()
+    await unlock(ben, mesh.doc)
     await expect
       .poll(async () => (await keptParagraphs(ben, mesh.doc))[0], { message: "Ana's work reaches Ben's main", timeout: CONVERGE_MS })
       .toBe(`${FIRST} by Ana`)

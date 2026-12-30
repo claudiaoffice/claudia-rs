@@ -298,7 +298,7 @@ fn a_document_that_can_t_be_unlocked_stays_locked_and_goes_on() {
 fn a_locked_document_says_what_it_was_offered_with_and_when_something_last_came() {
     let scratch = Scratch::new("overview");
     let mut host = locked_host(&scratch);
-    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let steps = sealed(&steps_of_a_peer(&["a", "a", "a"]));
     host.receive(None, &steps[0], NOW).unwrap();
     let first = host.overview();
     assert_eq!((first.name.as_deref(), first.windows), (None, 0));
@@ -314,12 +314,22 @@ fn a_locked_document_says_what_it_was_offered_with_and_when_something_last_came(
         (then.name.as_deref(), then.app, then.changed),
         (Some("Thesis"), DocumentApp::Unknown(9), 77)
     );
+    let said = |host: &DocumentHost<MemoryStore>| host.store().cover().unwrap().unwrap().changed;
+    assert_eq!(said(&host), Some(77), "also in the file");
+    host.receive(None, &steps[2], HostNow { wall_seconds: 136 }).unwrap();
+    assert_eq!(
+        (host.overview().changed, said(&host)),
+        (136, Some(77)),
+        "at most once a minute"
+    );
+    host.receive(None, &steps[3], HostNow { wall_seconds: 137 }).unwrap();
+    assert_eq!(said(&host), Some(137));
     assert_eq!(host.main_fingerprint(), None, "nobody can read it");
     host.unlock(author_called("Ana"), people_of("Ana"), NOW).unwrap();
-    assert_eq!(host.main_fingerprint().unwrap().texts[0].text, "a");
-    host.lock(HostNow { wall_seconds: 99 });
+    assert_eq!(host.main_fingerprint().unwrap().texts[0].text, "aaa");
+    host.lock(HostNow { wall_seconds: 999 });
     let kept = host.store().cover().unwrap().unwrap();
-    assert_eq!((kept.title.as_str(), kept.changed), ("Thesis", Some(77)));
+    assert_eq!((kept.title.as_str(), kept.changed), ("Thesis", Some(137)));
 }
 
 /// Must not break: E18.9. A locked document can't tell whether a claim still holds, so somebody could have it keep previews of

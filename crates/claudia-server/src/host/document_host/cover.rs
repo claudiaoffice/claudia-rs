@@ -10,6 +10,9 @@ use super::{DocumentHost, HostNow, HostOutput};
 use crate::Error;
 use crate::host::PeopleBytes;
 
+/// How many seconds go by before the line says anew when the document changed.
+const SAID_AGAIN_AFTER: u64 = 60;
+
 /// What a document was offered with, which is all a first copy of it can say until somebody signs in.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OfferedAs {
@@ -101,7 +104,17 @@ where
         }
     }
 
-    /// Keeps in the line when this device last kept a step, as the document closes or is locked: not with every step, as each would write another line.
+    /// A step was kept at `now`. The line says so at most once a minute, as each time writes another: so a copy of the file made meanwhile, and the
+    /// list after a crash, are right to the minute.
+    pub(super) fn has_changed(&mut self, now: HostNow) {
+        self.changed = Some(now.wall_seconds);
+        let said = self.cover.as_ref().and_then(|line| line.changed);
+        if said.is_none_or(|said| now.wall_seconds.abs_diff(said) >= SAID_AGAIN_AFTER) {
+            self.keep_when_changed();
+        }
+    }
+
+    /// Keeps in the line when this device last kept a step.
     pub(super) fn keep_when_changed(&mut self) {
         if self.write_failed || self.cover.as_ref().is_some_and(|line| line.changed == self.changed) {
             return;

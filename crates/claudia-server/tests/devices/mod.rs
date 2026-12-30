@@ -198,8 +198,8 @@ impl Device {
     fn title_of(&self, id: DocumentId) -> String {
         let files = std::fs::read_dir(self.data().join("Claudia")).unwrap();
         let covers = files.filter_map(|file| claudia_document_file::cover_in(&file.unwrap().path()).ok());
-        let mut own = covers.filter(|(document, _)| *document == id.creating_step());
-        own.find_map(|(_, cover)| cover).map_or_default(|cover| cover.title)
+        let mut own = covers.filter(|said| said.document == id.creating_step());
+        own.find_map(|said| said.cover).map_or_default(|cover| cover.title)
     }
 
     /// Offers the document `id` to `other`, once it is a place of this device and connected: one that is not back yet after it

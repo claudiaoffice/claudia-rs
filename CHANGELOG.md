@@ -14,6 +14,10 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - In protocol 1.1 there is a message *openings* (kind 19), with the records of who opened a document (D3274, D3279). It goes right before the first step, and the first lock entry, of an opening.
   Steps and lock entries are sealed and signed, and one that doesn't fit is passed over; it no longer closes the connection.
 - In format 4 of the document file the first line has the document's `id`, and there are lines `opening` and `take-back` (D3279). Steps and lock entries are sealed.
+- Format 4 also has a line `cover` in the clear: `title`, `description`, `keywords`, `app`, `created` and `changed` (D3277). There are lines `epoch-keys`, `forget-epoch-keys` and `drop`; a `people` line has a
+  `hash`, no `id`, and `drop-key-slots` names `slots`, each with what became of its code (D3300).
+- **A document's name is in its cover, not in its creating step** (D3277). `GET /api/docs` and the files of a document take name and time from there; `modified` is when this device last kept a step.
+- `GET /debug/documents/{id}/fingerprint` answers 404 while the document is locked.
 - **Protocol between devices 1.0** (D3187, D3272, #1229): everything two devices send each other goes through TLS 1.3, in which each proves its
   device key. The preamble has no random bytes any more, and `hello` and `device hello` no `device`: the id is that of the proved key. The tags
   of documents are made with TLS's exported secret. The 5 seconds for the hello are for TLS too.

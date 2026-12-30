@@ -73,6 +73,13 @@ export interface WindowOwner {
   readonly url: string
 }
 
+/** Signs `user` in on `device` to the document `doc`, which is locked since its program started: nothing can read it before, the debug route
+ *  neither. The person whose device it is, unless a test names another. */
+export async function unlock(device: WindowOwner, doc: string, user = device.author): Promise<void> {
+  const window = await ScriptedWindow.open(device, doc, `${user}'s window`, { user })
+  window.close()
+}
+
 /** A window on a device, scripted over protocol 4. */
 export class ScriptedWindow {
   /** Every event the window was sent, in order. */

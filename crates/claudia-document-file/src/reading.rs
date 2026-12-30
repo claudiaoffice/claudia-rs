@@ -59,20 +59,36 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
     Ok(store)
 }
 
+/// What a document's file says without being read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCover {
+    /// The document, by its creating step.
+    pub document: Dot,
+    /// Its cover, if there is one.
+    pub cover: Option<CoverLine>,
+    /// How many steps the file has.
+    pub steps: usize,
+}
+
 /// The document that the file at `file` says it holds, and its cover, without opening its store: every line is checked, and none kept in memory.
 ///
 /// # Errors
 ///
 /// As [`read`].
-pub fn cover_in(file: &Path) -> Result<(Dot, Option<CoverLine>), Error> {
+pub fn cover_in(file: &Path) -> Result<FileCover, Error> {
     let opened = File::open(file).map_err(io_error(file))?;
     let index = index::scan(BufReader::new(&opened), file)?.index;
+    let said = |cover| FileCover {
+        document: index.document,
+        cover,
+        steps: index.steps.len(),
+    };
     let Some(place) = index.cover else {
-        return Ok((index.document, None));
+        return Ok(said(None));
     };
     let line = durable::read_at(&opened, place.offset, place.length).map_err(io_error(file))?;
     match record::parse(&line) {
-        Some(Record::Cover(cover)) => Ok((index.document, Some(cover))),
+        Some(Record::Cover(cover)) => Ok(said(Some(cover))),
         _ => Err(Error::Corrupt {
             path: file.to_owned(),
             reason: "a line changed while the file was read",

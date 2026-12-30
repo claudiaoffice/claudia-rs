@@ -57,7 +57,7 @@ The creating step no longer holds the title.
 ## The cover
 
 - The line in the clear is written from `People::cover` as somebody signs in, and whenever it changes while the document is unlocked. Only if it differs.
-- *Last changed* is when this device last kept a step. It is in memory and goes into the line as the document closes or is locked.
+- *Last changed* is when this device last kept a step. It goes into the line at most once a minute, and as the document closes or is locked. So a copy of a file claudia works on, and the list after a crash, are right to the minute. Of two copies that say the same time, the one with more steps counts as the newer.
 - **The list no longer reads a locked document.** It takes the cover line. `Sealing::to_read` and taking everybody at their word go away, and with them the time it took. The debug fingerprint of a locked document goes too.
 - A first copy has no line yet. It takes the title from the offer, so `fetch` gets it, and its file is named by it. One fetched without an offer has neither until somebody signs in; its file then keeps the name it got.
 - An app this version doesn't know is kept as its number (D3277).
@@ -82,7 +82,7 @@ All else is as in part 3. *An unlocked device* has the same shares for openings 
 ## Order of work
 
 1. *Bytes and lines* (built): the slot with the invitation's pair and the two records, the kernel's store, the file's lines. Lines with keys go to other devices with step 3, as their limits need the records that name them.
-2. *The cover,* the list, first copies, the title. These work with the placeholder keys, and nothing reads a locked document any more.
+2. *The cover* (built), the list, first copies, the title. These work with the placeholder keys, and nothing reads a locked document any more. Still to come: opening a document of a kind this version doesn't know says that a newer claudia is needed (D3277).
 3. *Real keys* for founding, signing in, inviting, coming in and confirming at once, as every test with an invitation needs all of it. Unused slots are derived from the people key. `known_to_everybody` goes.
 4. *Giving keys* unasked, and what waits for keys.
 5. *Presence, previews, unfinished typing,* names, acknowledgements.

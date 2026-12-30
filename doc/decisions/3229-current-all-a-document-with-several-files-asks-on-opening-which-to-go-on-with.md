@@ -42,3 +42,5 @@ question over three places and asked it before it mattered; and leaving the file
 at each opening. *Later:* with passwords (M9), only the files that open with the person's name and password are offered, and the
 others stay where they are (`doc/open-points.md`). *Limit:* steps that only the file set aside has come back when another device
 that has them connects, as after a backup is put back.
+
+Changed in part by D3277 (2026-12-30): what the dialog says of a file comes from the cover in it.

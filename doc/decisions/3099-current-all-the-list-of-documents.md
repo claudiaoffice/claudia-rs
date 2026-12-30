@@ -27,3 +27,5 @@ logged.
 
 **Notes.** Agreed with the owner on 2026-12-23. A program on the same computer can read the list, as it can read the
 data folder. Second opinion (Fable): agreed. Extends D3101.
+
+Changed in part by D3277 (2026-12-30): `name` comes from the document's cover, and `modified` is when this device last kept a step. No document is read for the list.

@@ -31,7 +31,7 @@ const OPENED_WITHIN: Duration = Duration::from_secs(30);
 pub struct DocumentFile {
     /// Its name in the working folder.
     pub name: String,
-    /// When its latest step was made, in whole seconds since 1970; `None` when it cannot be read.
+    /// When a device last kept a step in it, as its cover says, in whole seconds since 1970; `None` when it cannot be read.
     pub changed: Option<u64>,
     /// Whether claudia works on it.
     pub in_use: bool,
@@ -63,7 +63,10 @@ pub enum ChoiceRefusal {
 /// What was read from files, by which it need not be read again until they change: files nobody works on seldom do. Names of
 /// documents are in it: never log it (coding standards §6).
 #[derive(Default)]
-pub(super) struct FilesRead(Mutex<HashMap<PathBuf, (FileOfDocument, Option<DocumentOverview>)>>);
+pub(super) struct FilesRead(Mutex<HashMap<PathBuf, (FileOfDocument, Option<FileRead>)>>);
+
+/// What a file says, and how many steps it has: of two copies that say they changed at the same time, the one with more is the newer.
+type FileRead = (DocumentOverview, usize);
 
 impl std::fmt::Debug for FilesRead {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -73,7 +76,7 @@ impl std::fmt::Debug for FilesRead {
 
 impl FilesRead {
     /// What `file` of the document `id` says, read now unless it was read as it is; `None` when it cannot be read.
-    fn overview(&self, id: DocumentId, file: &FileOfDocument) -> Option<DocumentOverview> {
+    fn overview(&self, id: DocumentId, file: &FileOfDocument) -> Option<FileRead> {
         let read = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((as_read, overview)) = read().get(&file.path)
             && as_read.stamp == file.stamp
@@ -112,14 +115,18 @@ where
             .read_files(id)
             .await
             .into_iter()
-            .map(|(file, overview)| DocumentFile {
-                name: file.name,
-                changed: overview.map(|known| known.changed),
-                in_use: file.in_use,
+            .map(|(file, read)| {
+                let (overview, steps) = read.unzip();
+                let file = DocumentFile {
+                    name: file.name,
+                    changed: overview.map(|known| known.changed),
+                    in_use: file.in_use,
+                };
+                (file, steps)
             })
             .collect();
-        files.sort_by_key(|file| (Reverse(file.in_use), Reverse(file.changed)));
-        Ok(files)
+        files.sort_by_key(|(file, steps)| Reverse((file.in_use, file.changed, *steps)));
+        Ok(files.into_iter().map(|(file, _)| file).collect())
     }
 
     /// Goes on working on the file called `name` of the document `id`, and then moves those of its files that `others` names
@@ -235,14 +242,15 @@ where
             let files = read.unwrap_or_default().into_iter();
             let newest = files
                 .filter_map(|(_, overview)| overview)
-                .max_by_key(|known| known.changed);
+                .max_by_key(|(known, steps)| (known.changed, *steps))
+                .map(|(known, _)| known);
             overviews.push((id, newest));
         }
         overviews
     }
 
     /// The files of the document `id`, each with what it says.
-    async fn read_files(&self, id: DocumentId) -> Vec<(FileOfDocument, Option<DocumentOverview>)> {
+    async fn read_files(&self, id: DocumentId) -> Vec<(FileOfDocument, Option<FileRead>)> {
         let (data, read) = (Arc::clone(&self.data), Arc::clone(&self.files_read));
         blocking(move || {
             let files = data.working().files_of(id).into_iter();

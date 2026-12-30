@@ -88,7 +88,7 @@ pub struct DocumentHost<S> {
     write_failed: bool,
     /// The line everybody can read, as the store has it (D3277).
     cover: Option<CoverLine>,
-    /// When this device last kept a step, in whole seconds since 1970; in the line once the document closes or is locked.
+    /// When this device last kept a step, in whole seconds since 1970; in the line to the minute, and exactly once the document closes or is locked.
     changed: Option<u64>,
     /// How long lock sessions last, by the settings (D3028).
     lock_times: LockTimes,
@@ -404,7 +404,7 @@ where
     /// the command's whole output. While the document is locked, only what is due to be forgotten is.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
         if output.made.iter().any(|made| matches!(made, MadeHere::Step(_))) {
-            self.changed = Some(now.wall_seconds);
+            self.has_changed(now);
         }
         let Some((sessions, mut parts)) = self.parts() else {
             self.forget_due_places(now);

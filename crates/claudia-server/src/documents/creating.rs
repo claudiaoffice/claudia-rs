@@ -45,10 +45,10 @@ pub(super) enum HostStart {
 /// A document to create: what it starts with, and what a person says as they create it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DocumentToCreate {
-    /// What its creating step puts in beside its name, by the engine of its app: [`new_text`], or what was read of a file
+    /// What its creating step puts in, by the engine of its app: [`new_text`], or what was read of a file
     /// (D3255).
     pub start: Primitives,
-    /// What the document is called, kept in the document, so that it travels with it (D3097); empty when they gave no name.
+    /// What the document is called, kept in its cover, so that it travels with it (D3277); empty when they gave no name.
     pub name: String,
     /// What they are called in it, for good (D3197).
     pub user: String,
