@@ -7,11 +7,15 @@
 
 mod document;
 
+use claudia_core::people::DocumentApp;
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, Dot, DotRange, Key, LockEntry, LockKind, OpenError, OpeningId, Primitive, Primitives,
     Replica, Step,
 };
-use claudia_core::storage::{Keeper, MemoryStore, PARENTS_LIMIT, SealedLock, SealedStep, Store};
+use claudia_core::storage::{
+    CoverLine, EpochKeysHash, Keeper, MemoryStore, PARENTS_LIMIT, SealedEpochKeys, SealedLock, SealedStep, Store,
+    ToForget,
+};
 use proptest::prelude::*;
 
 const READER: OpeningId = OpeningId::from_random(0x9ead);
@@ -244,5 +248,41 @@ fn a_store_with_a_step_or_lock_entry_out_of_place_is_damaged_also_unread() {
             matches!(opened, Err(OpenError::Replay(error)) if error.step == id(came)),
             "{came:?}"
         );
+    }
+}
+
+/// A locked device passes on what gives others their keys, and says what the document is called, without reading either.
+#[test]
+fn keys_and_the_cover_are_kept_unread() {
+    let mut keeper = Keeper::open(MemoryStore::default()).unwrap();
+    let keys = SealedEpochKeys {
+        hash: EpochKeysHash([1; 32]),
+        bytes: vec![1],
+    };
+    assert!(keeper.add_epoch_keys(keys.clone()).unwrap());
+    assert!(!keeper.add_epoch_keys(keys.clone()).unwrap());
+    assert_eq!(keeper.store().people().unwrap().epoch_keys, std::slice::from_ref(&keys));
+    let forgotten = ToForget {
+        epoch_keys: vec![keys.hash],
+        ..ToForget::default()
+    };
+    keeper.forget_people(&forgotten).unwrap();
+    assert_eq!(keeper.store().people().unwrap().epoch_keys, []);
+    assert!(ToForget::default().is_empty() && !forgotten.is_empty());
+
+    let cover = CoverLine {
+        title: "Thesis".to_owned(),
+        description: "On wetlands".to_owned(),
+        keywords: vec!["marsh".to_owned()],
+        app: DocumentApp::Unknown(9),
+        created: Some(17),
+        changed: None,
+    };
+    keeper.set_cover(&cover).unwrap();
+    assert_eq!(keeper.store().cover().unwrap(), Some(cover.clone()));
+    let logged = format!("{cover:?}");
+    assert!(logged.contains("Unknown(9)") && logged.contains("17"), "{logged}");
+    for word in ["Thesis", "wetlands", "marsh"] {
+        assert!(!logged.contains(word), "no words of a document in a log: {logged}");
     }
 }

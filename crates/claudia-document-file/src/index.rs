@@ -384,3 +384,30 @@ pub(crate) fn scan(mut reader: impl BufRead, path: &Path) -> Result<Scanned, Err
         scanned.end = offset;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Were it not counted, junk dropped again and again would make the file longer for good.
+    #[test]
+    fn a_line_that_drops_is_dead_once_all_it_dropped_is_forgotten() {
+        let opening = |number: usize| OpeningId::from_random(number as u128 + 1);
+        let mut index = Index::of(Dot {
+            opening: opening(0),
+            counter: 1,
+        });
+        let mut dead = Vec::new();
+        for line in 0..4 {
+            let of_line = line * DROPPED_LIMIT / 2..(line + 1) * DROPPED_LIMIT / 2;
+            let dropped = of_line.map(|number| DroppedForGood::Opening(opening(number)));
+            let place = Place {
+                offset: 1000 * line as u64,
+                length: 1000 + line as u64,
+            };
+            index.add(&Record::Drop(dropped.collect()), place);
+            dead.push(index.dead);
+        }
+        assert_eq!(dead, [0, 0, 1000, 2001]);
+    }
+}

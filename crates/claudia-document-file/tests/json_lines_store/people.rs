@@ -116,7 +116,8 @@ fn must_not_break_a_dropped_slot_is_gone_from_the_file_at_the_next_opening_and_n
     store.drop_key_slots(&[dropped_slot(5)]).unwrap();
     let nothing_here = ToForget {
         epoch_keys: vec![epoch_keys(8).hash],
-        ..ToForget::default()
+        records: vec![people_record(8, b"nobody").hash],
+        key_slots: vec![key_slot(8).hash],
     };
     store.forget_people(&nothing_here).unwrap();
     assert_eq!(std::fs::metadata(folder.file()).unwrap().len(), length, "said already");
@@ -128,7 +129,8 @@ fn drop_some(store: &mut impl Store<Error: std::fmt::Debug>) {
         id,
         bytes: bytes.to_vec(),
     };
-    for (id, counters) in [(ANA, 1..=2), (BEN, 1..=1)] {
+    // Ben's come first, so that Ana's take other places once his are gone.
+    for (id, counters) in [(BEN, 1..=1), (ANA, 1..=2)] {
         store.add_opening(opening(id, b"signed")).unwrap();
         for counter in counters {
             store.append(sealed(id, counter)).unwrap();
@@ -170,8 +172,43 @@ fn what_is_dropped_for_good_goes_with_all_an_opening_made_and_never_comes_back()
     let mut store = folder.open();
     drop_some(&mut store);
     drop(store);
-    assert_drops(&folder.open());
+    let mut store = folder.open();
+    let again = SealedOpening {
+        id: BEN,
+        bytes: b"signed".to_vec(),
+    };
+    let refusal = store.add_opening(again).unwrap_err().to_string();
+    assert!(refusal.contains("an opening is kept after it was dropped"), "{refusal}");
+    assert_drops(&store);
     assert_drops(&read(&folder.file()).unwrap());
+}
+
+/// Drops as many as are remembered in two halves, then a third half: `first`, the first of the first half, may come again.
+fn fill(store: &mut impl Store<Error: std::fmt::Debug>, halves: &[Vec<DroppedForGood>; 3], first: &SealedPeopleRecord) {
+    store.drop_for_good(&halves[0]).unwrap();
+    store.drop_for_good(&halves[1]).unwrap();
+    assert!(
+        !store.add_people_record(first.clone()).unwrap(),
+        "as many as are remembered"
+    );
+    store.drop_for_good(&halves[2]).unwrap();
+    assert_eq!(store.dropped().unwrap(), halves[1..].concat());
+    assert!(store.add_people_record(first.clone()).unwrap());
+}
+
+/// More than are remembered, dropped at once, are all remembered: a line is forgotten as a whole, and the last never is.
+#[test]
+fn what_is_dropped_at_once_is_remembered_as_a_whole() {
+    let many: Vec<_> = (1..=DROPPED_LIMIT as u128 + 1)
+        .map(|number| DroppedForGood::Opening(OpeningId::from_random(number)))
+        .collect();
+    let mut memory = MemoryStore::default();
+    memory.drop_for_good(&many).unwrap();
+    assert_eq!(memory.dropped(), Ok(many.clone()));
+    let folder = Folder::new("dropped-at-once");
+    let mut file = folder.open();
+    file.drop_for_good(&many).unwrap();
+    assert_eq!(file.dropped().unwrap(), many);
 }
 
 /// So that nobody's junk makes the file longer for good.
@@ -193,20 +230,11 @@ fn what_was_dropped_longest_ago_is_forgotten_and_may_come_again() {
         bytes: b"Ana".to_vec(),
     };
     let last = [half(DROPPED_LIMIT / 2), half(DROPPED_LIMIT)].concat();
-    let fill = |store: &mut JsonLinesStore| {
-        store.drop_for_good(&half(0)).unwrap();
-        store.drop_for_good(&half(DROPPED_LIMIT / 2)).unwrap();
-        assert!(
-            !store.add_people_record(first.clone()).unwrap(),
-            "as many as are remembered"
-        );
-        store.drop_for_good(&half(DROPPED_LIMIT)).unwrap();
-        assert_eq!(store.dropped().unwrap(), last);
-        assert!(store.add_people_record(first.clone()).unwrap());
-    };
+    let halves = [0, DROPPED_LIMIT / 2, DROPPED_LIMIT].map(half);
+    fill(&mut MemoryStore::default(), &halves, &first);
     let folder = Folder::new("dropped-long-ago");
     let mut store = folder.open();
-    fill(&mut store);
+    fill(&mut store, &halves, &first);
     drop(store);
     for _ in 0..2 {
         let mut store = folder.open();
@@ -246,25 +274,97 @@ fn the_last_cover_is_the_one_that_counts() {
     assert_eq!(folder.open().cover().unwrap(), Some(cover("Thesis, final", Some(20))));
     let Ok(copied) = read(&folder.file()).unwrap().cover();
     assert_eq!(copied, Some(cover("Thesis, final", Some(20))));
+    let alone = claudia_document_file::cover_in(&folder.file()).unwrap();
+    assert_eq!((alone.document, alone.steps), (dot(ANA, 1), 0));
+    assert_eq!(alone.cover, Some(cover("Thesis, final", Some(20))));
+}
+
+/// Were one kind of dead line not counted, a file with only these would grow for good.
+#[test]
+fn covers_replaced_and_people_forgotten_or_dropped_are_compacted() {
+    let long = vec![7; 1_200_000];
+    let record = |hash| people_record(hash, &long);
+    let opening = SealedOpening {
+        id: BEN,
+        bytes: b"signed".to_vec(),
+    };
+    let ways: [(&str, &dyn Fn(&mut JsonLinesStore)); 4] = [
+        ("cover", &|store| {
+            let cover = |title: String| CoverLine {
+                title,
+                description: String::new(),
+                keywords: Vec::new(),
+                app: DocumentApp::Composes,
+                created: None,
+                changed: None,
+            };
+            store.set_cover(&cover("T".repeat(long.len()))).unwrap();
+            store.set_cover(&cover("Thesis".to_owned())).unwrap();
+        }),
+        ("forgotten", &|store| {
+            store.add_people_record(record(2)).unwrap();
+            let forgotten = ToForget {
+                records: vec![record(2).hash],
+                ..ToForget::default()
+            };
+            store.forget_people(&forgotten).unwrap();
+        }),
+        ("record", &|store| {
+            store.add_people_record(record(2)).unwrap();
+            let dropped = DroppedForGood::PeopleRecord(record(2).hash);
+            store.drop_for_good(&[dropped]).unwrap();
+        }),
+        ("step", &|store| {
+            store.add_opening(opening.clone()).unwrap();
+            let id = dot(BEN, 1);
+            let bytes = long.clone();
+            store.append(SealedStep { id, bytes }).unwrap();
+            store.drop_for_good(&[DroppedForGood::Opening(BEN)]).unwrap();
+        }),
+    ];
+    for (way, make) in ways {
+        let folder = Folder::new(&format!("compacted-{way}"));
+        let mut store = folder.open();
+        store.append(sealed(ANA, 1)).unwrap();
+        make(&mut store);
+        drop(store);
+        let length = || std::fs::metadata(folder.file()).unwrap().len();
+        let before = length();
+        drop(folder.open());
+        assert!(length() * 2 < before, "{way}: {before} bytes, then {}", length());
+    }
 }
 
 /// Each line is right by itself, but no store writes them so.
 #[test]
-fn a_file_with_a_record_or_a_slot_twice_or_after_its_drop_is_refused() {
+fn what_no_store_writes_twice_or_after_its_drop_is_refused() {
     let folder = Folder::new("people-twice");
     let mut store = folder.open();
     store.add_people_record(people_record(9, b"Ana")).unwrap();
     store.add_key_slot(key_slot(3)).unwrap();
     store.drop_key_slots(&[dropped_slot(3)]).unwrap();
+    store.add_epoch_keys(epoch_keys(1)).unwrap();
+    let opening = SealedOpening {
+        id: BEN,
+        bytes: b"signed".to_vec(),
+    };
+    store.add_opening(opening).unwrap();
+    let nobodys = [
+        DroppedForGood::Opening(BEN),
+        DroppedForGood::PeopleRecord(people_record(9, b"Ana").hash),
+    ];
+    store.drop_for_good(&nobodys).unwrap();
     drop(store);
     let file = std::fs::read_to_string(folder.file()).unwrap();
-    let [first, person, slot, dropped] = file.split_inclusive('\n').collect::<Vec<_>>()[..] else {
-        panic!("four lines")
+    let [first, person, slot, dropped, keys, _, for_good] = file.split_inclusive('\n').collect::<Vec<_>>()[..] else {
+        panic!("seven lines")
     };
     for (lines, reason) in [
         ([person, person], "a people record is kept twice"),
         ([slot, slot], "a key slot is kept twice"),
         ([dropped, slot], "a key slot is kept after it was dropped"),
+        ([keys, keys], "an epoch's keys are kept twice"),
+        ([for_good, person], "a people record is kept after it was dropped"),
     ] {
         std::fs::write(folder.file(), [first, lines[0], lines[1]].concat()).unwrap();
         let error = JsonLinesStore::open(folder.file(), folder.session()).unwrap_err();

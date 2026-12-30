@@ -492,8 +492,10 @@ fn what_is_read_as_not_here_is_not_read_before_the_file_says_so() {
     for step in twice {
         changed.append(step).unwrap();
     }
-    let (keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
+    let (mut keeper, taken_back) = Keeper::open_checked(changed, Arc::new(Toy)).unwrap();
     assert_eq!(taken_back.len(), 1);
+    let nobodys = DroppedForGood::Opening(OpeningId::from_random(0xd0));
+    keeper.drop_for_good(&[nobodys]).unwrap();
     let seals = ToySeals::new(OpeningId::from_random(0x9e), &[BEN, CARLA]);
     let read = Replica::to_read(&keeper, Some(&*seals), &AllowAll).unwrap();
     assert_eq!(read.content(), ben.content());
@@ -793,4 +795,43 @@ fn must_not_break_an_opening_dropped_for_good_is_gone_and_never_kept_again() {
     let (mut again, taken_back) = Keeper::open_checked(keeper.store().clone(), Arc::new(Toy)).unwrap();
     assert_eq!(taken_back, []);
     check(&mut again);
+}
+
+/// Were it still counted, claudia would ask the others again and again for what nobody of the document can bring.
+#[test]
+fn of_an_opening_dropped_for_good_nothing_waits_any_more_and_what_others_made_still_does() {
+    const DORA: OpeningId = OpeningId::from_random(0xd0);
+    let mut ben = unlocked(BEN, &[BEN]);
+    let creating = ben.create(user_of(BEN), 0, typing("a"), &AllowAll).unwrap().id;
+    let creating = ben.store().step(creating).unwrap().unwrap();
+    let mut reader = unlocked(OpeningId::from_random(0x9e), &[BEN, CARLA, DORA]);
+    take_in(&mut reader, Came::Opening(record(BEN)));
+    // Each follows Ben's first step, which is not here.
+    let [carlas, doras] = [CARLA, DORA].map(|opening| {
+        let mut writer = unlocked(opening, &[BEN, opening]);
+        for came in all_of(ben.store()) {
+            take_in(&mut writer, came);
+        }
+        let typed = writer.make(user_of(opening), 0, typing("b"), &AllowAll).unwrap().id;
+        let holds = vec![DotRange::of(typed)];
+        let claim = writer.claim(user_of(opening), 0, &Branch::Main, holds).unwrap().id;
+        take_in(&mut reader, Came::Opening(record(opening)));
+        take_in(&mut reader, Came::Step(writer.store().step(typed).unwrap().unwrap()));
+        take_in(&mut reader, Came::Lock(writer.store().lock(claim).unwrap().unwrap()));
+        (typed, claim)
+    });
+    assert_eq!(reader.lacking(), 4);
+
+    let gone = reader.drop_for_good(&[DroppedForGood::Opening(CARLA)]).unwrap();
+    assert_eq!(gone.steps, [(0, carlas.0)]);
+    let undelivered = |reader: &Replica| {
+        let steps = [carlas.0, doras.0].map(|step| reader.history().is_undelivered(step));
+        (steps, reader.undelivered_locks().collect::<Vec<_>>(), reader.lacking())
+    };
+    assert_eq!(undelivered(&reader), ([false, true], vec![doras.1], 2));
+
+    take_in(&mut reader, Came::Step(creating.clone()));
+    assert_eq!(undelivered(&reader), ([false, false], vec![], 0));
+    let delivered: Vec<Dot> = reader.history().steps().iter().map(|step| step.id).collect();
+    assert_eq!(delivered, [creating.id, doras.0]);
 }
