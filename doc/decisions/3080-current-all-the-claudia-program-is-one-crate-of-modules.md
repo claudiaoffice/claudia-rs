@@ -42,3 +42,5 @@ transition plan keeps.
 `connection` can become a crate. Built so far: `program` and `web`; the other modules come with their tasks. The architecture note
 `doc/notes/p2p-cut-architecture.md`, "Crates" and "Inside the program". Second opinion (Fable), folded into the
 note. Agreed with the owner on 2026-12-17 (Taiga #1078).
+
+Superseded in part, 2026-12-30, by D3321: "nothing depends on it". The desktop clients do, to run the core inside them. The rest stands.
