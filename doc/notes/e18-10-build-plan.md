@@ -102,7 +102,8 @@ there, from the predecessor. What is missing is what a server gave them: the doc
 
 L and M run side by side, as they share no file. N and O follow, and can run side by side too. O goes into main after N: from O on
 people can change the page, and an export must then neither drop it nor claim that everything is in the file. N was not in the
-agreed scenarios. The owner decided on 2026-12-30 that it is built; its own scenarios are agreed before it starts.
+agreed scenarios. The owner decided on 2026-12-30 that it is built, and agreed to its own:
+`doc/specs/e18-10/page-in-files.feature`.
 
 **Beside E18.15** (`doc/notes/three-apps-architecture.md`). Changing the page is the first command that is not typing, so L builds the one way
 for every command (D3304), and no more of it than the page needs. L is in main before E18.15's slice "Texts have names" changes the document host. O builds on
