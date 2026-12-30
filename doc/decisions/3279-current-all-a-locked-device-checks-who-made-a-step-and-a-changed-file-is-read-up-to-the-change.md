@@ -1,7 +1,7 @@
 ---
 id: D3279
 title: "A locked device checks who made a step, and a changed file is read up to the change"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 3 (Taiga #994)"
@@ -28,4 +28,4 @@ How D3196 and D3274 are used while a document is kept, passed on and opened.
 **Notes.** *Example.* Somebody edits Ana's file on a USB stick and makes the CRC right again. Ana sees her text up to there, and the rest comes from Ben's device. Without the check she would read words that Ben never
 wrote. *Not covered:* what Ana wrote and never sent is only in the copy, and nobody tells her yet (`doc/open-points.md`). Two different steps that one opening signed under one id split the document;
 the owner agreed to a pull request of its own for that. *Rejected:* refusing a changed file, as today: one changed byte would then cost the whole document.
-Changes in part: D3087 (such a file was refused), D3163 (junk of a locked document), D3265 (what is passed over). Second opinion on the design and the code: Fable.
+Changes in part: D3087 (such a file was refused), D3163 (junk of a locked document), D3265 (what is passed over). Second opinion on the design and the code: Fable. Agreed with the owner on 2026-12-30.

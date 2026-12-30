@@ -36,3 +36,5 @@ call a file with such a step damaged. The format stays 3, as E18.9 raises it any
 it only once Ana's is there. *A release kept before its claim* must not be lost at opening: opening and receiving use the same code. The
 design is `doc/notes/e18-9-keeper.md`, agreed on 2026-12-29. Second opinion: Fable. Agreed with the
 owner on 2026-12-29.
+
+Changed in part by D3279 (2026-12-30): what its opening didn't sign, or what doesn't follow the one before it, is passed over and not kept.

@@ -81,3 +81,5 @@ gone is the plain-file store's `locks/`, `lock-floor` and `session`. Agreed with
 Amended 2026-12-18 with the owner's agreement (Taiga #1098).
 
 Changed in part by D3278 (2026-12-29): the file is format 4, and its opening ids have 32 digits.
+
+Changed in part by D3279 (2026-12-30): a file somebody changed is no longer refused. It is copied aside and read up to the change. The first line also names the document.
