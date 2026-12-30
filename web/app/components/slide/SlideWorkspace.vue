@@ -12,7 +12,7 @@ import type { PictureImport } from '~/lib/images'
 import type { SlideSession } from '~/lib/slide-session'
 import { pasteAsPlainText, pasteRefusedNotice } from '~/lib/clipboard'
 import type { Reason, Thing } from '~/lib/fits/facts'
-import type { ContextMenuOf, Handler, Handlers } from '~/lib/menus/assemble'
+import type { ContextMenuOf, Handlers } from '~/lib/menus/assemble'
 import { useMenus, windowFacts } from '~/lib/menus/use-menus'
 import { referenceHandlers } from '~/lib/menus/reference-handlers'
 import { documentWindowHandlers } from '~/lib/menus/window-handlers'
@@ -416,10 +416,6 @@ function alreadyThere(to: 'front' | 'back'): Partial<Record<Reason, string>> {
   return { role, selection: to === 'front' ? t('{name} is already in front', { name }) : t('{name} is already at the back', { name }) }
 }
 const onSlide = () => (state.activeSlide ? null : t('Show a slide first.'))
-const shape = (id: string): Handler => ({
-  run: () => void addShape(id),
-  notNow: () => (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')),
-})
 const handlers = computed<Handlers>(() => ({
   ...documentWindowHandlers({ t, frame: () => frame.value, session, leave: (opts) => emit('leave', opts), print: openPrint, paste: () => void pasteFromClipboard(), search: () => openSearch(), theme, locale, choose }),
   ...workspaceObjectHandlers(
@@ -439,6 +435,7 @@ const handlers = computed<Handlers>(() => ({
       insertImage: () => (showImageDialog.value = true),
       insertTextBox: () => void addText(),
       insertContainer: (kind) => void addContainer(kind),
+      shapes: { insert: (kind) => void addShape(kind), library: () => state.library },
       dialog: (name) => (dialog.value = name),
       // creates tracks no per-object authorship yet: no `authors`
     },
@@ -454,9 +451,6 @@ const handlers = computed<Handlers>(() => ({
   'edit.release-from-grid': { run: () => void (state.selected && session.setSnap?.(state.selected, false)) },
   'insert.cross-reference': { run: () => void openPicker() },
   'insert.contents': { run: () => insertAgenda(), notNow: onSlide },
-  'insert.shape.circle': shape('circle'),
-  'insert.shape.rectangle': shape('rectangle'),
-  'insert.shape.triangle': shape('triangle'),
   'edit.new-slide': { run: () => void session.addSlide() },
   'format.group': { run: () => void session.group(state.selection), why: { role: t('Only editors and owners can group or arrange objects.') } },
   'format.ungroup': { run: () => void (state.selected && session.ungroup(state.selected)), why: { role: t('Only editors and owners can group or arrange objects.') } },

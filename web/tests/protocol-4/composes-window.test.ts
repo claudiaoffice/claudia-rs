@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CharId, FileToSave } from '~/lib/protocol-4.generated'
 import type { ComposesWindowSession } from '~/lib/window-session'
 import { openOnDevice } from '~/lib/protocol-4/opening'
+import { COMPOSES_NOT_BUILT_COMMANDS, COMPOSES_SILENT_READS } from '~/lib/protocol-4/composes-not-built'
 import { NOT_BUILT_COMMANDS, SILENT_READS } from '~/lib/protocol-4/not-built'
 import { WELCOME, ScriptedSocket } from './scripted-device'
 import { flush, ManualTime } from './manual-time'
@@ -107,7 +108,8 @@ describe('the composes window on a device', () => {
 
   it('says so for every command that is not built, and again each time it is asked for', async () => {
     const { window, state } = await opened()
-    for (const name of Object.keys(NOT_BUILT_COMMANDS) as (keyof typeof NOT_BUILT_COMMANDS)[]) {
+    const commands = { ...NOT_BUILT_COMMANDS, ...COMPOSES_NOT_BUILT_COMMANDS }
+    for (const name of Object.keys(commands) as (keyof typeof commands)[]) {
       const last = state.notice?.id
       await (window[name] as () => unknown)()
       expect(state.notice?.text, name).toBe(NOT_BUILT)
@@ -115,9 +117,35 @@ describe('the composes window on a device', () => {
     }
   })
 
+  it('[must not break: E18.15] does the menu actions of its frame and its modules, and says of every other that it is not built', async () => {
+    const { window } = await opened()
+    expect([...window.builtActions!].sort()).toEqual([
+      'config.language.de',
+      'config.language.en',
+      'config.shortcuts',
+      'edit.copy',
+      'edit.cut',
+      'edit.nonbreaking-hyphen',
+      'edit.paste',
+      'edit.paste-as-plain',
+      'file.close',
+      'file.manage.export',
+      'file.manage.send',
+      'file.manage.share',
+      'file.new',
+      'file.open',
+      'file.open-file',
+      'help.about',
+      'view.dark',
+      'view.page',
+      'view.panel',
+    ])
+  })
+
   it('[must not break: E18.2] shows no notice for what the window reads by itself', async () => {
     const { window, state } = await opened()
-    for (const name of Object.keys(SILENT_READS) as (keyof typeof SILENT_READS)[]) await (window[name] as () => unknown)()
+    const reads = { ...SILENT_READS, ...COMPOSES_SILENT_READS }
+    for (const name of Object.keys(reads) as (keyof typeof reads)[]) await (window[name] as () => unknown)()
     window.tab(false)
     window.clearBack()
     window.setAnchorProvider(null)

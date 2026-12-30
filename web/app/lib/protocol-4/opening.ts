@@ -2,8 +2,8 @@
 // window's socket from then on.
 import type { Hello } from '../protocol-4.generated'
 import { translate as t } from '../i18n'
-import { DeviceComposesSession, type WindowFeature } from './device-composes-session'
-import type { DeviceLinkOptions } from './device-link'
+import { DeviceComposesSession } from './device-composes-session'
+import type { DeviceSessionOptions } from './device-document-session'
 import { Refused, type SocketLike } from './framing'
 import { WindowSocket } from './window-socket'
 
@@ -39,7 +39,7 @@ const SETTLING_WAITS = [250, 500, ...Array<number>(14).fill(1000)]
  *  is thrown. */
 export async function openOnDevice(
   opening: DeviceOpening,
-  options: DeviceLinkOptions & { features?: WindowFeature[] } = {},
+  options: Omit<DeviceSessionOptions, 'host'> = {},
 ): Promise<DeviceComposesSession> {
   const names = opening.create ? [opening.name ?? '', opening.user] : []
   if (names.some((name) => [...name].length > LONGEST_NAME)) {
