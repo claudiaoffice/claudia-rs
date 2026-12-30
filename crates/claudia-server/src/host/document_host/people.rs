@@ -132,6 +132,7 @@ where
         }
         if !news.records.is_empty() {
             self.work_out_the_people_anew();
+            self.follow_the_cover();
         }
         for slot in key_slots {
             if slots_here >= most.key_slots && !self.names_slot(slot.hash) {

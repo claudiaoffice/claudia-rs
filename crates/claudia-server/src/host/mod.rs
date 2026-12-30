@@ -30,9 +30,9 @@ pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequ
 pub use document_host::{
     AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
     HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, Invitee, ListedPerson, MadeHere,
-    MadeInvitation, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson, PeerWindow,
-    PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, Sealing, ShownChunk, ShownParagraph, ShownText,
-    ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
+    MadeInvitation, OfferedAs, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson,
+    PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, Sealing, ShownChunk, ShownParagraph,
+    ShownText, ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
 };
 pub use first_replica::FIRST_REPLICA_WITHIN;
 pub(crate) use first_replica::serve_first_replica;
@@ -546,14 +546,6 @@ where
     end
 }
 
-/// Sends `read`, what was read of the document, on `answer`; dropping it says that the document can't be read.
-fn answer_if_read<T>(answer: oneshot::Sender<T>, read: Result<T, Error>) {
-    if let Ok(read) = read {
-        // Whoever asked stopped waiting: nothing to do.
-        let _ = answer.send(read);
-    }
-}
-
 /// Tells each window `why` the document host lets it go as it closes, before its
 /// channel of events closes; after a panic, unwinding tells none of them, which they take for a document host that
 /// ended (Taiga #1042).
@@ -617,27 +609,28 @@ where
         .await
     }
 
-    /// Whether serving `request` reads the whole document: signing in to it does while it is locked, and what is asked of a locked one.
+    /// Whether serving `request` reads the whole document: signing in to it does while it is locked.
     fn reads_the_document_for(&self, request: &WindowRequest) -> bool {
         match request {
             WindowRequest::Attach { user, .. } => self.host.user().is_none() || self.host.makes_way_for(user),
-            WindowRequest::Overview { .. } => self.host.overview_reads(),
-            WindowRequest::DebugFingerprint { .. } => self.host.user().is_none(),
             _ => false,
         }
     }
 
+    /// Answers with the people records and key slots, once a connection caught up where the document is still coming.
+    fn tell_people(&mut self, answer: oneshot::Sender<Result<KeptPeople, Error>>) {
+        if let Some(waiting) = &mut self.waiting {
+            waiting.wait(answer);
+            return;
+        }
+        let people = self.host.kept_people();
+        // Whoever asked stopped waiting: nothing to do.
+        let _ = answer.send(people.map_err(|error| Error::Document(Box::new(error))));
+    }
+
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
-            WindowRequest::People { answer } => {
-                if let Some(waiting) = &mut self.waiting {
-                    waiting.wait(answer);
-                    return;
-                }
-                let people = self.host.kept_people();
-                // Whoever asked stopped waiting: nothing to do.
-                let _ = answer.send(people.map_err(|error| Error::Document(Box::new(error))));
-            }
+            WindowRequest::People { answer } => self.tell_people(answer),
             WindowRequest::Attach { user, channels, answer } => self.attach(user, channels, answer),
             WindowRequest::Detach(window) => self.detach(window),
             WindowRequest::ReplaceText {
@@ -718,7 +711,7 @@ where
                 self.send(output);
             }
             WindowRequest::Overview { answer } => {
-                answer_if_read(answer, self.host.overview());
+                let _ = answer.send(self.host.overview());
             }
             WindowRequest::CheckFile { file, answer } => match file {
                 // Whoever asked stopped waiting: asked again at the next look.
@@ -740,7 +733,11 @@ where
             }
             WindowRequest::NoPlaceLeft { answer } => self.no_place_left(answer),
             WindowRequest::DebugFingerprint { answer } => {
-                answer_if_read(answer, self.host.main_fingerprint());
+                // Dropping the answer says that the document is locked.
+                let _ = self
+                    .host
+                    .main_fingerprint()
+                    .is_some_and(|main| answer.send(main).is_ok());
             }
         }
     }

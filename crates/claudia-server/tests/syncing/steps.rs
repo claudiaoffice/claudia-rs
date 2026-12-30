@@ -272,14 +272,15 @@ async fn must_not_break_a_file_somebody_changed_shows_only_what_is_sound_and_get
         let as_changed = std::fs::read(&file).unwrap();
 
         let a = Device::start_again(data, &[]).await;
-        let shown = a.main().await;
-        assert_ne!(shown, before, "{kind}");
+        let opened = crate::signed_in::window(a.documents(), document()).await;
         let aside = file.with_file_name(format!("{}.claudia.damaged", document()));
         assert_eq!(std::fs::read(aside).unwrap(), as_changed);
-        let opened = crate::signed_in::window(a.documents(), document()).await;
         // Without its first step it can't be opened yet, which isn't Ana's password's fault.
         assert_eq!(opened.is_ok(), kind == "step");
         assert!(!matches!(opened, Err(claudia_server::Error::WrongNameOrPassword)));
+        if opened.is_ok() {
+            assert_ne!(a.main().await, before);
+        }
         drop(opened);
         a.dials(b.address());
         a.keeps(&[&[creating_step()], &written[..]].concat()).await;

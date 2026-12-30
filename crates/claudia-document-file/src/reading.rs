@@ -4,7 +4,8 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-use claudia_core::storage::{MemoryStore, Store};
+use claudia_core::replication::Dot;
+use claudia_core::storage::{CoverLine, MemoryStore, Store};
 
 use crate::index::{self, Place};
 use crate::record::{self, Record};
@@ -56,4 +57,25 @@ pub fn read(file: &Path) -> Result<MemoryStore, Error> {
         };
     }
     Ok(store)
+}
+
+/// The document that the file at `file` says it holds, and its cover, without opening its store: every line is checked, and none kept in memory.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn cover_in(file: &Path) -> Result<(Dot, Option<CoverLine>), Error> {
+    let opened = File::open(file).map_err(io_error(file))?;
+    let index = index::scan(BufReader::new(&opened), file)?.index;
+    let Some(place) = index.cover else {
+        return Ok((index.document, None));
+    };
+    let line = durable::read_at(&opened, place.offset, place.length).map_err(io_error(file))?;
+    match record::parse(&line) {
+        Some(Record::Cover(cover)) => Ok((index.document, Some(cover))),
+        _ => Err(Error::Corrupt {
+            path: file.to_owned(),
+            reason: "a line changed while the file was read",
+        }),
+    }
 }

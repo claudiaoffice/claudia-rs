@@ -260,6 +260,7 @@ fn must_not_break_no_name_is_in_what_debug_prints() {
         password: "Pass-2027".to_owned(),
     };
     let overview = DocumentOverview {
+        app: claudia_core::people::DocumentApp::Composes,
         name: Some("Thesis".to_owned()),
         changed: 7,
         windows: 1,

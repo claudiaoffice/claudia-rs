@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 
 use super::{Documents, HostState, blocking, wait_for_the_end};
 use crate::Error;
-use crate::host::{DocumentOverview, Sealing, WindowRequest, read_overview};
+use crate::host::{DocumentOverview, WindowRequest, read_overview};
 use crate::program::{DocumentId, FileInFolder, FileOfDocument};
 
 /// How long the person's question waits for files still being copied: longer than a copy that stalled does until it counts
@@ -73,7 +73,7 @@ impl std::fmt::Debug for FilesRead {
 
 impl FilesRead {
     /// What `file` of the document `id` says, read now unless it was read as it is; `None` when it cannot be read.
-    fn overview(&self, id: DocumentId, sealing: Option<&Sealing>, file: &FileOfDocument) -> Option<DocumentOverview> {
+    fn overview(&self, id: DocumentId, file: &FileOfDocument) -> Option<DocumentOverview> {
         let read = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((as_read, overview)) = read().get(&file.path)
             && as_read.stamp == file.stamp
@@ -81,7 +81,7 @@ impl FilesRead {
             return overview.clone();
         }
         // Not under the lock, as a long file takes a while.
-        let overview = read_overview(id, sealing, &file.path).ok();
+        let overview = read_overview(id, &file.path).ok();
         read().insert(file.path.clone(), (file.clone(), overview.clone()));
         overview
     }
@@ -176,11 +176,7 @@ where
             }
         }
         let (read, of) = (Arc::clone(&self.files_read), file.clone());
-        let sealing = self.sealing(id);
-        if blocking(move || read.overview(id, sealing.as_ref(), &of))
-            .await
-            .is_none()
-        {
+        if blocking(move || read.overview(id, &of)).await.is_none() {
             return Err(ChoiceRefusal::CannotBeOpened);
         }
         let working = self.data.working();
@@ -248,12 +244,11 @@ where
     /// The files of the document `id`, each with what it says.
     async fn read_files(&self, id: DocumentId) -> Vec<(FileOfDocument, Option<DocumentOverview>)> {
         let (data, read) = (Arc::clone(&self.data), Arc::clone(&self.files_read));
-        let sealing = self.sealing(id);
         blocking(move || {
             let files = data.working().files_of(id).into_iter();
             files
                 .map(|file| {
-                    let overview = read.overview(id, sealing.as_ref(), &file);
+                    let overview = read.overview(id, &file);
                     (file, overview)
                 })
                 .collect()

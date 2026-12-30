@@ -44,6 +44,7 @@ pub use this_device::ThisDevice;
 use crate::Error;
 use crate::connection::refusals::Refusals;
 use crate::connection::wire::OfferId;
+use crate::host::OfferedAs;
 use crate::program::DocumentId;
 
 /// An offer that is not finished outlives a break this long; after a longer one it no longer stands.
@@ -286,6 +287,17 @@ impl Places {
             (!coming).then_some(())
         })
         .await;
+    }
+
+    /// What the person was told of `document` as they accepted it.
+    pub(crate) fn offered_as(&self, document: DocumentId) -> Option<OfferedAs> {
+        let state = self.state();
+        let mut received = state.offers.received.iter();
+        let coming = received.find(|received| received.state == ReceivedState::Coming(document))?;
+        Some(OfferedAs {
+            title: coming.file.name.clone(),
+            app: coming.file.app,
+        })
     }
 
     /// The documents accepted and named, which this device is to fetch.

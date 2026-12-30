@@ -185,12 +185,21 @@ impl Device {
     }
 
     fn offer(&self, document: DocumentId, to: &SendTo) {
+        // As the program does: the offer is all that a first copy can say of itself.
         let file = OfferedFile {
-            name: String::new(),
+            name: self.title_of(document),
             app: OfferedApp::Composes,
             size: 0,
         };
         assert!(self.places.send(document, &file, to).unwrap().is_some());
+    }
+
+    /// What the document `id` is called, by the cover of its file; empty when it has none.
+    fn title_of(&self, id: DocumentId) -> String {
+        let files = std::fs::read_dir(self.data().join("Claudia")).unwrap();
+        let covers = files.filter_map(|file| claudia_document_file::cover_in(&file.unwrap().path()).ok());
+        let mut own = covers.filter(|(document, _)| *document == id.creating_step());
+        own.find_map(|(_, cover)| cover).map_or_default(|cover| cover.title)
     }
 
     /// Offers the document `id` to `other`, once it is a place of this device and connected: one that is not back yet after it
@@ -427,8 +436,12 @@ impl Device {
         self.main_of(document()).await
     }
 
-    /// Main's fingerprint of the document `id` (D3100).
+    /// Main's fingerprint of the document `id` (D3100), Ana signed in for it: nobody can read a locked document.
     pub(crate) async fn main_of(&self, id: DocumentId) -> MainFingerprint {
+        if let Some(main) = self.documents.debug_fingerprint(id).await {
+            return main;
+        }
+        drop(self.window_on(id).await);
         self.documents.debug_fingerprint(id).await.unwrap()
     }
 

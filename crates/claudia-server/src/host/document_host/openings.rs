@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use claudia_core::people::{People, Writers};
-use claudia_core::replication::{Dot, OpeningId, Primitives, ReceiveError, Received, Step};
-use claudia_core::storage::{Checks, Opened, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
+use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
+use claudia_core::storage::{Checks, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
 use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair};
 
 use super::document::Document;
@@ -64,32 +64,17 @@ impl Sealing {
         Arc::new(DocumentChecks::new(self.document))
     }
 
-    /// The step `step`, read, if it is the document's creating step and `record` is its opening's, which signed it: what a
-    /// first copy begins with.
+    /// Whether `step` is the document's creating step, by its id, and `record` its opening's, which signed it: what a first copy begins with. That it
+    /// creates something shows as somebody signs in.
     #[must_use]
-    pub fn read_creating(&self, step: &SealedStep, record: &SealedOpening) -> Option<Step<Primitives>> {
-        let mark = self.checks().opening(record)?;
-        if step.id != self.document || !self.checks().is_step_signed(step, &mark) {
-            return None;
-        }
-        match self.to_read(std::slice::from_ref(record)).open_step(step) {
-            Opened::Read(step) => Some(step).filter(Step::is_creating),
-            Opened::Waits | Opened::Never => None,
-        }
+    pub fn is_creating(&self, step: &SealedStep, record: &SealedOpening) -> bool {
+        let mark = self.checks().opening(record);
+        step.id == self.document && mark.is_some_and(|mark| self.checks().is_step_signed(step, &mark))
     }
 
     /// The keys everything is sealed with until the document has epochs (Taiga #1226, part 4): no secret at all.
     fn keys(&self) -> EpochKeys {
         EpochKeys::known_to_everybody(DocumentBytes::of(self.document).as_bytes())
-    }
-
-    /// What opens a document nobody is signed in to, whose openings have `records`: everybody taken at their word.
-    #[must_use]
-    pub fn to_read(&self, records: &[SealedOpening]) -> DocumentSeals {
-        let openers = Openers::default();
-        openers.believe(records, &self.keys());
-        let no_epoch = claudia_core::storage::PeopleRecordId([0; 32]);
-        DocumentSeals::new(self.document, (no_epoch, self.keys()), openers, None)
     }
 }
 

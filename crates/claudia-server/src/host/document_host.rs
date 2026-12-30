@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use claudia_core::replication::{Dot, LockKind, LockTimes, Replica, VersionVector};
-use claudia_core::storage::{Keeper, Store};
+use claudia_core::storage::{CoverLine, Keeper, Store};
 use claudia_document_file::{FileAt, FileState};
 
-use super::connections::{ConnectionKey, Have};
+use super::connections::ConnectionKey;
 use super::{Attached, RequestToken, WindowGone, WindowId};
 use crate::Error;
 use crate::people_records::CheckedRecords;
@@ -86,8 +86,10 @@ pub struct DocumentHost<S> {
     next_window: u64,
     /// A write to the store failed in this opening, so it does not close cleanly (D3074, Taiga #1088).
     write_failed: bool,
-    /// What the list of documents shows of it, as it was last read for that while locked, and what was kept then.
-    read_while_locked: Option<(Have, overview::DocumentOverview)>,
+    /// The line everybody can read, as the store has it (D3277).
+    cover: Option<CoverLine>,
+    /// When this device last kept a step, in whole seconds since 1970; in the line once the document closes or is locked.
+    changed: Option<u64>,
     /// How long lock sessions last, by the settings (D3028).
     lock_times: LockTimes,
     /// The people records of the document as they were checked, each once.
@@ -171,9 +173,11 @@ where
             };
             let (keeper, taken_back) = opened.map_err(|error| Error::Document(Box::new(error)))?;
             creating::check_named_by_its_folder(&folder, &keeper, sealing.is_some())?;
-            Ok((met, keeper, taken_back))
+            let cover = keeper.store().cover();
+            let cover = cover.map_err(|error| Error::Document(Box::new(error)))?;
+            Ok((met, keeper, taken_back, cover))
         });
-        let (met, keeper, taken_back) = match opened {
+        let (met, keeper, taken_back, cover) = match opened {
             Ok(opened) => opened,
             Err(error) => {
                 if folder.did_not_open().is_err() {
@@ -192,7 +196,8 @@ where
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
-            read_while_locked: None,
+            changed: cover.as_ref().and_then(|cover| cover.changed),
+            cover,
             lock_times: settings.lock_times(),
             checked_records: CheckedRecords::default(),
             radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
@@ -398,6 +403,9 @@ where
     /// the command passed on itself, and then its presence and preview when they changed or are due (D3162). Returns
     /// the command's whole output. While the document is locked, only what is due to be forgotten is.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
+        if output.made.iter().any(|made| matches!(made, MadeHere::Step(_))) {
+            self.changed = Some(now.wall_seconds);
+        }
         let Some((sessions, mut parts)) = self.parts() else {
             self.forget_due_places(now);
             return output;
@@ -447,6 +455,7 @@ where
     /// the session made, and whether a write to the store failed in this document host, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
         let output = self.end_what_is_signed_in(now);
+        self.keep_when_changed();
         self.forget_meetings_judged();
         // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks. Before it counts
         // as closed cleanly: by older ones, the file would be taken for another copy (D3228).
@@ -471,6 +480,7 @@ where
         if self.write_failed {
             return output;
         }
+        self.keep_when_changed();
         self.forget_meetings_judged();
         // One with a claim left is recovered as its user signs in again.
         if self.closes_cleanly() && self.folder.close_openings(&[self.folder.opening()]).is_err() {
@@ -531,6 +541,7 @@ mod asking;
 mod buffer_shares;
 mod came_in;
 mod connections;
+mod cover;
 mod creating;
 mod file_in_time;
 mod first_meeting;
@@ -551,7 +562,7 @@ mod who_writes;
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
 pub use came_in::{Invitee, MadeInvitation};
 pub use connections::AttachedConnections;
-pub(super) use creating::name_given_in;
+pub use cover::OfferedAs;
 pub use openings::Sealing;
 pub use overview::DocumentOverview;
 pub(crate) use overview::read_overview;

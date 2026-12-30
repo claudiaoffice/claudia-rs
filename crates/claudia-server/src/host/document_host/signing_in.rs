@@ -176,6 +176,7 @@ where
         if let Some(sealing) = &mut self.sealing {
             sealing.creating_began();
         }
+        self.follow_the_cover();
         self.read_places();
         if self.not_delivered() > 0 {
             self.asking.begin(now);

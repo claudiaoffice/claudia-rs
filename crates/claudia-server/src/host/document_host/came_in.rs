@@ -152,7 +152,7 @@ where
     }
 
     /// `change` as a record of the owner who is signed in, that builds on every record of an owner's here.
-    fn signed_by_the_owner(&self, change: PeopleChange) -> Result<Vec<u8>, Error> {
+    pub(super) fn signed_by_the_owner(&self, change: PeopleChange) -> Result<Vec<u8>, Error> {
         let signed_in = self.signed_in().ok_or(Error::NotAllowed)?;
         let signing = signed_in.signing.as_ref().ok_or(Error::NotAllowed)?;
         let record = PeopleRecord {

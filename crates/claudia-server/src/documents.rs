@@ -394,7 +394,7 @@ where
     /// `--debug` serves (D3101): `None` when no document host of it runs, as for an id that names no document of the
     /// working folder, or when its document could not be opened. It starts no document host, so that it makes no folder.
     /// It is served before the connections' requests, so it may not yet show a step a connection has passed: a test
-    /// that waits for devices to agree reads it until they do.
+    /// that waits for devices to agree reads it until they do. None is told of a locked document, which this device can't read.
     pub async fn debug_fingerprint(&self, id: DocumentId) -> Option<MainFingerprint> {
         let windows = {
             let documents = self.documents();
@@ -518,7 +518,7 @@ where
     fn windows_channel(
         &self,
         id: DocumentId,
-        not_here: NotHere,
+        not_here: NotHere<'_>,
     ) -> Result<(mpsc::UnboundedSender<WindowRequest>, watch::Receiver<HostState>), Error> {
         let mut documents = self.documents();
         // Under the lock, so that `stop` waits for every document host started before.
@@ -535,7 +535,7 @@ where
                 HostState::Ended => LastHost::SaidNothing,
                 HostState::FileChanged => LastHost::FoundItChanged,
                 // The person accepted it again: there may be room for it by now.
-                HostState::OpenFailed(_) if matches!(not_here, NotHere::FirstReplica) => LastHost::SaidNothing,
+                HostState::OpenFailed(_) if matches!(not_here, NotHere::FirstReplica(_)) => LastHost::SaidNothing,
                 HostState::OpenFailed(_) => LastHost::CouldNotOpenIt,
             };
             refusal = state.refusal();
@@ -551,13 +551,13 @@ where
             (Err(NotToOpen::Changing), _) => return Err(Error::FileChanging),
             // Fetching one that comes would drop what is kept of it here, which fits its file; a window that waited for it
             // comes again.
-            (Err(NotToOpen::Coming), _) if fetched || matches!(not_here, NotHere::FirstReplica) => {
+            (Err(NotToOpen::Coming), _) if fetched || matches!(not_here, NotHere::FirstReplica(_)) => {
                 return Err(Error::FileChanging);
             }
-            (Err(NotToOpen::NotHere), NotHere::FirstReplica) => HostStart::FirstReplica,
+            (Err(NotToOpen::NotHere), NotHere::FirstReplica(offered)) => HostStart::FirstReplica(offered.cloned()),
             (Err(NotToOpen::Coming | NotToOpen::NotHere), _) => return Err(Error::NoSuchDocument),
         };
-        documents.entry(id).or_default().fetched = matches!(start, HostStart::FirstReplica);
+        documents.entry(id).or_default().fetched = matches!(start, HostStart::FirstReplica(_));
         let host = self.start(&mut documents, id, start);
         Ok((host.windows.clone(), host.state.clone()))
     }
@@ -594,10 +594,10 @@ where
             stopping: self.stopping.subscribe(),
         };
         let task = match start {
-            HostStart::FirstReplica => {
+            HostStart::FirstReplica(offered) => {
                 let of_host = sealing.clone();
-                let take_in = move |name: &str| {
-                    creating::take_in(&data, id, name, of_host, open_store)
+                let take_in = move || {
+                    creating::take_in(&data, id, offered, of_host, open_store)
                         .map(|host| (host.following_its_file(file_state, file_at), HostOutput::default()))
                 };
                 let document = id.creating_step();

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudia_core::replication::{Dot, OpeningId, Primitives, Step};
+use claudia_core::replication::{Dot, OpeningId, Step};
 use claudia_core::storage::{KeptPeople, SealedOpening, SealedStep};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -170,12 +170,12 @@ enum Waited {
 
 /// Runs the document host of a first replica of the document whose creating step is `document` (D3190): until that
 /// step comes from another device, it holds nothing and makes nothing on the disk; then it opens its core with
-/// `take_in`, which is given the name that step gives the document and makes its file, takes over every connection, and is served as [`super::serve`] serves. Its
+/// `take_in`, which makes its file, takes over every connection, and is served as [`super::serve`] serves. Its
 /// windows are welcomed once a connection has caught up, each refused as for a document not here after `within`.
 pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
     (document, sealing): (Dot, Option<Sealing>),
     within: Duration,
-    take_in: impl FnOnce(&str) -> Result<OpenedHost<S>, Error> + Send + 'static,
+    take_in: impl FnOnce() -> Result<OpenedHost<S>, Error> + Send + 'static,
     mut requests: HostRequests,
     clock: WallClock,
 ) -> HostEnd
@@ -189,11 +189,7 @@ where
         // The windows ask again, and are answered from the file.
         Waited::FileCame => return HostEnd::FileChanged,
     };
-    let creating = frame.steps.first().and_then(|step| awaiting.read_creating(step));
-    let name = creating
-        .and_then(super::document_host::name_given_in)
-        .unwrap_or_default();
-    let mut task = match open_core(move || take_in(&name), clock).await {
+    let mut task = match open_core(take_in, clock).await {
         Ok(task) => task,
         Err(end) => return end,
     };
@@ -435,7 +431,7 @@ impl Awaiting {
             let _ = answer.send(Ok(super::Have::default()));
             return None;
         };
-        if self.read_creating(first).is_some() {
+        if self.is_creating(first) {
             return Some(FirstFrame {
                 connection,
                 steps,
@@ -449,14 +445,14 @@ impl Awaiting {
         None
     }
 
-    /// `step` read, if it is the document's creating step.
-    fn read_creating(&self, step: &SealedStep) -> Option<Step<Primitives>> {
+    /// Whether `step` is the document's creating step.
+    fn is_creating(&self, step: &SealedStep) -> bool {
         let Some(sealing) = &self.sealing else {
             let read = step.unseal().ok().filter(Step::is_creating);
-            return read.filter(|step| step.id == self.document);
+            return read.is_some_and(|step| step.id == self.document);
         };
-        let (_, record) = self.openings.get(&self.document.opening)?;
-        sealing.read_creating(step, record)
+        let record = self.openings.get(&self.document.opening);
+        record.is_some_and(|(_, record)| sealing.is_creating(step, record))
     }
 
     /// Hands every connection, what came before the document, and the waiting windows to `task`, whose document host

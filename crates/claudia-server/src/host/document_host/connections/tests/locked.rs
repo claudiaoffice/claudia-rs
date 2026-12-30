@@ -1,6 +1,7 @@
 //! A locked document (D3188, D3267): other devices get the same from it as from one somebody is signed in to, but for what that one
 //! makes itself; and what stays, and goes, as it is locked, or can't be unlocked.
 
+use claudia_core::people::DocumentApp;
 use claudia_core::replication::{Branch, DotRange, LockEntry, LockKind};
 use claudia_core::storage::SealedLock;
 use proptest::prelude::*;
@@ -8,8 +9,8 @@ use proptest::prelude::*;
 use super::*;
 use crate::Error;
 use crate::host::{
-    LockEntries, PREVIEWS_WAITING, PeerPlace, PresenceBody, PresenceBranch, PreviewBody, RequestToken, TextEdit,
-    ToPeer, WindowCharId,
+    LockEntries, OfferedAs, PREVIEWS_WAITING, PeerPlace, PresenceBody, PresenceBranch, PreviewBody, RequestToken,
+    TextEdit, ToPeer, WindowCharId,
 };
 use crate::signed_in::{author_called, people_of};
 
@@ -292,24 +293,33 @@ fn a_document_that_can_t_be_unlocked_stays_locked_and_goes_on() {
     assert_eq!(host.user(), Some(author_called("Ana")));
 }
 
-/// Of a locked document the front page shows its name and when it changed: read for it, and only once until something comes.
+/// Of a locked document the front page shows what it was offered with, and when this device last kept something of it, by its own clock.
 #[test]
-fn a_locked_document_is_read_for_the_list_once_until_something_comes() {
+fn a_locked_document_says_what_it_was_offered_with_and_when_something_last_came() {
     let scratch = Scratch::new("overview");
     let mut host = locked_host(&scratch);
     let steps = sealed(&steps_of_a_peer(&["a"]));
     host.receive(None, &steps[0], NOW).unwrap();
-    assert!(host.overview_reads());
-    let first = host.overview().unwrap();
+    let first = host.overview();
     assert_eq!((first.name.as_deref(), first.windows), (None, 0));
-    assert!(!host.overview_reads() && host.overview().unwrap() == first);
-    host.receive(None, &steps[1], NOW).unwrap();
-    assert!(host.overview_reads());
-    let locked = host.main_fingerprint().unwrap();
+    host.is_offered_as(OfferedAs {
+        title: "Thesis".to_owned(),
+        app: DocumentApp::Unknown(9),
+    })
+    .unwrap();
+    host.receive(None, &steps[1], HostNow { wall_seconds: 77 }).unwrap();
+    host.receive(None, &steps[1], HostNow { wall_seconds: 99 }).unwrap();
+    let then = host.overview();
+    assert_eq!(
+        (then.name.as_deref(), then.app, then.changed),
+        (Some("Thesis"), DocumentApp::Unknown(9), 77)
+    );
+    assert_eq!(host.main_fingerprint(), None, "nobody can read it");
     host.unlock(author_called("Ana"), people_of("Ana"), NOW).unwrap();
-    assert!(!host.overview_reads());
-    assert_eq!(host.main_fingerprint().unwrap(), locked);
-    assert_eq!(locked.texts[0].text, "a");
+    assert_eq!(host.main_fingerprint().unwrap().texts[0].text, "a");
+    host.lock(HostNow { wall_seconds: 99 });
+    let kept = host.store().cover().unwrap().unwrap();
+    assert_eq!((kept.title.as_str(), kept.changed), ("Thesis", Some(77)));
 }
 
 /// Must not break: E18.9. A locked document can't tell whether a claim still holds, so somebody could have it keep previews of
@@ -450,7 +460,7 @@ fn a_document_that_can_t_be_read_stays_locked_and_is_passed_on() {
     let mut host = DocumentHost::open(folder, &Settings::default(), |_| Ok(store)).unwrap();
     let refused = host.unlock(author_called("Ana"), people_of("Ana"), NOW);
     assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
-    assert!(host.overview().is_err() && host.main_fingerprint().is_err());
+    assert_eq!(host.main_fingerprint(), None);
     let connection = subscribed(&mut host)[0];
     host.receive(None, &steps[1], NOW).unwrap();
     assert!(host.user().is_none() && host.is_attached(connection));

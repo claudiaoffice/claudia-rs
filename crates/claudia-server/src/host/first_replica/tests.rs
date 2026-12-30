@@ -35,8 +35,8 @@ struct Running {
 }
 
 /// Opens the document in `folder` on a store in memory, as `documents` does once the creating step came.
-fn open_in(folder: std::path::PathBuf) -> impl FnOnce(&str) -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> {
-    move |_| {
+fn open_in(folder: std::path::PathBuf) -> impl FnOnce() -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> {
+    move || {
         let now = HostNow { wall_seconds: 0 };
         crate::signed_in::open_host(
             "Ana",
@@ -61,7 +61,7 @@ impl Running {
         creating: &SealedStep,
         within: Duration,
         folder: std::path::PathBuf,
-        open: impl FnOnce(&str) -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> + Send + 'static,
+        open: impl FnOnce() -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> + Send + 'static,
     ) -> Self {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
@@ -261,7 +261,7 @@ async fn a_first_replica_refuses_another_documents_creating_step() {
 async fn a_first_replica_whose_document_cannot_be_opened_ends_with_the_reason() {
     let creating = creating_step();
     let folder = std::env::temp_dir().join("claudia-server-unit-never");
-    let mut host = Running::start_opening(&creating, Duration::from_secs(60), folder, |_| {
+    let mut host = Running::start_opening(&creating, Duration::from_secs(60), folder, || {
         Err(Error::Document("cannot".into()))
     });
     let (connection, _, _events) = host.attach().await;
@@ -496,10 +496,7 @@ fn must_not_break_no_other_record_keeps_out_that_of_the_opening_that_made_the_do
     }
     awaiting.openings_came(stranger, [vec![forged], others[1..].to_vec()].concat());
     assert_eq!(awaiting.openings.len(), OPENINGS_KEPT);
-    assert!(
-        awaiting.read_creating(&creating).is_none(),
-        "its record is not here yet"
-    );
+    assert!(!awaiting.is_creating(&creating), "its record is not here yet");
     awaiting.openings_came(gone, vec![others[0].clone()]);
     assert_eq!(awaiting.openings.len(), OPENINGS_KEPT);
     awaiting.openings_came(anas, vec![others[0].clone()]);
@@ -509,19 +506,19 @@ fn must_not_break_no_other_record_keeps_out_that_of_the_opening_that_made_the_do
         "another has room of its own"
     );
     awaiting.openings_came(stranger, vec![real]);
-    assert!(awaiting.read_creating(&creating).is_some());
+    assert!(awaiting.is_creating(&creating));
     let changed = SealedStep {
         bytes: [&creating.bytes[..], &[0]].concat(),
         ..creating
     };
-    assert!(awaiting.read_creating(&changed).is_none());
+    assert!(!awaiting.is_creating(&changed));
     // Only its signature: what is in it could still be read.
     let mut unsigned = SealedStep {
         bytes: changed.bytes[..changed.bytes.len() - 1].to_vec(),
         ..changed
     };
     *unsigned.bytes.last_mut().unwrap() ^= 1;
-    assert!(awaiting.read_creating(&unsigned).is_none());
+    assert!(!awaiting.is_creating(&unsigned));
     awaiting.detach(anas);
     assert_eq!(
         awaiting.openings.len(),

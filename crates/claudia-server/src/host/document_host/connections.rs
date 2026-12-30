@@ -293,6 +293,9 @@ where
         let waits = |keeper: &Keeper<S>| envelope.is_some_and(|envelope| keeper.waits(&envelope));
         let waited = waits(self.keeper());
         let received = self.take_in(from, sealed)?;
+        if !received.kept.is_empty() {
+            self.changed = Some(now.wall_seconds);
+        }
         let kept = &received.kept;
         let undelivered = |replica: &Replica<S>| kept.iter().any(|&id| replica.history().is_undelivered(id));
         self.ask_for_what_waits(self.replica().is_some_and(undelivered), now);

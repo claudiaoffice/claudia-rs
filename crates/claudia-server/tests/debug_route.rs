@@ -39,9 +39,17 @@ fn seed(data: &Path, text: &str) {
 /// A program on a free port with the data folder `data` and the options `options`, serving until the sender is
 /// dropped.
 async fn serve(data: &Path, options: &[&str]) -> (String, oneshot::Sender<()>) {
+    serve_program(start(data, options)).await
+}
+
+fn start(data: &Path, options: &[&str]) -> Program {
     let mut arguments = vec!["claudia".into(), "--data".into(), data.as_os_str().to_owned()];
     arguments.extend(options.iter().map(Into::into));
-    let program = Program::start(CommandLine::parse_from(arguments)).unwrap();
+    Program::start(CommandLine::parse_from(arguments)).unwrap()
+}
+
+/// As [`serve`], of `program`.
+async fn serve_program(program: Program) -> (String, oneshot::Sender<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let (stop, stopped) = oneshot::channel::<()>();
@@ -73,8 +81,11 @@ async fn request(address: &str, method: &str, path: &str) -> (String, String, St
 async fn with_debug_an_open_documents_fingerprint_is_answered_in_json() {
     let scratch = Scratch::new("debug-fingerprint");
     seed(scratch.path(), "hello");
-    let (address, _stop) = serve(scratch.path(), &["--debug"]).await;
-    let (status, headers, body) = get(&address, &format!("/debug/documents/{}/fingerprint", LETTER.id)).await;
+    let program = start(scratch.path(), &["--debug"]);
+    drop(signed_in::window(program.documents(), LETTER.id).await.unwrap());
+    let (address, _stop) = serve_program(program).await;
+    let path = format!("/debug/documents/{}/fingerprint", LETTER.id);
+    let (status, headers, body) = get(&address, &path).await;
     assert_eq!(status, "HTTP/1.1 200 OK");
     assert!(headers.contains("content-type: application/json"), "{headers}");
     let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -86,6 +97,16 @@ async fn with_debug_an_open_documents_fingerprint_is_answered_in_json() {
     let capitals = LETTER.id.to_string().to_uppercase();
     let path = format!("/debug/documents/{capitals}/fingerprint");
     assert_eq!(get(&address, &path).await.0, "HTTP/1.1 404 Not Found", "D3114");
+}
+
+/// Nobody can read it, not even this device.
+#[tokio::test]
+async fn with_debug_a_locked_document_has_no_fingerprint() {
+    let scratch = Scratch::new("debug-locked");
+    seed(scratch.path(), "hello");
+    let (address, _stop) = serve(scratch.path(), &["--debug"]).await;
+    let path = format!("/debug/documents/{}/fingerprint", LETTER.id);
+    assert_eq!(get(&address, &path).await.0, "HTTP/1.1 404 Not Found");
 }
 
 #[tokio::test]

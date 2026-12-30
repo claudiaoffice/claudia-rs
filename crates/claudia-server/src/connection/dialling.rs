@@ -362,7 +362,7 @@ where
         let ended = tokio::select! {
             // Told by the connection that brought it; its document host goes on.
             () = this.places.no_longer_coming(document) => return this.documents.stop_fetching(document),
-            ended = this.documents.fetch(document) => ended,
+            ended = this.documents.fetch_offered(document, this.places.offered_as(document)) => ended,
         };
         match ended {
             FetchEnded::Here => return this.places.arrived(document, None),

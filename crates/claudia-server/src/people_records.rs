@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
+use claudia_core::people::{Cover, People, PeopleChange, PeopleRecord, PublicKey, PublicKeys};
 use claudia_core::replication::{AuthorId, Dot};
 use claudia_core::storage::{PeopleRecordId, SealedPeopleRecord};
 use claudia_encrypt::{PUBLIC_KEY, ReceivingKeyPair, SIGNATURE, SignedKind, SigningKeyPair, VerifyingKey, sha256};
@@ -155,6 +155,12 @@ impl CheckedRecords {
     #[must_use]
     pub fn ids(&self) -> BTreeSet<PeopleRecordId> {
         self.records.keys().copied().collect()
+    }
+
+    /// The document's cover by them, `people` being those they make; `None` when nobody who counts set one.
+    #[must_use]
+    pub fn cover(&self, people: &People) -> Option<Cover> {
+        people.cover(&self.records)
     }
 
     /// The people they make of the document whose first record is `first`; `None` when that one is not among them.

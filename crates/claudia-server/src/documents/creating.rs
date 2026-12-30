@@ -11,7 +11,7 @@ use claudia_encrypt::OpeningKey;
 
 use super::{Documents, HostState, OpenStore};
 use crate::Error;
-use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput, Sealing, SlotHolder};
+use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput, OfferedAs, Sealing, SlotHolder};
 use crate::program::{DataFolder, DocumentId, NewDocument, random};
 use crate::sign_in::{Founder, may_be_chosen};
 
@@ -38,8 +38,8 @@ pub(super) enum HostStart {
     /// It opens it at once.
     Opening(HostOpening),
     /// The document is another device's: it waits until its creating step has come from there (Taiga #1062), then
-    /// [takes it in](take_in).
-    FirstReplica,
+    /// [takes it in](take_in). It was offered so, if it was.
+    FirstReplica(Option<OfferedAs>),
 }
 
 /// A document to create: what it starts with, and what a person says as they create it.
@@ -153,19 +153,24 @@ impl HostOpening {
     }
 }
 
-/// Opens the document `id`, called `name`, which comes from another device, in a claudia file made for it in the working
+/// Opens the document `id`, `offered` so if it was, which comes from another device, in a claudia file made for it in the working
 /// folder of `data` (D3190, D3220): its replica is empty, to take the creating step in, and the document locked.
 pub(super) fn take_in<S: Store>(
     data: &DataFolder,
     id: DocumentId,
-    name: &str,
+    offered: Option<OfferedAs>,
     sealing: Option<Sealing>,
     open_store: OpenStore<S>,
 ) -> Result<DocumentHost<S>, Error>
 where
     S::Error: Send + Sync + 'static,
 {
-    open_new(data, data.take_in_document(id, name)?, sealing, open_store, |_| Ok(())).map(|(host, ())| host)
+    let name = offered.as_ref().map_or("", |offered| &offered.title);
+    let new = data.take_in_document(id, name)?;
+    let opened = open_new(data, new, sealing, open_store, |host| {
+        offered.map_or(Ok(()), |offered| host.is_offered_as(offered))
+    });
+    opened.map(|(host, ())| host)
 }
 
 /// Opens the document just made in `data` as any document opens (D3090), and makes in it what `make` makes. When

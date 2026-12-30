@@ -92,16 +92,17 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
     let [came] = &came[..] else {
         panic!("all of them in one message, not {came:?}");
     };
-    assert_eq!((came.records.len(), came.key_slots.len()), (2, 8), "a new document's");
+    assert_eq!((came.records.len(), came.key_slots.len()), (3, 8), "a new document's");
 
     let b = Device::start("b", &[], &[a.address()]).await;
     a.sends(thesis, &b).await;
     drop(b.window_on(thesis).await);
     let file = std::fs::read_to_string(b.data().join("Claudia").join("Thesis.claudia")).unwrap();
     let kinds: Vec<&str> = file.lines().skip(1).filter_map(|line| line.split('"').nth(3)).collect();
-    assert_eq!(kinds[..2], ["people"; 2]);
-    assert_eq!(kinds[2..10], ["key-slot"; 8]);
-    assert_eq!(kinds[10..12], ["opening", "step"]);
+    assert_eq!(kinds[0], "cover", "what it was offered with");
+    assert_eq!(kinds[1..4], ["people"; 3]);
+    assert_eq!(kinds[4..12], ["key-slot"; 8]);
+    assert_eq!(kinds[12..14], ["opening", "step"]);
 }
 
 /// What came before the document is kept only while its connection lasts, and only so much of it.
