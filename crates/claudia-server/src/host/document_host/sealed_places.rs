@@ -5,10 +5,12 @@ use claudia_core::people::People;
 use claudia_core::replication::{AuthorId, OpeningId};
 use claudia_core::storage::{PeopleRecordId, SealedOpening, Store};
 
+use claudia_encrypt::{VerifyingKey, sha256};
+
 use super::DocumentHost;
 use super::openings::Reading;
 use crate::host::ReadBody;
-use crate::sealed::{SharedPlace, check_opening, check_place, open_place, split_record, with_record};
+use crate::sealed::{SharedPlace, check_opening_of_places, check_place, open_place, split_record, with_record};
 
 /// What a presence or preview of another device reads as.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,13 +23,22 @@ pub(super) enum PlaceRead<T> {
     Never,
 }
 
+/// The record of an opening that came with its presence or a preview, checked: it comes along each time, and checking it takes long.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct CheckedRecord {
+    hash: [u8; 32],
+    key: VerifyingKey,
+    /// Whose the opening is, once that is known.
+    user: Option<AuthorId>,
+}
+
 impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
     /// What `body`, which came for `what` of `opening`, reads as by `decode`.
     pub(super) fn read_place<T>(
-        &self,
+        &mut self,
         (opening, what): (OpeningId, SharedPlace),
         body: &[u8],
         decode: impl Fn(&[u8]) -> ReadBody<T>,
@@ -48,10 +59,23 @@ where
             return PlaceRead::Never;
         };
         let place = sealing.place_of(opening);
-        let clear = check_opening(place.document, record).filter(|clear| clear.id == place.opening);
-        let Some(checked) = clear.and_then(|clear| check_place(what, sealed, &place, &clear.key)) else {
+        let hash = sha256(record);
+        let known = self.places.records.get(&opening).filter(|known| known.hash == hash);
+        let known = known.cloned().or_else(|| {
+            let clear = check_opening_of_places(place.document, record)?;
+            (clear.id == place.opening).then_some(CheckedRecord {
+                hash,
+                key: clear.key,
+                user: None,
+            })
+        });
+        let Some(mut known) = known else {
             return PlaceRead::Never;
         };
+        let Some(checked) = check_place(what, sealed, &place, &known.key) else {
+            return PlaceRead::Never;
+        };
+        self.places.records.insert(opening, known.clone());
         let Some(signed_in) = self.signed_in() else {
             return PlaceRead::Unread;
         };
@@ -63,15 +87,24 @@ where
             bytes: record.to_vec(),
         };
         let is_here = |record| part.read().records.contains_key(&record);
-        let user = match reading.user_by(&record, &signed_in.people, is_here) {
-            None => return PlaceRead::Unread,
-            Some(Err(_)) => return PlaceRead::Never,
-            Some(Ok(user)) => user,
+        let user = match known.user {
+            Some(user) => user,
+            None => match reading.user_by(&record, &signed_in.people, is_here) {
+                None => return PlaceRead::Unread,
+                Some(Err(_)) => return PlaceRead::Never,
+                Some(Ok(user)) => user,
+            },
         };
+        if signed_in.people.out(user).is_some() {
+            return PlaceRead::Never;
+        }
         let Some(keys) = reading.keyring().keys_of(checked.epoch) else {
             return PlaceRead::Unread;
         };
-        open_place(what, &checked, &place, &keys).map_or(PlaceRead::Never, |plain| read(&plain, Some(user)))
+        let opened = open_place(what, &checked, &place, &keys);
+        known.user = Some(user);
+        self.places.records.insert(opening, known);
+        opened.map_or(PlaceRead::Never, |plain| read(&plain, Some(user)))
     }
 
     /// `body` for `what` of this opening, as it goes to other devices; `None` when it can't be sealed so that nobody reads it who is out.

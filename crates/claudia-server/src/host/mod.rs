@@ -41,7 +41,7 @@ pub use main_fingerprint::{
 };
 pub use peer_bodies::{
     BODY_FORMAT, BODY_LIMIT, PeerWindowPlace, PresenceBody, PresenceBranch, PresenceCaret, PreviewBody, ReadBody,
-    author_colour,
+    SEALED_BODY_LIMIT, author_colour,
 };
 pub use people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
 pub use presence_outbox::{PeerPlace, PresenceOutbox};

@@ -74,9 +74,10 @@ mod tests {
     /// for a step.
     #[test]
     fn must_not_break_what_an_opening_signs_counts_as_its_kind_only() {
-        const KINDS: [SignedKind; 9] = [
+        const KINDS: [SignedKind; 10] = [
             SignedKind::PeopleRecord,
             SignedKind::OpeningRecord,
+            SignedKind::OpeningRecordOfPlaces,
             SignedKind::OpeningUser,
             SignedKind::Step,
             SignedKind::LockEntry,

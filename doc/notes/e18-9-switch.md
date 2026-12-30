@@ -112,6 +112,12 @@ Fable read the code. Fixed: a connection that catches up after the asking ended 
 have is compared by sets. *Left for step 6:* a user of the document can name lines that never existed, or junk, and so have devices tell each other what they have every few seconds, or pass the share for lines. *As designed:* what a live
 session still has to finish as somebody can't write any more, also an undo in it, is sealed as before.
 
+## Review of step 5
+
+Fable read the code and found eight points. The gravest: the record that went along with a presence was made just like the one that is kept, so a stranger could plant it, and that device would never have taken the opening's text. It is signed as a kind of
+its own now; a test plants one. Also fixed: checked records are remembered; previews of who is out, only looks or isn't confirmed are not shown; an old presence sent again shows nobody; made-up openings keep nobody out; long previews aren't dropped for
+being sealed. *Left:* how long a preview is can be seen; who sends falsely signed places isn't cut off (step 6). *For #1230:* who may only look then has no key to seal their presence with; it needs a way of its own.
+
 ## Second opinion
 
 Fable read the plan against the code and found twelve points; all are worked in above. The gravest was a mistake in the agreed design. When Ana's laptop invites Ben while her desktop confirms Dave, the record that gives Ben the newer keys was sealed so that he

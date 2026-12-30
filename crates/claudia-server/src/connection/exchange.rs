@@ -23,8 +23,8 @@ use super::this_end::ThisEnd;
 use super::wire::{ClosingReason, DeviceId, Message, OPENINGS_LIMIT, Received, encode};
 use crate::documents::ConnectionSender;
 use crate::host::{
-    BODY_LIMIT, CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace,
-    PeopleBytes, PeopleHave, PresenceOutbox, StepRefusal, ToPeer,
+    CatchUpPart, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, PART_STEPS, PeerPlace, PeopleBytes,
+    PeopleHave, PresenceOutbox, SEALED_BODY_LIMIT, StepRefusal, ToPeer,
 };
 use crate::places::Reached;
 use crate::program::DocumentId;
@@ -411,11 +411,11 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         }
     }
 
-    /// Hands the document host a presence or preview that came: one whose body is over [`BODY_LIMIT`] is not kept,
+    /// Hands the document host a presence or preview that came: one whose body is over [`SEALED_BODY_LIMIT`] is not kept,
     /// and the connection stays (D3163). A document host that ended is noticed at the next request.
     async fn place_came(&mut self, place: PeerPlace) -> Result<(), Ended> {
         let (PeerPlace::Presence { body, .. } | PeerPlace::Preview { body, .. }) = &place;
-        if body.len() > BODY_LIMIT {
+        if body.len() > SEALED_BODY_LIMIT {
             tracing::debug!(bytes = body.len(), "a presence or preview over the limit was not kept");
             return Ok(());
         }

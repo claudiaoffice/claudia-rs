@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use claudia_composes::TextAnchor;
+use claudia_core::storage::{SealedOpening, Store};
 use claudia_server::connection::wire::{Message, encode};
 use claudia_server::host::{
     AttachedWindow, Have, PlaceWindow, PreviewId, RequestToken, TextEdit, Typist, WindowCharId, WindowEvent,
@@ -288,4 +289,53 @@ async fn must_not_break_a_locked_device_passes_on_presence_and_nothing_forged() 
     };
     let kept = tokio::time::timeout(SEEN_WITHIN, kept).await.unwrap();
     assert!(kept < number + 1000, "forged");
+}
+
+/// Must not break: E18.9. The key risk of a record that goes along with presence: a stranger hands it to a device as the record of Ana's opening, before she
+/// writes anything. Kept there, nothing she writes would fit it, and that device would never take her text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn must_not_break_the_record_of_a_presence_is_not_taken_for_the_openings() {
+    let locked = Device::start("locked", &[], &[]).await;
+    let mut stranger = stranger_at(&locked).await;
+    let a = Device::start("ana", &[], &[locked.address()]).await;
+    let anas = a.window().await;
+    anas.look(None);
+    let presence = async {
+        loop {
+            if let Message::Presence { opening, body, .. } = stranger.message().await {
+                return (opening, body);
+            }
+        }
+    };
+    let (id, body) = tokio::time::timeout(SEEN_WITHIN, presence).await.unwrap();
+    let (record, _) = claudia_server::sealed::split_record(&body).unwrap();
+    let planted = SealedOpening {
+        id,
+        bytes: record.to_vec(),
+    };
+    stranger.send(&Message::Openings(vec![planted.clone()])).await;
+    // Answered in the order sent: it was looked at.
+    stranger.send(&Message::Have(Have::default())).await;
+    let answered = async { while !matches!(stranger.message().await, Message::Steps(_) | Message::CaughtUp) {} };
+    tokio::time::timeout(SEEN_WITHIN, answered).await.unwrap();
+
+    anas.replace_text(RequestToken("1".to_owned()), typed_at_the_head("red"))
+        .await
+        .unwrap();
+    anas.shown_text().await.unwrap();
+    let arrives = async {
+        loop {
+            let store = claudia_document_file::read(&locked.file()).unwrap();
+            let (Ok(steps), Ok(openings)) = (
+                store.missing_from(&claudia_core::replication::VersionVector::default()),
+                store.openings(),
+            );
+            if steps.iter().any(|step| step.id.opening == id) {
+                return openings;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let openings = tokio::time::timeout(2 * SEEN_WITHIN, arrives).await.unwrap();
+    assert!(openings.iter().any(|record| record.id == id) && !openings.contains(&planted));
 }

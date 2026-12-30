@@ -521,7 +521,7 @@ async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch
         .write(&Message::Presence {
             opening: OpeningId::from_random(5),
             number: 1,
-            body: vec![1; crate::host::BODY_LIMIT + 1],
+            body: vec![1; crate::host::SEALED_BODY_LIMIT + 1],
         })
         .await;
     other.write(&Message::Have(Have::default())).await;

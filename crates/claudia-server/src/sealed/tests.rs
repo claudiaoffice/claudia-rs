@@ -263,6 +263,11 @@ fn must_not_break_an_opening_is_whose_it_says_only_with_their_signature() {
         (bens.opening.id(), EPOCH, bens.opening.public())
     );
     assert_eq!(check_opening(budget(), &bytes), None);
+    assert_eq!(check_opening_of_places(thesis(), &bytes), None);
+    let of_places = seal_opening_of_places(thesis(), (EPOCH, &bens.keys), &record, &ben, &bens.opening);
+    let of_places = of_places.unwrap().unwrap();
+    assert_eq!(check_opening(thesis(), &of_places), None);
+    assert_eq!(check_opening_of_places(thesis(), &of_places), Some(clear));
     let opened = open_opening(&bytes, &bens.keys).unwrap();
     assert_eq!(opened.record, record);
     assert!(opened.is_signed_by(&ben.public()) && !opened.is_signed_by(&carla.public()));

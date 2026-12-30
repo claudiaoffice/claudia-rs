@@ -344,20 +344,84 @@ fn presence_of_this_opening_or_of_bytes_that_are_no_body_is_not_kept_and_one_of_
     assert_eq!(people(&output, window.window), Vec::<Vec<_>>::new());
 }
 
+/// The presence of somebody in the opening `opening`.
+fn presence_in(opening: u64) -> PeerPlace {
+    let PeerPlace::Presence { number, body, .. } = bens_presence(1, PresenceBranch::Main) else {
+        panic!("a presence");
+    };
+    PeerPlace::Presence {
+        opening: OpeningId::from_random(opening.into()),
+        number,
+        body,
+    }
+}
+
 #[test]
 fn presence_of_more_than_256_openings_is_not_kept() {
     let scratch = Scratch::new("openings");
     let mut host = scratch.host();
     let (came_on, other) = (connection(&mut host), connection(&mut host));
-    let presence = |opening: u64| PeerPlace::Presence {
-        opening: OpeningId::from_random(opening.into()),
+    for opening in 0..u64::try_from(PRESENCE_OPENINGS).unwrap() {
+        host.peer_place(came_on, &presence_in(1000 + opening), at(0));
+    }
+    assert_eq!(sent_to(&host.peer_place(came_on, &presence_in(1), at(0)), other), []);
+}
+
+/// Must not break: E18.9. The key risk of passing on what can't be read: somebody makes up openings without end, and nobody sees any more who is there.
+#[test]
+fn must_not_break_presence_that_cannot_be_read_keeps_nobody_out() {
+    let scratch = Scratch::new("made-up");
+    let mut host = scratch.host();
+    let keys: Vec<ConnectionKey> = (0..6).map(|_| connection(&mut host)).collect();
+    let made_up = |opening: usize| PeerPlace::Presence {
+        opening: OpeningId::from_random(1000 + opening as u128),
         number: 1,
         body: vec![9],
     };
-    for opening in 0..u64::try_from(PRESENCE_OPENINGS).unwrap() {
-        host.peer_place(came_on, &presence(1000 + opening), at(0));
+    let mut kept = Vec::new();
+    for (number, &from) in keys[..5].iter().enumerate() {
+        let openings = (0..100).map(|opening| made_up(100 * number + opening));
+        let passed_on = openings.filter(|place| !host.peer_place(from, place, at(0)).connections.is_empty());
+        kept.push(passed_on.count());
     }
-    assert_eq!(sent_to(&host.peer_place(came_on, &presence(1), at(0)), other), []);
+    assert_eq!(kept, [PRESENCES_UNREAD, 64, 64, 64, 0], "a share each, and 256 in all");
+    let ben = host.peer_place(keys[5], &bens_presence(1, PresenceBranch::Main), at(0));
+    assert_eq!(sent_to(&ben, keys[0]), [bens_presence(1, PresenceBranch::Main)]);
+    assert_eq!(host.peer_people().len(), 1);
+    assert_eq!(host.places.presences.len(), PRESENCE_OPENINGS);
+}
+
+/// Must not break: E18.9. Somebody on the way kept what Ben sent, and sends it again after he left: he would seem to be there.
+#[test]
+fn must_not_break_an_older_presence_sent_again_shows_nobody_who_left() {
+    let scratch = Scratch::new("again");
+    let mut host = scratch.host();
+    let came_on = connection(&mut host);
+    for number in [4, 5] {
+        host.peer_place(came_on, &bens_presence(number, PresenceBranch::Main), at(0));
+    }
+    host.tick(at(PRESENCE_KEPT + 1));
+    assert_eq!(host.peer_people(), []);
+    host.peer_place(came_on, &bens_presence(4, PresenceBranch::Main), at(7));
+    assert_eq!(host.peer_people(), []);
+    host.peer_place(came_on, &bens_presence(6, PresenceBranch::Main), at(7));
+    assert_eq!(host.peer_people().len(), 1, "he is back");
+}
+
+/// What somebody types is shown only if what they write is: not of who may only look, is out, or is not confirmed yet.
+#[test]
+fn a_preview_of_somebody_who_may_not_write_is_not_shown() {
+    let scratch = Scratch::new("typist");
+    let mut host = scratch.host();
+    let came_on = connection(&mut host);
+    host.peer_place(came_on, &bens_preview(3, 1, "red"), at(0));
+    for (typist, shown) in [(author_called("Ben"), 1), (author_called("Mallory"), 0)] {
+        host.places
+            .previews
+            .values_mut()
+            .for_each(|preview| preview.typist = Some(typist));
+        assert_eq!(host.peer_previews().len(), shown);
+    }
 }
 
 #[test]
@@ -663,6 +727,7 @@ fn the_places_wait_for_a_presence_to_be_forgotten_a_preview_or_claim_to_end_and_
         .host()
         .attach_connection(crate::host::ToPeer::SOME, HostNow { wall_seconds: 0 });
     let preview = PeerPreview {
+        typist: None,
         number: 1,
         body: vec![],
         read: None,

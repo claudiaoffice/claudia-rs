@@ -21,7 +21,10 @@ pub use entry::{
 };
 pub use epoch_keys::{EpochKeysLine, NewEpoch, hash_of_line};
 pub use giving::{EpochsNow, Given, hashes_of};
-pub use opening::{OpenedOpening, OpeningClear, OpeningRecord, check_opening, epoch_of, open_opening, seal_opening};
+pub use opening::{
+    OpenedOpening, OpeningClear, OpeningRecord, check_opening, check_opening_of_places, epoch_of, open_opening,
+    seal_opening, seal_opening_of_places,
+};
 pub use people::{OpenedRecord, PeopleClear, SealedRecord, open_people_record, read_people_record, seal_people_record};
 pub use places::{SealedPlace, SharedPlace, check_place, open_place, seal_place, split_record, with_record};
 pub(crate) use seals::NobodysOpening;

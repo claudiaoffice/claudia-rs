@@ -16,7 +16,8 @@ use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::Error;
 use crate::host::connections::{ConnectionEvent, ConnectionKey};
 use crate::sealed::{
-    DocumentBytes, DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening, Place, hash_of_line, seal_opening,
+    DocumentBytes, DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening, Place, hash_of_line,
+    seal_opening_of_places,
 };
 
 /// The most new openings that a locked document takes from one device until somebody signs in: a device that only has the access key could
@@ -172,7 +173,7 @@ impl Reading {
         }
         let own = &self.own;
         let document = self.own_place().document;
-        let record = seal_opening(document, (epoch, keys), &own.record(), &own.signing, &own.key);
+        let record = seal_opening_of_places(document, (epoch, keys), &own.record(), &own.signing, &own.key);
         let record = record.ok().flatten()?;
         self.for_places = Some((epoch, record.clone()));
         Some(record)
