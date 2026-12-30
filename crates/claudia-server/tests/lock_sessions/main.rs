@@ -16,6 +16,7 @@ mod history;
 mod lost_and_apart;
 mod lost_race;
 mod other_waited;
+mod page;
 mod presence;
 mod previews;
 mod recovery;

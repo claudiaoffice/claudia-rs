@@ -267,6 +267,9 @@ export type StepDescription =
       kind: 'merged'
     }
   | {
+      kind: 'changed_page'
+    }
+  | {
       kind: 'other'
     }
 /**
@@ -529,6 +532,8 @@ export type ErrorCode =
   | 'import_gone'
   | 'export_failed'
   | 'export_cancelled'
+  | 'paper_size'
+  | 'no_room'
   | 'not_found'
   | 'unavailable'
   | 'sealed'
@@ -1327,22 +1332,20 @@ export interface Proposal {
   outdated: boolean
 }
 /**
- * The page, its lengths in mpt, thousandths of a point (D904).
+ * The page, its lengths in mpt, thousandths of a point (D904). Its paper is known by its size: it has no name that could
+ * say something else (D3287). Each side is 25 to 1200 mm long, and the margins leave at least 10 mm, whichever way the
+ * page lies.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PageSetup".
  */
 export interface PageSetup {
   /**
-   * The paper's name, as `A4`.
-   */
-  paper: string
-  /**
-   * Its width.
+   * The width of its paper standing upright: the short side. The core takes the two sides in either order.
    */
   width: number
   /**
-   * Its height.
+   * The height of its paper standing upright: the long side.
    */
   height: number
   /**
@@ -1350,16 +1353,16 @@ export interface PageSetup {
    */
   orientation: Orientation
   /**
-   * The margins: top, right, bottom, left.
+   * The margins of the page as it lies: top, right, bottom, left.
    *
    * @minItems 4
    * @maxItems 4
    */
   margins: [number, number, number, number]
   /**
-   * The page numbers, as in protocol 3.
+   * Whether each page has its number on it.
    */
-  page_numbers: TypedLater
+  page_numbers: boolean
 }
 /**
  * The state of an app whose milestone has not typed it yet, as in protocol 3.
@@ -2288,7 +2291,7 @@ export interface Section {
   paragraphs: number
 }
 /**
- * `set_page`: the page.
+ * `set_page`: the page. Refused with `paper_size` or `no_room` when there can be no such page.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "SetPage".
@@ -2617,7 +2620,7 @@ export interface ProposalsEvent {
   items: Proposal[]
 }
 /**
- * The page changed.
+ * The page changed, by anyone.
  *
  * This interface was referenced by `Protocol`'s JSON-Schema
  * via the `definition` "PageEvent".

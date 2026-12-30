@@ -430,7 +430,8 @@ type StepWords = { text: string; cut: boolean }              // at most 40 chara
 type StepDescription =                                       // what a step did; the window says it in its language (D3109)
   | { kind: 'created' } | { kind: 'typed'; words: StepWords } | { kind: 'deleted'; words: StepWords }
   | { kind: 'replaced'; deleted: StepWords; typed: StepWords }
-  | { kind: 'new_paragraph' } | { kind: 'joined_paragraphs' } | { kind: 'merged' } | { kind: 'other' }
+  | { kind: 'new_paragraph' } | { kind: 'joined_paragraphs' } | { kind: 'merged' }
+  | { kind: 'changed_page' } | { kind: 'other' }
 type LogEntry = {
   step: StepId; author: User | null; origin: 'do' | 'undo' | 'redo'; time: string
   description: StepDescription; of: StepId | null; redacted: boolean   // author null: a name not known here (D3130)
@@ -524,6 +525,7 @@ type ErrorCode =
   | 'made_by_older_version'
   | 'import_gone'                    // to a hello with import (D3255)
   | 'export_failed' | 'export_cancelled'                     // to `export_office` (D3256)
+  | 'paper_size' | 'no_room'         // to `set_page` (D3288)
 type ProtocolError = {
   code: ErrorCode; message: string
   held_by?: User                     // with locked: who holds it, the author's name for their own other window;
@@ -543,7 +545,7 @@ of protocol 3 stay.
 | ------ | ---------- | ------ | ----------------------- |
 | `ping` | — | `{ version: Version; branch: BranchId }` | |
 | `set_locale` | `{ locale: string }` | `{ locale: string }`, as understood | |
-| `snapshot` | — | `{ version; branch; app; state_schema: number; state: AppState }` | `AppState` is each app's, typed with its milestone (composes: with M3, below) |
+| `snapshot` | — | `{ version; branch; app; state_schema: number; state: AppState }` | `AppState` is each app's, typed with its milestone (composes: with M3, below). It ends nobody's typing: what the window types is in it under its provisional ids (D3289) |
 | `branches` | — | `Branch[]` | `kind` and `label` are new: offline work, restores and removals that crossed an edit are branches (P2P design, decisions 13, 14, 20) |
 | `peek_branch` | `{ branch: BranchId }` | `snapshot`'s answer, with `branch` | |
 | `peek_revision` | `{ step: StepId; state?: boolean }` | `{ step; entry: LogEntry; focus: Region[]; app; state_schema?; state? }` | a step is named by its id, not by `"main:12"`; the name of the method stays |
@@ -652,9 +654,10 @@ type Proposal = {
   id: string; author: User; char_range: CharRange; original: string; replacement: string | null   // null: a remark
   reason: string; state: 'open' | 'accepted' | 'rejected' | 'dismissed' | 'withdrawn'; outdated: boolean
 }
-type PageSetup = {                   // lengths in mpt, thousandths of a point (D904)
-  paper: string; width: number; height: number; orientation: 'portrait' | 'landscape'
-  margins: [top: number, right: number, bottom: number, left: number]; page_numbers: object   // typed with M10
+type PageSetup = {                   // lengths in mpt, thousandths of a point (D904); the paper has no name (D3287)
+  width: number; height: number      // of the paper standing upright: the short side, the long side
+  orientation: 'portrait' | 'landscape'
+  margins: [top: number, right: number, bottom: number, left: number]; page_numbers: boolean   // of the page as it lies
 }
 type Done = { version: Version; waiting: boolean }   // what a command answers, unless it says more (D3010, D3012)
 type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Proposal[]; page: PageSetup; ... }
@@ -684,8 +687,8 @@ type AppState = { app: 'composes'; paragraphs: TextParagraph[]; proposals: Propo
 | `read_paragraphs` | `{ first?: ParagraphId; count?: number; containing?: string }` | `{ version; total; paragraphs: ParagraphSummary[]; more: ParagraphId \| null }` | |
 | `outline` | — | `{ version; total; headings: ParagraphSummary[] }` | |
 | `sections` | — | `{ version; sections: { heading: ParagraphId; level: number; last: ParagraphId; paragraphs: number }[] }` | |
-| `page` | — | `PageSetup` | |
-| `set_page` | `{ setup: PageSetup }` | `Done` | |
+| `page` | — | `PageSetup` | main's, for everybody (D3287); ends nobody's typing (D3289) |
+| `set_page` | `{ setup: PageSetup }` | `Done` | the sides in either order; `paper_size` or `no_room` for a page that can't be printed (D3288); the window's own typing ends first (D3304). The page it is already makes no step |
 
 `index` in `ParagraphSummary` and `paragraphs` in `sections` are numbers in reads, for people and the ai (D3008).
 

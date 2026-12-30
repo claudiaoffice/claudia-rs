@@ -249,6 +249,7 @@ version = "0.0.0"
 dependencies = [
  "claudia-core",
  "claudia-exchange",
+ "claudia-page",
  "postcard",
  "proptest",
  "serde",
@@ -366,6 +367,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudia-page"
+version = "0.0.0"
+dependencies = [
+ "claudia-core",
+ "claudia-exchange",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "claudia-protocol"
 version = "0.0.0"
 dependencies = [
@@ -395,6 +407,7 @@ dependencies = [
  "claudia-encrypt",
  "claudia-exchange",
  "claudia-office",
+ "claudia-page",
  "claudia-protocol",
  "dirs",
  "futures-util",

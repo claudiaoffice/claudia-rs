@@ -47,6 +47,16 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Protocol 4: import and export tell losses and formats with the same types. `ImportLoss`, `ImportLossKind`, `ImportLossEffect` and
   `ImportedFormat` are now `Loss`, `LossKind`, `LossEffect` and `FileFormat`; on the wire nothing changed.
 
+### Printing (E18.10)
+
+- Protocol 4: the device answers `page` and `set_page`, and sends the event `page` when anybody changed it. `PageSetup` has no `paper` any
+  more, and `page_numbers` is true or false (D3287). New error codes: `paper_size` and `no_room` (D3288). A new kind of step description:
+  `changed_page`.
+- Protocol 4: `snapshot` has the document's page, by default with margins of 2.5 cm, no more an inch. It no longer ends the window's typing, so its text can have
+  provisional ids (D3289).
+- Document file: a step may set the register `page` (D3287). Older files have none.
+- The view of a compose is in format 2, with the page. Format 1 is still read (D3288).
+
 ### Sharing a document (E18.14)
 
 - A document opens only for its users, by name and password (D3205, D3206, #1215). Who creates it is its owner. The password needs at

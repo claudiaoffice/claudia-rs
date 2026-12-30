@@ -203,7 +203,7 @@ _not_: run (glossary), a stretch of a paragraph written by one author: one openi
 run may span several openings.
 
 **Compose view**
-The view (glossary) of a compose as a value and as bytes (`ComposeView`, D3269): the visible characters with their ids, and its **view
+The view (glossary) of a compose as a value and as bytes (`ComposeView`, D3269): the visible characters with their ids, the page setup, and its **view
 source** (`ViewSource`), the steps, lock entries and people records its device knew.
 _not_: branch view, which holds a whole branch, deleted characters with it.
 
@@ -243,6 +243,15 @@ _not_: the kernel's `DotRange`, consecutive dots of one opening; nor a named ran
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
 replaces; of those that stand, the one with the greatest stamp gives the value (D3048).
+
+**Page setup**
+What a document says of its pages, whatever its app: the size of the paper, how it lies, the margins, and whether they have numbers
+(`PageSetup`, D3287). Always one that can be printed. Protocol 4 sends it under the same name.
+_not_: page (glossary), one of the pieces of paper it is laid out on.
+
+**Way of commands**
+What every command but typing goes through in the document host, from the check of who may to telling everybody (`commands.rs`, D3304). What is
+special about a command is its lowering.
 
 **Loser**
 A set of a register that stands beside the winning one because neither saw the other. It is kept until a set that

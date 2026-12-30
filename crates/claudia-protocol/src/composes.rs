@@ -68,22 +68,22 @@ pub enum Orientation {
     Landscape,
 }
 
-/// The page, its lengths in mpt, thousandths of a point (D904).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// The page, its lengths in mpt, thousandths of a point (D904). Its paper is known by its size: it has no name that could
+/// say something else (D3287). Each side is 25 to 1200 mm long, and the margins leave at least 10 mm, whichever way the
+/// page lies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PageSetup {
-    /// The paper's name, as `A4`.
-    pub paper: String,
-    /// Its width.
+    /// The width of its paper standing upright: the short side. The core takes the two sides in either order.
     pub width: u32,
-    /// Its height.
+    /// The height of its paper standing upright: the long side.
     pub height: u32,
     /// Portrait or landscape.
     pub orientation: Orientation,
-    /// The margins: top, right, bottom, left.
+    /// The margins of the page as it lies: top, right, bottom, left.
     pub margins: (u32, u32, u32, u32),
-    /// The page numbers, as in protocol 3.
-    pub page_numbers: TypedLater,
+    /// Whether each page has its number on it.
+    pub page_numbers: bool,
 }
 
 /// A paragraph in a read: a line of its text, for people and the ai.
@@ -150,15 +150,15 @@ mod tests {
     fn a_state_says_its_app() {
         let state: AppState = serde_json::from_value(json!({
             "app": "composes", "paragraphs": [], "proposals": [],
-            "page": {"paper": "A4", "width": 595_276, "height": 841_890, "orientation": "portrait",
-                     "margins": [72_000, 72_000, 72_000, 72_000], "page_numbers": {}},
+            "page": {"width": 595_276, "height": 841_890, "orientation": "portrait",
+                     "margins": [70_866, 70_866, 70_866, 70_866], "page_numbers": false},
             "styles": {}
         }))
         .unwrap();
         let AppState::Composes(composes) = state else {
             panic!("composes")
         };
-        assert_eq!(composes.page.margins, (72_000, 72_000, 72_000, 72_000));
+        assert_eq!(composes.page.margins, (70_866, 70_866, 70_866, 70_866));
         assert!(composes.rest.contains_key("styles"));
     }
 

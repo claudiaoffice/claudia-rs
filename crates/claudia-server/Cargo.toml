@@ -27,6 +27,7 @@ claudia-encrypt.workspace = true
 claudia-document-file.workspace = true
 claudia-office.workspace = true
 claudia-protocol.workspace = true
+claudia-page.workspace = true
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 # The answer to a file sent for import stays open (D3254); the version the workspace already locks.
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

@@ -576,21 +576,17 @@
       ]
     },
     "PageSetup": {
-      "description": "The page, its lengths in mpt, thousandths of a point (D904).",
+      "description": "The page, its lengths in mpt, thousandths of a point (D904). Its paper is known by its size: it has no name that could\nsay something else (D3287). Each side is 25 to 1200 mm long, and the margins leave at least 10 mm, whichever way the\npage lies.",
       "type": "object",
       "properties": {
-        "paper": {
-          "description": "The paper's name, as `A4`.",
-          "type": "string"
-        },
         "width": {
-          "description": "Its width.",
+          "description": "The width of its paper standing upright: the short side. The core takes the two sides in either order.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
         },
         "height": {
-          "description": "Its height.",
+          "description": "The height of its paper standing upright: the long side.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
@@ -604,7 +600,7 @@
           ]
         },
         "margins": {
-          "description": "The margins: top, right, bottom, left.",
+          "description": "The margins of the page as it lies: top, right, bottom, left.",
           "type": "array",
           "minItems": 4,
           "maxItems": 4,
@@ -632,17 +628,12 @@
           ]
         },
         "page_numbers": {
-          "description": "The page numbers, as in protocol 3.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/TypedLater"
-            }
-          ]
+          "description": "Whether each page has its number on it.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
       "required": [
-        "paper",
         "width",
         "height",
         "orientation",
@@ -1135,6 +1126,20 @@
             "kind": {
               "type": "string",
               "const": "merged"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It changed the page, and nothing else.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "changed_page"
             }
           },
           "additionalProperties": false,
@@ -2807,7 +2812,7 @@
       ]
     },
     "SetPage": {
-      "description": "`set_page`: the page.",
+      "description": "`set_page`: the page. Refused with `paper_size` or `no_room` when there can be no such page.",
       "type": "object",
       "properties": {
         "setup": {
@@ -3927,7 +3932,7 @@
       ]
     },
     "PageEvent": {
-      "description": "The page changed.",
+      "description": "The page changed, by anyone.",
       "type": "object",
       "properties": {
         "setup": {
@@ -4779,6 +4784,16 @@
           "description": "To an export the window gave up before its file was made: it cancelled, or asked for another.",
           "type": "string",
           "const": "export_cancelled"
+        },
+        {
+          "description": "To `set_page`: a side of the paper is shorter than 25 mm or longer than 1200 mm. The page stays as it was (D3288).",
+          "type": "string",
+          "const": "paper_size"
+        },
+        {
+          "description": "To `set_page`: the margins leave less than 10 mm for what is on the page, as it lies or turned. The page stays as it\nwas (D3288).",
+          "type": "string",
+          "const": "no_room"
         },
         {
           "description": "No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).",

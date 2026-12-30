@@ -5,7 +5,8 @@
 //! defines its own whole over these values, as composes does with `ExchangeText`, makes a document's creating step from
 //! it and reads it from a branch.
 //!
-//! Now it holds [`ExchangeParagraph`], a paragraph of plain text. A value joins it once a second app needs it:
+//! Now it holds [`ExchangeParagraph`], a paragraph of plain text, and [`PageSetup`], the page a document of any app is
+//! printed on. A value joins it once a second app needs it:
 //!
 //! - **The look of words, lists and headings** become fields of [`ExchangeParagraph`], which then holds stretches of
 //!   words that look alike instead of one text.
@@ -18,6 +19,8 @@
 //! Fields are private and each value is made by its constructor, which brings it into the one form it is kept in: so
 //! that what an import made and an export reads back are equal.
 
+mod page_setup;
 mod paragraph;
 
+pub use page_setup::{PageMargins, PageOrientation, PageRefusal, PageSetup};
 pub use paragraph::ExchangeParagraph;

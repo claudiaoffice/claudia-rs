@@ -4,7 +4,8 @@
 //! characters the window holds; one comparison covers every way a change arrives.
 
 use claudia_composes::Paragraph;
-use claudia_core::replication::Dot;
+use claudia_core::replication::{Dot, VersionVector};
+use claudia_exchange::PageSetup;
 
 use super::WindowCharId;
 
@@ -18,6 +19,17 @@ pub struct ShownText {
     /// The paragraphs, in order; a text holds at least one, the first paragraph break being the creating step's
     /// (D3111). None for a document with no creating step yet.
     pub paragraphs: Vec<ShownParagraph>,
+}
+
+/// A document as a window shows it at one moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownDocument {
+    /// Its text.
+    pub text: ShownText,
+    /// Its page.
+    pub page: PageSetup,
+    /// The steps it is made of. What the window types in its live session is in the text and in none of them.
+    pub version_vector: VersionVector,
 }
 
 /// A paragraph as a window holds it: composes' `Paragraph` (D3124), its characters named as the window names them.

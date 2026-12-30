@@ -102,7 +102,8 @@ there, from the predecessor. What is missing is what a server gave them: the doc
 
 L and M run side by side, as they share no file. N and O follow, and can run side by side too. O goes into main after N: from O on
 people can change the page, and an export must then neither drop it nor claim that everything is in the file. N was not in the
-agreed scenarios. The owner decided on 2026-12-30 that it is built; its own scenarios are agreed before it starts.
+agreed scenarios. The owner decided on 2026-12-30 that it is built, and agreed to its own:
+`doc/specs/e18-10/page-in-files.feature`.
 
 **Beside E18.15** (`doc/notes/three-apps-architecture.md`). Changing the page is the first command that is not typing, so L builds the one way
 for every command (D3304), and no more of it than the page needs. L is in main before E18.15's slice "Texts have names" changes the document host. O builds on
@@ -113,9 +114,11 @@ What printing must hold, besides the eight points below:
 1. **One page for three apps.** The page's type says nothing of paragraphs. It stands where computes and creates can use it, and
    a made-up document of another app proves it. What only a sheet or a presentation has (scale, handouts) is not built.
 2. **The page is the first value of a document that people change.** Until now only creating steps set registers. The
-   write takes the way of D3304, with a lowering function, and is a step of its own, checked on receipt like any other: who may only look can't make one, and a page that leaves less than
-   10 mm for the text, or isn't one, is refused by every device. Two pages chosen apart end as one, the same on every device (D3037).
-3. **Asking for a page ends nobody's typing,** neither Ana's own nor that of others.
+   write takes the way of D3304, with a lowering function, and is a step of its own, checked on receipt like any other: who may
+   only look can't make one. A page that leaves less than 10 mm for the text, or isn't one, is refused as it is chosen. If one
+   comes from another device all the same, every device takes the step and reads the default page (D3288). Two pages chosen
+   apart end as one, the same on every device (D3037). Changing only the page doesn't count as having written apart (D3207).
+3. **Reading the page ends nobody's typing.** Changing it ends the typing of the window that does it, as D3304 says, and nobody else's.
 4. **Who may only look gets the page in their view.** They have no steps (D3198), so the view's form grows. A view
    without a page has the default one.
 5. **One default page:** A4 upright, 2.5 cm on every side, no page numbers. Today the snapshot says an inch and the window 2.5 cm.
