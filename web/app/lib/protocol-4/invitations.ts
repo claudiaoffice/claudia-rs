@@ -29,6 +29,8 @@ export interface DevicePeople {
 }
 
 export class Invitations implements DevicePeople {
+  readonly actions = ['file.manage.share'] as const
+
   constructor(
     private state: InvitationsState,
     /** The socket the window is open on; it throws while there is none. */

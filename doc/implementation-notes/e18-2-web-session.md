@@ -18,7 +18,7 @@ gone, and the session's `state` is now its `device`.
 | `DeviceLink`, `DeviceLinkState` | `device-link.ts` | Status and error; connecting, connecting again by itself; `FINAL_CLOSES` and `closeWords` (D3116) |
 | `People`, `locksOf`, `Lock` | `people.ts` | Who is here, where each person is, their locks and previews, from the welcome and `joined`, `left`, `ephemeral` |
 | `OtherDevices`, `showsNotConnected` | `other-devices.ts` | `connected` and `apart` (D3164, D3129), and the also-wrote notes from `offline_branch` (Q7) |
-| `DeviceComposesSession`, `WindowFeature` | `device-composes-session.ts` | The modules over one reactive state; further features (#1055's text view) join by `WindowFeature` |
+| `DeviceDocumentSession`, `WindowFeature`, `DeviceComposesSession` | `device-document-session.ts`, `device-composes-session.ts` | The modules over one reactive state, and the text on top (`e18-15-shared-window.md`) |
 | `openOnDevice` | `opening.ts` | The first hello; the session keeps its socket and connects again to the welcome's `doc` (D3115) |
 | `notConnectedBar`, `lostDeviceBar`, `alsoWroteNote`, `indicatorWords`, `personName`, `myName` | `window-words.ts` | The window's sentences, the scenarios' words |
 | `DeviceComposesWindow.vue` | `web/app/components/device/` | The window: indicator, bars, notes, who is here and their locks |

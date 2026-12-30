@@ -649,10 +649,6 @@ const table = (action: TableAction): Handler => ({
   run: () => void runTable(action),
   notNow: () => (possible(tableHost, action) ? null : state.box ? t('That cannot be done in this table.') : t('Put the cursor into a box of the table first.')),
 })
-const shape = (id: string): Handler => ({
-  run: () => void addShape(id),
-  notNow: () => (state.library.some((s) => s.id === id) ? null : t('This server offers no such shape.')),
-})
 /** The words of a table's boxes have no language of their own yet (E17.7): the document's is theirs. */
 function noLanguageHere(): string | null {
   return state.box ? t('The words in a table take the language of the document.') : atCaret()
@@ -681,6 +677,7 @@ const handlers = computed<Handlers>(() => ({
       insertImage: { run: () => (dialog.value = 'image'), notNow: atCaret },
       insertTextBox: { run: () => void addTextBox(), notNow: atCaret },
       insertContainer: (kind) => void addContainer(kind),
+      shapes: { insert: (kind) => void addShape(kind), library: () => state.library },
       dialog: (name) => (dialog.value = name),
       authors: { on: () => authors.value, toggle: () => (authors.value = !authors.value) },
     },
@@ -692,9 +689,6 @@ const handlers = computed<Handlers>(() => ({
   'insert.cross-reference': { run: () => openPicker(), notNow: atCaret },
   'insert.citation': { run: () => openCitePicker(), notNow: atCaret },
   'insert.table': { run: () => openTableDialog(), notNow: () => (state.box ? t('A table cannot go into a table.') : atCaret()) },
-  'insert.shape.circle': shape('circle'),
-  'insert.shape.rectangle': shape('rectangle'),
-  'insert.shape.triangle': shape('triangle'),
   // the object's own (D1064): the key and a native shell go on to the next mode
   'format.wrap-text': {
     run: () => void cycleWrap(),

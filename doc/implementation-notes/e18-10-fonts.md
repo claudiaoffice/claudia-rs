@@ -29,7 +29,7 @@ Put the TrueType file and its licence into `web/public/fonts/<name>/`, the first
 
 ## For the preview (slice O)
 
-- **Fonts:** `textSource` takes claudia's own when `session.fonts` is `null`, as it is in `DeviceComposesSession`. Nothing else is to be done, and the preview
+- **Fonts:** `textSource` takes claudia's own when `session.fonts` is `null`, as it is in `DeviceDocumentSession`. Nothing else is to be done, and the preview
   asks nothing about protocols. A source for sheets or slides of a device says `assets: ownPrintAssets`.
 - **Language:** hide the choice where `assets.hyphenates` is `false`. `languages` is empty then, and there is no note about hyphenation.
 - **Notes:** the signs come as a note like any other. The sentence for a font that isn't there still speaks of "this server", and so does the one for a preview that
