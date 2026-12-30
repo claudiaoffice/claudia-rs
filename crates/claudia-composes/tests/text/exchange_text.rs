@@ -2,7 +2,8 @@
 
 use claudia_composes::{EXCHANGE_TEXT_LIMIT, ExchangeText, TextTooLong, body_key};
 use claudia_core::replication::{AllowAll, Branch, Primitive, Primitives, Replica, Sequence};
-use claudia_exchange::ExchangeParagraph;
+use claudia_exchange::{ExchangeParagraph, PageOrientation, PageSetup};
+use claudia_page::page_of;
 use proptest::prelude::*;
 
 use crate::common::{ANA, FIRST, HER, body, compose, delete, event, insert, key, make, play, with_breaks};
@@ -40,6 +41,25 @@ fn a_text_without_paragraphs_is_the_one_empty_paragraph_of_a_new_compose() {
     let nothing = text(&[]);
     assert_eq!(nothing, text(&[""]));
     assert_eq!(nothing.creating_step().map(|step| step.0), Ok(vec![insert(None, "¶")]));
+}
+
+#[test]
+fn a_text_is_created_with_its_page() {
+    let margins = PageSetup::default().margins();
+    let a5 = PageSetup::new(419_528, 595_276, PageOrientation::Landscape, margins, true).unwrap();
+    let on_a5 = text(&["Hello"]).on_page(a5);
+    assert_eq!(on_a5.page(), a5);
+    assert_eq!(page_of(imported(&on_a5).content().registers()), a5);
+    // A document without the register has the default page.
+    assert_eq!(text(&["Hello"]).creating_step().map(|step| step.0.len()), Ok(1));
+}
+
+#[test]
+fn pieces_of_a_text_follow_each_other_on_the_page_of_the_first() {
+    let numbered = PageSetup::default().with_page_numbers(true);
+    let joined = ExchangeText::joined(vec![text(&["a"]).on_page(numbered), text(&["b", "c"])]);
+    assert_eq!(joined, text(&["a", "b", "c"]).on_page(numbered));
+    assert_eq!(ExchangeText::joined(Vec::new()), text(&[]));
 }
 
 /// A break inside a paragraph is a line of it, so that it stays one paragraph (D3248).
