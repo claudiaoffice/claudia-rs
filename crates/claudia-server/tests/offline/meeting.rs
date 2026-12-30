@@ -3,7 +3,7 @@
 //! on its branch, unmerged, and is told of the other's; otherwise each merges its own offline branch into main.
 
 use claudia_composes::StepDescription;
-use claudia_server::host::{KnownBranches, OtherWrote, WindowEvent};
+use claudia_server::host::{KnownBranches, LineDescription, OtherWrote, WindowEvent};
 use claudia_server::program::{ApartBranch, PlaceBranch};
 
 use crate::pair::{Pair, Who};
@@ -420,7 +420,7 @@ fn a_place_that_cannot_be_stored_at_the_meeting_closes_the_document() {
 fn typed_lines(pair: &mut Pair, who: Who) -> Vec<(String, Option<String>)> {
     let lines = pair.side(who).host().history_lines(100);
     let typed = lines.into_iter().skip(2).filter_map(|line| match line.description {
-        StepDescription::Typed(words) => Some((words.text, line.author_name)),
+        LineDescription::Text(StepDescription::Typed(words)) => Some((words.text, line.author_name)),
         _ => None,
     });
     typed.collect()

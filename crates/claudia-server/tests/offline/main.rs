@@ -16,6 +16,7 @@ mod locked_at_times;
 mod locked_when_it_met;
 mod meeting;
 mod no_place_left;
+mod page;
 mod pair;
 mod two_connections;
 mod two_connections_apart;

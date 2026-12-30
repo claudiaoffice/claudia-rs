@@ -14,6 +14,7 @@ use claudia_core::replication::{
 };
 use claudia_core::storage::{SealedStep, Store};
 use claudia_document_file::JsonLinesStore;
+use claudia_exchange::PageSetup;
 use claudia_server::Error;
 use claudia_server::host::{
     DocumentHost, EditDone, EditRefusal, HostNow, HostOutput, MadeHere, RequestToken, ShownText, TextEdit, Welcome,
@@ -178,6 +179,18 @@ impl Device {
             text: text.replace('¶', &PARAGRAPH_BREAK.to_string()),
         };
         self.edit(window, edit).0.expect("the edit is made").caret
+    }
+
+    /// `window` makes `page` the document's page, for its request `token`.
+    pub(crate) fn set_page(
+        &mut self,
+        window: WindowId,
+        token: RequestToken,
+        page: &PageSetup,
+    ) -> (Result<(), EditRefusal>, Vec<Event>) {
+        let now = self.time();
+        let (done, output) = self.host().set_page(window, token, page, now);
+        (done, self.take(output))
     }
 
     pub(crate) fn look(&mut self, window: WindowId, at: Option<WindowCharId>) -> Vec<Event> {

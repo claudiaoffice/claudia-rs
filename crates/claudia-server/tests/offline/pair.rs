@@ -12,10 +12,12 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use claudia_core::replication::{
-    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
+    AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Step,
 };
+use claudia_core::storage::SealedStep;
 use claudia_document_file::JsonLinesStore;
 use claudia_encrypt::DeviceId;
+use claudia_exchange::PageSetup;
 use claudia_server::Error;
 use claudia_server::host::{
     CatchUpPart, ConnectionEvent, ConnectionKey, DocumentHost, Have, HostNow, HostOutput, RequestToken, ShownText,
@@ -320,6 +322,29 @@ impl Pair {
         assert!(done.is_ok(), "{done:?}");
         self.route(who, output);
         self.tick(3);
+    }
+
+    /// `who` makes `page` the document's page in their window.
+    pub(crate) fn sets_page(&mut self, who: Who, page: &PageSetup) {
+        let now = self.time();
+        let side = self.side(who);
+        let window = side.window;
+        let (done, output) = side.host().set_page(window, RequestToken("1".to_owned()), page, now);
+        assert_eq!(done, Ok(()));
+        self.route(who, output);
+    }
+
+    /// `step`, made by a changed claudia on some third device, comes to both.
+    pub(crate) fn comes_to_both(&mut self, step: &Step<Primitives>) {
+        let now = self.time();
+        for who in [Who::Ana, Who::Ben] {
+            let output = self
+                .side(who)
+                .host()
+                .receive(None, &SealedStep::seal(step), now)
+                .unwrap();
+            self.route(who, output);
+        }
     }
 
     /// `who` types `text` right after `words` in their window, in a lock session that stays live.
@@ -704,7 +729,7 @@ pub(crate) const MAIN: Dot = Dot {
 };
 
 /// A replica of a document of `paragraphs`, made by someone else.
-fn document(paragraphs: &[&str]) -> Replica {
+pub(crate) fn document(paragraphs: &[&str]) -> Replica {
     let maker = AuthorId(9);
     let mut made = Replica::new(MAIN.opening);
     let insert = |after: Option<Dot>, text: String| {
