@@ -71,7 +71,7 @@ where
     /// #1062, D3191), each under its key and as it stands, its first have the empty one, which this replica, opened
     /// empty, has too. Called before any connection attaches here. Returns the connections whose other end said caught
     /// up before: they are taken over as not caught up, and the caller tells [`DocumentHost::caught_up_received`] of
-    /// each, so that this device acknowledges and counts the document met, as for a caught up that comes later.
+    /// each, so that this device counts the document met, as for a caught up that comes later.
     pub fn take_over_connections(&mut self, mut connections: AttachedConnections) -> Vec<ConnectionKey> {
         let caught_up = connections.take_caught_up();
         self.connections = connections;
@@ -89,8 +89,7 @@ where
         self.connections.attached.get(&connection)?.first_haves()
     }
 
-    /// Keeps that the other end of `connection` said caught up, at `now`: its catch-up is taken in, so this device's
-    /// acknowledgement goes to every connection subscribed (D3162). The device is connected (D3164), the document has
+    /// Keeps that the other end of `connection` said caught up, at `now`: its catch-up is taken in. The device is connected (D3164), the document has
     /// met another device, and the first connection to catch up after the device was apart decides (Taiga #1063), on the
     /// first haves of the first connection to that device (D3182).
     pub fn caught_up_received(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
@@ -104,8 +103,7 @@ where
             self.asking_for_keys.begin(now);
         }
         let was_dropped = self.connections.take_dropped(connection);
-        let mut asked = self.ask_anew(was_dropped.then_some(connection));
-        asked.extend(self.send_own_acknowledgement(now));
+        let asked = self.ask_anew(was_dropped.then_some(connection));
         let mut output = HostOutput {
             connections: asked,
             ..HostOutput::default()

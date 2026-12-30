@@ -48,7 +48,7 @@ The creating step no longer holds the title.
 ## Which epoch, and giving keys
 
 - **Before each step, claim, presence or preview** the document host asks `Epochs::for_writing`. *Share* or *begin* is done at once, in the same call. It is worked out anew only when the people or the keys changed.
-- **`None`** means they can't type for now. An edit is refused with a reason of its own, `waits_for_keys`: the window takes back what was typed, and says why beside the caret until the next key. *Its words are the owner's to agree.* Proposed: "You can’t type yet. Someone who can edit this document has to be online first, so that nobody with an old code can read what you write."
+- **`None`** means they can't type for now. An edit is refused with a reason of its own, `waits_for_keys`: the window takes back what was typed, and says why beside the caret until the next key. Its words, agreed with the owner on 2026-12-30: "You can’t type yet. Someone who can edit this document has to be online first, so that nobody with an old code can read what you write."
 - **Keys given unasked:** after each change of the people or keys, and as somebody signs in, `Epochs::to_give` is asked until it says nothing, at most 8 times. Signing in heals a crash between a record and the keys it calls for. If the change was made here, at once. If it came from another device, after a random time of 1 to 10 seconds,
   so that not all devices do it, and so that a line that comes just after its record is here by then. Nobody signed in gives nothing.
 - **The access key** of an epoch is drawn, sealed and hashed, but not used yet. Naming devices and using it is part 5. Until then a line has no devices.

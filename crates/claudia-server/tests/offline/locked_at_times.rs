@@ -162,7 +162,7 @@ impl Story {
             .collect();
         others.sort();
         let on_main = self.pair.ana.place().branch == PlaceBranch::Main;
-        let (locks, _) = self.pair.ana.host().lock_catch_up(&Have::default()).unwrap();
+        let locks = self.pair.ana.host().lock_catch_up(&Have::default()).unwrap();
         let entries = locks.iter().flat_map(|part| &part.entries).map(SealedLock::unseal);
         let (mut claims, mut releases) = (Vec::new(), Vec::new());
         for entry in entries {

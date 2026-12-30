@@ -228,12 +228,9 @@ impl Pair {
                 break;
             }
         }
-        let (parts, acknowledgements) = self.side(who).host().lock_catch_up(theirs).unwrap();
+        let parts = self.side(who).host().lock_catch_up(theirs).unwrap();
         for part in parts {
             self.deliver(other(who), ConnectionEvent::Locks(part), now);
-        }
-        for acknowledgement in acknowledgements {
-            self.deliver(other(who), ConnectionEvent::Acknowledgement(acknowledgement), now);
         }
     }
 
@@ -271,10 +268,6 @@ impl Pair {
                 all
             }
             ConnectionEvent::Locks(locks) => side.host().receive_locks(Some(key), &locks, now).unwrap(),
-            ConnectionEvent::Acknowledgement(acknowledgement) => HostOutput {
-                connections: side.host().receive_acknowledgement(key, acknowledgement),
-                ..HostOutput::default()
-            },
             ConnectionEvent::People(people) => side.host().take_people(Some(key), people, now).unwrap(),
             ConnectionEvent::Place(place) => side.host().peer_place(key, &place, now),
             ConnectionEvent::AskAnew(_) | ConnectionEvent::AskPeopleAnew(_) => HostOutput::default(),

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use claudia_core::people::{People, PeopleChange, PeopleRecord};
 use claudia_core::replication::{AllowAll, Branch, Replica, VersionVector};
 use claudia_core::storage::{Keeper, MemoryStore, SealedOpening, SealedStep, Seals, Store};
-use claudia_encrypt::ReceivingKeyPair;
+use claudia_encrypt::{ReceivingKeyPair, Secret};
 
 use super::*;
 use crate::people_records;
@@ -99,6 +99,7 @@ impl Thesis {
             signing: Arc::clone(&signing.signing),
             device: DeviceId([4; 32]),
             knew: self.people.owners_heads().clone(),
+            secret: Secret::new([user.0.to_be_bytes()[7]; 32]),
         };
         let seals: Arc<dyn Seals> = Arc::new(DocumentSeals::new(self.document, self.keyring(), openers, Some(own)));
         let opening = OpeningId::from_bytes(key.id());
@@ -232,6 +233,7 @@ fn must_not_break_what_is_sealed_with_keys_that_are_still_to_come_is_read_once_t
         signing: Arc::clone(&thesis.ana.signing),
         device: DeviceId([4; 32]),
         knew: BTreeSet::new(),
+        secret: Secret::new([1; 32]),
     };
     let writes = thesis.keyring();
     let openers = Openers::default();

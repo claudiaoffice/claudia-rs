@@ -55,7 +55,7 @@ impl TextTyping {
                     ended: None,
                     made: None,
                     locks: Vec::new(),
-                    why: TypingFailure::Make(MakeError::Store(error)),
+                    why: TypingFailure::Make(error.into()),
                 })
             })?;
         }

@@ -7,7 +7,7 @@ use claudia_core::storage::{SealedLock, SealedOpening, SealedStep};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::host::{Acknowledgement, Have, LockEntries, PeopleBytes, PeopleHave};
+use crate::host::{Have, LockEntries, PeopleBytes, PeopleHave};
 
 mod naming;
 mod places;
@@ -72,8 +72,7 @@ pub enum Kind {
     Locks = 4,
     /// [`Message::CaughtUp`].
     CaughtUp = 5,
-    /// [`Message::Acknowledgement`].
-    Acknowledgement = 6,
+    // 6 was an acknowledgement (D3167), which protocol 1.0 had: one comes back with pruning.
     /// [`Message::Presence`].
     Presence = 7,
     /// [`Message::Preview`].
@@ -130,13 +129,12 @@ pub enum ClosingReason {
 }
 
 impl Kind {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 18] = [
         Self::Hello,
         Self::Have,
         Self::Steps,
         Self::Locks,
         Self::CaughtUp,
-        Self::Acknowledgement,
         Self::Presence,
         Self::Preview,
         Self::Ping,
@@ -203,8 +201,6 @@ pub enum Message {
     Locks(LockEntries),
     /// The end has sent all the other lacked: live steps follow (D3162).
     CaughtUp,
-    /// What a replica acknowledged, passed on as it came (D3162, D3167).
-    Acknowledgement(Acknowledgement),
     /// The presence of one opening (D3162): its key and number in the clear, its body as it came (D3175).
     Presence {
         /// The opening.
@@ -307,14 +303,6 @@ struct WireLocks {
     floor: Option<Vec<u8>>,
 }
 
-/// An acknowledgement on the wire (D3167).
-#[derive(Serialize, Deserialize)]
-struct WireAcknowledgement {
-    replica: [u8; 8],
-    steps: VersionVector,
-    locks: VersionVector,
-}
-
 /// `message` as one frame: its length, its kind's byte, then its body.
 ///
 /// # Panics
@@ -348,14 +336,6 @@ pub fn encode(message: &Message) -> Vec<u8> {
             }),
         ),
         Message::CaughtUp => (Kind::CaughtUp, Vec::new()),
-        Message::Acknowledgement(acknowledgement) => (
-            Kind::Acknowledgement,
-            to_body(&WireAcknowledgement {
-                replica: acknowledgement.replica,
-                steps: acknowledgement.steps.clone(),
-                locks: acknowledgement.locks.clone(),
-            }),
-        ),
         Message::Presence { opening, number, body } => (
             Kind::Presence,
             to_body(&WirePresence {
@@ -443,14 +423,6 @@ fn decode(kind: u8, body: &[u8]) -> Result<Received, WireError> {
         Kind::Steps => Message::Steps(steps(body)?),
         Kind::Locks => Message::Locks(locks(body)?),
         Kind::CaughtUp => empty(body, Message::CaughtUp)?,
-        Kind::Acknowledgement => {
-            let acknowledgement: WireAcknowledgement = from_body(body)?;
-            Message::Acknowledgement(Acknowledgement {
-                replica: acknowledgement.replica,
-                steps: acknowledgement.steps,
-                locks: acknowledgement.locks,
-            })
-        }
         Kind::Ping => empty(body, Message::Ping)?,
         Kind::Closing => match body {
             &[byte] => Message::Closing(ClosingReason::of_byte(byte)),

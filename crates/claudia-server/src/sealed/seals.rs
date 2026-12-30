@@ -10,7 +10,7 @@ use claudia_core::storage::{
     Checks, EntryHash, Envelope, NotSealed, Opened, OpeningMark, PeopleRecordId, SealedLock, SealedOpening, SealedStep,
     Seals, UnsealError,
 };
-use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair, VerifyingKey, sha256};
+use claudia_encrypt::{DeviceId, EpochKeys, ObjectKey, OpeningKey, Secret, SigningKeyPair, VerifyingKey, sha256};
 
 use super::{
     DocumentBytes, OpeningRecord, Place, Stream, check_entry, check_opening, epoch_of, hash_of, open_lock,
@@ -226,6 +226,8 @@ pub struct OwnOpening {
     pub device: DeviceId,
     /// The people records known as they signed in.
     pub knew: BTreeSet<PeopleRecordId>,
+    /// The secret in their key slot, for what is theirs alone.
+    pub secret: Secret,
 }
 
 /// The opening and sealing for who is signed in, or only the opening.
@@ -359,5 +361,16 @@ impl Seals for DocumentSeals {
             sealed.id.opening,
             |place, keys, user| Some(open_lock(&sealed.bytes, place, keys, user)?.entry),
         )
+    }
+
+    fn unfinished(&self, typing: &[u8]) -> Result<Vec<u8>, NotSealed> {
+        let own = self.own.as_ref().ok_or(NotSealed)?;
+        let key = ObjectKey::of_unfinished_typing(&own.secret);
+        key.seal(&self.document.0, typing).map_err(|_| NotSealed)
+    }
+
+    fn open_unfinished(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        let key = ObjectKey::of_unfinished_typing(&self.own.as_ref()?.secret);
+        Some(key.open(&self.document.0, sealed)?.to_vec())
     }
 }

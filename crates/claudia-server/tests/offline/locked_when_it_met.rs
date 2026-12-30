@@ -15,7 +15,7 @@ const DOG: &str = "The quick brown fox jumps over the lazy dog";
 
 /// How many claims on `who`'s device nobody released.
 fn unreleased(pair: &mut Pair, who: Who) -> usize {
-    let (parts, _) = pair.side(who).host().lock_catch_up(&Have::default()).unwrap();
+    let parts = pair.side(who).host().lock_catch_up(&Have::default()).unwrap();
     let entries: Vec<_> = parts
         .iter()
         .flat_map(|part| &part.entries)

@@ -185,11 +185,9 @@ impl Scripted {
     async fn message(&mut self) -> Message {
         loop {
             match self.read().await {
-                // This device's own acknowledgement goes out whenever it took in a catch-up (D3162), and presence and
+                // Presence and
                 // previews come first and on every change: the tests of them read them.
-                Received::Message(
-                    Message::Ping | Message::Acknowledgement(_) | Message::Presence { .. } | Message::Preview { .. },
-                ) => {}
+                Received::Message(Message::Ping | Message::Presence { .. } | Message::Preview { .. }) => {}
                 Received::Message(message) => return message,
                 other @ Received::Unknown(_) => panic!("not a message: {other:?}"),
             }

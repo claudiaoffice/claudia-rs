@@ -4,7 +4,7 @@ mod errors;
 mod locking;
 mod sessions;
 
-pub use errors::{EndError, MakeError, OpenError, ReceiveError, UndoError};
+pub use errors::{EndError, MakeError, OpenError, ReceiveError, SaveError, UndoError};
 pub use locking::LockMark;
 pub use sessions::{EndedSession, RecoverError, Recovered};
 

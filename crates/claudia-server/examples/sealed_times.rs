@@ -10,7 +10,7 @@ use std::time::Instant;
 use claudia_core::people::{PeopleChange, PeopleRecord};
 use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primitives, Replica, VersionVector};
 use claudia_core::storage::{Checks, Keeper, MemoryStore, Seals, Store};
-use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, ReceivingKeyPair, SigningKeyPair};
+use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, ReceivingKeyPair, Secret, SigningKeyPair};
 use claudia_server::people_records;
 use claudia_server::sealed::{DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening};
 
@@ -56,6 +56,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             signing: Arc::clone(&signing),
             device: DeviceId([4; 32]),
             knew: [].into(),
+            secret: Secret::new([1; 32]),
         };
         Arc::new(DocumentSeals::new(document, keyring.clone(), openers, Some(own)))
     };

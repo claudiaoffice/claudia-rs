@@ -118,7 +118,6 @@ fn passed_on(
     assert!(!host.store_failed());
     let own = host.folder.opening();
     let is_own = |event: &ConnectionEvent| match event {
-        ConnectionEvent::Acknowledgement(_) => true,
         ConnectionEvent::Place(PeerPlace::Presence { opening, .. }) => *opening == own,
         _ => false,
     };
@@ -153,7 +152,7 @@ proptest! {
         let nothing = Have::default();
         let caught_up = |host: &mut DocumentHost<MemoryStore>| host.catch_up(keys[0], &nothing, 0).unwrap();
         prop_assert_eq!(caught_up(&mut locked), caught_up(&mut read));
-        prop_assert_eq!(locked.lock_catch_up(&nothing).unwrap().0, read.lock_catch_up(&nothing).unwrap().0);
+        prop_assert_eq!(locked.lock_catch_up(&nothing).unwrap(), read.lock_catch_up(&nothing).unwrap());
         prop_assert!(locked.replica().is_none());
     }
 }

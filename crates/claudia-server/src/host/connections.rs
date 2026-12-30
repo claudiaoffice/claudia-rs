@@ -46,18 +46,6 @@ pub struct LockEntries {
     pub floor: Option<Vec<u8>>,
 }
 
-/// What one replica of the document acknowledged (D3032, D3162): how far it has the steps and the lock entries. Kept
-/// and passed on as it came, never combined (D3167).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Acknowledgement {
-    /// The replica: a random number per device and document, kept beside the document's file (D3162).
-    pub replica: [u8; 8],
-    /// How far it has the steps.
-    pub steps: VersionVector,
-    /// How far it has the lock entries, pruned ones included.
-    pub locks: VersionVector,
-}
-
 /// The two first haves of a connection, what each end held when they met: what the meeting decision is taken on
 /// (the design skeleton's Q3, Taiga #1063).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,8 +125,6 @@ pub enum ConnectionEvent {
     Locks(LockEntries),
     /// People records and key slots that are new here, made here or received from any other connection (D3203).
     People(PeopleBytes),
-    /// An acknowledgement, this device's own or one that came and was news, passed on as it came (D3162).
-    Acknowledgement(Acknowledgement),
     /// A presence or preview to send (D3162): it goes to the connection's [`PresenceOutbox`], never its channel, so that
     /// it never waits behind steps nor fills the channel.
     Place(PeerPlace),
@@ -235,19 +221,12 @@ pub(crate) enum ConnectionRequest {
         /// Where the answer goes.
         answer: oneshot::Sender<Result<(), StepRefusal>>,
     },
-    /// Catch-up's lock entries and acknowledgements for `theirs`, after the last part of steps (D3162).
+    /// Catch-up's lock entries for `theirs`, after the last part of steps (D3162).
     LockCatchUp {
         /// What the other has.
         theirs: Have,
         /// Where they go; dropped when the store cannot be read.
-        answer: oneshot::Sender<(Vec<LockEntries>, Vec<Acknowledgement>)>,
-    },
-    /// An acknowledgement from the other end (D3162).
-    Acknowledgement {
-        /// The connection.
-        connection: ConnectionKey,
-        /// The acknowledgement, as it came.
-        acknowledgement: Acknowledgement,
+        answer: oneshot::Sender<Vec<LockEntries>>,
     },
     /// The other end said caught up (D3162).
     CaughtUpReceived(ConnectionKey),
@@ -408,13 +387,6 @@ impl ConnectionChannels {
             ConnectionRequest::LockCatchUp { theirs, answer } => {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));
-            }
-            ConnectionRequest::Acknowledgement {
-                connection,
-                acknowledgement,
-            } => {
-                let events = host.receive_acknowledgement(connection, acknowledgement);
-                self.send_to_connections(host, events);
             }
             ConnectionRequest::CaughtUpReceived(connection) => {
                 let output = host.caught_up_received(connection, self.clock.now());

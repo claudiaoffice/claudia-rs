@@ -34,6 +34,16 @@ pub trait Seals: std::fmt::Debug + Send + Sync {
 
     /// The claim or release in `sealed`, whose signature was checked.
     fn open_lock(&self, sealed: &SealedLock) -> Opened<LockEntry>;
+
+    /// `typing`, what is unfinished as it is saved, for who is signed in alone.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be sealed.
+    fn unfinished(&self, typing: &[u8]) -> Result<Vec<u8>, NotSealed>;
+
+    /// What [`unfinished`](Self::unfinished) sealed; `None` when the keys of who is signed in don't open it.
+    fn open_unfinished(&self, sealed: &[u8]) -> Option<Vec<u8>>;
 }
 
 /// What came of opening something sealed.

@@ -274,10 +274,6 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             Received::Message(Message::Have(theirs)) => self.catch_up(theirs).await,
             Received::Message(Message::Steps(steps)) => self.take_steps(steps).await,
             Received::Message(Message::Locks(locks)) => self.take_locks(locks).await,
-            Received::Message(Message::Acknowledgement(acknowledgement)) => {
-                let told = self.host.acknowledgement(self.connection, acknowledgement).await;
-                told.ok_or_else(|| self.host_gone())
-            }
             Received::Message(Message::CaughtUp) => {
                 self.caught_up_received = true;
                 let told = self.host.caught_up_received(self.connection).await;
@@ -366,16 +362,13 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
         }
     }
 
-    /// Sends catch-up's lock entries `theirs` lacks, in parts, and every acknowledgement known, after the last part of
+    /// Sends catch-up's lock entries `theirs` lacks, in parts, after the last part of
     /// steps and before caught up (D3162, D3167).
     async fn send_lock_catch_up(&mut self, theirs: Have) -> Result<(), Ended> {
         let caught_up = self.host.lock_catch_up(theirs).await;
-        let (parts, acknowledgements) = caught_up.ok_or_else(|| self.host_gone())?;
+        let parts = caught_up.ok_or_else(|| self.host_gone())?;
         for locks in parts {
             self.send_locks(locks).await?;
-        }
-        for acknowledgement in acknowledgements {
-            send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await?;
         }
         Ok(())
     }
@@ -412,9 +405,6 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
             Some(ConnectionEvent::AskPeopleAnew(have)) => send(&self.queue, encode(&Message::PeopleHave(have))).await,
             Some(ConnectionEvent::People(people)) => send(&self.queue, encode(&Message::People(people))).await,
             Some(ConnectionEvent::Locks(locks)) => self.send_locks(locks).await,
-            Some(ConnectionEvent::Acknowledgement(acknowledgement)) => {
-                send(&self.queue, encode(&Message::Acknowledgement(acknowledgement))).await
-            }
             // The document host puts places in the outbox, never on the channel; one that came is sent as it is.
             Some(ConnectionEvent::Place(place)) => send(&self.queue, encode(&message_of(place))).await,
             None => Err(self.host_gone()),

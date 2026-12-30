@@ -1,7 +1,6 @@
-//! Lock entries and acknowledgements between devices (Taiga #1060, D3162, D3167): the lock entries another device
+//! Lock entries between devices (Taiga #1060, D3162, D3167): the lock entries another device
 //! sent, taken in through the kernel and passed on once kept; the ones this device makes, sent
-//! to every connection; catch-up's lock entries and acknowledgements; and this device's own acknowledgement, sent
-//! after taking in another's catch-up and after a release, at most every five seconds. Nothing is pruned (Q9).
+//! to every connection; and catch-up's lock entries. Nothing is pruned (Q9).
 
 use std::collections::BTreeSet;
 
@@ -13,9 +12,7 @@ use super::buffer_shares::Waiting;
 use super::connections::only_kept;
 use super::document::Document;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
-use crate::host::connections::{
-    Acknowledgement, ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, StepRefusal,
-};
+use crate::host::connections::{ConnectionEvent, ConnectionKey, Have, LockEntries, PART_BYTES, StepRefusal};
 
 impl<S: Store> DocumentHost<S>
 where
@@ -23,7 +20,7 @@ where
 {
     /// Takes in lock entries from another device, or from no connection when `from` is `None`, unsealed here, as a
     /// connection never unseals (D3160), at `now`. What is kept now goes on to every
-    /// connection subscribed but `from`, as it came; a release delivered makes this device's acknowledgement due. It settles as
+    /// connection subscribed but `from`, as it came. It settles as
     /// receiving a step does: a live session whose claim lost to one delivered ends (D3062, D3102). A floor is not
     /// taken in: the cut prunes nothing between devices (Taiga #1060, Q9), so no device sends one.
     ///
@@ -76,9 +73,6 @@ where
         let mut connections = self.locks_to_subscribed(from, &brought);
         connections.extend(self.locks_to_subscribed(None, &had_waited));
         connections.extend(asked_anew);
-        if self.delivered_a_release(&delivered) && self.acknowledgements.release_taken_in(now) {
-            connections.extend(self.send_own_acknowledgement(now));
-        }
         let mut output = HostOutput {
             connections,
             ..HostOutput::default()
@@ -178,14 +172,6 @@ where
         (kept, delivered, dropped)
     }
 
-    /// Whether one of the entries `delivered` is a release.
-    pub(super) fn delivered_a_release(&self, delivered: &[Dot]) -> bool {
-        self.replica()
-            .map_or_default(Replica::lock_entries)
-            .into_iter()
-            .any(|entry| delivered.contains(&entry.id) && matches!(entry.kind, LockKind::Release { .. }))
-    }
-
     /// The lock entries `ids`, as the store keeps them, in the order given; one it cannot give is left out.
     pub(super) fn sealed_locks(&self, ids: &[Dot]) -> Vec<SealedLock> {
         let store = self.store();
@@ -204,54 +190,16 @@ where
             .collect()
     }
 
-    /// Takes in an acknowledgement another device sent on `from`: kept if it says more than those kept of its replica,
-    /// and then passed on, as it came, to every connection subscribed but `from` (D3162, D3167).
-    pub fn receive_acknowledgement(
-        &mut self,
-        from: ConnectionKey,
-        acknowledgement: Acknowledgement,
-    ) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        if !self.acknowledgements.keep(acknowledgement.clone()) {
-            return Vec::new();
-        }
-        self.to_subscribed(Some(from), &ConnectionEvent::Acknowledgement(acknowledgement))
-    }
-
-    /// This device's acknowledgement now, kept, for every connection subscribed (D3162). None while the document is locked, in
-    /// which nothing is made: it is sent once somebody signs in.
-    pub(super) fn send_own_acknowledgement(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        let Some(replica) = self.replica() else {
-            return Vec::new();
-        };
-        let acknowledged = replica.acknowledged();
-        let own = Acknowledgement {
-            replica: self.folder.replica(),
-            steps: acknowledged.steps,
-            locks: acknowledged.locks,
-        };
-        self.acknowledgements.keep(own.clone());
-        self.acknowledgements.own_sent(now);
-        self.to_subscribed(None, &ConnectionEvent::Acknowledgement(own))
-    }
-
-    /// This device's acknowledgement, if a release taken in made it due by `now`.
-    pub(super) fn own_acknowledgement_if_due(&mut self, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        if !self.acknowledgements.is_own_due(now) {
-            return Vec::new();
-        }
-        self.send_own_acknowledgement(now)
-    }
-
-    /// Catch-up's lock entries and acknowledgements for the other end (D3162, D3167): the lock entries `theirs` lacks,
+    /// Catch-up's lock entries for the other end (D3162, D3167): the lock entries `theirs` lacks,
     /// in the order the store keeps them, in parts of at most [`PART_BYTES`] sealed bytes, or one entry, with no floor
-    /// as nothing is pruned (Q9); and every acknowledgement known. Asked for after the last part of
+    /// as nothing is pruned (Q9). Asked for after the last part of
     /// steps, once the connection is subscribed, so that an entry delivered meanwhile goes out live or here, maybe
     /// both, which the other passes over.
     ///
     /// # Errors
     ///
     /// When the store cannot be read.
-    pub fn lock_catch_up(&self, theirs: &Have) -> Result<(Vec<LockEntries>, Vec<Acknowledgement>), S::Error> {
+    pub fn lock_catch_up(&self, theirs: &Have) -> Result<Vec<LockEntries>, S::Error> {
         let store = self.store();
         let mut parts: Vec<LockEntries> = Vec::new();
         let mut bytes = 0;
@@ -273,7 +221,7 @@ where
                 }
             }
         }
-        Ok((parts, self.acknowledgements.all()))
+        Ok(parts)
     }
 }
 

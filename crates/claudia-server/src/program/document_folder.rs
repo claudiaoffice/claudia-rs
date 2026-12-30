@@ -35,7 +35,7 @@ pub struct DocumentFolder {
     file: PathBuf,
     /// The document's id, which names the folder, when it was opened by its id (D3110).
     id: Option<DocumentId>,
-    /// The replica id, which keys this device's acknowledgements (D3162).
+    /// The replica id, which will key what this device acknowledges once locks are pruned (D3162).
     replica: [u8; 8],
     opening: OpeningId,
     openings: Openings,
@@ -120,8 +120,8 @@ impl DocumentFolder {
         self.id
     }
 
-    /// The replica id of this device's replica of the document, the same at every opening, which keys its
-    /// acknowledgements (D3162).
+    /// The replica id of this device's replica of the document, the same at every opening, which will key
+    /// what it acknowledges once locks are pruned (D3162).
     #[must_use]
     pub fn replica(&self) -> [u8; 8] {
         self.replica

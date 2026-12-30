@@ -2,7 +2,7 @@
 //! session a crash left them, and releases the claims of their openings that crashed.
 
 use claudia_core::replication::{AllowAll, RecoverError};
-use claudia_core::storage::Store;
+use claudia_core::storage::{Store, UnsealError};
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 
@@ -31,9 +31,14 @@ where
             return output;
         };
         let mut recovered = replica.recover(&ended, now.wall_seconds, &AllowAll);
-        if matches!(recovered, Err(RecoverError::NotFound { .. })) && replica.forget_saved_session().is_ok() {
-            // The file went back in time, or is another copy: the typing fits it nowhere (D3227).
-            tracing::warn!("unfinished typing that does not fit the document's file was left out");
+        // The file went back in time, or is another copy: the typing fits it nowhere (D3227). Or nobody can read it any more, as when its user got
+        // a new code instead of a password they forgot: it would keep the claims a crash left from being released.
+        let is_lost = matches!(
+            recovered,
+            Err(RecoverError::NotFound { .. } | RecoverError::Unseal(UnsealError::Malformed))
+        );
+        if is_lost && replica.forget_saved_session().is_ok() {
+            tracing::warn!("unfinished typing that does not fit the document's file, or can't be read, was left out");
             recovered = replica.recover(&ended, now.wall_seconds, &AllowAll);
         }
         match recovered {

@@ -1,5 +1,5 @@
 // Devices converge across a faulty network (Taiga #1064): frames delayed, frames of one kind held back while the others
-// pass, so that steps, claims and acknowledgements arrive in another order than sent, a frame lost, and a link cut and
+// pass, so that steps and claims arrive in another order than sent, a frame lost, and a link cut and
 // back while one device types alone.
 import { test, expect } from '../harness/fixtures.js'
 import { START, TRIANGLE, are, converge, startMesh, type Mesh } from '../harness/convergence.js'
@@ -49,7 +49,7 @@ test('Three devices converge when every frame between them is delayed', async ({
   }
 })
 
-test("Three devices converge when one link holds back its steps while its claims and acknowledgements pass", async ({ devices }) => {
+test("Three devices converge when one link holds back its steps while its claims pass", async ({ devices }) => {
   const mesh = await startMesh(devices, 3, TRIANGLE)
   const [ana, ben, cleo] = devicesOf(mesh)
   if (!cleo) throw new Error('three devices')

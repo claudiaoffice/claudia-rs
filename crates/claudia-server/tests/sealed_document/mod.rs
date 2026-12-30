@@ -94,6 +94,7 @@ pub(crate) fn seals(
         signing: Arc::clone(&who.signing),
         device: DEVICE,
         knew: people.owners_heads().clone(),
+        secret: who.own.secret.clone(),
     };
     Arc::new(DocumentSeals::new(who.document, keyring, openers, Some(own)))
 }

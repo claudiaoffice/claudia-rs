@@ -1,10 +1,12 @@
 //! A replica's lock sessions (D3028): begun with a claim, saved as the device's saved session, ended as one step and a
 //! release, and recovered after a crash onto the branch they were on, in the next opening (D3074).
 
-use super::{EndError, MakeError, Replica};
+use super::{EndError, MakeError, Replica, SaveError};
 use crate::replication::session::Start;
 use crate::replication::{AuthorId, Branch, Dot, Key, LockEntry, OpeningId, Primitives, Rights, Session, Step};
-use crate::storage::{NotSealed, OverLimit, SESSION_FORMAT, Store, UnsealError, seal_in, unseal_in};
+use crate::storage::{
+    NotSealed, OverLimit, SEALED_SESSION_FORMAT, SESSION_FORMAT, Store, UnsealError, after_format, seal_in, unseal_in,
+};
 
 impl<S: Store> Replica<S> {
     /// Begins a lock session of `author` on the visible characters `stretch` of the text `text` on `branch`, its cursor
@@ -108,18 +110,40 @@ impl<S: Store> Replica<S> {
             cursor,
             pause: self.replicated.lock_times().pause,
         });
-        self.save_session(&session).map_err(MakeError::Store)?;
+        self.save_session(&session)?;
         Ok(session)
     }
 
     /// Saves `session` as the device's saved session, as it goes (D3035): after a crash, [`Replica::recover`]
-    /// ends it.
+    /// ends it. Where the document is sealed, it is too, for who is signed in alone.
     ///
     /// # Errors
     ///
-    /// When the store fails; the saved session saved before stays.
-    pub fn save_session(&mut self, session: &Session) -> Result<(), S::Error> {
-        self.keeper.store_mut().save_session(&seal_in(SESSION_FORMAT, session))
+    /// When it can't be sealed or the store fails; the saved session saved before stays.
+    pub fn save_session(&mut self, session: &Session) -> Result<(), SaveError<S::Error>> {
+        let mut bytes = seal_in(SESSION_FORMAT, session);
+        if let Some(seals) = &self.seals {
+            bytes = seals.unfinished(&bytes).map_err(SaveError::NotSealed)?;
+            bytes.insert(0, SEALED_SESSION_FORMAT);
+        }
+        self.keeper.store_mut().save_session(&bytes).map_err(SaveError::Store)
+    }
+
+    /// The device's saved session, which `bytes` hold.
+    fn read_session(&self, bytes: &[u8]) -> Result<Session, UnsealError> {
+        let Some(seals) = &self.seals else {
+            return unseal_in(SESSION_FORMAT, bytes);
+        };
+        let opened = seals.open_unfinished(after_format(SEALED_SESSION_FORMAT, bytes)?);
+        unseal_in(SESSION_FORMAT, &opened.ok_or(UnsealError::Malformed)?)
+    }
+
+    /// The claim of the device's saved session, if there is one that has a claim and can be read: a program asks, before it recovers the
+    /// session, whether it belongs to the document's file as it is now (D3227).
+    #[must_use]
+    pub fn claim_of_saved_session(&self) -> Option<Dot> {
+        let saved = self.keeper.store().session().ok()??;
+        self.read_session(&saved).ok()?.claim()
     }
 
     /// From now on the saved session is that of `author`, who signed in (D3188).
@@ -209,8 +233,8 @@ impl<S: Store> Replica<S> {
     ///
     /// # Errors
     ///
-    /// When the store fails; the session and the saved session stay as they were.
-    pub fn move_session(&mut self, session: &mut Session, branch: Branch) -> Result<(), S::Error> {
+    /// As [`Replica::save_session`]; the session and the saved session stay as they were.
+    pub fn move_session(&mut self, session: &mut Session, branch: Branch) -> Result<(), SaveError<S::Error>> {
         let mut moved = session.clone();
         moved.set_branch(branch);
         self.save_session(&moved)?;
@@ -235,15 +259,13 @@ impl<S: Store> Replica<S> {
         let result = held.result();
         if result.0.is_empty() {
             if held != *session {
-                self.save_session(&held)
-                    .map_err(|error| Unmade::Failed(EndError::Store(error)))?;
+                self.save_session(&held).map_err(|error| Unmade::Failed(error.into()))?;
                 *session = held;
             }
             return Ok(None);
         }
         held.making(Some(self.replicated.history().next_id()));
-        self.save_session(&held)
-            .map_err(|error| Unmade::Failed(EndError::Store(error)))?;
+        self.save_session(&held).map_err(|error| Unmade::Failed(error.into()))?;
         *session = held;
         match self.make_after(session.author(), time, session.branch(), &[], result, None, rights) {
             Ok(step) => Ok(Some(step.clone())),
@@ -310,7 +332,7 @@ impl<S: Store> Replica<S> {
         let mark = self.lock_mark();
         let step = match self.keeper.store().session().map_err(RecoverError::Store)? {
             Some(bytes) => {
-                let mut session: Session = unseal_in(SESSION_FORMAT, &bytes).map_err(RecoverError::Unseal)?;
+                let mut session: Session = self.read_session(&bytes).map_err(RecoverError::Unseal)?;
                 self.end_session(&mut session, time, rights)
                     .map_err(|error| match error {
                         EndError::Store(error) => RecoverError::Store(error),

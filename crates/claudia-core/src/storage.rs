@@ -25,8 +25,8 @@ pub use people::{
     DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedEpochKeys,
     SealedKeySlot, SealedPeopleRecord, SealedRecordHash, SpentCode, ToForget, WhySpent,
 };
-pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
-pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
+pub use sealed::{SEALED_SESSION_FORMAT, SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
+pub(crate) use sealed::{after_format, seal, seal_in, unseal, unseal_in};
 pub use seals::{NotSealed, Opened, Seals};
 
 use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};

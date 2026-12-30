@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Replica, Session};
+use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Replica};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere};
@@ -190,8 +190,7 @@ where
 
     /// Whether the saved session holds a claim that is not in the file. One that cannot be read is left as it is.
     fn saved_session_is_of_another_file(&self) -> bool {
-        let saved = self.store().session().ok().flatten();
-        let claim = saved.and_then(|sealed| Session::claim_of_saved(&sealed).ok().flatten());
+        let claim = self.replica().and_then(Replica::claim_of_saved_session);
         let entries = self.replica().map_or_default(Replica::lock_entries);
         claim.is_some_and(|claim| !entries.iter().any(|entry| entry.id == claim))
     }

@@ -16,6 +16,9 @@ pub const STEP_FORMAT: u8 = 2;
 /// a copy of it (D3079); 4 has opening ids of 16 bytes. An older one is told apart from a newer one ([`UnsealError::OlderFormat`]).
 pub const SESSION_FORMAT: u8 = 4;
 
+/// The format of saved sessions that are sealed (D3188): after its byte, what [`Seals::unfinished`](super::Seals::unfinished) makes of one in [`SESSION_FORMAT`].
+pub const SEALED_SESSION_FORMAT: u8 = 5;
+
 /// A step as storage and peers hold it: its id, in the clear so that it can be found, and its sealed bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealedStep {
@@ -105,8 +108,16 @@ pub(crate) fn seal_in(format: u8, value: &impl Serialize) -> Vec<u8> {
     bytes
 }
 
-/// The value `bytes`, sealed by [`seal_in`] in format `reads`, hold. Format 0 was never one.
+/// The value `bytes`, sealed by [`seal_in`] in format `reads`, hold.
 pub(crate) fn unseal_in<T: DeserializeOwned>(reads: u8, bytes: &[u8]) -> Result<T, UnsealError> {
+    match postcard::take_from_bytes::<T>(after_format(reads, bytes)?) {
+        Ok((value, [])) => Ok(value),
+        _ => Err(UnsealError::Malformed),
+    }
+}
+
+/// What of `bytes` comes after the byte of the format `reads`. Format 0 was never one.
+pub(crate) fn after_format(reads: u8, bytes: &[u8]) -> Result<&[u8], UnsealError> {
     let Some((&format, encoded)) = bytes.split_first() else {
         return Err(UnsealError::Malformed);
     };
@@ -119,10 +130,7 @@ pub(crate) fn unseal_in<T: DeserializeOwned>(reads: u8, bytes: &[u8]) -> Result<
     if format < reads {
         return Err(UnsealError::OlderFormat { found: format });
     }
-    match postcard::take_from_bytes::<T>(encoded) {
-        Ok((value, [])) => Ok(value),
-        _ => Err(UnsealError::Malformed),
-    }
+    Ok(encoded)
 }
 
 /// Why sealed bytes could not be read as a step.

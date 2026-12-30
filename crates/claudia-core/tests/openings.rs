@@ -12,9 +12,12 @@ use std::sync::atomic::Ordering;
 
 use claudia_core::replication::{
     AllowAll, AuthorId, Branch, Dot, DotRange, EndError, Key, MakeError, OpeningId, Primitive, Primitives, Received,
-    RecoverError, Replica, VersionVector,
+    RecoverError, Replica, SaveError, VersionVector,
 };
-use claudia_core::storage::{EntryHash, Keeper, MemoryStore, NotSealed, SealedLock, SealedOpening, SealedStep, Store};
+use claudia_core::storage::{
+    EntryHash, Keeper, MemoryStore, NotSealed, SEALED_SESSION_FORMAT, SESSION_FORMAT, SealedLock, SealedOpening,
+    SealedStep, Store, UnsealError,
+};
 use proptest::prelude::*;
 use sealed_toys::{Toy, ToySeals, hash, record, user_of};
 
@@ -672,4 +675,84 @@ fn a_session_whose_release_cannot_be_sealed_is_not_ended_and_recovering_says_so_
     seals.fails_locks.store(false, Ordering::Relaxed);
     ben.recover(&[BEN], 3, &AllowAll).unwrap();
     assert_eq!(ben.unreleased_claims(), []);
+}
+
+/// Must not break: E18.9. The key risk of a lost laptop: what somebody was typing as claudia was killed is on the disk, and whoever has the disk reads it.
+#[test]
+fn must_not_break_unfinished_typing_is_kept_sealed_for_its_user_alone() {
+    let mut ana = Replica::unlock_sealed(BEN, keeper(), Some(ToySeals::new(BEN, &[BEN])), &AllowAll).unwrap();
+    let body = Key::of_document("body");
+    let text = Primitives(vec![Primitive::Insert {
+        sequence: body.clone(),
+        after: None,
+        text: "\u{b6}marsh".to_owned(),
+    }]);
+    let user = user_of(BEN);
+    ana.create(user, 0, text, &AllowAll).unwrap();
+    let mut session = ana
+        .begin_session(user, 0, &Branch::Main, body.clone(), 1..6, 5)
+        .unwrap();
+    session.type_text("land", 1);
+    ana.save_session(&session).unwrap();
+    let claim = session.claim();
+    assert!(claim.is_some());
+    assert_eq!(ana.claim_of_saved_session(), claim);
+    let saved = ana.store().session().unwrap().unwrap();
+    assert_eq!(saved[0], SEALED_SESSION_FORMAT);
+    assert!(!saved.windows(4).any(|bytes| bytes == b"land"));
+
+    // It opens for her in her next opening, and for nobody else.
+    let open = |opening: OpeningId, known: OpeningId| {
+        let store = ana.store().clone();
+        let keeper = Keeper::open_checked(store, Arc::new(Toy)).unwrap().0;
+        let seals = ToySeals::new(opening, &[BEN, known]);
+        Replica::unlock_sealed(opening, keeper, Some(seals), &AllowAll).unwrap()
+    };
+    let mut other = open(CARLA, CARLA);
+    assert_eq!(other.claim_of_saved_session(), None);
+    assert_eq!(
+        other.recover(&[], 2, &AllowAll),
+        Err(RecoverError::Unseal(UnsealError::Malformed))
+    );
+    let again = OpeningId::from_random(0x1be);
+    assert_eq!(user_of(again), user, "hers too");
+    let mut again = open(again, again);
+    assert!(again.recover(&[BEN], 2, &AllowAll).unwrap().step.is_some());
+    assert_eq!(again.main().content().text(&body).unwrap().text(), "\u{b6}marshland");
+
+    // One that an older claudia left in the clear is told apart.
+    let mut ana = open(BEN, BEN);
+    ana.recover(&[], 3, &AllowAll).unwrap();
+    let mut store = ana.store().clone();
+    store.use_session_of(user).unwrap();
+    store.save_session(&[SESSION_FORMAT, 0]).unwrap();
+    let keeper = Keeper::open_checked(store, Arc::new(Toy)).unwrap().0;
+    let mut ana = Replica::unlock_sealed(BEN, keeper, Some(ToySeals::new(BEN, &[BEN])), &AllowAll).unwrap();
+    assert_eq!(
+        ana.recover(&[], 4, &AllowAll),
+        Err(RecoverError::Unseal(UnsealError::OlderFormat { found: SESSION_FORMAT }))
+    );
+}
+
+/// Without random numbers nothing is saved in the clear instead.
+#[test]
+fn a_session_that_cannot_be_sealed_is_not_saved() {
+    let mut made = Replica::unlock_sealed(BEN, keeper(), Some(ToySeals::new(BEN, &[BEN])), &AllowAll).unwrap();
+    let text = Primitives(vec![Primitive::Insert {
+        sequence: Key::of_document("body"),
+        after: None,
+        text: "\u{b6}marsh".to_owned(),
+    }]);
+    made.create(user_of(BEN), 0, text, &AllowAll).unwrap();
+    let session = made
+        .begin_session(user_of(BEN), 0, &Branch::Main, Key::of_document("body"), 1..6, 5)
+        .unwrap();
+    let mut store = made.store().clone();
+    store.clear_session().unwrap();
+    let mut seals = Arc::into_inner(ToySeals::new(CARLA, &[BEN, CARLA])).unwrap();
+    seals.fails = true;
+    let keeper = Keeper::open_checked(store, Arc::new(Toy)).unwrap().0;
+    let mut fails = Replica::unlock_sealed(CARLA, keeper, Some(Arc::new(seals)), &AllowAll).unwrap();
+    assert_eq!(fails.save_session(&session), Err(SaveError::NotSealed(NotSealed)));
+    assert_eq!(fails.store().session(), Ok(None));
 }

@@ -217,9 +217,6 @@ where
         self.settle_what_was_met(&mut output, now);
         self.go_on_alone(&mut output, now);
         self.meet_who_is_connected(now, &mut output);
-        if self.connected() {
-            output.connections.extend(self.send_own_acknowledgement(now));
-        }
         self.keep_last_entries();
         Ok(self.finish(output, now, ShownTextChange::OnlyByWhatIsMade))
     }
@@ -249,7 +246,8 @@ where
                 let (Some(signing), Some(part), Some(epochs)) = (&signing, &part, &epochs) else {
                     return Err(Error::WrongNameOrPassword);
                 };
-                let mut reading = Reading::begin(sealing, Arc::clone(signing), user, &people)?;
+                let mut reading =
+                    Reading::begin(sealing, Arc::clone(signing), part.own().secret.clone(), user, &people)?;
                 epochs.hang_on(part, reading.keyring());
                 reading.judge(records, &people, &part.read().records.keys().copied().collect());
                 Some(reading)

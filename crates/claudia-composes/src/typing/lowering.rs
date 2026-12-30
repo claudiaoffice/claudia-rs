@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use claudia_core::replication::{
-    Dot, DotRange, MakeError, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights, Sequence, SessionChar,
+    Dot, DotRange, PARAGRAPH_BREAK, Primitive, Primitives, Replica, Rights, Sequence, SessionChar,
 };
 use claudia_core::storage::Store;
 
@@ -173,7 +173,7 @@ impl TextTyping {
         }
         if let Err(error) = replica.save_session(&typed) {
             self.live = Some(session);
-            return Err(TypingFailure::Make(MakeError::Store(error)));
+            return Err(TypingFailure::Make(error.into()));
         }
         let caret = typed.caret();
         self.live = Some(typed);

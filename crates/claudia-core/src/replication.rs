@@ -54,7 +54,7 @@ pub use register::Register;
 pub use registers::Registers;
 pub use replica::{
     EndError, EndedSession, LockMark, MakeError, NotUnlocked, OpenError, ReceiveError, Received, RecoverError,
-    Recovered, Replica, UndoError,
+    Recovered, Replica, SaveError, UndoError,
 };
 pub use sequence::{PARAGRAPH_BREAK, Sequence, SequenceElement};
 pub use session::{Session, SessionChar};

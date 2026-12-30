@@ -115,8 +115,6 @@ pub struct DocumentHost<S> {
     asking_for_keys: asking::Asking,
     /// The lines they were asked for.
     lines_asked_for: BTreeSet<EpochKeysHash>,
-    /// The acknowledgements known, this device's own among them once sent (D3162).
-    acknowledgements: acknowledgements::Acknowledgements,
     /// What this device knows of the document meeting others, as its folder keeps it.
     met: Met,
     /// The meetings going on that are kept to be judged (D3266), each by the connection that judges it, and whether it is a first
@@ -218,7 +216,6 @@ where
             asking: asking::Asking::default(),
             asking_for_keys: asking::Asking::default(),
             lines_asked_for: BTreeSet::new(),
-            acknowledgements: acknowledgements::Acknowledgements::default(),
             met,
             meetings_kept: BTreeSet::new(),
             places: peer_places::PeerPlaces::default(),
@@ -382,8 +379,6 @@ where
         }
         output.extend(self.give_keys_if_due(now));
         output.extend(self.recover_if_it_waited(now));
-        let acknowledged = self.own_acknowledgement_if_due(now);
-        output.connections.extend(acknowledged);
         let asked_anew = self.ask_anew_for_waiting(now);
         output.connections.extend(asked_anew);
         let asked_for_keys = self.ask_for_keys_if_due(now);
@@ -391,14 +386,13 @@ where
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
-    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, this
-    /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201), or for
+    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, or
+    /// asking anew for what steps that wait follow (Taiga #1201), or for
     /// lines with keys.
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
         let signed_in = self.signed_in();
         let sessions = signed_in.and_then(|signed_in| signed_in.sessions.deadline(&signed_in.replica));
-        let acknowledgement = self.acknowledgements.deadline();
         let places = self.places_deadline();
         let asking = self
             .buffer_shares
@@ -410,7 +404,6 @@ where
             .map(|wall_seconds| HostNow { wall_seconds });
         sessions
             .into_iter()
-            .chain(acknowledgement)
             .chain(places)
             .chain(asking)
             .chain(self.gives_keys_at)
@@ -515,7 +508,6 @@ where
         self.presences = Presences::default();
         self.listed = ListedSteps::default();
         self.places.locked();
-        self.acknowledgements.locked();
         self.asking.end();
         self.asking_for_keys.end();
         self.lines_asked_for.clear();
@@ -564,7 +556,6 @@ fn every_claim_is_released<S: Store>(replica: &Replica<S>) -> bool {
 /// What is said when the list of the openings made here cannot be written.
 const LIST_NOT_WRITTEN: &str = "the list of a document's openings could not be written";
 
-mod acknowledgements;
 mod apart;
 mod asking;
 mod buffer_shares;

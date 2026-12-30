@@ -23,8 +23,8 @@ use claudia_document_file::FileState;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use connections::{
-    Acknowledgement, CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries,
-    PART_BYTES, PART_STEPS, StepRefusal, ToPeer,
+    CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES,
+    PART_STEPS, StepRefusal, ToPeer,
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{

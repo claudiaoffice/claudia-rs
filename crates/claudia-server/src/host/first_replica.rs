@@ -354,14 +354,13 @@ impl Awaiting {
             } => {
                 let _ = answer.send(self.people_came(connection, people));
             }
-            // Nothing here: no lock entry and no acknowledgement to catch up. A connection that stopped waiting has
+            // Nothing here: no lock entry to catch up. A connection that stopped waiting has
             // closed: its `Closed` follows.
             ConnectionRequest::LockCatchUp { answer, .. } => {
-                let _ = answer.send((Vec::new(), Vec::new()));
+                let _ = answer.send(Vec::new());
             }
-            // From a connection that closed already, its answer dropped; or an acknowledgement, about steps this
-            // device does not have yet, which the other end makes again as it takes more in.
-            ConnectionRequest::Steps { .. } | ConnectionRequest::Acknowledgement { .. } => {}
+            // From a connection that closed already, its answer dropped.
+            ConnectionRequest::Steps { .. } => {}
             ConnectionRequest::CaughtUpReceived(connection) => {
                 if self.attached.has(connection) {
                     self.attached.caught_up_received(connection);
@@ -485,7 +484,7 @@ impl Awaiting {
             task.serve_connection(ConnectionRequest::Openings { connection, records });
         }
         // A caught up that came before the document is told now, as if it came at the hand-over: this device
-        // acknowledges, is connected, and counts the document met (Taiga #1063).
+        // is connected and counts the document met (Taiga #1063).
         for connection in caught_up {
             task.serve_connection(ConnectionRequest::CaughtUpReceived(connection));
         }

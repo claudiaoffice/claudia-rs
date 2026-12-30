@@ -7,7 +7,7 @@ use std::sync::Arc;
 use claudia_core::people::{People, Writers};
 use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
 use claudia_core::storage::{Checks, EpochKeysHash, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
-use claudia_encrypt::{DeviceId, OpeningKey, SigningKeyPair};
+use claudia_encrypt::{DeviceId, OpeningKey, Secret, SigningKeyPair};
 
 use super::document::Document;
 use super::signing_in::SignedIn;
@@ -89,10 +89,11 @@ pub(super) struct Reading {
 }
 
 impl Reading {
-    /// The opening that begins as `user` signs in with `signing`, one of `people`; its key drawn now, or that of the new document they found.
+    /// The opening that begins as `user` signs in with `signing`, one of `people`, who has `secret` in their key slot; its key drawn now, or that of the new document they found.
     pub(super) fn begin(
         sealing: &Sealing,
         signing: Arc<SigningKeyPair>,
+        secret: Secret,
         user: claudia_core::replication::AuthorId,
         people: &People,
     ) -> Result<Self, Error> {
@@ -105,6 +106,7 @@ impl Reading {
                 signing,
                 device: sealing.device,
                 knew: people.owners_heads().clone(),
+                secret,
             },
             sealing: sealing.clone(),
             keyring: Keyring::default(),
@@ -350,12 +352,9 @@ where
         self.keep_who_also_wrote_apart(delivered);
     }
 
-    /// Does what follows from what `received` delivered, at `now`: an acknowledgement after a release, and claims that are let go now.
+    /// Does what follows from what `received` delivered, at `now`: claims that are let go now.
     pub(super) fn follow_a_delivery(&mut self, received: &Received, output: &mut HostOutput, now: HostNow) {
         self.ask_for_what_waits(false, now);
-        if self.delivered_a_release(&received.locks_delivered) && self.acknowledgements.release_taken_in(now) {
-            output.connections.extend(self.send_own_acknowledgement(now));
-        }
         if !received.locks_delivered.is_empty() {
             self.release_dead_claims(output, now);
             self.settle_what_waited(output, now);

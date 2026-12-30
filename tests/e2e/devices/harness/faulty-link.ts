@@ -24,7 +24,6 @@ export const Kind = {
   steps: 3,
   locks: 4,
   caughtUp: 5,
-  acknowledgement: 6,
   presence: 7,
   preview: 8,
   ping: 9,

@@ -400,7 +400,7 @@ impl TextTyping {
         }
         replica
             .save_session(&typed)
-            .map_err(|error| TypingFailure::Make(MakeError::Store(error)))?;
+            .map_err(|error| TypingFailure::Make(error.into()))?;
         let caret = typed.caret();
         self.live = Some(typed);
         Ok(Some(TypingOutcome {

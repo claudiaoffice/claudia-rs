@@ -140,6 +140,11 @@ impl ToySeals {
     }
 }
 
+/// `bytes`, not readable; and readable again.
+fn turned(bytes: &[u8]) -> Vec<u8> {
+    bytes.iter().map(|byte| !byte).collect()
+}
+
 pub(crate) fn user_of(opening: OpeningId) -> AuthorId {
     AuthorId(u64::from(opening.to_bytes()[15]))
 }
@@ -182,5 +187,20 @@ impl Seals for ToySeals {
                 ..entry
             })
         })
+    }
+
+    fn unfinished(&self, typing: &[u8]) -> Result<Vec<u8>, NotSealed> {
+        if self.fails {
+            return Err(NotSealed);
+        }
+        let user = user_of(self.opening).0.to_be_bytes();
+        Ok([&hash(&[&user, typing])[..], &turned(typing)].concat())
+    }
+
+    fn open_unfinished(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        let (signature, typing) = sealed.split_first_chunk::<32>()?;
+        let typing = turned(typing);
+        let user = user_of(self.opening).0.to_be_bytes();
+        (*signature == hash(&[&user, &typing])).then_some(typing)
     }
 }

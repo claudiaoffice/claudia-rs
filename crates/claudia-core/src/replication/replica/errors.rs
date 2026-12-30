@@ -84,6 +84,33 @@ pub enum EndError<E> {
     Limit(OverLimit),
 }
 
+/// Why a lock session was not saved: the saved session saved before stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveError<E> {
+    /// The store failed.
+    Store(E),
+    /// It could not be sealed.
+    NotSealed(NotSealed),
+}
+
+impl<E> From<SaveError<E>> for MakeError<E> {
+    fn from(error: SaveError<E>) -> Self {
+        match error {
+            SaveError::Store(error) => Self::Store(error),
+            SaveError::NotSealed(error) => Self::NotSealed(error),
+        }
+    }
+}
+
+impl<E> From<SaveError<E>> for EndError<E> {
+    fn from(error: SaveError<E>) -> Self {
+        match error {
+            SaveError::Store(error) => Self::Store(error),
+            SaveError::NotSealed(error) => Self::NotSealed(error),
+        }
+    }
+}
+
 impl<E: std::fmt::Display> std::fmt::Display for EndError<E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

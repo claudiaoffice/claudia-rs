@@ -1,4 +1,4 @@
-//! Lock entries and acknowledgements between devices, in the document host's core (Taiga #1060, D3162, D3167).
+//! Lock entries between devices, in the document host's core (Taiga #1060, D3162, D3167).
 
 use claudia_core::replication::{AllowAll, AuthorId, Branch, DotRange, OpeningId, Primitives, Replica};
 use claudia_core::storage::{MemoryStore, SealedStep};
@@ -92,17 +92,6 @@ fn locks_to(output: &[(ConnectionKey, ConnectionEvent)], key: ConnectionKey) -> 
         .collect()
 }
 
-fn acknowledgements_to(output: &[(ConnectionKey, ConnectionEvent)], key: ConnectionKey) -> Vec<Acknowledgement> {
-    output
-        .iter()
-        .filter(|(to, _)| *to == key)
-        .filter_map(|(_, event)| match event {
-            ConnectionEvent::Acknowledgement(acknowledgement) => Some(acknowledgement.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Must not break: #1060. The key risk of syncing locks: a claim made on one device holds on the other, and passes on
 /// to every other device, so that every replica decides alike.
 #[test]
@@ -168,9 +157,9 @@ fn bytes_that_are_no_lock_entry_are_refused_and_nothing_is_taken_in() {
     assert_eq!(host.replica().unwrap().lock_entries().len(), 0);
 }
 
-/// Catch-up sends the lock entries the other lacks, in the order kept, and every acknowledgement known (D3162).
+/// Catch-up sends the lock entries the other lacks, in the order kept (D3162).
 #[test]
-fn catch_up_sends_the_lock_entries_the_other_lacks_and_the_acknowledgements_known() {
+fn catch_up_sends_the_lock_entries_the_other_lacks() {
     let scratch = Scratch::new("catch-up");
     let peer = peer();
     let (mut host, keys) = scratch.host(&peer.steps, 1);
@@ -178,7 +167,7 @@ fn catch_up_sends_the_lock_entries_the_other_lacks_and_the_acknowledgements_know
         .unwrap();
     let mut theirs = host.have();
     theirs.locks = claudia_core::replication::VersionVector::default();
-    let (parts, acknowledgements) = host.lock_catch_up(&theirs).unwrap();
+    let parts = host.lock_catch_up(&theirs).unwrap();
     assert_eq!(
         parts,
         [LockEntries {
@@ -187,83 +176,8 @@ fn catch_up_sends_the_lock_entries_the_other_lacks_and_the_acknowledgements_know
         }],
         "nothing is pruned, so no floor"
     );
-    assert_eq!(acknowledgements.len(), 1, "its own, sent for the release");
-    let (none, _) = host.lock_catch_up(&host.have()).unwrap();
+    let none = host.lock_catch_up(&host.have()).unwrap();
     assert_eq!(none, []);
-}
-
-/// Its own after a release goes to every connection, the one that brought it too; the next waits five seconds and
-/// goes out at the tick then (D3162).
-#[test]
-fn a_release_taken_in_makes_its_own_acknowledgement_go_out_at_most_every_five_seconds() {
-    let scratch = Scratch::new("own");
-    let peer = peer();
-    let (mut host, keys) = scratch.host(&peer.steps, 2);
-    host.receive_locks(Some(keys[0]), &entries(&[&peer.claim]), NOW)
-        .unwrap();
-    let output = host
-        .receive_locks(Some(keys[0]), &entries(&[&peer.release]), NOW)
-        .unwrap();
-    let own = acknowledgements_to(&output.connections, keys[0]);
-    assert_eq!(own.len(), 1);
-    assert_eq!(own[0].replica, host.folder.replica());
-    assert!(own[0].locks.contains(peer.release.id));
-    assert_eq!(acknowledgements_to(&output.connections, keys[1]), own);
-    assert_eq!(host.deadline(), None, "nothing due");
-    let soon = HostNow { wall_seconds: 102 };
-    let caught_up = host.caught_up_received(keys[1], soon);
-    assert_eq!(
-        acknowledgements_to(&caught_up.connections, keys[1]).len(),
-        1,
-        "after taking in a catch-up, always"
-    );
-    let second = peer_release_of_another_claim(&mut host, keys[0], soon);
-    assert_eq!(second, [], "within five seconds of the last");
-    assert_eq!(host.deadline(), Some(HostNow { wall_seconds: 107 }));
-    let later = host.tick(HostNow { wall_seconds: 107 });
-    assert_eq!(acknowledgements_to(&later.connections, keys[0]).len(), 1);
-    assert_eq!(host.deadline(), None);
-}
-
-/// Takes in from `from` at `now` a claim and its release by a third device, and returns the acknowledgements that
-/// went to `from`.
-fn peer_release_of_another_claim(
-    host: &mut DocumentHost<MemoryStore>,
-    from: ConnectionKey,
-    now: HostNow,
-) -> Vec<Acknowledgement> {
-    let mut third = Replica::new(OpeningId::from_random(79));
-    for entry in host.replica().unwrap().history().steps().to_vec() {
-        third.receive(entry, &AllowAll).unwrap();
-    }
-    let creating = host.replica().unwrap().history().steps()[0].id;
-    let claim = third
-        .claim(AuthorId(9), 0, &Branch::Main, vec![DotRange::of(creating)])
-        .unwrap()
-        .clone();
-    let release = third.release(AuthorId(9), 0, claim.id).unwrap().clone();
-    let locks = entries(&[&SealedLock::seal(&claim), &SealedLock::seal(&release)]);
-    let output = host.receive_locks(Some(from), &locks, now).unwrap();
-    acknowledgements_to(&output.connections, from)
-}
-
-/// An acknowledgement that says more is kept and passed on as it came to the others; one said already goes nowhere
-/// (D3162, D3167).
-#[test]
-fn an_acknowledgement_that_says_more_is_kept_and_passed_on_as_it_came() {
-    let scratch = Scratch::new("passed-on");
-    let peer = peer();
-    let (mut host, keys) = scratch.host(&peer.steps, 2);
-    let theirs = Acknowledgement {
-        replica: [4; 8],
-        steps: host.have().steps,
-        locks: claudia_core::replication::VersionVector::default(),
-    };
-    let passed = host.receive_acknowledgement(keys[0], theirs.clone());
-    assert_eq!(passed, [(keys[1], ConnectionEvent::Acknowledgement(theirs.clone()))]);
-    assert_eq!(host.receive_acknowledgement(keys[1], theirs.clone()), []);
-    let (_, known) = host.lock_catch_up(&host.have()).unwrap();
-    assert_eq!(known, [theirs]);
 }
 
 /// Another device's sealed creating step, and `count` lock entries after it: claims on it and their releases, in turn.
@@ -414,7 +328,7 @@ fn catch_up_sends_the_lock_entries_in_parts() {
     host.receive_locks(Some(keys[0]), &entries(&all), NOW).unwrap();
     let mut theirs = host.have();
     theirs.locks = claudia_core::replication::VersionVector::default();
-    let (parts, _) = host.lock_catch_up(&theirs).unwrap();
+    let parts = host.lock_catch_up(&theirs).unwrap();
     assert!(parts.len() > 1, "{} parts", parts.len());
     let bytes = |part: &LockEntries| part.entries.iter().map(|entry| entry.bytes.len()).sum::<usize>();
     for part in &parts {
@@ -444,6 +358,6 @@ fn a_floor_that_comes_is_passed_over_and_its_entries_are_taken_in() {
     assert_eq!(host.replica().unwrap().claims(&Branch::Main).len(), 1);
     let mut theirs = host.have();
     theirs.locks = claudia_core::replication::VersionVector::default();
-    let (parts, _) = host.lock_catch_up(&theirs).unwrap();
+    let parts = host.lock_catch_up(&theirs).unwrap();
     assert!(parts.iter().all(|part| part.floor.is_none()), "none is sent");
 }
