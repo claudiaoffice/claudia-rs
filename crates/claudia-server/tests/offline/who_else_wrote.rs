@@ -1,6 +1,7 @@
 //! How a device knows that others wrote while it was apart (D3207): it keeps the last step it had as it went apart, and what
 //! came after it from another device was written meanwhile, over however many starts and connections it came.
 
+use claudia_exchange::{PageMargins, PageOrientation, PageSetup};
 use claudia_server::host::{OtherWrote, WindowEvent};
 use claudia_server::program::{ApartBranch, AuthorPlace, PlaceBranch};
 
@@ -155,6 +156,51 @@ fn of_two_who_wrote_the_first_is_named() {
     assert_eq!(three.pair.text(Who::Ana), RED);
     let named: Vec<_> = told(&mut three.pair).into_iter().map(|other| other.branch).collect();
     assert_eq!(named, [bens]);
+}
+
+/// Ben and Cleo wrote, each apart, and Ana, who meets one after the other, only changed the page: what she finds is what she would
+/// find had she done nothing. Ben's words are everybody's, and Cleo's stay on a branch.
+#[test]
+fn between_two_who_wrote_a_page_changes_nothing() {
+    for without_her in [false, true] {
+        let [with, without] = [true, false].map(|changes_page| {
+            let mut three = Three::apart(&format!("after-page-{changes_page}-{without_her}"));
+            if changes_page {
+                let a5 = PageSetup::new(
+                    419_528,
+                    595_276,
+                    PageOrientation::Portrait,
+                    PageMargins::default(),
+                    true,
+                );
+                three.pair.sets_page(Who::Ana, &a5.unwrap_or_default());
+            }
+            three.pair.types_after(Who::Ben, "dog", "!");
+            three.next();
+            three.pair.types_after(Who::Ben, "lazy", " old");
+            three.next();
+            for _ in 0..2 {
+                if without_her {
+                    three.starts_meets_and_stops();
+                } else {
+                    three.pair.link();
+                    three.pair.unlink();
+                    three.pair.grace_over(Who::Ana);
+                }
+                three.next();
+            }
+            if without_her {
+                three.pair.signs_in(Who::Ana);
+            }
+            assert_eq!(three.pair.ben.place().branch, PlaceBranch::Main);
+            let cleo = three.cleo.place().branch;
+            assert!(matches!(cleo, PlaceBranch::Kept { .. }), "{cleo:?}");
+            assert_eq!(three.pair.text(Who::Ana), format!("{DOG}!"));
+            assert_eq!(three.pair.ana.place().branch, PlaceBranch::Main);
+            told(&mut three.pair).len()
+        });
+        assert_eq!(with, without, "without her: {without_her}");
+    }
 }
 
 /// Nobody else wrote: her branch goes into main, and nobody is told anything, also after several starts and two devices.

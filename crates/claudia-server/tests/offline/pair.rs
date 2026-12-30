@@ -336,15 +336,16 @@ impl Pair {
 
     /// `step`, made by a changed claudia on some third device, comes to both.
     pub(crate) fn comes_to_both(&mut self, step: &Step<Primitives>) {
-        let now = self.time();
         for who in [Who::Ana, Who::Ben] {
-            let output = self
-                .side(who)
-                .host()
-                .receive(None, &SealedStep::seal(step), now)
-                .unwrap();
-            self.route(who, output);
+            self.comes_to(who, step);
         }
+    }
+
+    /// `step`, made by a changed claudia on some third device, comes to `who`.
+    pub(crate) fn comes_to(&mut self, who: Who, step: &Step<Primitives>) {
+        let (now, sealed) = (self.time(), SealedStep::seal(step));
+        let output = self.side(who).host().receive(None, &sealed, now).unwrap();
+        self.route(who, output);
     }
 
     /// `who` types `text` right after `words` in their window, in a lock session that stays live.

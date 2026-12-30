@@ -47,11 +47,6 @@ brings the owner only the points that the story touches. Rules:
   back the whole text, and D3240 says that an import is not undone. And typing over a selection
   takes two Ctrl+Z, one for the typing and one for the deleted words (D3126); Word needs one. That fix is in the keystroke
   grouping of `session.rs`; no format changes. *Matters when* undo becomes a story. (#1076, #1109)
-- **A page changed apart keeps the other's words apart.** Ana only changes the paper while she isn't connected, and Cem writes a paragraph
-  meanwhile. Both count as having written (D3207), so his paragraph stays on a branch of his own, and is not merged by itself. Nothing is lost.
-  Steps that only change the page could count as nothing written: five places decide that (`what_others_wrote`, `first_to_write_beside_main`,
-  `last_made_here`, `keep_who_also_wrote` and `wrote_here` in `meet`). It changes D3207, so the owner decides. *Matters when* people can change the
-  page in the window: before slice O of printing. (#1239)
 - **What others wrote can go out of sight with somebody who is removed.** Two cases: words typed in the cells of a table that Ben
   inserted after his cut-off, and words typed in what only Ben's merge had brought in. They stay in the history, and are gone from
   everyone's text alike, but nobody is told. Words typed in or beside Ben's own words stay. *Matters when* somebody can be removed

@@ -11,6 +11,7 @@ use claudia_core::storage::Store;
 
 use super::document::Document;
 use super::unjudged::{Meeting, Meetings};
+use super::written::is_writing;
 use super::{DocumentHost, HostNow, HostOutput};
 use crate::program::{Met, PlaceBranch};
 
@@ -20,7 +21,8 @@ where
 {
     /// Keeps which branch somebody wrote on in a copy of the file while it was written in here, on main and never apart, as the
     /// last `delivered` steps came that one of the first `meetings` brought (D3226): at once, as a later connection, also one after a restart, may show nothing of it
-    /// any more (Taiga #1247). A refused step does not count: whoever made it is told of once they count (D3209).
+    /// any more (Taiga #1247). A refused step does not count: whoever made it is told of once they count (D3209). Nor does one in
+    /// which nobody wrote ([`is_writing`]).
     ///
     /// Once the last place was removed (D3218), what somebody wrote on main is kept on its own: both texts are together there.
     pub(super) fn keep_who_also_wrote(&mut self, delivered: usize, mut meetings: Meetings) {
@@ -37,7 +39,7 @@ where
         let mut met = self.met.clone();
         let steps = history.steps();
         for (number, step) in steps.iter().enumerate().skip(steps.len() - delivered) {
-            if history.is_refused(step.id) {
+            if history.is_refused(step.id) || !is_writing(step) {
                 continue;
             }
             let Some(Meeting {
@@ -83,7 +85,8 @@ where
         let mut also_wrote = noted;
         for (number, step) in history.steps().iter().enumerate().skip(from) {
             let is_ours = self.folder.made_here(step.id.opening);
-            if is_ours || history.is_refused(step.id) || !self.says_more(step.branch, also_wrote) {
+            let counts = !is_ours && !history.is_refused(step.id) && is_writing(step);
+            if !counts || !self.says_more(step.branch, also_wrote) {
                 continue;
             }
             let Some(meeting) = meetings.that_brought(step.id, self) else {
@@ -105,13 +108,13 @@ where
         noted.is_none_or(|(noted, _)| Some(noted) == main && Some(branch) != main)
     }
 
-    /// The number of the last step made here that counts, as `counts` says of a step's id and its branch. Who has not seen it wrote
+    /// The number of the last step written here that counts, as `counts` says of a step's id and its branch. Who has not seen it wrote
     /// beside ours: each follows those before it.
     fn last_made_here(&self, counts: impl Fn(Dot, Dot) -> bool) -> Option<usize> {
         let steps = self.replica()?.history().steps();
-        steps
-            .iter()
-            .rposition(|step| self.folder.made_here(step.id.opening) && counts(step.id, step.branch))
+        steps.iter().rposition(|step| {
+            self.folder.made_here(step.id.opening) && is_writing(step) && counts(step.id, step.branch)
+        })
     }
 
     /// The branches the users of this device stay on since both wrote (D3180).

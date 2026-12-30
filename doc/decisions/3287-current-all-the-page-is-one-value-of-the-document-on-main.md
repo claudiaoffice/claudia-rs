@@ -1,7 +1,7 @@
 ---
 id: D3287
 title: "The page is one value of the document, on main, wherever its people work"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-30
 round: "E18.10 Import, export, printing: slice L (Taiga #1239)"
@@ -32,8 +32,8 @@ name beside its size, as protocol 3 has it.
 *Cost.* Of a new paper and page numbers chosen at the same moment, one is lost, and nobody is told yet. An older claudia that changes the page
 drops what a newer one added to it. Undo, once built, has to look for a change of the page on main.
 
-*Open for the owner.* A page changed apart counts as having written apart (D3207). So Cem's words stay on a branch of their own when Ana
-only changed the paper meanwhile. That is not changed here, as D3207 is agreed; `doc/open-points.md` has it, to be settled before people can change
-the page.
+*Who only changes the page apart has not written* (D3207, as amended on 2026-12-30). So Cem's words go into everybody's text when Ana only changed
+the paper meanwhile.
 
-Second opinion (Fable): the same on main, one register, JSON and the name; it would change the rule of D3207.
+Second opinion (Fable): the same on main, one register, JSON and the name; it wanted the rule of D3207 changed, as it is now.
+Agreed by the owner on 2026-12-30.
