@@ -179,10 +179,25 @@ async fn a_code_works_once() {
     let b = Device::start("b", &[], &[a.address()]).await;
     let _bens = comes_in(&b, &code).await.unwrap();
     lists(&anas, &[person("Ben", Role::Editor, None)]).await;
-    // Ana's laptop knows it, and drops the slot; so does another that hears of it from there.
-    let c = Device::start("c", &[], &[a.address()]).await;
-    let refused = comes_in(&c, &code).await;
+    // Every device where somebody is signed in drops the slot, and keeps what became of the code.
+    let dropped = async {
+        while b.kept_people().dropped_key_slots.values().flatten().count() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, dropped).await.unwrap();
+    let refused = comes_in(&b, &code).await;
     assert!(matches!(refused, Err(Error::CodeUsed)), "{refused:?}");
+    // One that got the document only afterwards never had the slot, and can't tell more than that the code is wrong.
+    let c = Device::start("c", &[], &[a.address()]).await;
+    let came = async {
+        while c.kept_records() < a.kept_records() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, came).await.unwrap();
+    let refused = c.documents().open_with_code(document(), "ben", &code, BENS).await;
+    assert!(matches!(refused, Err(Error::CodeWrong)), "{refused:?}");
 }
 
 #[tokio::test]
@@ -190,8 +205,19 @@ async fn a_lost_code_is_replaced() {
     let a = Device::start("a", &[], &[]).await;
     let anas = a.window().await;
     let lost = code_for(&a, &anas, ben(Role::Viewer)).await;
-    let new = code_for(&a, &anas, Invitee::Again("Ben".to_owned())).await;
     let b = Device::start("b", &[], &[a.address()]).await;
+    let came = |before: usize| {
+        let b = &b;
+        async move {
+            while b.kept_records() <= before {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    };
+    tokio::time::timeout(WITHIN, came(3)).await.unwrap();
+    let before = b.kept_records();
+    let new = code_for(&a, &anas, Invitee::Again("Ben".to_owned())).await;
+    tokio::time::timeout(WITHIN, came(before)).await.unwrap();
     let refused = comes_in(&b, &lost).await;
     assert!(matches!(refused, Err(Error::CodeReplaced)), "{refused:?}");
     let bens = comes_in(&b, &new).await.unwrap();
@@ -250,7 +276,7 @@ async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_
     // Both have the invitation, then Ana's laptop is off.
     for device in [&b, &c] {
         let has_it = async {
-            while device.kept_records() < 3 {
+            while device.kept_records() < 4 {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };
@@ -270,7 +296,7 @@ async fn must_not_break_a_code_used_on_two_devices_that_had_not_met_lets_nobody_
     c.connect(&[a.address()]).await;
     // Both had come before Ana opened it: her laptop says nothing while it is locked.
     let has_both = async {
-        while a.kept_records() < 5 {
+        while a.kept_records() < 6 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };

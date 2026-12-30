@@ -7,13 +7,15 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role};
 use claudia_core::replication::{AuthorId, Dot, OpeningId};
 use claudia_core::storage::{
-    KeySlotHash, MemoryStore, PeopleRecordId, SealedKeySlot, SealedPeopleRecord, SealedRecordHash, Store,
+    KeySlotHash, MemoryStore, PeopleRecordId, SealedEpochKeys, SealedKeySlot, SealedPeopleRecord, SealedRecordHash,
+    Store,
 };
 use claudia_encrypt::{PasswordCost, sha256};
 use claudia_server::Error;
 use claudia_server::documents::Documents;
 use claudia_server::host::{AttachedWindow, DocumentHost, HostNow, HostOutput};
 use claudia_server::program::{DocumentFolder, DocumentId, Settings};
+use claudia_server::sealed::{DocumentBytes, PeoplePart, hash_of_line};
 use claudia_server::sign_in::Founder;
 
 /// The password of every user of the tests.
@@ -25,6 +27,7 @@ const _: () = {
         author_called,
         people_of,
         only,
+        founders_part,
         founders_people,
         founder,
         founding_author,
@@ -166,15 +169,27 @@ pub(crate) fn founder(document: DocumentId) -> Arc<Founder> {
     Arc::clone(founders.entry(document).or_insert_with(|| Arc::new(ana())))
 }
 
+/// The people part of `document` as its [`founder`], its one user, reads it: read once in one test.
+pub(crate) fn founders_part(document: DocumentId) -> Arc<PeoplePart> {
+    static PARTS: LazyLock<Mutex<HashMap<DocumentId, Arc<PeoplePart>>>> = LazyLock::new(Mutex::default);
+    let mut parts = PARTS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(part) = parts.get(&document) {
+        return Arc::clone(part);
+    }
+    let founder = founder(document);
+    let mut store = MemoryStore::default();
+    add_people(&mut store, document);
+    let Ok(kept) = store.people();
+    let mut part = PeoplePart::new(DocumentBytes::of(document.creating_step()), founder.holder().own);
+    part.take_in(&kept);
+    let part = Arc::new(part);
+    parts.insert(document, Arc::clone(&part));
+    part
+}
+
 /// The people of `document`, whose one user its [`founder`] is.
 pub(crate) fn founders_people(document: DocumentId) -> Option<People> {
-    let founder = founder(document);
-    let records = founder.people.records.iter().map(|bytes| SealedPeopleRecord {
-        hash: SealedRecordHash(sha256(bytes)),
-        bytes: bytes.clone(),
-    });
-    let records: Vec<_> = records.collect();
-    claudia_server::people_records::people_of(founder.holder().first_people_record, &records)
+    founders_part(document).people(founder(document).holder().first_people_record)
 }
 
 /// The author id of the [`founder`] of `document`, who makes its creating step.
@@ -188,6 +203,11 @@ where
     S::Error: std::fmt::Debug,
 {
     let founder = founder(document);
+    for bytes in founder.people.epoch_keys.clone() {
+        let hash = hash_of_line(&bytes);
+        let taken = store.add_epoch_keys(SealedEpochKeys { hash, bytes });
+        assert!(taken.is_ok(), "{taken:?}");
+    }
     for bytes in founder.people.records.clone() {
         let hash = SealedRecordHash(sha256(&bytes));
         let taken = store.add_people_record(SealedPeopleRecord { hash, bytes });

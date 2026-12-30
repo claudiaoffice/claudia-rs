@@ -135,7 +135,7 @@ fn junk_under_a_users_own_locator_does_not_hide_their_slot() {
 /// So that a code used already is told from one mistyped, once its slot is gone.
 #[test]
 fn a_secret_that_opens_nothing_says_where_its_slot_would_be() {
-    let others = unused_key_slots(&[9; 32], CHEAP, 1);
+    let others = unused_key_slots(&Secret::new([9; 32]), CHEAP, 1);
     let KeySlotTry::NoneOpened { locators } = open_key_slot(&others, salt(), "Ben", "K7M2Q9XD").unwrap() else {
         panic!("nothing opens")
     };
@@ -172,16 +172,20 @@ fn what_is_no_slot_of_this_version_names_no_cost() {
 
 #[test]
 fn unused_slots_bring_the_number_up_to_a_multiple_of_eight_and_are_the_same_everywhere() {
-    let number = |used| unused_key_slots(&[9; 32], CHEAP, used).len();
+    let number = |used| unused_key_slots(&Secret::new([9; 32]), CHEAP, used).len();
     assert_eq!([0, 1, 7, 8, 9].map(number), [0, 7, 1, 0, 7]);
-    let unused = unused_key_slots(&[9; 32], CHEAP, 1);
-    assert_eq!(unused, unused_key_slots(&[9; 32], CHEAP, 1));
+    let unused = unused_key_slots(&Secret::new([9; 32]), CHEAP, 1);
+    assert_eq!(unused, unused_key_slots(&Secret::new([9; 32]), CHEAP, 1));
     assert_eq!(
         unused[..2],
-        unused_key_slots(&[9; 32], CHEAP, 6),
+        unused_key_slots(&Secret::new([9; 32]), CHEAP, 6),
         "a slot more takes one away"
     );
-    assert_ne!(unused, unused_key_slots(&[8; 32], CHEAP, 1), "of another document");
+    assert_ne!(
+        unused,
+        unused_key_slots(&Secret::new([8; 32]), CHEAP, 1),
+        "of another document"
+    );
     let real = key("Ana", "Secret123").seal(&content(1)).unwrap();
     for (at, slot) in unused.iter().enumerate() {
         assert_eq!(slot.len(), real.len());

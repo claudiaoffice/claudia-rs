@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use claudia_core::people::DocumentApp;
 use claudia_core::storage::{CoverLine, Store};
-use claudia_document_file::{JsonLinesStore, cover_in, read};
+use claudia_document_file::{JsonLinesStore, cover_in};
 use claudia_encrypt::{DeviceId, PasswordCost};
 use claudia_server::documents::Documents;
 use claudia_server::host::DocumentOverview;
@@ -94,15 +94,11 @@ async fn the_title_is_a_people_record_of_the_owners_and_no_part_of_the_text() {
     assert!(!format!("{main:?}").contains("Thesis"));
     drop(window);
     ana.stop().await;
-    let Ok(people) = read(&file(scratch.path())).unwrap().people();
-    let has_the_title = |bytes: &[u8]| bytes.windows(6).any(|bytes| bytes == b"Thesis");
-    assert_eq!(
-        people
-            .records
-            .iter()
-            .filter(|record| has_the_title(&record.bytes))
-            .count(),
-        1
+    let text = std::fs::read_to_string(file(scratch.path())).unwrap();
+    let with_the_title: Vec<&str> = text.lines().filter(|line| line.contains("Thesis")).collect();
+    assert!(
+        matches!(with_the_title[..], [line] if line.starts_with("{\"t\":\"cover\"")),
+        "the record is sealed: {with_the_title:?}"
     );
 }
 

@@ -6,7 +6,8 @@ use std::path::Path;
 use claudia_core::replication::{Dot, OpeningId};
 use claudia_core::storage::{
     BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeySlotHash, SealedEpochKeys, SealedKeySlot,
-    SealedLock, SealedOpening, SealedPeopleRecord, SealedRecordHash, SealedStep, SpentCode, TakeBack, WhySpent,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedRecordHash, SealedStep, SpentCode, TakeBack, ToForget,
+    WhySpent,
 };
 use serde::{Deserialize, Serialize};
 
@@ -112,8 +113,8 @@ pub(crate) enum Record {
     Cover(CoverLine),
     /// An epoch's keys, sealed for some who may have them (D3275).
     EpochKeys(SealedEpochKeys),
-    /// The lines with epochs' keys named, forgotten; they may come again.
-    ForgetEpochKeys(Vec<EpochKeysHash>),
+    /// What is named of the people, forgotten; it may come again.
+    Forget(ToForget),
     /// A people record (D3203).
     People(SealedPeopleRecord),
     /// A key slot (D3203).
@@ -165,8 +166,10 @@ pub(crate) fn line(record: &Record) -> Vec<u8> {
             hash: hex(&keys.hash.0),
             b: base64::encode(&keys.bytes),
         },
-        Record::ForgetEpochKeys(hashes) => Fields::ForgetEpochKeys {
-            hashes: hashes.iter().map(|hash| hex(&hash.0)).collect(),
+        Record::Forget(forgotten) => Fields::Forget {
+            epoch_keys: forgotten.epoch_keys.iter().map(|hash| hex(&hash.0)).collect(),
+            people: forgotten.records.iter().map(|hash| hex(&hash.0)).collect(),
+            key_slots: forgotten.key_slots.iter().map(|hash| hex(&hash.0)).collect(),
         },
         Record::People(record) => Fields::People {
             hash: hex(&record.hash.0),
@@ -260,12 +263,15 @@ fn record_of(fields: Fields) -> Option<Record> {
             hash: EpochKeysHash(unhex(&hash)?),
             bytes: base64::decode(&b)?,
         }),
-        Fields::ForgetEpochKeys { hashes } => Record::ForgetEpochKeys(
-            hashes
-                .iter()
-                .map(|hash| unhex(hash).map(EpochKeysHash))
-                .collect::<Option<_>>()?,
-        ),
+        Fields::Forget {
+            epoch_keys,
+            people,
+            key_slots,
+        } => Record::Forget(ToForget {
+            epoch_keys: hashes_in(&epoch_keys, EpochKeysHash)?,
+            records: hashes_in(&people, SealedRecordHash)?,
+            key_slots: hashes_in(&key_slots, KeySlotHash)?,
+        }),
         Fields::People { hash, b } => Record::People(SealedPeopleRecord {
             hash: SealedRecordHash(unhex(&hash)?),
             bytes: base64::decode(&b)?,
@@ -334,8 +340,12 @@ enum Fields {
         hash: String,
         b: String,
     },
-    ForgetEpochKeys {
-        hashes: Vec<String>,
+    Forget {
+        #[serde(rename = "epoch-keys")]
+        epoch_keys: Vec<String>,
+        people: Vec<String>,
+        #[serde(rename = "key-slots")]
+        key_slots: Vec<String>,
     },
     People {
         hash: String,
@@ -437,6 +447,11 @@ impl Id {
     }
 }
 
+/// The hashes that each of `digits` writes, as `named`.
+fn hashes_in<T>(digits: &[String], named: fn([u8; 32]) -> T) -> Option<Vec<T>> {
+    digits.iter().map(|digits| unhex(digits).map(named)).collect()
+}
+
 /// `bytes` as lowercase hexadecimal digits.
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
@@ -515,7 +530,11 @@ mod tests {
                 hash: EpochKeysHash([0xf1; 32]),
                 bytes: vec![1, 2, 3],
             }),
-            Record::ForgetEpochKeys(vec![EpochKeysHash([0xf1; 32])]),
+            Record::Forget(ToForget {
+                epoch_keys: vec![EpochKeysHash([0xf1; 32])],
+                records: vec![SealedRecordHash([0xb6; 32])],
+                key_slots: vec![KeySlotHash([0xc7; 32])],
+            }),
             Record::Drop(vec![
                 DroppedForGood::Opening(ANA),
                 DroppedForGood::PeopleRecord(SealedRecordHash([0xb6; 32])),
@@ -599,7 +618,11 @@ mod tests {
         );
         assert_eq!(
             text(forgotten),
-            format!("{{\"t\":\"forget-epoch-keys\",\"hashes\":[\"{hash}\"]")
+            format!(
+                "{{\"t\":\"forget\",\"epoch-keys\":[\"{hash}\"],\"people\":[\"{}\"],\"key-slots\":[\"{}\"]",
+                "b6".repeat(32),
+                "c7".repeat(32)
+            )
         );
         assert_eq!(
             text(dropped),
@@ -661,7 +684,8 @@ mod tests {
             "{\"t\":\"blob\",\"address\":\"a5\",\"b\":\"AQID\"",
             "{\"t\":\"people\",\"hash\":\"b6\",\"b\":\"AQID\"",
             "{\"t\":\"epoch-keys\",\"hash\":\"f1\",\"b\":\"AQID\"",
-            "{\"t\":\"forget-epoch-keys\",\"hashes\":[\"f1\"]",
+            "{\"t\":\"forget\",\"epoch-keys\":[\"f1\"],\"people\":[],\"key-slots\":[]",
+            "{\"t\":\"forget\",\"epoch-keys\":[]",
             "{\"t\":\"drop\",\"what\":[{\"people\":\"b6\"}]",
             "{\"t\":\"drop\",\"what\":[{\"blob\":\"b6\"}]",
             "{\"t\":\"key-slot\",\"hash\":\"c7\",\"b\":\"AQID\"",

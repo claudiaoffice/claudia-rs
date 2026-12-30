@@ -212,7 +212,10 @@ pub(crate) fn protocol_error(refusal: &EditRefusal, author: &str) -> ProtocolErr
             name.clone().map(User),
             Some(false),
         ),
-        EditRefusal::NotAllowed => (ErrorCode::Forbidden, "You may only look at this document.", None, None),
+        // Its own words come once they are agreed (Taiga #1226, part 4).
+        EditRefusal::NoKeysYet | EditRefusal::NotAllowed => {
+            (ErrorCode::Forbidden, "You may only look at this document.", None, None)
+        }
         EditRefusal::DocumentClosing => (
             ErrorCode::NotSaved,
             "The document could not be saved and closes.",

@@ -465,11 +465,10 @@ fn must_not_break_no_other_record_keeps_out_that_of_the_opening_that_made_the_do
     let creating = made.store().step(new.id.creating_step()).unwrap().unwrap();
     let real = made.store().openings().unwrap().remove(0);
     let ana = crate::signed_in::founder(new.id).holder();
-    let people = crate::signed_in::founders_people(new.id).unwrap();
+    let part = crate::signed_in::founders_part(new.id);
     let another = || {
         let key = Arc::new(OpeningKey::draw().unwrap());
-        let who = (ana.user, Arc::clone(&ana.signing));
-        let seals = crate::sealed_document::seals(new.id.creating_step(), &key, who, &people, &[]);
+        let seals = crate::sealed_document::seals(&key, &ana, &part, &[]);
         seals.opening_record().unwrap()
     };
     let others: Vec<SealedOpening> = (0..OPENINGS_KEPT + 5).map(|_| another()).collect();

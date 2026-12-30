@@ -150,14 +150,6 @@ impl EpochKeys {
         })
     }
 
-    /// Keys of the document `document` that anybody can work out: they keep nothing secret. A document's file is sealed with them only
-    /// until its epochs begin (Taiga #1226, part 4), so that every byte is as it will be. Never in a version somebody uses.
-    #[must_use]
-    pub fn known_to_everybody(document: &[u8]) -> Self {
-        let keys = PARTS.map(|part| *derive_key(b"claudia keys that are not secret", &[part, document]));
-        Self::of_bytes(&keys)
-    }
-
     /// All four keys, in the order of [`PARTS`].
     fn of_bytes(keys: &[[u8; 32]; 4]) -> Self {
         let [people, view, steps, chat] = keys.each_ref().map(Secret::copy_of);
@@ -200,6 +192,13 @@ impl EpochKeys {
     pub fn fit(&self, hashes: &EpochKeyHashes) -> bool {
         let said = PARTS.iter().zip(self.by_part()).zip(&hashes.0);
         said.into_iter().all(|((part, key), hash)| hash_of(part, key) == *hash)
+    }
+
+    /// What the unused key slots of a document are made from, whose first epoch has these keys (D3194): every user has them, and works out the
+    /// same slots; nobody else can tell which slots are unused.
+    #[must_use]
+    pub fn unused_slots_secret(&self) -> Secret {
+        ObjectKey::derive(&self.people, b"unused key slots\0", &[]).0
     }
 
     /// What the access key of the epoch whose keys have `hashes`, these, is sealed with.

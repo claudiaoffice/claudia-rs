@@ -12,7 +12,6 @@ use claudia_document_file::{FileAt, FileState};
 use super::connections::ConnectionKey;
 use super::{Attached, RequestToken, WindowGone, WindowId};
 use crate::Error;
-use crate::people_records::CheckedRecords;
 use crate::program::{DocumentFolder, Met, Settings};
 
 mod document;
@@ -92,8 +91,8 @@ pub struct DocumentHost<S> {
     changed: Option<u64>,
     /// How long lock sessions last, by the settings (D3028).
     lock_times: LockTimes,
-    /// The people records of the document as they were checked, each once.
-    checked_records: CheckedRecords,
+    /// When this device gives keys to those who lack some, unless another does before.
+    gives_keys_at: Option<HostNow>,
     /// How many words on each side of the caret a lock session holds, by the settings.
     radius: usize,
     /// Where each window is, and what each is shown of the others (D3107).
@@ -175,9 +174,11 @@ where
             creating::check_named_by_its_folder(&folder, &keeper, sealing.is_some())?;
             let cover = keeper.store().cover();
             let cover = cover.map_err(|error| Error::Document(Box::new(error)))?;
-            Ok((met, keeper, taken_back, cover))
+            let people = keeper.store().people();
+            let changed = people::changed_in(&people.map_err(|error| Error::Document(Box::new(error)))?);
+            Ok((met, keeper, (taken_back, changed), cover))
         });
-        let (met, keeper, taken_back, cover) = match opened {
+        let (met, keeper, (taken_back, changed), cover) = match opened {
             Ok(opened) => opened,
             Err(error) => {
                 if folder.did_not_open().is_err() {
@@ -199,7 +200,7 @@ where
             changed: cover.as_ref().and_then(|cover| cover.changed),
             cover,
             lock_times: settings.lock_times(),
-            checked_records: CheckedRecords::default(),
+            gives_keys_at: None,
             radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
             presences: Presences::default(),
             shown: WindowsShown::default(),
@@ -216,13 +217,14 @@ where
             file_at: |_, _| None,
         };
         host.fit_to_the_file(!taken_back.is_empty())?;
-        if !taken_back.is_empty() {
+        if !taken_back.is_empty() || !changed.is_empty() {
             tracing::warn!("a document's file was changed: what doesn't fit is asked of other devices again");
             file_in_time::set_aside(&host.folder.file());
             // Last: a crash before finds it again.
-            host.keeper_mut()
-                .take_back(&taken_back)
-                .map_err(|error| Error::Document(Box::new(error)))?;
+            let keeper = host.keeper_mut();
+            let forgotten = keeper.forget_people(&changed);
+            let done = forgotten.and_then(|()| keeper.take_back(&taken_back));
+            done.map_err(|error| Error::Document(Box::new(error)))?;
         }
         host.keep_last_entries();
         Ok(host)
@@ -311,10 +313,15 @@ where
         if self.user().is_some() && !self.may_type() {
             return (Err(EditRefusal::NotAllowed), HostOutput::default());
         }
+        let Some(given) = self.ready_to_write() else {
+            return (Err(EditRefusal::NoKeysYet), HostOutput::default());
+        };
         let Some((sessions, mut parts)) = self.parts() else {
             return (Err(EditRefusal::DocumentClosing), HostOutput::default());
         };
-        let (mut done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        let (mut done, made) = sessions.replace_text(&mut parts, window, edit, now);
+        let mut output = given;
+        output.extend(made);
         if let Err(EditRefusal::Locked {
             holder: Holder::Person { opening, name },
         }) = &mut done
@@ -362,6 +369,7 @@ where
         if let Some((sessions, mut parts)) = self.parts() {
             output = sessions.tick(&mut parts, now);
         }
+        output.extend(self.give_keys_if_due(now));
         let acknowledged = self.own_acknowledgement_if_due(now);
         output.connections.extend(acknowledged);
         let asked_anew = self.ask_anew_for_waiting(now);
@@ -389,6 +397,7 @@ where
             .chain(acknowledgement)
             .chain(places)
             .chain(asking)
+            .chain(self.gives_keys_at)
             .min()
     }
 
@@ -492,6 +501,7 @@ where
         self.places.locked();
         self.acknowledgements.locked();
         self.asking.end();
+        self.gives_keys_at = None;
         self.keep_last_entries();
         output
     }
@@ -543,6 +553,7 @@ mod came_in;
 mod connections;
 mod cover;
 mod creating;
+mod epochs;
 mod file_in_time;
 mod first_meeting;
 mod lock_sync;

@@ -23,7 +23,7 @@ pub use limits::{DROPPED_LIMIT, OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
 pub use people::{
     DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedEpochKeys,
-    SealedKeySlot, SealedPeopleRecord, SealedRecordHash, SpentCode, WhySpent,
+    SealedKeySlot, SealedPeopleRecord, SealedRecordHash, SpentCode, ToForget, WhySpent,
 };
 pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
 pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
@@ -152,12 +152,12 @@ pub trait Store {
     /// When the line could not be kept durably.
     fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Self::Error>;
 
-    /// Forgets the lines `forgotten` with epochs' keys, of those here. They may come again.
+    /// Forgets what `forgotten` names of the document's people, of what is here. It may come again.
     ///
     /// # Errors
     ///
     /// When the store could not be written; then it is as it was.
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Self::Error>;
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Self::Error>;
 
     /// Keeps the people record `record` after those kept before, durably, and says whether it is new: one whose hash is
     /// here already is passed over, and so is one that was dropped. The store judges nothing (D3203).

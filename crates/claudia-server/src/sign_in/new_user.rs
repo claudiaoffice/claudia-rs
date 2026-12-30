@@ -1,18 +1,20 @@
 //! What makes somebody a user of a document: their keys, their key slot and the people records that say so (D3194, D3197).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use claudia_core::people::{PeopleChange, PeopleRecord, PublicKeys};
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeySlotHash, PeopleRecordId};
 use claudia_encrypt::{
-    DocumentSalt, KeySlotContent, KeySlotKey, PasswordCost, ReceivingKeyPair, Secret, SigningKeyPair, random, sha256,
-    unused_key_slots,
+    AccessKey, DocumentSalt, EntryMarks, EpochKeys, KeyHolder, KeySlotContent, KeySlotKey, PasswordCost,
+    ReceivingKeyPair, Secret, SigningKeyPair, random, sha256, unused_key_slots,
 };
 
 use crate::host::{PeopleBytes, SlotHolder};
 use crate::people_records;
 use crate::program::DocumentId;
+use crate::sealed::{DocumentBytes, EpochKeysLine, NewEpoch, OwnKeys, hash_of_line, seal_people_record};
 
 /// The keys of somebody new in a document, or of an invitation, and what is made of them.
 pub(super) struct NewKeys {
@@ -60,14 +62,12 @@ impl NewKeys {
 /// The first user of a new document, who owns it.
 #[derive(Debug)]
 pub struct Founder {
-    /// What their key slot holds.
-    pub content: KeySlotContent,
-    /// What they sign with, as their slot holds it too.
-    signing: Arc<SigningKeyPair>,
+    /// Who they are, by what their slot holds.
+    holder: SlotHolder,
     /// The slot that opens with their name and password.
     pub key_slot: KeySlotHash,
-    /// The document's first two people records, which make them the owner and name their slot, and its key slots: theirs, and
-    /// the unused ones that bring their number up to a multiple of 8.
+    /// The line with the keys of the document's first epoch; its first three people records, which make them the owner, name their slot and
+    /// begin the epoch; and its key slots: theirs, and the unused ones that bring their number up to a multiple of 8.
     pub people: PeopleBytes,
 }
 
@@ -86,10 +86,11 @@ impl Founder {
     ) -> Result<Self, claudia_encrypt::Error> {
         let new = NewKeys::draw()?;
         let keys = new.public.clone();
+        let of = DocumentBytes::of(document.creating_step());
         let founded = people_records::signed(
             &PeopleRecord {
                 signer: keys.signing.clone(),
-                knew: std::collections::BTreeSet::new(),
+                knew: BTreeSet::new(),
                 change: PeopleChange::Founded {
                     document: document.creating_step(),
                     user: new.user(),
@@ -102,21 +103,36 @@ impl Founder {
         let first = people_records::id_of(&founded);
         let (content, signing) = new.into_content(first)?;
         let slot = KeySlotKey::derive(salt_of(document), name, password, cost)?.seal(&content)?;
+        let user = AuthorId(content.user);
+        let (own, _) = OwnKeys::of_slot(content);
         let key_slot = KeySlotHash(sha256(&slot));
-        let slot_made = PeopleRecord {
-            signer: keys.signing,
-            knew: [first].into(),
-            change: PeopleChange::KeySlotMade { key_slot },
-        };
-        let slot_made = people_records::signed(&slot_made, &signing)?;
+        let (epoch, begun, line) = first_epoch(&own)?;
+        let mut records = vec![founded];
+        for change in [PeopleChange::KeySlotMade { key_slot }, begun] {
+            let record = PeopleRecord {
+                signer: keys.signing.clone(),
+                knew: [first].into(),
+                change,
+            };
+            records.push(people_records::signed(&record, &signing)?);
+        }
+        let seal = |record: Vec<u8>| seal_people_record(of, &record, &[(None, &epoch)], &signing);
+        let records = records.into_iter().filter_map(|record| seal(record).transpose());
+        let records = records.collect::<Result<_, _>>()?;
         let mut key_slots = vec![slot];
-        key_slots.extend(unused_key_slots(&first.0, cost, key_slots.len()));
+        key_slots.extend(unused_key_slots(&epoch.unused_slots_secret(), cost, key_slots.len()));
         Ok(Self {
-            content,
-            signing: Arc::new(signing),
+            holder: SlotHolder {
+                document: document.creating_step(),
+                user,
+                first_people_record: first,
+                signing: Arc::new(signing),
+                own: Arc::new(own),
+            },
             key_slot,
             people: PeopleBytes {
-                records: vec![founded, slot_made],
+                epoch_keys: vec![line],
+                records,
                 key_slots,
             },
         })
@@ -125,12 +141,29 @@ impl Founder {
     /// Who they are, by what their slot holds.
     #[must_use]
     pub fn holder(&self) -> SlotHolder {
-        SlotHolder {
-            user: AuthorId(self.content.user),
-            first_people_record: PeopleRecordId(self.content.first_people_record),
-            signing: Arc::clone(&self.signing),
-        }
+        self.holder.clone()
     }
+}
+
+/// The first epoch of a document, whose founder has `own`: its keys, what begins it, and the line that gives them the keys.
+fn first_epoch(own: &OwnKeys) -> Result<(EpochKeys, PeopleChange, Vec<u8>), claudia_encrypt::Error> {
+    let (keys, access_key, marks) = (EpochKeys::draw()?, AccessKey::draw()?, EntryMarks::draw()?);
+    let new = NewEpoch {
+        follows: &[],
+        access_key: &access_key,
+        devices: &[],
+    };
+    let line = EpochKeysLine::of(&keys, &[(KeyHolder::Own(&own.secret), &keys)], &marks, Some(new))?;
+    // Keys just drawn are all four.
+    let line = line.map_or_default(|line| line.to_bytes());
+    let begun = PeopleChange::EpochBegun {
+        follows: BTreeSet::new(),
+        key_hashes: keys.hashes().map_or_default(|hashes| hashes.0),
+        access_key_hash: access_key.hash(),
+        keys: hash_of_line(&line),
+        marks: marks.0,
+    };
+    Ok((keys, begun, line))
 }
 
 /// The salt of the document `document` (D3201).
@@ -156,10 +189,11 @@ const LEAST_CHARACTERS: usize = 8;
 mod tests {
     use claudia_core::people::Role;
     use claudia_core::replication::{Dot, OpeningId};
-    use claudia_core::storage::{SealedPeopleRecord, SealedRecordHash};
+    use claudia_core::storage::KeptPeople;
     use claudia_encrypt::{KEY_SLOT, KeySlotTry, open_key_slot};
 
     use super::*;
+    use crate::sealed::PeoplePart;
 
     const THESIS: DocumentId = DocumentId::of_creating_step(Dot {
         opening: OpeningId::from_random(1),
@@ -171,32 +205,33 @@ mod tests {
     #[test]
     fn must_not_break_who_founds_a_document_owns_it_and_opens_her_slot() {
         let founder = Founder::of(THESIS, "Ana", "Thesis-2027", PasswordCost::cheap()).unwrap();
-        let kept: Vec<_> = founder
-            .people
-            .records
-            .iter()
-            .map(|bytes| SealedPeopleRecord {
-                hash: SealedRecordHash(people_records::id_of(bytes).0),
-                bytes: bytes.clone(),
-            })
-            .collect();
+        let (epoch_keys, records, _) = founder.people.clone().named();
+        let kept = KeptPeople {
+            epoch_keys,
+            records,
+            ..KeptPeople::default()
+        };
         let slots = &founder.people.key_slots;
-        assert_eq!((kept.len(), slots.len()), (2, 8));
+        assert_eq!((kept.records.len(), slots.len()), (3, 8));
         assert!(slots.iter().all(|slot| slot.len() == KEY_SLOT));
         let opened = open_key_slot(slots, salt_of(THESIS), "ana", "Thesis-2027").unwrap();
-        let KeySlotTry::Opened { slots: opened, .. } = opened else {
+        let KeySlotTry::Opened { slots: mut opened, .. } = opened else {
             panic!("her name and password open none of the slots");
         };
-        let (slot, content) = &opened[0];
-        assert_eq!(content.first_people_record, kept[0].hash.0);
-        let people = people_records::people_of(PeopleRecordId(content.first_people_record), &kept).unwrap();
-        let ana = people.user(AuthorId(content.user)).unwrap();
+        let (slot, content) = opened.remove(0);
+        let (user, first) = (AuthorId(content.user), PeopleRecordId(content.first_people_record));
+        let (own, signing) = OwnKeys::of_slot(content);
+        let mut part = PeoplePart::new(DocumentBytes::of(THESIS.creating_step()), Arc::new(own));
+        part.take_in(&kept);
+        assert_eq!(part.read().records.len(), 3, "she reads all of them");
+        let people = part.people(first).unwrap();
+        let ana = people.user(user).unwrap();
         assert_eq!(people.document(), THESIS.creating_step());
         assert_eq!((ana.name.as_str(), ana.role), ("Ana", Role::Owner));
-        assert_eq!(ana.keys.signing.0, content.signing.public().0);
+        assert_eq!(ana.keys.signing.0, signing.public().0);
         assert_eq!(ana.key_slot, Some(founder.key_slot));
-        assert_eq!(founder.key_slot, KeySlotHash(sha256(&slots[*slot])));
-        assert_eq!(founder.holder().user, AuthorId(content.user));
+        assert_eq!(founder.key_slot, KeySlotHash(sha256(&slots[slot])));
+        assert_eq!(founder.holder().user, user);
     }
 
     #[test]

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, SealedEpochKeys, SealedKeySlot,
-    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, SealedEpochKeys, SealedKeySlot, SealedLock,
+    SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 use crate::guard::Guard;
@@ -397,14 +397,22 @@ impl Store for JsonLinesStore {
         self.write(&Record::EpochKeys(keys)).map(|()| true)
     }
 
-    /// One line names them all, of those here; none is written when there are none.
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Error> {
-        let here = self.index.epoch_keys.iter().map(|&(hash, _)| hash);
-        let hashes: Vec<EpochKeysHash> = here.filter(|hash| forgotten.contains(hash)).collect();
-        if hashes.is_empty() {
+    /// One line names all of it that is here; none is written when nothing is.
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Error> {
+        let index = &self.index;
+        let here = ToForget {
+            epoch_keys: those(&forgotten.epoch_keys, |hash| {
+                index.epoch_keys.iter().any(|(here, _)| here == hash)
+            }),
+            records: those(&forgotten.records, |hash| {
+                index.people.iter().any(|(here, _)| here == hash)
+            }),
+            key_slots: those(&forgotten.key_slots, |hash| index.key_slots.contains_key(hash)),
+        };
+        if here.is_empty() {
             return Ok(());
         }
-        self.write(&Record::ForgetEpochKeys(hashes))
+        self.write(&Record::Forget(here))
     }
 
     fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Error> {
@@ -517,6 +525,11 @@ impl Store for JsonLinesStore {
     fn clear_session(&mut self) -> Result<(), Error> {
         session::remove(&self.session)
     }
+}
+
+/// Those of `hashes` that are here.
+fn those<T: Copy>(hashes: &[T], is_here: impl Fn(&T) -> bool) -> Vec<T> {
+    hashes.iter().filter(|hash| is_here(hash)).copied().collect()
 }
 
 #[cfg(test)]

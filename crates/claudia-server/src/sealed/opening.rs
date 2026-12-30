@@ -95,6 +95,13 @@ pub fn seal_opening(
     Ok(Some(bytes))
 }
 
+/// The epoch that the opening record `bytes`, which was checked before, says it is sealed with.
+#[must_use]
+pub fn epoch_of(bytes: &[u8]) -> Option<PeopleRecordId> {
+    let after = bytes.get(1 + size_of::<DocumentBytes>()..)?;
+    after.first_chunk().copied().map(PeopleRecordId)
+}
+
 /// What everybody can read of the opening record `bytes`; `None` when it is none of `document`, or its opening didn't sign it.
 #[must_use]
 pub fn check_opening(document: DocumentBytes, bytes: &[u8]) -> Option<OpeningClear> {

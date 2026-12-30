@@ -7,10 +7,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::people::{PeopleChange, PeopleRecord};
-use claudia_core::storage::{EpochKeysHash, PeopleRecordId};
+use std::sync::Arc;
+
+use claudia_core::people::{People, PeopleChange, PeopleRecord};
+use claudia_core::storage::{EpochKeysHash, KeptPeople, PeopleRecordId};
 use claudia_encrypt::{
-    AccessKey, EntryKey, EntryMarks, EpochKeyHashes, EpochKeys, ReceivingKeyPair, Secret, VerifyingKey, sha256,
+    AccessKey, EntryKey, EntryMarks, EpochKeyHashes, EpochKeys, KeySlotContent, ReceivingKeyPair, Secret,
+    SigningKeyPair, VerifyingKey, sha256,
 };
 
 use super::DocumentBytes;
@@ -25,6 +28,20 @@ pub struct OwnKeys {
     pub secret: Secret,
     /// The pairs they receive keys with: their own, and until they are confirmed that of their invitation.
     pub receiving: Vec<ReceivingKeyPair>,
+}
+
+impl OwnKeys {
+    /// Those in the slot that held `content`, and the pair to sign with.
+    #[must_use]
+    pub fn of_slot(content: KeySlotContent) -> (Self, SigningKeyPair) {
+        let own = Self {
+            secret: content.key_records_secret,
+            receiving: std::iter::once(content.receiving)
+                .chain(content.invitation_receiving)
+                .collect(),
+        };
+        (own, content.signing)
+    }
 }
 
 /// The people part of a document's file as it is kept, sealed.
@@ -97,12 +114,107 @@ impl ReadPeople {
     #[must_use]
     pub fn of(document: DocumentBytes, own: &OwnKeys, kept: KeptBytes<'_>) -> Self {
         let mut reading = Reading::of(own, kept);
-        while reading.open_records(document) | reading.open_named_lines(own) {}
-        reading.end()
+        reading.go_on(document, own);
+        reading.read
+    }
+
+    /// The keys of the epoch the document was founded with, if they are here: the one its founder began that follows none.
+    #[must_use]
+    pub fn first_epoch(&self, people: &People) -> Option<&EpochKeys> {
+        let founder = &people.user(people.founder())?.keys.signing;
+        let mut begun = self.records.iter().filter(|(_, record)| {
+            matches!(&record.change, PeopleChange::EpochBegun { follows, .. } if follows.is_empty())
+                && record.signer == *founder
+        });
+        self.keys.of(*begun.next()?.0)
+    }
+
+    /// The lines with epochs' keys that a record names.
+    #[must_use]
+    pub fn named_lines(&self) -> BTreeSet<EpochKeysHash> {
+        let mut named = BTreeSet::new();
+        for record in self.records.values() {
+            match &record.change {
+                PeopleChange::EpochBegun { keys, .. } | PeopleChange::EpochShared { keys, .. } => {
+                    named.insert(*keys);
+                }
+                PeopleChange::Invited { opens, .. } => named.extend(opens.values()),
+                PeopleChange::Accepted { own_entries, .. } => named.extend(own_entries),
+                _ => {}
+            }
+        }
+        named
+    }
+}
+
+/// The people part of a document as somebody who is signed in reads it: more of it as more comes, each line and record once, as opening one
+/// takes long and a connected device can send thousands.
+#[derive(Debug)]
+pub struct PeoplePart {
+    document: DocumentBytes,
+    own: Arc<OwnKeys>,
+    reading: Reading,
+}
+
+impl PeoplePart {
+    /// That of `document`, for the user who has `own`, with nothing read yet.
+    #[must_use]
+    pub fn new(document: DocumentBytes, own: Arc<OwnKeys>) -> Self {
+        Self {
+            document,
+            own,
+            reading: Reading::default(),
+        }
+    }
+
+    /// Reads what is new in `kept`, all the document has now.
+    pub fn take_in(&mut self, kept: &KeptPeople) {
+        for line in &kept.epoch_keys {
+            self.reading.add_line(&self.own, line.hash, &line.bytes);
+        }
+        for record in &kept.records {
+            self.reading.add_record(record.hash.0, &record.bytes);
+        }
+        self.reading.go_on(self.document, &self.own);
+    }
+
+    /// Forgets `lines`, which no record names.
+    pub fn forget_lines(&mut self, lines: &[EpochKeysHash]) {
+        self.reading.lines.retain(|hash, _| !lines.contains(hash));
+    }
+
+    /// The document.
+    #[must_use]
+    pub fn document(&self) -> DocumentBytes {
+        self.document
+    }
+
+    /// What was read.
+    #[must_use]
+    pub fn read(&self) -> &ReadPeople {
+        &self.reading.read
+    }
+
+    /// The people it makes of the document whose first record is `first`; `None` when that one is not among the records.
+    #[must_use]
+    pub fn people(&self, first: PeopleRecordId) -> Option<People> {
+        People::of(first, &self.read().records)
+    }
+
+    /// The people record in `bytes`, not kept yet, if the keys here open it.
+    #[must_use]
+    pub fn opens(&self, bytes: &[u8]) -> Option<PeopleRecord> {
+        let opened = &self.reading.opened;
+        let keys_of = |epoch| opened.get(self.reading.begun.get(&epoch)?);
+        match open_people_record(self.document, bytes, keys_of, opened.values()) {
+            OpenedRecord::Record(record) => people_records::read(&record.signed),
+            OpenedRecord::Waits | OpenedRecord::Broken => None,
+        }
     }
 }
 
 /// Reading that goes on.
+#[derive(Debug, Default)]
 struct Reading {
     lines: BTreeMap<EpochKeysHash, EpochKeysLine>,
     /// All keys that opened, by their hashes. Each fits them, but only a record says that they are an epoch's.
@@ -116,38 +228,60 @@ struct Reading {
     named: BTreeMap<EpochKeysHash, EntryMarks>,
     /// The bytes not opened yet, by their hashes, so that of one record in several bytes most devices keep the same.
     waiting: BTreeMap<[u8; 32], Vec<u8>>,
+    /// Those of them that no key was tried on yet.
+    untried: BTreeSet<[u8; 32]>,
+    /// The hashes of the bytes of every record looked at.
+    seen: BTreeSet<[u8; 32]>,
     read: ReadPeople,
 }
 
 impl Reading {
     fn of(own: &OwnKeys, kept: KeptBytes<'_>) -> Self {
-        let lines: BTreeMap<_, _> = kept
-            .epoch_keys
-            .iter()
-            .filter_map(|bytes| Some((hash_of_line(bytes), EpochKeysLine::of_bytes(bytes)?)))
-            .collect();
-        let mut reading = Self {
-            opened: BTreeMap::new(),
-            begun: BTreeMap::new(),
-            fresh: Vec::new(),
-            named: BTreeMap::new(),
-            waiting: kept
-                .records
-                .iter()
-                .map(|bytes| (sha256(bytes), bytes.clone()))
-                .collect(),
-            read: ReadPeople::default(),
-            lines: BTreeMap::new(),
-        };
-        // Trying the own secret costs next to nothing, so no record has to name the line.
-        let first: Vec<_> = (lines.values())
-            .filter_map(|line| Some((line.hashes.clone(), line.open(EntryKey::Own(&own.secret))?)))
-            .collect();
-        reading.lines = lines;
-        for (hashes, keys) in first {
-            reading.take_in(hashes, keys);
+        let mut reading = Self::default();
+        for bytes in kept.epoch_keys {
+            reading.add_line(own, hash_of_line(bytes), bytes);
+        }
+        for bytes in kept.records {
+            reading.add_record(sha256(bytes), bytes);
         }
         reading
+    }
+
+    /// Takes in the line of `bytes`, whose hash is `hash`, if it is not here. Trying the own secret on it costs next to nothing, so no record has to
+    /// name the line.
+    fn add_line(&mut self, own: &OwnKeys, hash: EpochKeysHash, bytes: &[u8]) {
+        if self.lines.contains_key(&hash) {
+            return;
+        }
+        let Some(line) = EpochKeysLine::of_bytes(bytes) else {
+            return;
+        };
+        let hashes = line.hashes.clone();
+        let opened = line.open(EntryKey::Own(&own.secret));
+        // Keys that are here already may open older ones it holds.
+        let here = self.opened.get(&hashes).cloned();
+        let older: Vec<_> = here
+            .iter()
+            .flat_map(|keys| line.open_older(keys).map(|(hashes, older)| (hashes.clone(), older)))
+            .collect();
+        self.lines.insert(hash, line);
+        for (hashes, keys) in older.into_iter().chain(opened.map(|keys| (hashes, keys))) {
+            self.take_in(hashes, keys);
+        }
+    }
+
+    /// Takes in the record of `bytes`, whose hash is `hash`, to be opened, if it was not looked at before.
+    fn add_record(&mut self, hash: [u8; 32], bytes: &[u8]) {
+        if self.seen.insert(hash) {
+            self.waiting.insert(hash, bytes.to_vec());
+            self.untried.insert(hash);
+        }
+    }
+
+    /// Reads as far as what is here goes.
+    fn go_on(&mut self, document: DocumentBytes, own: &OwnKeys) {
+        while self.open_records(document) | self.open_named_lines(own) {}
+        self.end();
     }
 
     /// Takes in `keys`, which fit `hashes`, and those of every epoch before that they open, whose own lines may still be on their way.
@@ -172,14 +306,14 @@ impl Reading {
     fn open_records(&mut self, document: DocumentBytes) -> bool {
         let mut any = false;
         let fresh = std::mem::take(&mut self.fresh);
+        let untried = std::mem::take(&mut self.untried);
         for (hash, bytes) in std::mem::take(&mut self.waiting) {
             let keys_of = |epoch| self.opened.get(self.begun.get(&epoch)?);
-            match open_people_record(
-                document,
-                &bytes,
-                keys_of,
-                fresh.iter().filter_map(|hashes| self.opened.get(hashes)),
-            ) {
+            let to_try = self
+                .opened
+                .iter()
+                .filter(|(hashes, _)| untried.contains(&hash) || fresh.contains(hashes));
+            match open_people_record(document, &bytes, keys_of, to_try.map(|(_, keys)| keys)) {
                 OpenedRecord::Waits => {
                     self.waiting.insert(hash, bytes);
                 }
@@ -232,6 +366,8 @@ impl Reading {
         let mut any = false;
         for (named, marks) in std::mem::take(&mut self.named) {
             let Some(line) = self.lines.get(&named) else {
+                // It is still on its way.
+                self.named.insert(named, marks);
                 continue;
             };
             let had = self.opened.get(&line.hashes);
@@ -250,7 +386,8 @@ impl Reading {
         any
     }
 
-    fn end(mut self) -> ReadPeople {
+    /// Works out whose keys the opened ones are.
+    fn end(&mut self) {
         for (id, record) in &self.read.records {
             let PeopleChange::EpochBegun {
                 follows,
@@ -278,7 +415,6 @@ impl Reading {
                 self.read.keys.access_keys.insert(*id, access_key);
             }
         }
-        self.read
     }
 }
 

@@ -2,12 +2,14 @@
 //! bytes. Hashes never travel beside the bytes they name: whoever gets the bytes works them out.
 
 use claudia_core::storage::{
-    KeptPeople, KeySlotHash, SEALED_LIMIT, SealedKeySlot, SealedPeopleRecord, SealedRecordHash,
+    EpochKeysHash, KeptPeople, KeySlotHash, SEALED_LIMIT, SealedEpochKeys, SealedKeySlot, SealedPeopleRecord,
+    SealedRecordHash,
 };
 use claudia_encrypt::sha256;
 use serde::{Deserialize, Serialize};
 
 use super::{PART_BYTES, StepRefusal};
+use crate::sealed::hash_of_line;
 
 /// The most key slots a device takes in of one document. A slot more that another device sends is passed over: a document
 /// has one for each user and each open invitation, so far fewer. One made here is always kept.
@@ -23,6 +25,8 @@ const KEY_SLOT_LIMIT: usize = 4096;
 /// Which people records and key slots an end of a connection has, and so is not to be sent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeopleHave {
+    /// The lines with epochs' keys.
+    pub epoch_keys: Vec<EpochKeysHash>,
     /// The people records.
     pub records: Vec<SealedRecordHash>,
     /// The key slots, and those dropped, which it does not want again.
@@ -34,17 +38,23 @@ impl PeopleHave {
     pub(super) fn of(people: &KeptPeople) -> Self {
         let here = people.key_slots.iter().map(|slot| slot.hash);
         Self {
+            epoch_keys: people.epoch_keys.iter().map(|line| line.hash).collect(),
             records: people.records.iter().map(|record| record.hash).collect(),
             key_slots: here.chain(people.dropped_key_slots.keys().copied()).collect(),
         }
     }
 
-    /// What of `people` this end lacks, in parts of at most [`PART_BYTES`], or one larger record alone: the records first,
-    /// in the order they came.
+    /// What of `people` this end lacks, in parts of at most [`PART_BYTES`], or one larger record alone: the lines with keys
+    /// first, then the records, in the order they came.
     pub(super) fn lacks(&self, people: KeptPeople) -> Vec<PeopleBytes> {
+        let epoch_keys = people.epoch_keys.into_iter();
         let records = people.records.into_iter();
         let key_slots = people.key_slots.into_iter();
         let lacking = PeopleBytes {
+            epoch_keys: epoch_keys
+                .filter(|line| !self.epoch_keys.contains(&line.hash))
+                .map(|line| line.bytes)
+                .collect(),
             records: records
                 .filter(|record| !self.records.contains(&record.hash))
                 .map(|record| record.bytes)
@@ -82,6 +92,8 @@ impl Parts {
 /// People records and key slots as they travel between devices, each as its store keeps it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeopleBytes {
+    /// The lines with epochs' keys, which go first: the records name them.
+    pub epoch_keys: Vec<Vec<u8>>,
     /// The people records.
     pub records: Vec<Vec<u8>>,
     /// The key slots.
@@ -92,17 +104,23 @@ impl PeopleBytes {
     /// Refuses a record or a slot larger than a device takes, with all that came beside it.
     pub(super) fn check_limits(&self) -> Result<(), StepRefusal> {
         let within = |bytes: &[Vec<u8>], limit| bytes.iter().all(|bytes| bytes.len() <= limit);
-        if within(&self.records, SEALED_LIMIT) && within(&self.key_slots, KEY_SLOT_LIMIT) {
+        if within(&self.epoch_keys, SEALED_LIMIT)
+            && within(&self.records, SEALED_LIMIT)
+            && within(&self.key_slots, KEY_SLOT_LIMIT)
+        {
             return Ok(());
         }
         tracing::warn!("a people record or key slot over the limit is refused");
         Err(StepRefusal::Limit)
     }
 
-    /// The same in parts for one frame each, of at most [`PART_BYTES`], or one larger record alone: the records first, in
+    /// The same in parts for one frame each, of at most [`PART_BYTES`], or one larger record alone: the lines with keys first, then the records, in
     /// their order. None when there is nothing.
     pub(super) fn in_parts(self) -> Vec<Self> {
         let mut parts = Parts::default();
+        for line in self.epoch_keys {
+            parts.part_for(line.len()).epoch_keys.push(line);
+        }
         for record in self.records {
             parts.part_for(record.len()).records.push(record);
         }
@@ -112,13 +130,22 @@ impl PeopleBytes {
         parts.parts
     }
 
-    /// How many bytes its records and slots have.
+    /// How many bytes its lines, records and slots have.
     pub(super) fn size(&self) -> usize {
-        self.records.iter().chain(&self.key_slots).map(Vec::len).sum()
+        self.epoch_keys
+            .iter()
+            .chain(&self.records)
+            .chain(&self.key_slots)
+            .map(Vec::len)
+            .sum()
     }
 
-    /// The records and the slots, each named by the hash of its bytes.
-    pub(super) fn named(self) -> (Vec<SealedPeopleRecord>, Vec<SealedKeySlot>) {
+    /// The lines, the records and the slots, each named by the hash of its bytes.
+    pub(crate) fn named(self) -> (Vec<SealedEpochKeys>, Vec<SealedPeopleRecord>, Vec<SealedKeySlot>) {
+        let epoch_keys = self.epoch_keys.into_iter().map(|bytes| SealedEpochKeys {
+            hash: hash_of_line(&bytes),
+            bytes,
+        });
         let records = self.records.into_iter().map(|bytes| SealedPeopleRecord {
             hash: SealedRecordHash(sha256(&bytes)),
             bytes,
@@ -127,7 +154,7 @@ impl PeopleBytes {
             hash: KeySlotHash(sha256(&bytes)),
             bytes,
         });
-        (records.collect(), key_slots.collect())
+        (epoch_keys.collect(), records.collect(), key_slots.collect())
     }
 }
 
@@ -140,8 +167,9 @@ mod tests {
         let people = PeopleBytes {
             records: bytes(records),
             key_slots: bytes(key_slots),
+            ..PeopleBytes::default()
         };
-        let (records, key_slots) = people.named();
+        let (_, records, key_slots) = people.named();
         KeptPeople {
             records,
             key_slots,
@@ -190,9 +218,10 @@ mod tests {
     #[test]
     fn people_bytes_know_their_size() {
         let people = PeopleBytes {
+            epoch_keys: vec![vec![1; 2]],
             records: vec![vec![1; 3]],
             key_slots: vec![vec![1; 4]],
         };
-        assert_eq!(people.size(), 7);
+        assert_eq!(people.size(), 9);
     }
 }

@@ -493,9 +493,19 @@ fn beside(data: &Path, id: DocumentId, file: &str) -> PathBuf {
 /// The file that says where Ana works in the document `id`, by the id its people records give her.
 fn anas_place(data: &Path, id: DocumentId) -> PathBuf {
     let store = claudia_document_file::read(&thesis(data)).unwrap();
-    let founded = &store.people().unwrap().records[0];
-    let record = claudia_server::people_records::read(&founded.bytes).unwrap();
-    let ana = claudia_server::people_records::user_of(&record.signer).0;
+    let slots: Vec<_> = store
+        .people()
+        .unwrap()
+        .key_slots
+        .into_iter()
+        .map(|slot| slot.bytes)
+        .collect();
+    let salt = claudia_server::sign_in::salt_of(id);
+    let opened = claudia_encrypt::open_key_slot(&slots, salt, "Ana", signed_in::PASSWORD).unwrap();
+    let claudia_encrypt::KeySlotTry::Opened { slots, .. } = opened else {
+        unreachable!("Ana's password opens her slot");
+    };
+    let ana = slots[0].1.user;
     beside(data, id, &format!("place-{ana:016x}.toml"))
 }
 

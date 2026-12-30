@@ -10,8 +10,8 @@ use claudia_core::replication::{
     VersionVector,
 };
 use claudia_core::storage::{
-    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
-    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -120,8 +120,8 @@ impl Store for Counting {
         self.inner.add_epoch_keys(keys)
     }
 
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Infallible> {
-        self.inner.forget_epoch_keys(forgotten)
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Infallible> {
+        self.inner.forget_people(forgotten)
     }
 
     fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Infallible> {

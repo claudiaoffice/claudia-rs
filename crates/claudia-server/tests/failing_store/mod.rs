@@ -2,8 +2,8 @@
 
 use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
-    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 /// A store in memory whose appends fail, or panic, from a given one on; and whose lock entries and saved sessions
@@ -167,8 +167,8 @@ impl Store for FailingStore {
         Ok(kept(self.store.add_epoch_keys(keys)))
     }
 
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Failed> {
-        kept(self.store.forget_epoch_keys(forgotten));
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Failed> {
+        kept(self.store.forget_people(forgotten));
         Ok(())
     }
 

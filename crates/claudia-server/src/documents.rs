@@ -307,12 +307,14 @@ where
         &self,
         id: DocumentId,
         key_slot: Vec<u8>,
+        epoch_keys: Vec<Vec<u8>>,
         record: Vec<u8>,
     ) -> Result<(), Error> {
         let asked = self.ask(id, true, |answer| {
-            let (key_slot, record) = (key_slot.clone(), record.clone());
+            let (key_slot, epoch_keys, record) = (key_slot.clone(), epoch_keys.clone(), record.clone());
             let request = WindowRequest::CameIn {
                 key_slot,
+                epoch_keys,
                 record,
                 answer,
             };

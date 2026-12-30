@@ -4,8 +4,8 @@ use std::cell::Cell;
 
 use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
-    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 /// A store failure, injected.
@@ -145,8 +145,8 @@ impl Store for Failing {
         Ok(done)
     }
 
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Failed> {
-        let Ok(()) = self.inner.forget_epoch_keys(forgotten);
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Failed> {
+        let Ok(()) = self.inner.forget_people(forgotten);
         Ok(())
     }
 

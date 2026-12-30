@@ -18,10 +18,13 @@ use crate::Error;
 use crate::error::UserName;
 use crate::host::PeopleBytes;
 use crate::program::AuthorPlace;
+use crate::sealed::{DocumentBytes, EpochsNow, OwnKeys, PeoplePart};
 
 /// Somebody whose name and password opened a key slot: who they are, by what it holds.
 #[derive(Debug, Clone)]
 pub struct SlotHolder {
+    /// The document, by its creating step.
+    pub document: Dot,
     /// Their author id.
     pub user: AuthorId,
     /// The document's first people record.
@@ -29,6 +32,8 @@ pub struct SlotHolder {
     /// What they sign people records with, kept in memory while they are signed in: an owner's device confirms with it who
     /// came in (D3195).
     pub signing: Arc<SigningKeyPair>,
+    /// What opens the document's keys for them.
+    pub own: Arc<OwnKeys>,
 }
 
 impl PartialEq for SlotHolder {
@@ -81,6 +86,10 @@ pub(super) struct SignedIn<S> {
     pub(super) people: People,
     /// What they sign people records with; `None` in tests of what somebody signed in does.
     pub(super) signing: Option<Arc<SigningKeyPair>>,
+    /// The people part of the document as their keys open it; `None` in the same tests.
+    pub(super) part: Option<PeoplePart>,
+    /// The epochs by that.
+    pub(super) epochs: Option<EpochsNow>,
     /// Their lock sessions in the document's text (Taiga #1044).
     pub(super) sessions: Sessions,
     /// Where they work, as the document's folder keeps it (Taiga #1063).
@@ -107,9 +116,7 @@ where
                 Err(Error::SignedInAsAnother(UserName(self.user_name().to_owned())))
             };
         }
-        let people = self.people_since(who.first_people_record)?;
-        let people = people.ok_or(Error::WrongNameOrPassword)?;
-        self.unlock_for(who.user, people, Some(who.signing), is_founded_as, now)
+        self.unlock_with_keys(who, is_founded_as, now)
     }
 
     /// Whether who is signed in is out of the document (D3195) and `who` is somebody else who is not: the document is then
@@ -137,9 +144,22 @@ where
         if self.store_failed() {
             return Err(Error::StoreFailed);
         }
-        let people = self.people_since(founder.first_people_record)?;
-        let people = people.ok_or(Error::WrongNameOrPassword)?;
-        self.unlock_for(founder.user, people, Some(founder.signing), |_, _| true, now)
+        self.unlock_with_keys(founder, |_, _| true, now)
+    }
+
+    /// Unlocks the document for `who`, by the people part as their keys open it.
+    fn unlock_with_keys(
+        &mut self,
+        who: SlotHolder,
+        is_theirs: impl FnOnce(&Replica<S>, &People) -> bool,
+        now: HostNow,
+    ) -> Result<HostOutput, Error> {
+        let kept = self.store().people();
+        let kept = kept.map_err(|error| Error::Document(Box::new(error)))?;
+        let mut part = PeoplePart::new(DocumentBytes::of(who.document), who.own);
+        part.take_in(&kept);
+        let people = part.people(who.first_people_record).ok_or(Error::WrongNameOrPassword)?;
+        self.unlock_for(who.user, people, Some((who.signing, part)), is_theirs, now)
     }
 
     /// Unlocks the document for `user`, one of `people`: it is read, in an opening that is theirs. What their openings that
@@ -154,7 +174,7 @@ where
         self.unlock_for(user, people, None, |_, _| true, now)
     }
 
-    /// As [`unlock`](Self::unlock), for `user` who signs with `signing`, if `is_theirs` says of the document as it is read that
+    /// As [`unlock`](Self::unlock), for `user`, who signs with the first of `keys` and reads the people part as the second says, if `is_theirs` says of the document as it is read that
     /// `people` are its people. Somebody who came in with a code and is out signs in too: they are told why, and can copy their text
     /// (D3195).
     ///
@@ -164,25 +184,26 @@ where
         &mut self,
         user: AuthorId,
         people: People,
-        signing: Option<Arc<SigningKeyPair>>,
+        keys: Option<(Arc<SigningKeyPair>, PeoplePart)>,
         is_theirs: impl FnOnce(&Replica<S>, &People) -> bool,
         now: HostNow,
     ) -> Result<HostOutput, Error> {
         if known(&people, user).is_none() {
             return Err(Error::WrongNameOrPassword);
         }
-        self.read_for(user, people, signing)?;
+        self.read_for(user, people, keys)?;
         let place = self.begin_opening_of(user, is_theirs).inspect_err(|_| self.unread())?;
         if let Some(sealing) = &mut self.sealing {
             sealing.creating_began();
         }
         self.follow_the_cover();
+        self.forget_unnamed_lines();
         self.read_places();
         if self.not_delivered() > 0 {
             self.asking.begin(now);
         }
         let mut connections = self.no_new_openings();
-        connections.extend(self.answer_the_people());
+        connections.extend(self.answer_the_people(true, now));
         let mut output = HostOutput {
             connections,
             ..HostOutput::default()
@@ -201,24 +222,34 @@ where
         Ok(self.finish(output, now, ShownTextChange::OnlyByWhatIsMade))
     }
 
-    /// Reads the locked document for `user`, one of `people`, who signs with `signing`, in an opening not begun yet: nothing is written.
+    /// Reads the locked document for `user`, one of `people`, who has `keys`, in an opening not begun yet: nothing is written.
     ///
     /// # Errors
     ///
     /// When it can't be read: it then stays locked. [`Error::SignedInAsAnother`] when it is not locked.
-    fn read_for(&mut self, user: AuthorId, people: People, signing: Option<Arc<SigningKeyPair>>) -> Result<(), Error> {
+    fn read_for(
+        &mut self,
+        user: AuthorId,
+        people: People,
+        keys: Option<(Arc<SigningKeyPair>, PeoplePart)>,
+    ) -> Result<(), Error> {
         if self.user().is_some() {
             return Err(Error::SignedInAsAnother(UserName(self.user_name().to_owned())));
         }
+        let (signing, part) = keys.unzip();
+        let epochs = part.as_ref().and_then(|part| EpochsNow::of(part, &people, user));
         let reading = match &self.sealing {
             None => None,
             Some(sealing) => {
                 let records = self.document.keeper().openings();
                 let records = records.map_err(|error| Error::Document(Box::new(error)))?;
                 // Whoever signs in has the key they sign with.
-                let signing = signing.clone().ok_or(Error::WrongNameOrPassword)?;
-                let mut reading = Reading::begin(sealing, signing, user, &people)?;
-                reading.judge(records, &people, &self.checked_records.ids());
+                let (Some(signing), Some(part), Some(epochs)) = (&signing, &part, &epochs) else {
+                    return Err(Error::WrongNameOrPassword);
+                };
+                let mut reading = Reading::begin(sealing, Arc::clone(signing), user, &people)?;
+                epochs.hang_on(part, reading.keyring());
+                reading.judge(records, &people, &part.read().records.keys().copied().collect());
                 Some(reading)
             }
         };
@@ -226,7 +257,7 @@ where
             None => self.folder.next_opening()?,
             Some(reading) => self.folder.next_opening_is(reading.opening()),
         };
-        let seals = reading.as_ref().map(|reading| reading.seals(&people));
+        let seals = reading.as_ref().map(Reading::seals);
         let keeper = self.document.take().into_keeper();
         let read = Replica::unlock_sealed(opening, keeper, seals, &Writers::new(&people, Some(user)));
         let mut replica = match read {
@@ -242,6 +273,8 @@ where
             user,
             people,
             signing,
+            part,
+            epochs,
             sessions: Sessions::new(user, claudia_composes::body_key(), self.radius),
             place: AuthorPlace::default(),
             reading,
@@ -292,14 +325,6 @@ where
             self.keep_met_or_close(met);
         }
         self.forget_meetings_judged();
-    }
-
-    /// The people the records here make, when `first` is the document's first one; `None` when it is not here.
-    pub(super) fn people_since(&mut self, first: PeopleRecordId) -> Result<Option<People>, Error> {
-        let kept = self.store().people();
-        let kept = kept.map_err(|error| Error::Document(Box::new(error)))?;
-        self.checked_records.take_in(&kept.records);
-        Ok(self.checked_records.people(first))
     }
 
     /// The author id of who is signed in; `None` while the document is locked.

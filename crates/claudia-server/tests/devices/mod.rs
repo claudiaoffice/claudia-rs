@@ -401,7 +401,7 @@ impl Device {
     }
 
     /// The people records and key slots in the file of the device's document.
-    fn kept_people(&self) -> KeptPeople {
+    pub(crate) fn kept_people(&self) -> KeptPeople {
         claudia_document_file::read(&self.file()).unwrap().people().unwrap()
     }
 

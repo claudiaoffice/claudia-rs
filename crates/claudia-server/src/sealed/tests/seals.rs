@@ -59,7 +59,11 @@ struct Thesis {
     document: Dot,
     people: People,
     key: Arc<OpeningKey>,
+    /// Those of its one epoch.
+    keys: EpochKeys,
 }
+
+const EPOCH: PeopleRecordId = PeopleRecordId([6; 32]);
 
 impl Thesis {
     fn new() -> Self {
@@ -75,18 +79,19 @@ impl Thesis {
             document,
             people,
             key,
+            keys: EpochKeys::draw().unwrap(),
         }
     }
 
-    fn keys(&self) -> EpochKeys {
-        EpochKeys::known_to_everybody(&DocumentBytes::of(self.document).0)
+    fn keyring(&self) -> Keyring {
+        Keyring::of(EPOCH, self.keys.clone())
     }
 
     /// `keeper`, unlocked in the opening `key` that says to be `user`'s and is signed with `signing`.
     fn unlock(&self, keeper: Keeper<MemoryStore>, key: &Arc<OpeningKey>, user: AuthorId, signing: &Person) -> Replica {
         let openers = Openers::default();
         for record in keeper.openings().unwrap() {
-            openers.judge(&record, &self.keys(), &self.people, |_| true);
+            openers.judge(&record, &self.keyring(), &self.people, |_| true);
         }
         let own = OwnOpening {
             key: Arc::clone(key),
@@ -95,8 +100,7 @@ impl Thesis {
             device: DeviceId([4; 32]),
             knew: self.people.owners_heads().clone(),
         };
-        let epoch = (self.people.first_record(), self.keys());
-        let seals: Arc<dyn Seals> = Arc::new(DocumentSeals::new(self.document, epoch, openers, Some(own)));
+        let seals: Arc<dyn Seals> = Arc::new(DocumentSeals::new(self.document, self.keyring(), openers, Some(own)));
         let opening = OpeningId::from_bytes(key.id());
         Replica::unlock_sealed(opening, keeper, Some(seals), &AllowAll).unwrap()
     }
@@ -172,11 +176,10 @@ fn what_somebody_unknown_makes_waits_until_the_people_know_them() {
     let openers = Openers::default();
     let judged: Vec<bool> = records
         .iter()
-        .map(|record| openers.judge(record, &thesis.keys(), &thesis.people, |_| true))
+        .map(|record| openers.judge(record, &thesis.keyring(), &thesis.people, |_| true))
         .collect();
     assert_eq!(judged, [true, false], "Ana's, and Ben's");
-    let epoch = (thesis.people.first_record(), thesis.keys());
-    let seals = DocumentSeals::new(thesis.document, epoch, openers, None);
+    let seals = DocumentSeals::new(thesis.document, thesis.keyring(), openers, None);
     let step = with_ben
         .store()
         .step(with_ben.history().steps()[3].id)
@@ -184,10 +187,9 @@ fn what_somebody_unknown_makes_waits_until_the_people_know_them() {
         .unwrap();
     assert_eq!(seals.open_step(&step), claudia_core::storage::Opened::Waits);
     assert!(seals.opening_record().is_err(), "it only reads");
-    // The list of documents is made with nobody signed in, and takes everybody at their word.
     let openers = Openers::default();
-    openers.believe(&records, &thesis.keys());
-    let seals = DocumentSeals::new(thesis.document, epoch_of(&thesis), openers, None);
+    openers.believe(&records, &thesis.keyring());
+    let seals = DocumentSeals::new(thesis.document, thesis.keyring(), openers, None);
     assert!(matches!(seals.open_step(&step), claudia_core::storage::Opened::Read(step) if step.author == ben.user()));
 }
 
@@ -207,15 +209,62 @@ fn an_opening_not_signed_by_the_key_known_waits_for_the_records_it_names() {
     let record = replica.store().openings().unwrap().remove(0);
     let openers = Openers::default();
     // Copies share what is known.
-    let seals = DocumentSeals::new(thesis.document, epoch_of(&thesis), openers.clone(), None);
-    assert!(!openers.judge(&record, &thesis.keys(), &thesis.people, |_| false));
+    let seals = DocumentSeals::new(thesis.document, thesis.keyring(), openers.clone(), None);
+    assert!(!openers.judge(&record, &thesis.keyring(), &thesis.people, |_| false));
     assert_eq!(seals.open_step(&step), claudia_core::storage::Opened::Waits);
-    assert!(openers.judge(&record, &thesis.keys(), &thesis.people, |_| true));
+    assert!(openers.judge(&record, &thesis.keyring(), &thesis.people, |_| true));
     assert_eq!(seals.open_step(&step), claudia_core::storage::Opened::Never);
 }
 
-fn epoch_of(thesis: &Thesis) -> (PeopleRecordId, EpochKeys) {
-    (thesis.people.first_record(), thesis.keys())
+/// Must not break: E18.9. The key risk of a new epoch: somebody types with its keys before they reached another device, which then takes the words for
+/// junk, or never looks at them again.
+#[test]
+fn must_not_break_what_is_sealed_with_keys_that_are_still_to_come_is_read_once_they_are_here() {
+    use claudia_core::storage::Opened;
+
+    let thesis = Thesis::new();
+    let (keeper, _) = thesis.keeper(thesis.written().store().clone());
+    let key = Arc::new(OpeningKey::draw().unwrap());
+    let opening = OpeningId::from_bytes(key.id());
+    let own = OwnOpening {
+        key,
+        user: thesis.ana.user(),
+        signing: Arc::clone(&thesis.ana.signing),
+        device: DeviceId([4; 32]),
+        knew: BTreeSet::new(),
+    };
+    let writes = thesis.keyring();
+    let openers = Openers::default();
+    for record in keeper.openings().unwrap() {
+        assert!(openers.judge(&record, &writes, &thesis.people, |_| true));
+    }
+    let seals = Arc::new(DocumentSeals::new(thesis.document, writes.clone(), openers, Some(own)));
+    let mut replica = Replica::unlock_sealed(opening, keeper, Some(seals), &AllowAll).unwrap();
+    let mut make = |text| {
+        let made = replica.make(thesis.ana.user(), 9, typing(text), &AllowAll).unwrap().id;
+        replica.store().step(made).unwrap().unwrap()
+    };
+    let before = make("old");
+    let (next, new_keys) = (PeopleRecordId([7; 32]), EpochKeys::draw().unwrap());
+    let both: BTreeMap<_, _> = [(EPOCH, thesis.keys.clone()), (next, new_keys)].into();
+    writes.set(both.clone(), Some(next));
+    let after = make("new");
+    let named = |step: &SealedStep| read_entry(Stream::Steps, &step.bytes).unwrap().epoch;
+    assert_eq!((named(&before), named(&after)), (None, Some(next)));
+
+    // Another device has the old keys only.
+    let (theirs, openers) = (thesis.keyring(), Openers::default());
+    let record = replica.store().opening(opening).unwrap().unwrap();
+    assert!(openers.judge(&record, &theirs, &thesis.people, |_| true));
+    let seals = DocumentSeals::new(thesis.document, theirs.clone(), openers, None);
+    assert!(matches!(seals.open_step(&before), Opened::Read(_)));
+    assert_eq!(theirs.no_longer_lacked(), []);
+    assert_eq!(seals.open_step(&after), Opened::Waits);
+    theirs.set(both, Some(next));
+    assert_eq!(theirs.no_longer_lacked(), [opening], "it is to be looked at again");
+    assert!(matches!(seals.open_step(&after), Opened::Read(_)));
+    // Nobody can judge an opening whose own epoch's keys they lack.
+    assert!(!Openers::default().judge(&record, &Keyring::default(), &thesis.people, |_| true));
 }
 
 #[test]

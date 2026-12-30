@@ -122,7 +122,7 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     let mut other = Scripted::dial(address, LETTER.id).await;
     assert!(other.hears_hello_for(LETTER.id).await);
     let people = other.people_have().await;
-    assert_eq!((people.records.len(), people.key_slots.len()), (2, 8));
+    assert_eq!((people.records.len(), people.key_slots.len()), (3, 8));
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

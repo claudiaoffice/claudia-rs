@@ -3,7 +3,7 @@
 use claudia_core::people::DocumentApp;
 use claudia_core::storage::{
     CoverLine, DROPPED_LIMIT, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, KeySlotHash, SealedEpochKeys,
-    SealedKeySlot, SealedOpening, SealedPeopleRecord, SealedRecordHash, SpentCode, WhySpent,
+    SealedKeySlot, SealedOpening, SealedPeopleRecord, SealedRecordHash, SpentCode, ToForget, WhySpent,
 };
 use claudia_document_file::read;
 
@@ -62,9 +62,16 @@ fn with_people(store: &mut impl Store<Error: std::fmt::Debug>) -> KeptPeople {
         assert!(store.add_epoch_keys(epoch_keys(hash)).unwrap());
     }
     assert!(!store.add_epoch_keys(epoch_keys(1)).unwrap());
-    store
-        .forget_epoch_keys(&[epoch_keys(4).hash, epoch_keys(8).hash])
-        .unwrap();
+    // The same of a record and a slot.
+    let (record, slot) = (people_record(4, b"Carol"), key_slot(9));
+    store.add_people_record(record.clone()).unwrap();
+    store.add_key_slot(slot.clone()).unwrap();
+    let forgotten = ToForget {
+        epoch_keys: vec![epoch_keys(4).hash, epoch_keys(8).hash],
+        records: vec![record.hash],
+        key_slots: vec![slot.hash],
+    };
+    store.forget_people(&forgotten).unwrap();
     assert!(store.add_epoch_keys(epoch_keys(4)).unwrap(), "it may come again");
     let people = KeptPeople {
         epoch_keys: vec![epoch_keys(1), epoch_keys(2), epoch_keys(4)],
@@ -98,7 +105,8 @@ fn must_not_break_a_dropped_slot_is_gone_from_the_file_at_the_next_opening_and_n
             .filter(|line| line.starts_with("{\"t\":\"key-slot\""))
             .count()
     };
-    assert_eq!(slot_lines(), 3);
+    // One was forgotten, which goes the same way.
+    assert_eq!(slot_lines(), 4);
     let mut store = folder.open();
     assert_eq!(slot_lines(), 2, "compacted, though the file is short");
     assert_eq!(store.people().unwrap(), people);
@@ -106,7 +114,11 @@ fn must_not_break_a_dropped_slot_is_gone_from_the_file_at_the_next_opening_and_n
     assert_eq!(store.step(dot(ANA, 1)).unwrap(), Some(sealed(ANA, 1)));
     let length = std::fs::metadata(folder.file()).unwrap().len();
     store.drop_key_slots(&[dropped_slot(5)]).unwrap();
-    store.forget_epoch_keys(&[epoch_keys(8).hash]).unwrap();
+    let nothing_here = ToForget {
+        epoch_keys: vec![epoch_keys(8).hash],
+        ..ToForget::default()
+    };
+    store.forget_people(&nothing_here).unwrap();
     assert_eq!(std::fs::metadata(folder.file()).unwrap().len(), length, "said already");
 }
 

@@ -13,14 +13,12 @@ use crate::host::connections::{ConnectionChannels, ConnectionRequest};
 use crate::host::{PeopleBytes, Sealing, ToPeer};
 use crate::program::DocumentId;
 use crate::sealed_document::{DEVICE, NewDocument, nothing_but_a_paragraph, seals};
-use crate::signed_in::{add_people, founder, founders_people};
+use crate::signed_in::{add_people, founder, founders_part};
 
 /// What seals in one more opening of Ana's of the document `id`, to which `records` are known, and the opening.
 fn another_opening(id: DocumentId, records: &[SealedOpening]) -> (OpeningId, Arc<dyn Seals>) {
     let key = Arc::new(OpeningKey::draw().unwrap());
-    let ana = founder(id).holder();
-    let people = founders_people(id).unwrap();
-    let seals = seals(id.creating_step(), &key, (ana.user, ana.signing), &people, records);
+    let seals = seals(&key, &founder(id).holder(), &founders_part(id), records);
     (OpeningId::from_bytes(key.id()), seals)
 }
 

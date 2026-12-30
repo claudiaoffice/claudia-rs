@@ -121,7 +121,7 @@ impl Index {
             | Record::Blob { .. }
             | Record::Cover(_)
             | Record::EpochKeys(_)
-            | Record::ForgetEpochKeys(_)
+            | Record::Forget(_)
             | Record::People(_)
             | Record::KeySlot(_)
             | Record::Lock(_)
@@ -166,15 +166,20 @@ impl Index {
                 }
             }
             Record::EpochKeys(keys) => self.epoch_keys.push((keys.hash, place)),
-            Record::ForgetEpochKeys(hashes) => {
+            Record::Forget(forgotten) => {
                 // The line itself is dead with what it names: it is about lines before it only.
-                self.dead += place.length;
-                let dead = &mut self.dead;
-                self.epoch_keys.retain(|(hash, line)| {
-                    let stays = !hashes.contains(hash);
-                    *dead += if stays { 0 } else { line.length };
+                let mut dead = place.length;
+                let mut stays = |line: &Place, stays: bool| {
+                    dead += if stays { 0 } else { line.length };
                     stays
-                });
+                };
+                self.epoch_keys
+                    .retain(|(hash, line)| stays(line, !forgotten.epoch_keys.contains(hash)));
+                self.people
+                    .retain(|(hash, line)| stays(line, !forgotten.records.contains(hash)));
+                self.key_slots
+                    .retain(|hash, line| stays(line, !forgotten.key_slots.contains(hash)));
+                self.dead += dead;
             }
             Record::People(record) => self.people.push((record.hash, place)),
             Record::KeySlot(slot) => {

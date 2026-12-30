@@ -44,6 +44,9 @@ pub enum EditRefusal {
     },
     /// Who is signed in may only look, or is out of the document: protocol 4's `forbidden`.
     NotAllowed,
+    /// Who is signed in came in with a code, and has no key yet that nobody who is out has too (D3276): it comes once an owner's or editor's claudia
+    /// is online.
+    NoKeysYet,
     /// The store failed, and the document closes until the program restarts (D3093).
     DocumentClosing,
 }

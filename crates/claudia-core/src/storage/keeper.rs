@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::{
-    Checks, CoverLine, DroppedKeySlot, EntryHash, Envelope, EpochKeysHash, OpeningMark, Plain, SealedEpochKeys,
-    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, UnsealError,
+    Checks, CoverLine, DroppedKeySlot, EntryHash, Envelope, OpeningMark, Plain, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget, UnsealError,
 };
 use crate::replication::{Dot, OpenError, OpeningId, VersionVector};
 
@@ -483,13 +483,13 @@ impl<S: Store> Keeper<S> {
         self.store.add_epoch_keys(keys)
     }
 
-    /// Forgets lines with epochs' keys, which may come again.
+    /// Forgets some of the document's people, which may come again.
     ///
     /// # Errors
     ///
     /// When the store fails.
-    pub fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), S::Error> {
-        self.store.forget_epoch_keys(forgotten)
+    pub fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), S::Error> {
+        self.store.forget_people(forgotten)
     }
 
     /// Keeps `cover` as the line everybody can read (D3277).

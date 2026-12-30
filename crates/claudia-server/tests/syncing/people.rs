@@ -26,6 +26,7 @@ fn people(text: &str) -> PeopleBytes {
     PeopleBytes {
         records: vec![format!("record of {text}").into_bytes()],
         key_slots: vec![format!("slot of {text}").into_bytes()],
+        ..PeopleBytes::default()
     }
 }
 
@@ -48,6 +49,7 @@ fn together(all: &[PeopleBytes]) -> PeopleBytes {
     PeopleBytes {
         records: all.iter().flat_map(|people| people.records.clone()).collect(),
         key_slots: all.iter().flat_map(|people| people.key_slots.clone()).collect(),
+        ..PeopleBytes::default()
     }
 }
 
@@ -92,7 +94,7 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
     let [came] = &came[..] else {
         panic!("all of them in one message, not {came:?}");
     };
-    assert_eq!((came.records.len(), came.key_slots.len()), (3, 8), "a new document's");
+    assert_eq!((came.records.len(), came.key_slots.len()), (4, 8), "a new document's");
 
     let b = Device::start("b", &[], &[a.address()]).await;
     a.sends(thesis, &b).await;
@@ -100,9 +102,10 @@ async fn must_not_break_a_first_replica_has_the_people_before_its_first_step() {
     let file = std::fs::read_to_string(b.data().join("Claudia").join("Thesis.claudia")).unwrap();
     let kinds: Vec<&str> = file.lines().skip(1).filter_map(|line| line.split('"').nth(3)).collect();
     assert_eq!(kinds[0], "cover", "what it was offered with");
-    assert_eq!(kinds[1..4], ["people"; 3]);
-    assert_eq!(kinds[4..12], ["key-slot"; 8]);
-    assert_eq!(kinds[12..14], ["opening", "step"]);
+    assert_eq!(kinds[1], "epoch-keys");
+    assert_eq!(kinds[2..6], ["people"; 4]);
+    assert_eq!(kinds[6..14], ["key-slot"; 8]);
+    assert_eq!(kinds[14..16], ["opening", "step"]);
 }
 
 /// What came before the document is kept only while its connection lasts, and only so much of it.

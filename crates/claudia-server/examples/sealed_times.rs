@@ -12,7 +12,7 @@ use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, Primitive, Primit
 use claudia_core::storage::{Checks, Keeper, MemoryStore, Seals, Store};
 use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, ReceivingKeyPair, SigningKeyPair};
 use claudia_server::people_records;
-use claudia_server::sealed::{DocumentBytes, DocumentChecks, DocumentSeals, Openers, OwnOpening};
+use claudia_server::sealed::{DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening};
 
 fn typing(text: &str) -> Primitives {
     Primitives(vec![Primitive::Insert {
@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let record = people_records::id_of(&people_records::signed(&founded, &signing)?);
     let people = claudia_core::people::People::of(record, &[(record, founded)].into()).ok_or("no people")?;
-    let keys = EpochKeys::known_to_everybody(DocumentBytes::of(document).as_bytes());
+    let keyring = Keyring::of(record, EpochKeys::draw()?);
     let checks: Arc<dyn Checks> = Arc::new(DocumentChecks::new(document));
     let seals = |key: &Arc<OpeningKey>, openers: Openers| -> Arc<dyn Seals> {
         let own = OwnOpening {
@@ -57,7 +57,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             device: DeviceId([4; 32]),
             knew: [].into(),
         };
-        Arc::new(DocumentSeals::new(document, (record, keys.clone()), openers, Some(own)))
+        Arc::new(DocumentSeals::new(document, keyring.clone(), openers, Some(own)))
     };
 
     let begun = Instant::now();
@@ -72,7 +72,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         };
         let opening = OpeningId::from_bytes(key.id());
         let openers = Openers::default();
-        openers.believe(&keeper.openings()?, &keys);
+        openers.believe(&keeper.openings()?, &keyring);
         let mut replica = Replica::unlock_sealed(opening, keeper.clone(), Some(seals(&key, openers)), &AllowAll)
             .map_err(|error| error.error.to_string())?;
         if number == 0 {
@@ -115,7 +115,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let begun = Instant::now();
     let openers = Openers::default();
     for record in kept.openings()? {
-        openers.judge(&record, &keys, &people, |_| true);
+        openers.judge(&record, &keyring, &people, |_| true);
     }
     println!("judged who opened what: {:.2?}", begun.elapsed());
     let key = Arc::new(OpeningKey::draw()?);

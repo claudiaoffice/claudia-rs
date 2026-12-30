@@ -13,8 +13,8 @@ use claudia_core::storage::{
 use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair, VerifyingKey, sha256};
 
 use super::{
-    DocumentBytes, OpeningRecord, Place, Stream, check_entry, check_opening, hash_of, open_lock, open_opening,
-    open_step, read_entry, seal_lock, seal_opening, seal_step,
+    DocumentBytes, OpeningRecord, Place, Stream, check_entry, check_opening, epoch_of, hash_of, open_lock,
+    open_opening, open_step, read_entry, seal_lock, seal_opening, seal_step,
 };
 
 /// The checks of the document whose creating step names it: with no key at all.
@@ -87,11 +87,67 @@ impl Checks for DocumentChecks {
     }
 }
 
+/// The keys of a document's epochs that who is signed in has, and which one they write with. Copies share it: whoever opens and seals with it has
+/// new keys at once.
+#[derive(Debug, Clone, Default)]
+pub struct Keyring(Arc<RwLock<Keys>>);
+
+#[derive(Debug, Default)]
+struct Keys {
+    epochs: BTreeMap<PeopleRecordId, EpochKeys>,
+    writes: Option<PeopleRecordId>,
+    /// The openings of which something didn't open as the keys of its epoch are lacking.
+    lacked: BTreeSet<OpeningId>,
+}
+
+impl Keyring {
+    /// One with `keys`, those of the epoch `epoch`, alone, which is written with.
+    #[must_use]
+    pub fn of(epoch: PeopleRecordId, keys: EpochKeys) -> Self {
+        let keyring = Self::default();
+        keyring.set([(epoch, keys)].into(), Some(epoch));
+        keyring
+    }
+
+    /// Puts `epochs` on it, in place of what was there, of which `writes` is written with.
+    pub fn set(&self, epochs: BTreeMap<PeopleRecordId, EpochKeys>, writes: Option<PeopleRecordId>) {
+        let mut keys = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        keys.epochs = epochs;
+        keys.writes = writes;
+    }
+
+    /// The epoch that is written with.
+    #[must_use]
+    pub fn writes(&self) -> Option<PeopleRecordId> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).writes
+    }
+
+    /// The openings of which something didn't open since this was last asked, as keys were lacking that are here now.
+    #[must_use]
+    pub fn no_longer_lacked(&self) -> Vec<OpeningId> {
+        let lacked = std::mem::take(&mut self.0.write().unwrap_or_else(PoisonError::into_inner).lacked);
+        lacked.into_iter().collect()
+    }
+
+    fn keys_of(&self, epoch: PeopleRecordId) -> Option<EpochKeys> {
+        let keys = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        keys.epochs.get(&epoch).cloned()
+    }
+
+    fn lacks_for(&self, opening: OpeningId) {
+        self.0
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .lacked
+            .insert(opening);
+    }
+}
+
 /// Whose an opening is, by its record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Opener {
-    /// This user's, who signed it.
-    User(AuthorId),
+    /// This user's, who signed it, and the epoch its record names: that of all it makes that names none.
+    User(AuthorId, Option<PeopleRecordId>),
     /// Nobody's: no key opens it, or somebody else signed it than it says.
     Nobody,
 }
@@ -112,21 +168,29 @@ impl Openers {
         openers.insert(opening, opener);
     }
 
-    /// Judges `record`, opened with `keys`, by `people`, the people that the records make of which `is_here` tells whether one is here. Says
-    /// whether it is judged now: it is not while its user or their key may still be on its way.
+    /// Judges `record`, opened with those of `keyring`, by `people`, the people that the records make of which `is_here` tells whether one is here. Says
+    /// whether it is judged now: it is not while its keys, its user or theirs may still be on their way.
     pub fn judge(
         &self,
         record: &SealedOpening,
-        keys: &EpochKeys,
+        keyring: &Keyring,
         people: &People,
         is_here: impl Fn(PeopleRecordId) -> bool,
     ) -> bool {
-        let opener = open_opening(&record.bytes, keys).map_or(Some(Opener::Nobody), |opened| {
+        let epoch = epoch_of(&record.bytes);
+        // Who has fewer than all four keys can't tell.
+        let keys = epoch
+            .and_then(|epoch| keyring.keys_of(epoch))
+            .filter(|keys| keys.hashes().is_some());
+        let Some(keys) = keys else {
+            return false;
+        };
+        let opener = open_opening(&record.bytes, &keys).map_or(Some(Opener::Nobody), |opened| {
             let user = opened.record.user;
             let known = people.user(user).or_else(|| people.out(user).map(|(user, _)| user))?;
             let key = known.keys.signing.0.as_slice().try_into().map(VerifyingKey);
             if key.is_ok_and(|key| opened.is_signed_by(&key)) {
-                return Some(Opener::User(user));
+                return Some(Opener::User(user, epoch));
             }
             // By a record that is not here yet, they may sign with another key.
             let knows_all = opened.record.knew.iter().all(|&record| is_here(record));
@@ -138,11 +202,13 @@ impl Openers {
         opener.is_some()
     }
 
-    /// Takes everybody at their word who opened something by `records`: for the list of documents, which nobody has signed in for.
-    pub fn believe(&self, records: &[SealedOpening], keys: &EpochKeys) {
+    /// Takes everybody at their word who opened something by `records`, as far as `keyring` opens them: for tests of what is in a file.
+    pub fn believe(&self, records: &[SealedOpening], keyring: &Keyring) {
         for record in records {
-            let user = open_opening(&record.bytes, keys).map(|opened| opened.record.user);
-            self.insert(record.id, user.map_or(Opener::Nobody, Opener::User));
+            let epoch = epoch_of(&record.bytes);
+            let keys = epoch.and_then(|epoch| keyring.keys_of(epoch));
+            let user = keys.and_then(|keys| Some(open_opening(&record.bytes, &keys)?.record.user));
+            self.insert(record.id, user.map_or(Opener::Nobody, |user| Opener::User(user, epoch)));
         }
     }
 }
@@ -162,32 +228,25 @@ pub struct OwnOpening {
     pub knew: BTreeSet<PeopleRecordId>,
 }
 
-/// The opening and sealing for who is signed in, or only the opening, as for the list of documents.
+/// The opening and sealing for who is signed in, or only the opening.
 #[derive(Debug, Clone)]
 pub struct DocumentSeals {
     document: DocumentBytes,
-    epoch: PeopleRecordId,
-    keys: EpochKeys,
+    keyring: Keyring,
     openers: Openers,
     own: Option<OwnOpening>,
 }
 
 impl DocumentSeals {
-    /// Those of the document whose creating step is `document`, with the keys `keys` of the epoch `epoch`, which know `openers`.
+    /// Those of the document whose creating step is `document`, with those of `keyring`, which know `openers`.
     #[must_use]
-    pub fn new(
-        document: Dot,
-        (epoch, keys): (PeopleRecordId, EpochKeys),
-        openers: Openers,
-        own: Option<OwnOpening>,
-    ) -> Self {
+    pub fn new(document: Dot, keyring: Keyring, openers: Openers, own: Option<OwnOpening>) -> Self {
         if let Some(own) = &own {
-            openers.insert(OpeningId::from_bytes(own.key.id()), Opener::User(own.user));
+            openers.insert(OpeningId::from_bytes(own.key.id()), Opener::User(own.user, None));
         }
         Self {
             document: DocumentBytes::of(document),
-            epoch,
-            keys,
+            keyring,
             openers,
             own,
         }
@@ -206,13 +265,38 @@ impl DocumentSeals {
         (own.key.id() == id.to_bytes()).then_some(own).ok_or(NotSealed)
     }
 
-    /// What `open` gives with the user of `opening`.
-    fn open<T>(&self, opening: OpeningId, open: impl FnOnce(&Place, AuthorId) -> Option<T>) -> Opened<T> {
-        match self.openers.of(opening) {
-            None => Opened::Waits,
-            Some(Opener::Nobody) => Opened::Never,
-            Some(Opener::User(user)) => open(&self.place(opening), user).map_or(Opened::Never, Opened::Read),
-        }
+    /// The epoch written with, its keys, and how an entry of this opening names it: not at all when its opening's record does.
+    fn writes(&self, opening: OpeningId) -> Result<(Option<PeopleRecordId>, EpochKeys), NotSealed> {
+        let epoch = self.keyring.writes().ok_or(NotSealed)?;
+        let keys = self.keyring.keys_of(epoch).ok_or(NotSealed)?;
+        let is_the_records = matches!(self.openers.of(opening), Some(Opener::User(_, of)) if of == Some(epoch));
+        Ok(((!is_the_records).then_some(epoch), keys))
+    }
+
+    /// What `open` gives of the entry `bytes` of `stream` with the user of `opening` and the keys of its epoch.
+    fn open<T>(
+        &self,
+        (stream, bytes): (Stream, &[u8]),
+        opening: OpeningId,
+        open: impl FnOnce(&Place, &EpochKeys, AuthorId) -> Option<T>,
+    ) -> Opened<T> {
+        let (user, of_the_record) = match self.openers.of(opening) {
+            None => return Opened::Waits,
+            Some(Opener::Nobody) => return Opened::Never,
+            Some(Opener::User(user, epoch)) => (user, epoch),
+        };
+        let Some(entry) = read_entry(stream, bytes) else {
+            return Opened::Never;
+        };
+        let keys = entry
+            .epoch
+            .or(of_the_record)
+            .and_then(|epoch| self.keyring.keys_of(epoch));
+        let Some(keys) = keys else {
+            self.keyring.lacks_for(opening);
+            return Opened::Waits;
+        };
+        open(&self.place(opening), &keys, user).map_or(Opened::Never, Opened::Read)
     }
 }
 
@@ -230,17 +314,20 @@ impl Seals for DocumentSeals {
             device: own.device,
             knew: own.knew.clone(),
         };
-        let made = seal_opening(self.document, (self.epoch, &self.keys), &record, &own.signing, &own.key);
-        Ok(SealedOpening {
-            id: OpeningId::from_bytes(own.key.id()),
-            bytes: sealed(made)?,
-        })
+        let id = OpeningId::from_bytes(own.key.id());
+        let epoch = self.keyring.writes().ok_or(NotSealed)?;
+        let keys = self.keyring.keys_of(epoch).ok_or(NotSealed)?;
+        let made = seal_opening(self.document, (epoch, &keys), &record, &own.signing, &own.key);
+        let bytes = sealed(made)?;
+        self.openers.insert(id, Opener::User(own.user, Some(epoch)));
+        Ok(SealedOpening { id, bytes })
     }
 
     fn step(&self, step: &Step<Primitives>, previous: EntryHash) -> Result<SealedStep, NotSealed> {
         let own = self.own(step.id.opening)?;
         let place = self.place(step.id.opening);
-        let made = seal_step(step, None, &place, (None, &self.keys), previous, &own.key);
+        let (epoch, keys) = self.writes(step.id.opening)?;
+        let made = seal_step(step, None, &place, (epoch, &keys), previous, &own.key);
         Ok(SealedStep {
             id: step.id,
             bytes: sealed(made)?,
@@ -250,7 +337,8 @@ impl Seals for DocumentSeals {
     fn lock(&self, entry: &LockEntry, previous: EntryHash) -> Result<SealedLock, NotSealed> {
         let own = self.own(entry.id.opening)?;
         let place = self.place(entry.id.opening);
-        let made = seal_lock(entry, None, &place, (None, &self.keys), previous, &own.key);
+        let (epoch, keys) = self.writes(entry.id.opening)?;
+        let made = seal_lock(entry, None, &place, (epoch, &keys), previous, &own.key);
         Ok(SealedLock {
             id: entry.id,
             bytes: sealed(made)?,
@@ -258,14 +346,18 @@ impl Seals for DocumentSeals {
     }
 
     fn open_step(&self, sealed: &SealedStep) -> Opened<Step<Primitives>> {
-        self.open(sealed.id.opening, |place, user| {
-            Some(open_step(&sealed.bytes, place, &self.keys, user)?.step)
-        })
+        self.open(
+            (Stream::Steps, &sealed.bytes),
+            sealed.id.opening,
+            |place, keys, user| Some(open_step(&sealed.bytes, place, keys, user)?.step),
+        )
     }
 
     fn open_lock(&self, sealed: &SealedLock) -> Opened<LockEntry> {
-        self.open(sealed.id.opening, |place, user| {
-            Some(open_lock(&sealed.bytes, place, &self.keys, user)?.entry)
-        })
+        self.open(
+            (Stream::Locks, &sealed.bytes),
+            sealed.id.opening,
+            |place, keys, user| Some(open_lock(&sealed.bytes, place, keys, user)?.entry),
+        )
     }
 }

@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use claudia_core::replication::{AuthorId, Dot, LockKind, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
-    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 use claudia_server::host::{DocumentHost, HostNow, HostOutput, MadeHere, TextEdit};
 use claudia_server::program::Settings;
@@ -106,8 +106,8 @@ impl Store for SharedStore {
         Ok(kept(self.inner().0.add_epoch_keys(keys)))
     }
 
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Failed> {
-        kept(self.inner().0.forget_epoch_keys(forgotten));
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Failed> {
+        kept(self.inner().0.forget_people(forgotten));
         Ok(())
     }
 

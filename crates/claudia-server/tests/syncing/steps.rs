@@ -291,3 +291,39 @@ async fn must_not_break_a_file_somebody_changed_shows_only_what_is_sound_and_get
         assert_eq!(a.main().await, before, "{kind}");
     }
 }
+
+/// Must not break: E18.9. The same of what the file says of the people and their keys: other devices were told that it is there, and would never send it
+/// again, so that Ana's password opened her document no more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn must_not_break_what_somebody_changed_of_the_people_comes_again_from_another_device() {
+    let b = Device::start("b", &[], &[]).await;
+    for kind in ["epoch-keys", "people", "key-slot"] {
+        let a = Device::start(&format!("a-{kind}"), &[], &[]).await;
+        let file = a.file();
+        let data = a.stopped().await;
+        let text = std::fs::read_to_string(&file).unwrap();
+        let of_kind = |line: &str| line.starts_with(&format!("{{\"t\":\"{kind}\""));
+        let lines: Vec<usize> = (text.lines().enumerate())
+            .filter(|(_, line)| of_kind(line))
+            .map(|(number, _)| number)
+            .collect();
+        // The keys, the first record, and every slot, as Ana's may be any of them.
+        let changed = if kind == "key-slot" { &lines[..] } else { &lines[..1] };
+        for &number in changed {
+            change_line(&file, number, 120);
+        }
+        let a = Device::start_again(data, &[]).await;
+        assert!(
+            crate::signed_in::window(a.documents(), document()).await.is_err(),
+            "{kind}"
+        );
+        a.dials(b.address());
+        let opens = async {
+            while crate::signed_in::window(a.documents(), document()).await.is_err() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        let within = std::time::Duration::from_secs(20);
+        assert!(tokio::time::timeout(within, opens).await.is_ok(), "{kind}");
+    }
+}

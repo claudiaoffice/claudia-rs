@@ -91,7 +91,8 @@ where
 
     /// Writes the line as the people records have the cover, for who is signed in, if it says anything else. A failure closes the document (D3093).
     pub(super) fn follow_the_cover(&mut self) {
-        let cover = self.people().and_then(|people| self.checked_records.cover(people));
+        let signed_in = self.signed_in();
+        let cover = signed_in.and_then(|signed_in| signed_in.people.cover(&signed_in.part.as_ref()?.read().records));
         let Some(cover) = cover else {
             // Its owner's cover is still to come.
             return;

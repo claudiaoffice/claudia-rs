@@ -10,15 +10,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use claudia_core::people::People;
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
-use claudia_core::storage::{Keeper, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
-use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair};
-use claudia_server::host::Sealing;
+use claudia_core::storage::{Keeper, KeptPeople, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
+use claudia_encrypt::{DeviceId, KeySlotTry, OpeningKey, open_key_slot};
+use claudia_server::host::{Sealing, SlotHolder};
 use claudia_server::program::DocumentId;
-use claudia_server::sealed::{DocumentBytes, DocumentSeals, Openers, OwnOpening};
+use claudia_server::sealed::{
+    DocumentBytes, DocumentSeals, EpochsNow, Keyring, Openers, OwnKeys, OwnOpening, PeoplePart,
+};
 
 /// Each test file that shares this uses a part of it: the rest is named here, so that it doesn't count as dead.
 const _: () = {
@@ -65,9 +66,9 @@ impl NewDocument {
         crate::signed_in::add_people(&mut store, self.id);
         let document = self.id.creating_step();
         let (keeper, _) = Keeper::open_checked(store, Sealing::new(document, DEVICE).checks()).unwrap();
-        let people = crate::signed_in::founders_people(self.id).unwrap();
         let holder = crate::signed_in::founder(self.id).holder();
-        let seals = seals(document, &self.key, (holder.user, holder.signing), &people, &[]);
+        let part = crate::signed_in::founders_part(self.id);
+        let seals = seals(&self.key, &holder, &part, &[]);
         let mut replica = Replica::unlock_sealed(document.opening, keeper, Some(seals), &AllowAll).unwrap();
         replica.create(holder.user, 0, start, &AllowAll).unwrap();
         keep_records(replica.store());
@@ -75,27 +76,34 @@ impl NewDocument {
     }
 }
 
-/// What opens and seals for `user`, who signs with their pair, in the opening of `key` of the document `document`, whose openings have
-/// `records`: everybody taken at their word.
+/// What opens and seals for `who`, who reads the people part `part`, in the opening of `key` of their document, whose openings have `records`:
+/// everybody taken at their word.
 pub(crate) fn seals(
-    document: Dot,
     key: &Arc<OpeningKey>,
-    (user, signing): (AuthorId, Arc<SigningKeyPair>),
-    people: &People,
+    who: &SlotHolder,
+    part: &PeoplePart,
     records: &[SealedOpening],
 ) -> Arc<dyn Seals> {
-    let keys = keys(DocumentId::of_creating_step(document));
+    let people = part.people(who.first_people_record).unwrap();
     let openers = Openers::default();
-    openers.believe(records, &keys);
+    let keyring = keyring(who, part);
+    openers.believe(records, &keyring);
     let own = OwnOpening {
         key: Arc::clone(key),
-        user,
-        signing,
+        user: who.user,
+        signing: Arc::clone(&who.signing),
         device: DEVICE,
         knew: people.owners_heads().clone(),
     };
-    let epoch = (people.first_record(), keys);
-    Arc::new(DocumentSeals::new(document, epoch, openers, Some(own)))
+    Arc::new(DocumentSeals::new(who.document, keyring, openers, Some(own)))
+}
+
+/// The keys that `who` reads and writes with, by the people part `part`.
+fn keyring(who: &SlotHolder, part: &PeoplePart) -> Keyring {
+    let people = part.people(who.first_people_record).unwrap();
+    let keyring = Keyring::default();
+    EpochsNow::of(part, &people, who.user).unwrap().hang_on(part, &keyring);
+    keyring
 }
 
 /// The records of all openings the tests made, so that steps can be handed around by themselves.
@@ -124,16 +132,46 @@ pub(crate) fn nothing_but_a_paragraph() -> Primitives {
     }])
 }
 
-fn keys(id: DocumentId) -> EpochKeys {
-    EpochKeys::known_to_everybody(DocumentBytes::of(id.creating_step()).as_bytes())
-}
-
-/// What `store` has of the document `id`, everybody taken at their word.
+/// What `store` has of the document `id`, as its founder reads it, everybody taken at their word.
 pub(crate) fn read<S: Store<Error: std::fmt::Debug> + std::fmt::Debug>(id: DocumentId, store: S) -> Replica<S> {
     let document = id.creating_step();
     let (keeper, _) = Keeper::open_checked(store, Sealing::new(document, DEVICE).checks()).unwrap();
-    let openers = Openers::default();
-    openers.believe(&keeper.openings().unwrap(), &keys(id));
-    let seals = DocumentSeals::new(document, (PeopleRecordId([0; 32]), keys(id)), openers, None);
+    let (holder, part) = reader(id, &keeper.store().people().unwrap());
+    let (openers, keyring) = (Openers::default(), keyring(&holder, &part));
+    openers.believe(&keeper.openings().unwrap(), &keyring);
+    let seals = DocumentSeals::new(document, keyring, openers, None);
     Replica::unlock_sealed(OpeningId::from_random(5), keeper, Some(Arc::new(seals)), &AllowAll).unwrap()
+}
+
+/// Who opens the document `id` with the password of every user of the tests, by the people part `kept`; its founder, where nobody does by that, as
+/// somebody changed it or it isn't there.
+fn reader(id: DocumentId, kept: &KeptPeople) -> (SlotHolder, Arc<PeoplePart>) {
+    let founder = || {
+        (
+            crate::signed_in::founder(id).holder(),
+            crate::signed_in::founders_part(id),
+        )
+    };
+    let slots: Vec<&[u8]> = kept.key_slots.iter().map(|slot| slot.bytes.as_slice()).collect();
+    let salt = claudia_server::sign_in::salt_of(id);
+    let tried = open_key_slot(&slots, salt, "Ana", crate::signed_in::PASSWORD);
+    let Ok(KeySlotTry::Opened { mut slots, .. }) = tried else {
+        return founder();
+    };
+    let (_, content) = slots.remove(0);
+    let (user, first) = (AuthorId(content.user), PeopleRecordId(content.first_people_record));
+    let (own, signing) = OwnKeys::of_slot(content);
+    let holder = SlotHolder {
+        document: id.creating_step(),
+        user,
+        first_people_record: first,
+        signing: Arc::new(signing),
+        own: Arc::new(own),
+    };
+    let mut part = PeoplePart::new(DocumentBytes::of(holder.document), Arc::clone(&holder.own));
+    part.take_in(kept);
+    if part.people(first).is_none() || part.read().keys.epochs().next().is_none() {
+        return founder();
+    }
+    (holder, Arc::new(part))
 }

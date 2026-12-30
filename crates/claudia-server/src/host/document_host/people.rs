@@ -2,13 +2,13 @@
 //! passes it on once, also while the document is locked. Once somebody is signed in, the people of the document are worked
 //! out anew from each new record.
 
-use claudia_core::people::People;
-use claudia_core::storage::{KeptPeople, KeySlotHash, Store};
+use claudia_core::storage::{KeptPeople, KeySlotHash, Store, ToForget};
+use claudia_encrypt::sha256;
 
+use super::signing_in::SignedIn;
 use super::{DocumentHost, HostNow, HostOutput};
 use crate::host::connections::{ConnectionEvent, ConnectionKey, StepRefusal};
 use crate::host::people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
-use crate::people_records;
 
 impl<S: Store> DocumentHost<S>
 where
@@ -50,10 +50,13 @@ where
     pub fn take_people(
         &mut self,
         from: Option<ConnectionKey>,
-        people: PeopleBytes,
+        mut people: PeopleBytes,
         now: HostNow,
     ) -> Result<HostOutput, StepRefusal> {
         people.check_limits()?;
+        if let Some(from) = from {
+            people.epoch_keys.retain(|line| self.takes_line(from, line.len()));
+        }
         let most = if from.is_some() {
             Most {
                 records: PEOPLE_RECORDS_LIMIT,
@@ -63,22 +66,36 @@ where
             Most::ANY
         };
         let before = self.people().cloned();
+        let read_before = self.how_much_is_read();
         let mut news = PeopleBytes::default();
         let kept = self.keep_people(people, most, &mut news);
         self.close_if_not_kept(&kept);
+        if from.is_some() && !news.epoch_keys.is_empty() {
+            self.forget_unnamed_lines();
+        }
         let mut output = HostOutput {
             connections: self.to_subscribed_to_people(from, news),
             ..HostOutput::default()
         };
         if self.people() != before.as_ref() {
-            let answered = self.answer_the_people();
+            let answered = self.answer_the_people(from.is_none(), now);
             output.connections.extend(answered);
             let mut output = self.follow_the_people(before.as_ref(), output, now);
             // It may be known now who opened what.
             output.extend(self.read_what_can_be(Vec::new(), now));
             return Ok(output);
         }
+        if self.how_much_is_read() != read_before {
+            self.give_keys_in_a_while(now);
+            output.extend(self.read_what_can_be(Vec::new(), now));
+        }
         Ok(output)
+    }
+
+    /// How many people records, and the keys of how many epochs, who is signed in can read.
+    fn how_much_is_read(&self) -> Option<(usize, usize)> {
+        let read = self.signed_in()?.part.as_ref()?.read();
+        Some((read.records.len(), read.keys.held().len()))
     }
 
     /// `news` for every connection subscribed to people records and key slots but `from`.
@@ -107,7 +124,7 @@ where
         }
     }
 
-    /// Stores what of `people` is new, and adds it to `news`: the records first, as they name the slots; and no slot once the
+    /// Stores what of `people` is new, and adds it to `news`: the lines with keys first, then the records, as they name both; and no slot once the
     /// document has as many as `most` allows. What a user of the document signed, and the slots it names, are kept beyond
     /// that, so that nobody can keep them out with others (D3205).
     pub(super) fn keep_people(
@@ -118,7 +135,13 @@ where
     ) -> Result<(), S::Error> {
         let kept = self.store().people()?;
         let (mut records_here, mut slots_here) = (kept.records.len(), kept.key_slots.len());
-        let (records, key_slots) = people.named();
+        let (epoch_keys, records, key_slots) = people.named();
+        for line in epoch_keys {
+            let bytes = line.bytes.clone();
+            if self.keeper_mut().add_epoch_keys(line)? {
+                news.epoch_keys.push(bytes);
+            }
+        }
         for record in records {
             if records_here >= most.records && !self.is_a_users(&record.bytes) {
                 tracing::warn!("a people record is passed over: the document has as many as a device keeps");
@@ -130,7 +153,7 @@ where
                 news.records.push(bytes);
             }
         }
-        if !news.records.is_empty() {
+        if !news.epoch_keys.is_empty() || !news.records.is_empty() {
             self.work_out_the_people_anew();
             self.follow_the_cover();
         }
@@ -148,11 +171,52 @@ where
         Ok(())
     }
 
+    /// Forgets the oldest of the lines with keys that no record here names, once there are more than are kept for a record that may still be on its way:
+    /// anybody connected can send some. Nothing while the document is locked, as nobody can tell then.
+    pub(super) fn forget_unnamed_lines(&mut self) {
+        let Some(named) = self
+            .signed_in()
+            .and_then(|signed_in| Some(signed_in.part.as_ref()?.read().named_lines()))
+        else {
+            return;
+        };
+        let Ok(kept) = self.store().people() else { return };
+        let unnamed: Vec<_> = kept
+            .epoch_keys
+            .iter()
+            .filter(|line| !named.contains(&line.hash))
+            .collect();
+        let (mut lines, mut bytes) = (
+            unnamed.len(),
+            unnamed.iter().map(|line| line.bytes.len()).sum::<usize>(),
+        );
+        let mut to_forget = ToForget::default();
+        for line in unnamed {
+            if lines <= UNNAMED_LINES.0 && bytes <= UNNAMED_LINES.1 {
+                break;
+            }
+            lines -= 1;
+            bytes -= line.bytes.len();
+            to_forget.epoch_keys.push(line.hash);
+        }
+        if to_forget.is_empty() {
+            return;
+        }
+        tracing::warn!("lines with keys that no people record names are forgotten: there are too many");
+        let forgotten = self.keeper_mut().forget_people(&to_forget);
+        self.close_if_not_kept(&forgotten);
+        if let Some(part) = self.signed_in_mut().and_then(|signed_in| signed_in.part.as_mut()) {
+            part.forget_lines(&to_forget.epoch_keys);
+        }
+    }
+
     /// Whether a user of the document signed the people record in `bytes`, or one of the first who came with a code, as far as is
     /// known: nobody is while it is locked.
     fn is_a_users(&self, bytes: &[u8]) -> bool {
         self.people().is_some_and(|people| {
-            people_records::read(bytes).is_some_and(|record| people.keeps_what_is_signed_with(&record.signer))
+            let part = self.signed_in().and_then(|signed_in| signed_in.part.as_ref());
+            let record = part.and_then(|part| part.opens(bytes));
+            record.is_some_and(|record| people.keeps_what_is_signed_with(&record.signer))
         })
     }
 
@@ -161,17 +225,23 @@ where
         self.people().is_some_and(|people| people.names_slot(slot))
     }
 
-    /// Works out the people of the document from all its records, for who is signed in. A store that cannot be read leaves
+    /// Works out the people of the document from all its records, for who is signed in, and the epochs. A store that cannot be read leaves
     /// them as they were: its next write fails too, and closes the document.
     fn work_out_the_people_anew(&mut self) {
-        let Some(first) = self.people().map(People::first_record) else {
+        let Ok(kept) = self.store().people() else { return };
+        let Some(SignedIn {
+            part: Some(part),
+            people,
+            ..
+        }) = self.signed_in_mut()
+        else {
             return;
         };
-        if let Ok(Some(people)) = self.people_since(first)
-            && let Some(signed_in) = self.signed_in_mut()
-        {
-            signed_in.people = people;
+        part.take_in(&kept);
+        if let Some(anew) = part.people(people.first_record()) {
+            *people = anew;
         }
+        self.work_out_the_epochs_anew();
     }
 
     /// The people records and key slots here, for who wants to sign in.
@@ -183,6 +253,29 @@ where
         self.store().people()
     }
 }
+
+/// What of `kept` isn't what its hash says: somebody changed it in the file. It would never come again, as other devices are told that it is here.
+pub(super) fn changed_in(kept: &KeptPeople) -> ToForget {
+    let is_changed = |hash: &[u8; 32], bytes: &[u8]| sha256(bytes) != *hash;
+    let (lines, records, slots) = (kept.epoch_keys.iter(), kept.records.iter(), kept.key_slots.iter());
+    ToForget {
+        epoch_keys: lines
+            .filter(|line| is_changed(&line.hash.0, &line.bytes))
+            .map(|line| line.hash)
+            .collect(),
+        records: records
+            .filter(|record| is_changed(&record.hash.0, &record.bytes))
+            .map(|record| record.hash)
+            .collect(),
+        key_slots: slots
+            .filter(|slot| is_changed(&slot.hash.0, &slot.bytes))
+            .map(|slot| slot.hash)
+            .collect(),
+    }
+}
+
+/// The most lines with epochs' keys that no people record names, and their bytes together.
+const UNNAMED_LINES: (usize, usize) = (256, 4 * 1024 * 1024);
 
 /// How many people records and key slots a document may have before more are passed over.
 #[derive(Clone, Copy)]

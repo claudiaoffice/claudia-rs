@@ -7,7 +7,7 @@ use std::sync::Arc;
 use claudia_core::people::{People, Writers};
 use claudia_core::replication::{Dot, OpeningId, ReceiveError, Received};
 use claudia_core::storage::{Checks, PeopleRecordId, SealedOpening, SealedStep, Seals, Store};
-use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair};
+use claudia_encrypt::{DeviceId, OpeningKey, SigningKeyPair};
 
 use super::document::Document;
 use super::signing_in::SignedIn;
@@ -15,7 +15,7 @@ use super::unjudged::Meetings;
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::Error;
 use crate::host::connections::{ConnectionEvent, ConnectionKey};
-use crate::sealed::{DocumentBytes, DocumentChecks, DocumentSeals, Openers, OwnOpening};
+use crate::sealed::{DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening};
 
 /// The most new openings that a locked document takes from one device until somebody signs in: a device that only has the access key could
 /// fill the disk with more (D3274).
@@ -23,6 +23,10 @@ const NEW_OPENINGS: usize = 4096;
 
 /// The most sealed bytes of what they made that it takes from one device.
 const NEW_OPENINGS_BYTES: usize = 256 * 1024 * 1024;
+
+/// The most lines with epochs' keys, not here yet, that a locked document takes from one device until somebody signs in, and their bytes together: only who
+/// is signed in can tell whether a record names them.
+const NEW_LINES: (usize, usize) = (1024, 4 * 1024 * 1024);
 
 /// How a document is sealed. A document host without it keeps everything in the clear, as in tests of what it does.
 #[derive(Debug, Clone)]
@@ -71,11 +75,6 @@ impl Sealing {
         let mark = self.checks().opening(record);
         step.id == self.document && mark.is_some_and(|mark| self.checks().is_step_signed(step, &mark))
     }
-
-    /// The keys everything is sealed with until the document has epochs (Taiga #1226, part 4): no secret at all.
-    fn keys(&self) -> EpochKeys {
-        EpochKeys::known_to_everybody(DocumentBytes::of(self.document).as_bytes())
-    }
 }
 
 /// Who is signed in to a sealed document, and what they can read of it.
@@ -83,6 +82,7 @@ impl Sealing {
 pub(super) struct Reading {
     sealing: Sealing,
     own: OwnOpening,
+    keyring: Keyring,
     openers: Openers,
     /// The records of openings that could not be judged yet.
     unjudged: Vec<SealedOpening>,
@@ -107,6 +107,7 @@ impl Reading {
                 knew: people.owners_heads().clone(),
             },
             sealing: sealing.clone(),
+            keyring: Keyring::default(),
             openers: Openers::default(),
             unjudged: Vec::new(),
         })
@@ -122,11 +123,18 @@ impl Reading {
     ) -> Vec<OpeningId> {
         let mut records = std::mem::take(&mut self.unjudged);
         records.extend(new);
-        let keys = self.sealing.keys();
-        let is_judged = |record: &SealedOpening| self.openers.judge(record, &keys, people, |id| here.contains(&id));
+        let is_judged = |record: &SealedOpening| {
+            self.openers
+                .judge(record, &self.keyring, people, |id| here.contains(&id))
+        };
         let (judged, unjudged): (Vec<_>, Vec<_>) = records.into_iter().partition(is_judged);
         self.unjudged = unjudged;
         judged.into_iter().map(|record| record.id).collect()
+    }
+
+    /// The keys it opens and seals with.
+    pub(super) fn keyring(&self) -> &Keyring {
+        &self.keyring
     }
 
     /// The opening's id.
@@ -135,12 +143,11 @@ impl Reading {
     }
 
     /// What opens and seals for them now.
-    pub(super) fn seals(&self, people: &People) -> Arc<dyn Seals> {
-        let epoch = (people.first_record(), self.sealing.keys());
+    pub(super) fn seals(&self) -> Arc<dyn Seals> {
         let own = Some(self.own.clone());
         Arc::new(DocumentSeals::new(
             self.sealing.document,
-            epoch,
+            self.keyring.clone(),
             self.openers.clone(),
             own,
         ))
@@ -152,6 +159,8 @@ impl Reading {
 pub(super) struct NewOpenings {
     openings: BTreeSet<OpeningId>,
     brought: BTreeMap<DeviceId, (usize, usize)>,
+    /// How many lines with epochs' keys each device brought, and how many bytes.
+    lines: BTreeMap<DeviceId, (usize, usize)>,
     /// Whether something was passed over: it is asked for as somebody signs in.
     passed_over: bool,
 }
@@ -161,6 +170,17 @@ impl NewOpenings {
     #[cfg(test)]
     pub(super) fn brought_by(&self, device: DeviceId) -> (usize, usize) {
         self.brought.get(&device).copied().unwrap_or_default()
+    }
+
+    /// Whether a line of `bytes` bytes with an epoch's keys is taken from `device`. It is asked for again as the two connect the next time.
+    fn takes_line(&mut self, device: DeviceId, bytes: usize) -> bool {
+        let (lines, brought) = self.lines.entry(device).or_default();
+        let takes = *lines < NEW_LINES.0 && brought.saturating_add(bytes) <= NEW_LINES.1;
+        if takes {
+            *lines += 1;
+            *brought += bytes;
+        }
+        takes
     }
 
     /// Whether `opening`, not here yet, is taken from `device`.
@@ -236,6 +256,12 @@ where
         !self.is_limited() || device.is_none_or(|device| self.new_openings.takes_of(opening, device, bytes))
     }
 
+    /// Whether a line of `bytes` bytes with an epoch's keys is taken from `from`.
+    pub(super) fn takes_line(&mut self, from: ConnectionKey, bytes: usize) -> bool {
+        let device = self.connections.device(from);
+        !self.is_limited() || device.is_none_or(|device| self.new_openings.takes_line(device, bytes))
+    }
+
     /// Whether a device can bring only so much: nobody is signed in who could tell what it is, and this is not a first copy, whose user
     /// accepted it from that device and can't sign in before it is whole.
     pub(super) fn is_limited(&self) -> bool {
@@ -250,10 +276,9 @@ where
         self.ask_anew(caught_up)
     }
 
-    /// Judges the records of openings `new`, and those that could not be judged yet, by the people as they are now, and reads what waited for that:
+    /// Judges the records of openings `new`, and those that could not be judged yet, by the people and with the keys as they are now, and reads what waited for that:
     /// nothing while nobody is signed in.
     pub(super) fn read_what_can_be(&mut self, new: Vec<SealedOpening>, now: HostNow) -> HostOutput {
-        let here = self.checked_records.ids();
         let Document::Unlocked(signed_in) = &mut self.document else {
             return HostOutput::default();
         };
@@ -261,13 +286,19 @@ where
             replica,
             people,
             user,
+            part,
             reading: Some(reading),
             ..
         } = &mut **signed_in
         else {
             return HostOutput::default();
         };
-        let judged = reading.judge(new, people, &here);
+        let here = part
+            .as_ref()
+            .map_or_default(|part| part.read().records.keys().copied().collect());
+        let mut judged = reading.judge(new, people, &here);
+        // Something of theirs came before the keys of its epoch.
+        judged.extend(reading.keyring.no_longer_lacked());
         if judged.is_empty() {
             return HostOutput::default();
         }
@@ -335,6 +366,13 @@ mod tests {
         assert!(new.passed_over, "asked for later");
         // Also of an opening whose record the stranger handed on first.
         assert!(new.takes_of(one, ANA, NEW_OPENINGS_BYTES), "Ana's");
+        let (lines, bytes) = NEW_LINES;
+        assert!((0..lines).all(|_| new.takes_line(STRANGER, bytes / lines)));
+        assert!(
+            !new.takes_line(STRANGER, 0) && new.takes_line(ANA, bytes),
+            "lines with keys"
+        );
+        assert!(!new.takes_line(ANA, 1));
         // One that was here before anybody brought something is not counted.
         assert!(new.takes_of(opening(usize::MAX), ANA, usize::MAX));
     }

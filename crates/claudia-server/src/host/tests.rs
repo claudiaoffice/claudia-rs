@@ -4,8 +4,8 @@ use claudia_core::replication::{
 
 use claudia_core::replication::Step;
 use claudia_core::storage::{
-    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, MemoryStore, SealedEpochKeys,
-    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, TakeBack,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, TakeBack, ToForget,
 };
 use tokio::sync::mpsc::error::TryRecvError;
 
@@ -382,8 +382,8 @@ impl Store for LocksFail {
         Ok(kept(self.0.add_epoch_keys(keys)))
     }
 
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), LockFailed> {
-        kept(self.0.forget_epoch_keys(forgotten));
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), LockFailed> {
+        kept(self.0.forget_people(forgotten));
         Ok(())
     }
 

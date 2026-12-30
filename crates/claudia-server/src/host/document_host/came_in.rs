@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use claudia_core::people::{People, PeopleChange, PeopleRecord, PublicKeys, Role, ToDecide};
 use claudia_core::replication::{AuthorId, OpeningId, Replica};
 use claudia_core::storage::{DroppedKeySlot, KeySlotHash, PeopleRecordId, SealedKeySlot, Store};
-use claudia_encrypt::{compared_name, cost_of, sha256, unused_beside, unused_key_slot};
+use claudia_encrypt::{Secret, compared_name, cost_of, sha256, unused_beside, unused_key_slot};
 
 use super::people::Most;
 use super::{DocumentHost, HostNow, HostOutput};
@@ -14,6 +14,7 @@ use crate::Error;
 use crate::host::connections::{ConnectionEvent, ConnectionKey};
 use crate::host::people::PeopleBytes;
 use crate::people_records;
+use crate::sealed::hashes_of;
 
 /// Whom an owner invites.
 #[derive(Clone, PartialEq, Eq)]
@@ -46,6 +47,8 @@ pub struct MadeInvitation {
     pub key_slot: Vec<u8>,
     /// Its locator.
     pub locator: [u8; 32],
+    /// The secret in the slot, which the keys of the newest epochs are sealed for as the invitation is made.
+    pub secret: Secret,
 }
 
 /// Whom an invitation is for, as the document has them.
@@ -113,6 +116,7 @@ where
     /// not be stored; otherwise when the system gives no random numbers.
     pub fn invite(&mut self, invitee: &Invitee, made: MadeInvitation, now: HostNow) -> Result<HostOutput, Error> {
         let Invited { name, role, replaces } = self.invited(invitee)?;
+        let lines = self.own_entries(&made.secret)?;
         let change = PeopleChange::Invited {
             compared_name: compared_name(&name),
             name,
@@ -122,26 +126,42 @@ where
             key_slot: KeySlotHash(sha256(&made.key_slot)),
             locator: made.locator,
             replaces,
-            opens: [].into(),
+            opens: hashes_of(&lines),
         };
         let record = self.signed_by_the_owner(change)?;
-        let output = self.take_slot_then_record(made.key_slot, record, now);
+        let output = self.take_in_order(made.key_slot, lines.into_values().collect(), record, now);
         if self.write_failed {
             return Err(Error::StoreFailed);
         }
         Ok(output)
     }
 
-    /// Takes in a slot made here and the record that names it: the slot first, so that a crash between the two leaves a slot
-    /// nobody knows of, never a code that opens nothing.
-    pub fn take_slot_then_record(&mut self, key_slot: Vec<u8>, record: Vec<u8>, now: HostNow) -> HostOutput {
+    /// The lines that give the keys of the newest epochs to whoever has `secret` in their slot.
+    fn own_entries(&self, secret: &Secret) -> Result<BTreeMap<PeopleRecordId, Vec<u8>>, Error> {
+        let signed_in = self.signed_in().ok_or(Error::NotAllowed)?;
+        let (Some(part), Some(epochs)) = (&signed_in.part, &signed_in.epochs) else {
+            return Err(Error::NotAllowed);
+        };
+        epochs.own_entries(part, secret).map_err(Error::Cryptography)
+    }
+
+    /// Takes in a slot made here, `epoch_keys`, the lines that give keys to who has it, and the record that names both: in this order, so that a
+    /// crash in between leaves what nobody knows of, never a code that opens nothing.
+    pub fn take_in_order(
+        &mut self,
+        key_slot: Vec<u8>,
+        epoch_keys: Vec<Vec<u8>>,
+        record: Vec<u8>,
+        now: HostNow,
+    ) -> HostOutput {
         let slot = PeopleBytes {
             key_slots: vec![key_slot],
-            records: Vec::new(),
+            ..PeopleBytes::default()
         };
         let record = PeopleBytes {
+            epoch_keys,
             records: vec![record],
-            key_slots: Vec::new(),
+            ..PeopleBytes::default()
         };
         // Within the limits, as both are made here.
         let mut output = self.take_people(None, slot, now).unwrap_or_default();
@@ -151,7 +171,7 @@ where
         output
     }
 
-    /// `change` as a record of the owner who is signed in, that builds on every record of an owner's here.
+    /// `change` as a record of the owner who is signed in, that builds on every record of an owner's here, sealed for the newest epochs.
     pub(super) fn signed_by_the_owner(&self, change: PeopleChange) -> Result<Vec<u8>, Error> {
         let signed_in = self.signed_in().ok_or(Error::NotAllowed)?;
         let signing = signed_in.signing.as_ref().ok_or(Error::NotAllowed)?;
@@ -160,17 +180,29 @@ where
             knew: signed_in.people.owners_heads().clone(),
             change,
         };
-        people_records::signed(&record, signing).map_err(Error::Cryptography)
+        let (Some(part), Some(epochs)) = (&signed_in.part, &signed_in.epochs) else {
+            return Err(Error::NotAllowed);
+        };
+        let sealed = epochs.seal(part, &record, signing).map_err(Error::Cryptography)?;
+        sealed.ok_or(Error::NotAllowed)
     }
 
     /// Does what the people of the document ask of this device, and returns what goes to the connections: where an owner is
-    /// signed in, it says who came in; then the slots of codes that are spent go.
-    pub(super) fn answer_the_people(&mut self) -> Vec<(ConnectionKey, ConnectionEvent)> {
+    /// signed in, it says who came in; then the slots of codes that are spent go, and who lacks keys gets them: at once if `at_once`, or if
+    /// this device said something, otherwise in a while, as others may do it as well.
+    pub(super) fn answer_the_people(&mut self, at_once: bool, now: HostNow) -> Vec<(ConnectionKey, ConnectionEvent)> {
         let mut news = PeopleBytes::default();
         self.say_who_came_in(&mut news);
         if !self.write_failed {
             let tidied = self.tidy_key_slots(&mut news);
             self.close_if_not_kept(&tidied);
+        }
+        if !self.write_failed {
+            if at_once || !news.records.is_empty() {
+                self.give_keys(&mut news);
+            } else {
+                self.give_keys_in_a_while(now);
+            }
         }
         self.to_subscribed_to_people(None, news)
     }
@@ -203,7 +235,7 @@ where
             };
             let people = PeopleBytes {
                 records: vec![record],
-                key_slots: Vec::new(),
+                ..PeopleBytes::default()
             };
             let kept = self.keep_people(people, Most::ANY, news);
             self.close_if_not_kept(&kept);
@@ -245,13 +277,14 @@ where
             .map(|(&hash, &code)| DroppedKeySlot { hash, code: Some(code) });
         let mut to_drop: Vec<DroppedKeySlot> = spent.filter(|slot| !gone.contains_key(&slot.hash)).collect();
         let (named, of_use) = people.slots_named();
-        let first = people.first_record().0;
+        let part = self.signed_in().and_then(|signed_in| signed_in.part.as_ref());
+        let secret = part.and_then(|part| Some(part.read().first_epoch(people)?.unused_slots_secret()));
         let founders = people.user(people.founder()).and_then(|user| user.key_slot);
         let founders = kept.key_slots.iter().find(|slot| Some(slot.hash) == founders);
         let mut to_add = Vec::new();
-        if let Some(cost) = founders.and_then(|slot| cost_of(&slot.bytes)) {
+        if let (Some(cost), Some(secret)) = (founders.and_then(|slot| cost_of(&slot.bytes)), secret) {
             let unused = |number: usize| {
-                let bytes = unused_key_slot(&first, cost, number as u64);
+                let bytes = unused_key_slot(&secret, cost, number as u64);
                 SealedKeySlot {
                     hash: KeySlotHash(sha256(&bytes)),
                     bytes,

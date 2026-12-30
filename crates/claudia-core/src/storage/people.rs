@@ -90,6 +90,25 @@ pub enum DroppedForGood {
     PeopleRecord(SealedRecordHash),
 }
 
+/// What a store is to forget of a document's people, by its hashes. All of it may come again.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToForget {
+    /// Lines with epochs' keys.
+    pub epoch_keys: Vec<EpochKeysHash>,
+    /// People records.
+    pub records: Vec<SealedRecordHash>,
+    /// Key slots.
+    pub key_slots: Vec<KeySlotHash>,
+}
+
+impl ToForget {
+    /// Whether it is nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.epoch_keys.is_empty() && self.records.is_empty() && self.key_slots.is_empty()
+    }
+}
+
 /// Everything a store keeps of a document's people.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeptPeople {

@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use super::{
-    BlobAddress, CoverLine, DROPPED_LIMIT, DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, SealedEpochKeys,
-    SealedKeySlot, SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack,
+    BlobAddress, CoverLine, DROPPED_LIMIT, DroppedForGood, DroppedKeySlot, KeptPeople, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
@@ -123,8 +123,15 @@ impl Store for MemoryStore {
         Ok(is_new)
     }
 
-    fn forget_epoch_keys(&mut self, forgotten: &[EpochKeysHash]) -> Result<(), Infallible> {
-        self.people.epoch_keys.retain(|kept| !forgotten.contains(&kept.hash));
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Infallible> {
+        let people = &mut self.people;
+        people
+            .epoch_keys
+            .retain(|kept| !forgotten.epoch_keys.contains(&kept.hash));
+        people.records.retain(|kept| !forgotten.records.contains(&kept.hash));
+        people
+            .key_slots
+            .retain(|kept| !forgotten.key_slots.contains(&kept.hash));
         Ok(())
     }
 

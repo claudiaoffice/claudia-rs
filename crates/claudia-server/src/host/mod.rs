@@ -185,6 +185,8 @@ pub(crate) enum WindowRequest {
     CameIn {
         /// Their key slot.
         key_slot: Vec<u8>,
+        /// The lines that give them the keys the code opened.
+        epoch_keys: Vec<Vec<u8>>,
         /// The people record that says so.
         record: Vec<u8>,
         /// Where the answer goes.
@@ -685,10 +687,11 @@ where
             }
             WindowRequest::CameIn {
                 key_slot,
+                epoch_keys,
                 record,
                 answer,
             } => {
-                let output = self.host.take_slot_then_record(key_slot, record, self.clock.now());
+                let output = self.host.take_in_order(key_slot, epoch_keys, record, self.clock.now());
                 self.send(output);
                 let stored = if self.host.store_failed() {
                     Err(Error::StoreFailed)

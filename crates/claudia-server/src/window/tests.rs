@@ -269,10 +269,10 @@ async fn a_window_whose_store_fails_is_refused_its_edit_and_closed_with_4513() {
     assert_eq!(code, 4513);
 }
 
-/// A store that keeps the three people records of who creates the document, and does `then` at the next.
+/// A store that keeps the four people records of who creates the document, and does `then` at the next.
 fn keeps_no_invitation(then: Then) -> FailingStore {
     let mut store = FailingStore::default();
-    store.people_from = Some((3, then));
+    store.people_from = Some((4, then));
     store
 }
 

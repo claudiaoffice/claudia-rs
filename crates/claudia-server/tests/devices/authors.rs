@@ -5,13 +5,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use claudia_core::people::People;
 use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica};
-use claudia_core::storage::{Keeper, MemoryStore, SealedStep, Seals, Store};
-use claudia_encrypt::{DocumentSalt, KeySlotTry, OpeningKey, SigningKeyPair, open_key_slot};
-use claudia_server::host::Sealing;
-use claudia_server::people_records;
+use claudia_core::storage::{Keeper, MemoryStore, PeopleRecordId, SealedStep, Seals, Store};
+use claudia_encrypt::{DocumentSalt, KeySlotTry, OpeningKey, open_key_slot};
+use claudia_server::host::{Sealing, SlotHolder};
 use claudia_server::program::DocumentId;
+use claudia_server::sealed::{DocumentBytes, OwnKeys, PeoplePart};
 
 use crate::sealed_document::{self, NewDocument, nothing_but_a_paragraph, records_before};
 use crate::signed_in::PASSWORD;
@@ -22,16 +21,16 @@ static SHARED: LazyLock<(DocumentId, SealedStep)> = LazyLock::new(|| {
     let made = new.make_in(MemoryStore::default(), nothing_but_a_paragraph());
     let creating = made.store().step(new.id.creating_step()).unwrap().unwrap();
     let founder = crate::signed_in::founder(new.id).holder();
-    let people = crate::signed_in::founders_people(new.id).unwrap();
-    writers().insert(new.id.creating_step(), (founder.user, founder.signing, people));
+    let part = crate::signed_in::founders_part(new.id);
+    writers().insert(new.id.creating_step(), (founder, part));
     (new.id, creating)
 });
 
 /// Who created each document, by its creating step.
 type Writers = HashMap<Dot, Writer>;
 
-/// Somebody who writes: their id, what they sign with, and the people of the document.
-type Writer = (AuthorId, Arc<SigningKeyPair>, People);
+/// Somebody who writes, and the people part of the document as they read it.
+type Writer = (SlotHolder, Arc<PeoplePart>);
 
 fn writers() -> std::sync::MutexGuard<'static, Writers> {
     static WRITERS: LazyLock<Mutex<Writers>> = LazyLock::new(Mutex::default);
@@ -68,9 +67,18 @@ fn writer(id: DocumentId, file: &Path, name: &str, password: &str) -> Writer {
         unreachable!("{name} signs in so");
     };
     let content = slots.into_iter().next().unwrap().1;
-    let first = claudia_core::storage::PeopleRecordId(content.first_people_record);
-    let people = people_records::people_of(first, &kept.records).unwrap();
-    (AuthorId(content.user), Arc::new(content.signing), people)
+    let (user, first) = (AuthorId(content.user), PeopleRecordId(content.first_people_record));
+    let (own, signing) = OwnKeys::of_slot(content);
+    let who = SlotHolder {
+        document: id.creating_step(),
+        user,
+        first_people_record: first,
+        signing: Arc::new(signing),
+        own: Arc::new(own),
+    };
+    let mut part = PeoplePart::new(DocumentBytes::of(who.document), Arc::clone(&who.own));
+    part.take_in(&kept);
+    (who, Arc::new(part))
 }
 
 /// Someone who writes on a device: a replica of the document of their own.
@@ -112,7 +120,7 @@ impl Author {
     }
 
     fn unlocked(document: Dot, key: Arc<OpeningKey>, who: Writer, keeper: Keeper<MemoryStore>) -> Self {
-        let seals = seals(document, &key, &who, &keeper);
+        let seals = seals(&key, &who, &keeper);
         let opening = OpeningId::from_bytes(key.id());
         Self {
             document,
@@ -124,13 +132,9 @@ impl Author {
 
     /// This author, whose opening says that it is `user`'s, as only a changed claudia would.
     pub(crate) fn by(self, user: AuthorId) -> Self {
-        let (_, signing, people) = self.who;
-        Self::unlocked(
-            self.document,
-            self.key,
-            (user, signing, people),
-            self.replica.into_keeper(),
-        )
+        let (who, part) = self.who;
+        let who = SlotHolder { user, ..who };
+        Self::unlocked(self.document, self.key, (who, part), self.replica.into_keeper())
     }
 
     fn make(&mut self, after: Option<Dot>, text: &str) -> SealedStep {
@@ -139,7 +143,7 @@ impl Author {
             after,
             text: text.to_owned(),
         }]);
-        let made = self.replica.make(self.who.0, 0, typing, &AllowAll).unwrap().id;
+        let made = self.replica.make(self.who.0.user, 0, typing, &AllowAll).unwrap().id;
         sealed_document::keep_records(self.replica.store());
         self.replica.store().step(made).unwrap().unwrap()
     }
@@ -176,9 +180,7 @@ impl Author {
     }
 }
 
-/// What opens and seals for `who`, in the opening of `key`, of the document `document` that `keeper` keeps.
-fn seals(document: Dot, key: &Arc<OpeningKey>, who: &Writer, keeper: &Keeper<MemoryStore>) -> Arc<dyn Seals> {
-    let (user, signing, people) = who;
-    let who = (*user, Arc::clone(signing));
-    sealed_document::seals(document, key, who, people, &keeper.openings().unwrap())
+/// What opens and seals for `who`, in the opening of `key`, of the document that `keeper` keeps.
+fn seals(key: &Arc<OpeningKey>, (who, part): &Writer, keeper: &Keeper<MemoryStore>) -> Arc<dyn Seals> {
+    sealed_document::seals(key, who, part, &keeper.openings().unwrap())
 }

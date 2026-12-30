@@ -110,7 +110,8 @@ impl Device {
     fn comes_in(&mut self, name: &str, code: &OneTimeCode) -> Result<(), Error> {
         let kept = self.host.kept_people().unwrap();
         let came = come_in(THESIS, &kept, name, code, PASSWORD, PasswordCost::cheap())?;
-        self.host.take_slot_then_record(came.key_slot, came.record, NOW);
+        self.host
+            .take_in_order(came.key_slot, came.epoch_keys, came.record, NOW);
         self.signs_in(came.holder);
         Ok(())
     }
@@ -150,18 +151,23 @@ impl Device {
             .missing_from(&claudia_core::replication::VersionVector::default())
             .unwrap();
         let locks = self.host.store().locks().unwrap();
+        let lines = kept.epoch_keys.into_iter().map(|line| line.bytes);
         let records = kept.records.into_iter().map(|record| record.bytes);
         let slots = kept.key_slots.into_iter().map(|slot| slot.bytes);
         let things = steps
             .into_iter()
             .map(Thing::Step)
             .chain(locks.into_iter().map(Thing::Lock));
-        let things = things.chain(records.map(Thing::Record));
+        let things = things.chain(lines.map(Thing::Keys)).chain(records.map(Thing::Record));
         things.chain(slots.map(Thing::Slot)).collect()
     }
 
     fn takes(&mut self, thing: &Thing) {
-        let people = |records, key_slots| PeopleBytes { records, key_slots };
+        let people = |epoch_keys, records, key_slots| PeopleBytes {
+            epoch_keys,
+            records,
+            key_slots,
+        };
         let output = match thing.clone() {
             Thing::Step(step) => self.host.receive(None, &step, NOW),
             Thing::Lock(entry) => {
@@ -169,8 +175,15 @@ impl Device {
                 self.host
                     .receive_locks(None, &LockEntries { entries, floor: None }, NOW)
             }
-            Thing::Record(record) => self.host.take_people(None, people(vec![record], Vec::new()), NOW),
-            Thing::Slot(slot) => self.host.take_people(None, people(Vec::new(), vec![slot]), NOW),
+            Thing::Record(record) => self
+                .host
+                .take_people(None, people(Vec::new(), vec![record], Vec::new()), NOW),
+            Thing::Slot(slot) => self
+                .host
+                .take_people(None, people(Vec::new(), Vec::new(), vec![slot]), NOW),
+            Thing::Keys(line) => self
+                .host
+                .take_people(None, people(vec![line], Vec::new(), Vec::new()), NOW),
         };
         self.told
             .extend(output.unwrap().windows.into_iter().map(|(_, event)| event));
@@ -200,6 +213,7 @@ impl Device {
 enum Thing {
     Step(SealedStep),
     Lock(SealedLock),
+    Keys(Vec<u8>),
     Record(Vec<u8>),
     Slot(Vec<u8>),
 }
@@ -219,7 +233,8 @@ fn the_number_of_key_slots_stays_a_multiple_of_8() {
     assert_eq!(ana.slots(), 8, "the slot of the lost code is gone");
     let mut ben = Device::locked("slots-ben");
     ben.takes_all_of(&mut ana);
-    assert!(matches!(ben.ben_comes_in(&code), Err(Error::CodeReplaced)));
+    // His device never had the slot of the lost code, so it can't tell more.
+    assert!(matches!(ben.ben_comes_in(&code), Err(Error::CodeWrong)));
     ben.ben_comes_in(&new).unwrap();
     ana.takes_all_of(&mut ben);
     ben.takes_all_of(&mut ana);
@@ -547,7 +562,10 @@ fn somebody_who_is_there_is_not_confirmed_under_a_second_name() {
             own_entries: [].into(),
         },
     };
-    ana.takes(&Thing::Record(people_records::signed(&record, codes_key).unwrap()));
+    let anas = ana.host.signed_in().unwrap();
+    let (epochs, part) = (anas.epochs.as_ref().unwrap(), anas.part.as_ref().unwrap());
+    let sealed = epochs.seal(part, &record, codes_key).unwrap().unwrap();
+    ana.takes(&Thing::Record(sealed));
     let carol = listed("Carol", Some(InvitationState::Unconfirmed));
     assert_eq!(ana.others(), [listed("Ben", None), carol]);
 }
@@ -580,17 +598,13 @@ fn nobody_who_is_out_has_somebody_else_make_way() {
     let kept = ben.host.kept_people().unwrap();
     let other = come_in(THESIS, &kept, "Ben", &code, "Garden-2028", PasswordCost::cheap()).unwrap();
     ben.ben_comes_in(&code).unwrap();
-    ben.host.take_slot_then_record(other.key_slot, other.record, NOW);
+    ben.host
+        .take_in_order(other.key_slot, other.epoch_keys, other.record, NOW);
     // Ana's laptop hears of both at once.
-    let records = ben
-        .host
-        .kept_people()
-        .unwrap()
-        .records
-        .into_iter()
-        .map(|record| record.bytes);
+    let kept = ben.host.kept_people().unwrap();
     let both = PeopleBytes {
-        records: records.collect(),
+        epoch_keys: kept.epoch_keys.into_iter().map(|line| line.bytes).collect(),
+        records: kept.records.into_iter().map(|record| record.bytes).collect(),
         key_slots: Vec::new(),
     };
     ana.host.take_people(None, both, NOW).unwrap();
