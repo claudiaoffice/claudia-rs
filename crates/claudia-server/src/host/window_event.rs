@@ -3,6 +3,8 @@
 use claudia_core::people::WhyOut;
 use claudia_core::replication::{Dot, VersionVector};
 
+use claudia_exchange::PageSetup;
+
 use super::{HeldWords, HistoryLine, PeerPerson, ProvisionalName, ShownTextOperation, WindowPlace};
 
 /// A window's request as it names it: protocol 4's request `id`, which the window keeps as its JSON text (`7`, or
@@ -23,6 +25,8 @@ pub enum WindowEvent {
         /// The operations, in the order they apply.
         operations: Vec<ShownTextOperation>,
     },
+    /// The page of the document is another now, whoever changed it. Protocol 4's `page`.
+    Page(PageSetup),
     /// To the window the session belonged to only: its lock session `session` ended, and each provisional id of it
     /// that survived became the dot named (D3120, protocol 4's `named`). Nothing drawn changes.
     Named {

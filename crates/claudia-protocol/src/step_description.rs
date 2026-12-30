@@ -32,6 +32,8 @@ pub enum StepDescription {
     JoinedParagraphs {},
     /// It merged branches, and changed no text itself.
     Merged {},
+    /// It changed the page, and nothing else.
+    ChangedPage {},
     /// Something this build has no words for.
     Other {},
 }
@@ -71,6 +73,7 @@ mod tests {
                 },
                 json!({"kind": "replaced", "deleted": {"text": "a", "cut": false}, "typed": {"text": "b", "cut": false}}),
             ),
+            (StepDescription::ChangedPage {}, json!({"kind": "changed_page"})),
             (StepDescription::NewParagraph {}, json!({"kind": "new_paragraph"})),
             (
                 StepDescription::JoinedParagraphs {},

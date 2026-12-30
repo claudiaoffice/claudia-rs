@@ -16,7 +16,7 @@ fn line(undoes: Option<Dot>, redoes: bool) -> HistoryLine {
         time: 0,
         undoes,
         redoes,
-        description: StepDescription::Created,
+        description: LineDescription::Text(StepDescription::Created),
     }
 }
 
@@ -91,6 +91,10 @@ fn each_description_is_told_with_its_words() {
         (StepDescription::Merged, wire::StepDescription::Merged {}),
         (StepDescription::Other, wire::StepDescription::Other {}),
     ] {
-        assert_eq!(description(described), wired);
+        assert_eq!(description(LineDescription::Text(described)), wired);
     }
+    assert_eq!(
+        description(LineDescription::ChangedPage),
+        wire::StepDescription::ChangedPage {}
+    );
 }

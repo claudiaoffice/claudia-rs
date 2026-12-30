@@ -19,11 +19,18 @@ export interface Rect {
   h: number
 }
 
-/** One glyph of a run: its id, where it is drawn (from the run's `x`), and the text it stands for. */
+/** One glyph of a run: its id, where it is drawn (from the run's `x`, and with `rise` that far above the baseline), and
+ *  the text it stands for. */
 export interface RunGlyph {
   gid: number
   dx: number
+  rise?: number
   chars: string
+}
+
+/** The glyphs of a run from arrays with one entry per glyph; a glyph on the baseline has no `rise`. */
+export function runGlyphs(from: { gids: readonly number[]; dx: readonly number[]; rise: readonly number[]; chars: readonly string[] }): RunGlyph[] {
+  return from.gids.map((gid, i) => ({ gid, dx: from.dx[i]!, ...(from.rise[i] ? { rise: from.rise[i] } : {}), chars: from.chars[i]! }))
 }
 
 /** Glyphs of one face, size and colour on one baseline (`y`), starting at `x`. */

@@ -9,7 +9,7 @@ use claudia_protocol::step_description as wire;
 
 use super::host_to_protocol::{dot_id, request_id};
 use super::welcome::version;
-use crate::host::{HistoryLine, RequestToken};
+use crate::host::{HistoryLine, LineDescription, RequestToken};
 
 /// `line` as an entry of `log`.
 pub(super) fn log_entry(line: HistoryLine) -> LogEntry {
@@ -52,7 +52,14 @@ fn origin(line: &HistoryLine) -> Origin {
     }
 }
 
-fn description(description: StepDescription) -> wire::StepDescription {
+fn description(description: LineDescription) -> wire::StepDescription {
+    match description {
+        LineDescription::ChangedPage => wire::StepDescription::ChangedPage {},
+        LineDescription::Text(text) => text_description(text),
+    }
+}
+
+fn text_description(description: StepDescription) -> wire::StepDescription {
     match description {
         StepDescription::Created => wire::StepDescription::Created {},
         StepDescription::Typed(typed) => wire::StepDescription::Typed { words: words(typed) },

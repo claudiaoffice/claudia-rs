@@ -4,15 +4,17 @@
 
 use axum::extract::ws::{Message, WebSocket};
 use claudia_core::storage::Store;
+use claudia_protocol::command_event::RequestId;
 use claudia_protocol::empty::Empty;
 use claudia_protocol::errors::{ErrorCode, ProtocolError};
 use claudia_protocol::session_events::OutEvent;
 use claudia_protocol::table::METHODS;
+use serde_json::Value;
 
 use super::exporting::{Answered, WindowExport};
 use super::frames::Request;
 use super::methods::Answer;
-use super::{frames, history_to_protocol, host_to_protocol, methods, people_methods};
+use super::{frames, history_to_protocol, host_to_protocol, methods, page_methods, people_methods};
 use crate::documents::Documents;
 use crate::host::{AttachedWindow, WindowEvent};
 
@@ -92,7 +94,7 @@ async fn method<S: Store + Send + 'static>(
 where
     S::Error: Send + Sync + 'static,
 {
-    Ok(Some(match method.as_str() {
+    let answer = match method.as_str() {
         "export_office" => {
             let given_up = export.start(window, id, params);
             for given_up in given_up {
@@ -106,19 +108,39 @@ where
             }
             methods::result(&Empty {})
         }
+        method => at_once(socket, window, documents, &id, method, params).await?,
+    };
+    Ok(Some(answer))
+}
+
+/// Serves the request `id` of `window` for `method`, one that is answered before the next request is read.
+async fn at_once<S: Store + Send + 'static>(
+    socket: &mut WebSocket,
+    window: &mut AttachedWindow,
+    documents: &Documents<S>,
+    id: &RequestId,
+    method: &str,
+    params: Value,
+) -> Result<Answer, Gone>
+where
+    S::Error: Send + Sync + 'static,
+{
+    Ok(match method {
         "ping" => methods::ping(socket, window).await?,
-        "replace_text" => methods::replace_text(socket, window, &id, params).await?,
+        "replace_text" => methods::replace_text(socket, window, id, params).await?,
         "look" => methods::look(socket, window, params).await?,
         "presence" => methods::presence(window, params),
         "paragraphs" => methods::paragraphs(socket, window).await?,
         "snapshot" => methods::snapshot(socket, window).await?,
+        "page" => page_methods::page(socket, window).await?,
+        "set_page" => page_methods::set_page(socket, window, id, params).await?,
         "log" => methods::log(socket, window, params).await?,
         "branches" => methods::branches(socket, window).await?,
         "roster" => people_methods::roster(socket, window).await?,
         "add_user" => people_methods::add_user(socket, window, documents, params).await?,
         "new_code" => people_methods::new_code(socket, window, documents, params).await?,
         other => Err(refusal(other)),
-    }))
+    })
 }
 
 /// Sends the window the answer of one of its requests.
@@ -182,6 +204,7 @@ fn event_frames(event: WindowEvent, author: &str) -> Vec<String> {
         WindowEvent::Text { cause, operations } => {
             frames::event("text", &host_to_protocol::text_event_batch(cause.as_ref(), &operations))
         }
+        WindowEvent::Page(page) => frames::event("page", &page_methods::page_event(&page)),
         WindowEvent::Named { session, names } => {
             frames::event("named", &host_to_protocol::named_event(session, &names))
         }
@@ -238,7 +261,7 @@ async fn send(socket: &mut WebSocket, frame: String) -> Result<(), Gone> {
 #[cfg(test)]
 mod tests {
     use claudia_core::replication::{Dot, OpeningId};
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use crate::host::{PreviewId, TypingPreview, Typist};
 

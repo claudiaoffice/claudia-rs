@@ -6,11 +6,11 @@
 // prints and what it offers comes from a `PrintSource` (`lib/print/source.ts`), so the bar reads the same everywhere.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { PageSetupData, SlideLayout } from '@claudia/layout'
-import { printAssets, type PrintAssets } from '~/lib/print/assets'
+import type { PrintAssets } from '~/lib/print/assets'
 import { facesOf, pageSvg, registerFaces } from '~/lib/print/paint'
 import { marginPreset, mm, withCustomSize, withPaper } from '~/lib/print/setup'
 import { fromBase64 } from '~/lib/print/document'
-import { reasonText } from '~/lib/print/note-reasons'
+import { noteSentence } from '~/lib/print/note-reasons'
 import { pdfOfPages, type PrintPages, type PrintSource } from '~/lib/print/source'
 import { saveBlob } from '~/lib/download'
 import { currentShell } from '~/lib/shell-bridge'
@@ -63,7 +63,7 @@ let current: Promise<void> = Promise.resolve()
 async function relayout() {
   const mine = ++run
   try {
-    const a = (assets.value ??= await printAssets())
+    const a = (assets.value ??= await source.assets())
     const setup = page.value
     takeImages()
     const laid = await source.layOut(a)
@@ -288,21 +288,7 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-const noteText = computed(() => [
-  ...new Set(
-    (result.value?.notes ?? []).map((n) =>
-      n.kind === 'font'
-        ? t('“{requested}” is not on this server; the preview and the PDF use {used} for it.', { requested: n.requested ?? '', used: n.used ?? '' })
-        : n.kind === 'hyphenation'
-          ? t('Not hyphenated: {reason}.', { reason: reasonText(n, t, (tag) => languageName(tag, locale.value)) })
-          : n.kind === 'sheet'
-            ? t('Sheet: {reason}.', { reason: reasonText(n, t) })
-            : n.partial
-            ? t('A picture is printed without some of it: {reason}.', { reason: reasonText(n, t) })
-            : t('An object cannot be printed: {reason}.', { reason: reasonText(n, t) }),
-    ),
-  ),
-])
+const noteText = computed(() => [...new Set((result.value?.notes ?? []).map((note) => noteSentence(note, t, (tag) => languageName(tag, locale.value))))])
 const status = computed(() => (result.value && laidOn.value ? source.status(result.value, laidOn.value) : ''))
 const paperListed = computed(() => source.papers.some((p) => p.id === page.value.paper))
 const margin = computed(() => marginPreset(page.value, source.margins))

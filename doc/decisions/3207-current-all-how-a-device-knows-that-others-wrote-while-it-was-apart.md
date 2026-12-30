@@ -57,3 +57,18 @@ the first connection to that device attached (D3182).
 
 The table stands, its last row too: **if the devices met in a start in which Ana never signed in, she is not told**, as nothing is kept
 while the document is locked.
+
+Amended 2026-12-30 (Taiga task 1239), agreed with the owner: *who only changed the page has not written,* neither here nor on another
+device. A step that only sets the page (D3287) counts nowhere in this decision, nor in what D3226 and D3218 decide in the same way. What
+happens then:
+
+| While they were apart | When they meet |
+| --- | --- |
+| Ana only changed the paper, Cem wrote | Cem's words go into everybody's text by themselves, and both have Ana's paper |
+| Ana changed the paper and wrote, Cem wrote | Both wrote: each stays on their branch, as before |
+| Both only changed the page | One of the two pages is everybody's, and no branch is left |
+
+The history shows each change of the page all the same. A step that sets the page and does anything else is writing. What a changed claudia
+sets as a page and is none (D3288) is no writing either. The page is the only value for which this holds. Another value of the whole
+document can join it if it is read from main wherever people work, as the page is: two that were set apart then end as one by themselves,
+and there are no two texts to keep apart. The rule is `is_writing`, in one place that all of these ask. The table above stands.

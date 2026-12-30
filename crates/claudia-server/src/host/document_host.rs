@@ -8,12 +8,14 @@ use std::path::Path;
 use claudia_core::replication::{Dot, LockKind, LockTimes, Replica, VersionVector};
 use claudia_core::storage::{CoverLine, Keeper, Store};
 use claudia_document_file::{FileAt, FileState};
+use claudia_exchange::PageSetup;
 
 use super::connections::ConnectionKey;
 use super::{Attached, RequestToken, WindowGone, WindowId};
 use crate::Error;
 use crate::program::{DocumentFolder, Met, Settings};
 
+mod commands;
 mod document;
 mod history_lines;
 mod peer_places;
@@ -23,10 +25,11 @@ mod sealed_places;
 mod sessions;
 mod shown_text;
 mod windows_shown;
+mod written;
 
 use document::Document;
-pub use history_lines::HistoryLine;
 use history_lines::ListedSteps;
+pub use history_lines::{HistoryLine, LineDescription};
 use presence::Presences;
 pub use presence::{HeldBy, HeldWords, PeerPerson, PeerWindow, PlaceWindow, WindowPlace};
 use sessions::HostParts;
@@ -34,7 +37,7 @@ pub use sessions::{
     EditDone, EditRefusal, Holder, HostNow, HostOutput, MadeHere, ProvisionalId, ProvisionalName, TextEdit,
     WindowCharId,
 };
-pub use shown_text::{ShownChunk, ShownParagraph, ShownText, ShownTextOperation};
+pub use shown_text::{ShownChunk, ShownDocument, ShownParagraph, ShownText, ShownTextOperation};
 use windows_shown::WindowsShown;
 
 /// How a command may have changed the text a window should show, which says whether the finishing step compares it.
@@ -102,6 +105,8 @@ pub struct DocumentHost<S> {
     presences: Presences,
     /// The text each window holds (the design skeleton's Q4).
     shown: WindowsShown,
+    /// The page the windows were told last; `None` before the first command since somebody signed in.
+    page_told: Option<PageSetup>,
     /// The steps that have a line in the history (D3119).
     listed: ListedSteps,
     /// The previews of lock sessions, and the set each window was sent (D3133).
@@ -210,6 +215,7 @@ where
             radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
             presences: Presences::default(),
             shown: WindowsShown::default(),
+            page_told: None,
             listed: ListedSteps::default(),
             previews: previews::Previews::default(),
             connections: connections::AttachedConnections::default(),
@@ -352,6 +358,18 @@ where
         (self.shown_to(window), output)
     }
 
+    /// The document as `window` shows it now, read in one turn, so that its text, its page and its version belong together;
+    /// `None` for a window not attached. Asking changes nothing: what the window types goes on, and is in the text under its
+    /// provisional ids, which the window knows (D3289).
+    #[must_use]
+    pub fn shown_document(&self, window: WindowId) -> Option<ShownDocument> {
+        Some(ShownDocument {
+            text: self.shown_to(window)?,
+            page: self.page(),
+            version_vector: self.version_vector().clone(),
+        })
+    }
+
     /// `window`'s caret is right after `at`, or at the head of the text (protocol 4's `look`).
     pub fn look(&mut self, window: WindowId, at: Option<WindowCharId>, now: HostNow) -> HostOutput {
         self.told_caret(window, at);
@@ -416,7 +434,7 @@ where
     /// presence and previews of other devices that are due (D3162); takes the previews
     /// that went out of each window's set (D3133), so that at a release the preview goes before the real text comes
     /// and the window never draws both; refreshes each window's shown text (the design skeleton's Q4), after the
-    /// renames `output` tells; tells each window what changed in what it is shown of the others (D3107); sends
+    /// renames `output` tells; tells them the page when it changed; tells each window what changed in what it is shown of the others (D3107); sends
     /// each window the new lines of the history (D3119), and the previews that came or changed, after the text and the
     /// held words they may hold, as at a hand-over; and routes what this device made to the connections, after what
     /// the command passed on itself, and then its presence and preview when they changed or are due (D3162). Returns
@@ -446,6 +464,7 @@ where
             ShownTextChange::OnlyByWhatIsMade if renames_or_made(&output) => self.refresh(&mut output, None),
             ShownTextChange::OnlyByWhatIsMade => {}
         }
+        self.tell_page(&mut output);
         self.tell_steps_listed(&mut output, asked.as_ref());
         self.tell_presence(&mut output);
         self.previews.refresh(&mut output.windows);
@@ -508,6 +527,7 @@ where
         self.document = Document::Locked(Box::new(self.document.take().into_keeper()));
         self.presences = Presences::default();
         self.listed = ListedSteps::default();
+        self.page_told = None;
         self.places.locked();
         self.asking.end();
         self.asking_for_keys.end();

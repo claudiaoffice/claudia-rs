@@ -203,7 +203,7 @@ _not_: run (glossary), a stretch of a paragraph written by one author: one openi
 run may span several openings.
 
 **Compose view**
-The view (glossary) of a compose as a value and as bytes (`ComposeView`, D3269): the visible characters with their ids, and its **view
+The view (glossary) of a compose as a value and as bytes (`ComposeView`, D3269): the visible characters with their ids, the page setup, and its **view
 source** (`ViewSource`), the steps, lock entries and people records its device knew.
 _not_: branch view, which holds a whole branch, deleted characters with it.
 
@@ -243,6 +243,15 @@ _not_: the kernel's `DotRange`, consecutive dots of one opening; nor a named ran
 **Register**
 A slot for one value, named by a property and a thing, such as the colour of a paragraph. A set names the sets it
 replaces; of those that stand, the one with the greatest stamp gives the value (D3048).
+
+**Page setup**
+What a document says of its pages, whatever its app: the size of the paper, how it lies, the margins, and whether they have numbers
+(`PageSetup`, D3287). Always one that can be printed. Protocol 4 sends it under the same name.
+_not_: page (glossary), one of the pieces of paper it is laid out on.
+
+**Way of commands**
+What every command but typing goes through in the document host, from the check of who may to telling everybody (`commands.rs`, D3304). What is
+special about a command is its lowering.
 
 **Loser**
 A set of a register that stands beside the winning one because neither saw the other. It is kept until a set that
@@ -647,6 +656,18 @@ protocol 4's `offline_branch` about the other's branch, named by its label (the 
 Main of one document as a device holds it: its heads, its pending steps and crossings, every text and id list that
 is not empty and every register set; equal on two devices exactly when their mains are (D3100).
 _not_: main (glossary) itself.
+
+**Own font**
+A font that claudia brings along as a file of its web build, to print with on a device (`own-fonts.json`, D3290).
+_not_: kept font, which is in a document; stand-in font, which a document is shown in for want of another.
+
+**Print assets**
+What pages are laid out with besides the document: the shaping engine and the fonts, on a device claudia's own (`PrintAssets`).
+
+**Missing sign**
+What a person sees as one sign (a letter with its accents, an emoji of several characters) and the font has no glyph for: a box on the page, named in a
+note (`drawMissingSigns`, D3291).
+_not_: missing font.
 
 ## Tests
 

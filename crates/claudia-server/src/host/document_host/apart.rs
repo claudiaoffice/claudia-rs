@@ -6,12 +6,13 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, MakeError, Primitives, VersionVector};
+use claudia_core::replication::{AllowAll, AuthorId, Branch, Dot, MakeError, Primitives, Step, VersionVector};
 use claudia_core::storage::Store;
 
 use super::document::Document;
 use super::signing_in::SignedIn;
 use super::unjudged::Meetings;
+use super::written::{is_writing, lacks_what_was_written};
 use super::{DocumentHost, HostNow, HostOutput, MadeHere, ShownTextChange};
 use crate::host::connections::{ConnectionKey, FirstHaves};
 use crate::host::{KnownBranches, OtherWrote, WindowEvent};
@@ -174,8 +175,9 @@ where
     ///
     /// The others wrote if a step of another device came since this one went apart, however it came: also over a connection
     /// that broke, or while the document was locked (D3207); not what they typed after this meeting. Here somebody wrote if
-    /// the offline branch had started, `before` being the steps from before the meeting, or the other end lacked something,
-    /// as what was written in the grace, now or as the place keeps it of a connection that is gone.
+    /// the offline branch had started, `before` being the steps from before the meeting, or the other end lacked something
+    /// written, as in the grace, now or as the place keeps it of a connection that is gone. Who only changed the page has not
+    /// written ([`is_writing`]).
     fn meet(&mut self, met: &[FirstHaves], before: &VersionVector, now: HostNow, output: &mut HostOutput) {
         let ended = self
             .parts()
@@ -187,7 +189,7 @@ where
             let started = self.started_branch();
             let had_started = started.is_some_and(|started| before.contains(started));
             let both_wrote = met.iter().find_map(|first| {
-                let wrote_here = had_started || !first.theirs.steps.includes(&first.ours.steps);
+                let wrote_here = had_started || self.was_written_unseen(first);
                 self.branch_others_wrote_on_since(after, first).filter(|_| wrote_here)
             });
             if let Some(others) = both_wrote.or(also_wrote) {
@@ -202,6 +204,13 @@ where
             }
         }
         self.come_back_to(place, output, now);
+    }
+
+    /// Whether the other end lacked something written here as the devices met, by their `first` haves.
+    fn was_written_unseen(&self, first: &FirstHaves) -> bool {
+        let (theirs, ours) = (&first.theirs.steps, &first.ours.steps);
+        self.replica()
+            .is_some_and(|replica| lacks_what_was_written(theirs, ours, replica.history()))
     }
 
     /// The branch the author types on, if it is one of their own that has a step.
@@ -323,15 +332,16 @@ where
         since.filter(|step| !self.folder.made_here(step.opening))
     }
 
-    /// The first of the steps that `came` and that main does not have, and the first that it has, made there or merged since.
+    /// The first of the steps that `came` and that main does not have, and the first that it has, made there or merged since, of
+    /// those in which somebody wrote.
     pub(super) fn what_others_wrote(&mut self, came: impl Fn(Dot) -> bool) -> OthersWrote {
         let mut wrote = OthersWrote::default();
         let Some(replica) = self.replica_mut() else {
             return wrote;
         };
         let (history, view) = replica.history_and_branch(&Branch::Main);
-        let counted = |step: Dot| came(step) && !history.is_refused(step);
-        for (number, step) in (history.steps().iter().enumerate()).filter(|(_, step)| counted(step.id)) {
+        let counted = |step: &Step<Primitives>| came(step.id) && !history.is_refused(step.id) && is_writing(step);
+        for (number, step) in (history.steps().iter().enumerate()).filter(|(_, step)| counted(step)) {
             // One made on main that waits for a claim is of main all the same.
             if view.shows(number) || Some(step.branch) == history.creating_step() {
                 wrote.on_main.get_or_insert(step.author);

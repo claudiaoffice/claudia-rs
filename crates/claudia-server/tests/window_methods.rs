@@ -16,7 +16,7 @@ mod signed_in;
 mod window_client;
 
 use common::Scratch;
-use serde_json::json;
+use serde_json::{Value, json};
 use window_client::{Client, LETTER, seed, seed_text, serve};
 
 #[tokio::test]
@@ -261,6 +261,113 @@ async fn snapshot_is_composes_state_with_the_text() {
         json!("Hi")
     );
     assert_eq!(answer["result"]["state"]["proposals"], json!([]));
+    assert_eq!(answer["result"]["state"]["page"], default_page());
+}
+
+/// The page nobody changed: A4 upright, 2.5 cm on every side.
+fn default_page() -> Value {
+    json!({"width": 595_276, "height": 841_890, "orientation": "portrait",
+           "margins": [70_866, 70_866, 70_866, 70_866], "page_numbers": false})
+}
+
+#[tokio::test]
+async fn set_page_changes_the_page_for_every_window_and_page_and_snapshot_give_it() {
+    let (_scratch, _stop, mut window, address) = letter_at("window-page").await;
+    let (mut other, _) = Client::welcomed(&address, &LETTER).await;
+    window.request(2, "page", json!({})).await;
+    assert_eq!(
+        window.frame().await,
+        json!({"id": 2, "ok": true, "result": default_page()})
+    );
+    // The long side first, as a window may well send it.
+    let chosen = json!({"width": 595_276, "height": 419_528, "orientation": "landscape",
+                        "margins": [1, 2, 3, 4], "page_numbers": true});
+    let a5 = json!({"width": 419_528, "height": 595_276, "orientation": "landscape",
+                    "margins": [1, 2, 3, 4], "page_numbers": true});
+    window.request(3, "set_page", json!({"setup": chosen})).await;
+    let told = json!({"event": "page", "data": {"setup": a5}});
+    assert_eq!(window.frame().await, told);
+    let line = window.frame().await;
+    assert_eq!(line["event"], json!("command"), "{line}");
+    assert_eq!(line["data"]["cause"], json!(3));
+    assert_eq!(line["data"]["description"], json!({"kind": "changed_page"}));
+    let answer = window.frame().await;
+    assert_eq!((&answer["id"], &answer["ok"]), (&json!(3), &json!(true)), "{answer}");
+    assert_eq!(
+        answer["result"],
+        json!({"version": line["data"]["version"], "waiting": false})
+    );
+    assert_eq!(other.frame().await, told);
+    assert_eq!(other.frame().await["data"]["cause"], json!(null));
+    other.request(2, "page", json!({})).await;
+    assert_eq!(other.frame().await["result"], a5);
+    other.request(3, "snapshot", json!({})).await;
+    assert_eq!(other.frame().await["result"]["state"]["page"], a5);
+}
+
+#[tokio::test]
+async fn a_page_that_cannot_be_printed_is_refused_with_its_reason_and_the_page_stays() {
+    let (_scratch, _stop, mut window, _) = letter_at("window-bad-page").await;
+    let with = |changes: Value| {
+        let mut setup = default_page();
+        for (field, value) in changes.as_object().unwrap() {
+            setup[field] = value.clone();
+        }
+        json!({ "setup": setup })
+    };
+    for (id, params, code) in [
+        (2, with(json!({"width": 60_000})), "paper_size"),
+        (3, with(json!({"height": 4_000_000})), "paper_size"),
+        (4, with(json!({"margins": [0, 300_000, 0, 300_000]})), "no_room"),
+        (5, with(json!({"width": 595_276.5})), "bad_request"),
+        (6, with(json!({"width": -1})), "bad_request"),
+        (7, with(json!({"paper": "a4"})), "bad_request"),
+        (8, json!({}), "bad_request"),
+    ] {
+        window.request(id, "set_page", params).await;
+        let answer = window.frame().await;
+        assert_eq!((&answer["id"], &answer["ok"]), (&json!(id), &json!(false)), "{answer}");
+        assert_eq!(answer["error"]["code"], json!(code), "{answer}");
+    }
+    window.request(9, "page", json!({})).await;
+    assert_eq!(window.frame().await["result"], default_page());
+}
+
+/// Must not break: E18.10. The key risk of asking for the page: it ends what somebody is typing, or the snapshot misses it.
+#[tokio::test]
+async fn must_not_break_page_and_snapshot_end_no_typing_and_have_its_words() {
+    let (_scratch, _stop, mut window, i) = letter("window-asks-typing").await;
+    window
+        .request(2, "replace_text", json!({"after": i, "text": "!"}))
+        .await;
+    assert_eq!(window.frame().await["event"], json!("text"));
+    assert_eq!(window.frame().await["id"], json!(2));
+    window.request(3, "page", json!({})).await;
+    assert_eq!(window.frame().await["id"], json!(3), "no event came before");
+    window.request(4, "snapshot", json!({})).await;
+    let answer = window.frame().await;
+    assert_eq!(answer["id"], json!(4), "no event came before");
+    let chunks = &answer["result"]["state"]["paragraphs"][0]["chunks"];
+    let text: String = chunks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|chunk| chunk["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(text, "Hi!");
+    window
+        .request(5, "replace_text", json!({"after": ["~1", 1], "text": "!"}))
+        .await;
+    assert_eq!(window.frame().await["event"], json!("text"), "the same session goes on");
+}
+
+/// A window welcomed to "letter", as [`letter`], and the address of its program.
+async fn letter_at(test: &str) -> (Scratch, tokio::sync::oneshot::Sender<()>, Client, String) {
+    let scratch = Scratch::new(test);
+    seed(scratch.path());
+    let (address, stop) = serve(scratch.path()).await;
+    let (window, _) = Client::welcomed(&address, &LETTER).await;
+    (scratch, stop, window, address)
 }
 
 #[tokio::test]

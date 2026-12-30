@@ -19,6 +19,7 @@ describe('what a line of the history says', () => {
     expect(stepWords({ kind: 'new_paragraph' })).toBe('new paragraph')
     expect(stepWords({ kind: 'joined_paragraphs' })).toBe('joined paragraphs')
     expect(stepWords({ kind: 'merged' })).toBe('merged what was written apart')
+    expect(stepWords({ kind: 'changed_page' })).toBe('changed the page')
     expect(stepWords({ kind: 'other' })).toBe('changed the document')
   })
 })

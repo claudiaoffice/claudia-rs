@@ -47,6 +47,9 @@ pub enum EditRefusal {
     /// Who is signed in came in with a code, and has no key yet that nobody who is out has too (D3276): it comes once an owner's or editor's claudia
     /// is online.
     NoKeysYet,
+    /// It is a command that changes more than values of the whole document, for which the way of commands is not built yet
+    /// (`commands.rs`): protocol 4's `not_in_this_build`.
+    NotBuilt,
     /// The store failed, and the document closes until the program restarts (D3093).
     DocumentClosing,
 }

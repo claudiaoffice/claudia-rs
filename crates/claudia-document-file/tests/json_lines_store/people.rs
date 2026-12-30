@@ -279,6 +279,9 @@ fn the_last_cover_is_the_one_that_counts() {
     assert_eq!(alone.cover, Some(cover("Thesis, final", Some(20))));
 }
 
+/// What makes some lines of a store dead.
+type Way<'a> = &'a dyn Fn(&mut JsonLinesStore);
+
 /// Were one kind of dead line not counted, a file with only these would grow for good.
 #[test]
 fn covers_replaced_and_people_forgotten_or_dropped_are_compacted() {
@@ -288,7 +291,7 @@ fn covers_replaced_and_people_forgotten_or_dropped_are_compacted() {
         id: BEN,
         bytes: b"signed".to_vec(),
     };
-    let ways: [(&str, &dyn Fn(&mut JsonLinesStore)); 4] = [
+    let ways: [(&str, Way<'_>); 4] = [
         ("cover", &|store| {
             let cover = |title: String| CoverLine {
                 title,

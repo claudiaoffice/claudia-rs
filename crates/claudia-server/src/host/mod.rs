@@ -20,6 +20,7 @@ use claudia_composes::ExchangeText;
 use claudia_core::replication::VersionVector;
 use claudia_core::storage::{KeptPeople, PeopleRecordId, Store};
 use claudia_document_file::FileState;
+use claudia_exchange::PageSetup;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use connections::{
@@ -29,10 +30,11 @@ pub use connections::{
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
     AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
-    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, Invitee, ListedPerson, MadeHere,
-    MadeInvitation, OfferedAs, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson,
-    PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, Sealing, ShownChunk, ShownParagraph,
-    ShownText, ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
+    HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, Invitee, LineDescription, ListedPerson,
+    MadeHere, MadeInvitation, OfferedAs, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING,
+    PeerPerson, PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, Sealing, ShownChunk,
+    ShownDocument, ShownParagraph, ShownText, ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome,
+    WindowCharId, WindowPlace,
 };
 pub use first_replica::FIRST_REPLICA_WITHIN;
 pub(crate) use first_replica::serve_first_replica;
@@ -139,6 +141,31 @@ pub(crate) enum WindowRequest {
         window: WindowId,
         /// Where the text goes.
         answer: oneshot::Sender<ShownText>,
+    },
+    /// The page of the document (protocol 4's `page`): nothing changes by asking.
+    Page {
+        /// The window.
+        window: WindowId,
+        /// Where it goes.
+        answer: oneshot::Sender<PageSetup>,
+    },
+    /// Make the page of the document another (protocol 4's `set_page`): answered once stored, after its events.
+    SetPage {
+        /// The window that asks.
+        window: WindowId,
+        /// The window's request, echoed as the cause of the line in the history (D3011).
+        token: RequestToken,
+        /// The page.
+        page: PageSetup,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<(), EditRefusal>>,
+    },
+    /// The document as `window` shows it (protocol 4's `snapshot`): nothing changes by asking.
+    ShownDocument {
+        /// The window.
+        window: WindowId,
+        /// Where it goes.
+        answer: oneshot::Sender<ShownDocument>,
     },
     /// The text `window` shows, for an export: nothing changes by asking (E18.10).
     TextToExport {
@@ -259,6 +286,9 @@ impl WindowRequest {
             | Self::Look { window, .. }
             | Self::ShownTextNow { window, .. }
             | Self::TextToExport { window, .. }
+            | Self::Page { window, .. }
+            | Self::SetPage { window, .. }
+            | Self::ShownDocument { window, .. }
             | Self::Branches { window, .. }
             | Self::ListedPeople { window, .. }
             | Self::MayInvite { window, .. }
@@ -660,6 +690,22 @@ where
                     let _ = answer.send(text);
                 }
             }
+            WindowRequest::Page { answer, .. } => {
+                // A window that stopped waiting is gone: its detach follows.
+                let _ = answer.send(self.host.page());
+            }
+            WindowRequest::SetPage {
+                window,
+                token,
+                page,
+                answer,
+            } => self.set_page(window, token, &page, answer),
+            WindowRequest::ShownDocument { window, answer } => {
+                // As for the text shown.
+                if let Some(shown) = self.host.shown_document(window) {
+                    let _ = answer.send(shown);
+                }
+            }
             WindowRequest::TextToExport { window, answer } => {
                 // As above.
                 if let Some(text) = self.host.text_to_export(window) {
@@ -690,17 +736,7 @@ where
                 epoch_keys,
                 record,
                 answer,
-            } => {
-                let output = self.host.take_in_order(key_slot, epoch_keys, record, self.clock.now());
-                self.send(output);
-                let stored = if self.host.store_failed() {
-                    Err(Error::StoreFailed)
-                } else {
-                    Ok(())
-                };
-                // Whoever asked stopped waiting: they come in with their password.
-                let _ = answer.send(stored);
-            }
+            } => self.came_in(key_slot, epoch_keys, record, answer),
             WindowRequest::HistoryLines { limit, answer, .. } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.history_lines(limit));
@@ -716,16 +752,7 @@ where
             WindowRequest::Overview { answer } => {
                 let _ = answer.send(self.host.overview());
             }
-            WindowRequest::CheckFile { file, answer } => match file {
-                // Whoever asked stopped waiting: asked again at the next look.
-                Some(path) if self.host.has_its_file_at(&path) => {
-                    let _ = answer.send(());
-                }
-                Some(path) => self.file_left = Some(self.host.why_its_file_left(Some(&path))),
-                // Asked before a first replica made its file, or put back since.
-                None if self.host.has_its_file() => {}
-                None => self.file_left = Some(self.host.why_its_file_left(None)),
-            },
+            WindowRequest::CheckFile { file, answer } => self.check_file(file.as_deref(), answer),
             WindowRequest::LeaveFile { goes_on_with } => {
                 self.file_left = Some(if self.host.has_its_file() {
                     // They connect again, to the file the document goes on with.
@@ -742,6 +769,55 @@ where
                     .main_fingerprint()
                     .is_some_and(|main| answer.send(main).is_ok());
             }
+        }
+    }
+
+    /// Makes `page` the document's page for the request `token` of `window`: `answer` is told once it is stored.
+    fn set_page(
+        &mut self,
+        window: WindowId,
+        token: RequestToken,
+        page: &PageSetup,
+        answer: oneshot::Sender<Result<(), EditRefusal>>,
+    ) {
+        let (done, output) = self.host.set_page(window, token, page, self.clock.now());
+        // Events before the answer (D3005).
+        self.send(output);
+        // A window that stopped waiting is gone: its detach follows.
+        let _ = answer.send(done);
+    }
+
+    /// Somebody came in with a one-time code: `answer` is told once their key slot and the record that says so are stored.
+    fn came_in(
+        &mut self,
+        key_slot: Vec<u8>,
+        epoch_keys: Vec<Vec<u8>>,
+        record: Vec<u8>,
+        answer: oneshot::Sender<Result<(), Error>>,
+    ) {
+        let output = self.host.take_in_order(key_slot, epoch_keys, record, self.clock.now());
+        self.send(output);
+        let stored = if self.host.store_failed() {
+            Err(Error::StoreFailed)
+        } else {
+            Ok(())
+        };
+        // Whoever asked stopped waiting: they come in with their password.
+        let _ = answer.send(stored);
+    }
+
+    /// Looks whether the document's file is at `file`, as this document host left it (D3225): `answer` is told if so, else the
+    /// document host ends.
+    fn check_file(&mut self, file: Option<&std::path::Path>, answer: oneshot::Sender<()>) {
+        match file {
+            // Whoever asked stopped waiting: asked again at the next look.
+            Some(path) if self.host.has_its_file_at(path) => {
+                let _ = answer.send(());
+            }
+            Some(path) => self.file_left = Some(self.host.why_its_file_left(Some(path))),
+            // Asked before a first replica made its file, or put back since.
+            None if self.host.has_its_file() => {}
+            None => self.file_left = Some(self.host.why_its_file_left(None)),
         }
     }
 

@@ -45,6 +45,11 @@ pub enum ErrorCode {
     ExportFailed,
     /// To an export the window gave up before its file was made: it cancelled, or asked for another.
     ExportCancelled,
+    /// To `set_page`: a side of the paper is shorter than 25 mm or longer than 1200 mm. The page stays as it was (D3288).
+    PaperSize,
+    /// To `set_page`: the margins leave less than 10 mm for what is on the page, as it lies or turned. The page stays as it
+    /// was (D3288).
+    NoRoom,
     /// No such document, or a character not here, such as a provisional id the core cannot resolve (D3120).
     NotFound,
     /// A limit of the core was reached.

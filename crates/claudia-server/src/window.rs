@@ -11,6 +11,7 @@ mod handshake;
 mod history_to_protocol;
 pub(crate) mod host_to_protocol;
 mod methods;
+mod page_methods;
 mod people_methods;
 mod welcome;
 

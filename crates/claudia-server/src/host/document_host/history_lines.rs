@@ -4,8 +4,9 @@
 use std::collections::BTreeSet;
 
 use claudia_composes::StepDescription;
-use claudia_core::replication::{AuthorId, Dot, Sequence};
+use claudia_core::replication::{AuthorId, Branch, Dot, Primitives, Sequence, Step};
 use claudia_core::storage::Store;
+use claudia_page::only_sets_page;
 
 use super::document::Document;
 use super::{DocumentHost, HostOutput};
@@ -25,7 +26,16 @@ pub struct HistoryLine {
     /// Whether that step is an undo itself, so that this one is a redo.
     pub redoes: bool,
     /// What it did.
-    pub description: StepDescription,
+    pub description: LineDescription,
+}
+
+/// What a step did, as the part of the document it changed says it (D3303).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LineDescription {
+    /// It changed the page.
+    ChangedPage,
+    /// What it did to the text, or none of the parts knows what it did.
+    Text(StepDescription),
 }
 
 impl std::fmt::Debug for HistoryLine {
@@ -81,7 +91,8 @@ where
         self.lines_from(from)
     }
 
-    /// Gives each step the author's branch shows now its line, with nobody told. Returns how many had one before.
+    /// Gives each step the author's branch shows now its line, and each on main that changed the page, which is everybody's
+    /// wherever they work (D3287), with nobody told. Returns how many had one before.
     pub(super) fn list_steps(&mut self) -> usize {
         let branch = self.branch().clone();
         let Document::Unlocked(signed_in) = &mut self.document else {
@@ -90,7 +101,10 @@ where
         let (history, view) = signed_in.replica.history_and_branch(&branch);
         let steps = history.steps();
         self.listed.list(steps.len(), |number| {
-            view.shows(number) && !history.is_refused(steps[number].id)
+            let step = &steps[number];
+            let is_everybodys =
+                branch != Branch::Main && Some(step.branch) == history.creating_step() && only_changed_page(step);
+            (view.shows(number) || is_everybodys) && !history.is_refused(step.id)
         })
     }
 
@@ -148,7 +162,11 @@ where
                     time: step.time,
                     undoes: step.undoes,
                     redoes: step.undoes.is_some_and(|undone| history.is_undo(undone)),
-                    description: StepDescription::of(step, &key, text),
+                    description: if only_changed_page(step) {
+                        LineDescription::ChangedPage
+                    } else {
+                        LineDescription::Text(StepDescription::of(step, &key, text))
+                    },
                 };
                 (step.author, line)
             })
@@ -161,4 +179,9 @@ where
             })
             .collect()
     }
+}
+
+/// Whether `step` changed the page and nothing else, and reversed nothing.
+fn only_changed_page(step: &Step<Primitives>) -> bool {
+    step.undoes.is_none() && only_sets_page(&step.payload)
 }

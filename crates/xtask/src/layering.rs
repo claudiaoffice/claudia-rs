@@ -22,7 +22,7 @@ struct Layer {
 
 /// The layers from bottom to top (coding standards §3; `doc/notes/e18-10-architecture.md`). A crate that is in none
 /// fails the check, so that whoever adds a crate says where it stands.
-const LAYERS: [Layer; 15] = [
+const LAYERS: [Layer; 16] = [
     Layer {
         name: "kernel",
         crates: &["claudia-core"],
@@ -64,9 +64,14 @@ const LAYERS: [Layer; 15] = [
         may_use: &["office package", "what the Microsoft formats share"],
     },
     Layer {
+        name: "shared parts",
+        crates: &["claudia-page"],
+        may_use: &["kernel", "exchange values"],
+    },
+    Layer {
         name: "engines",
         crates: &["claudia-composes", "claudia-computes", "claudia-creates"],
-        may_use: &["kernel", "exchange values"],
+        may_use: &["kernel", "exchange values", "shared parts"],
     },
     Layer {
         name: "import and export",
@@ -103,6 +108,7 @@ const LAYERS: [Layer; 15] = [
             "kernel",
             "exchange values",
             "protocol",
+            "shared parts",
             "engines",
             "import and export",
             "mappings",
@@ -293,6 +299,15 @@ mod tests {
                 said(&[("claudia-composes", &["claudia-core", "claudia-exchange", above])]),
                 vec![format!("claudia-composes (engines) must not depend on {above}")]
             );
+        }
+    }
+
+    /// What every app has is below them all, so that each can use it and it knows none of them (D3300).
+    #[test]
+    fn every_engine_may_use_the_page_and_the_page_uses_no_engine() {
+        for engine in ["claudia-composes", "claudia-computes", "claudia-creates"] {
+            assert_eq!(said(&[(engine, &["claudia-page"])]), Vec::<String>::new());
+            assert_eq!(said(&[("claudia-page", &[engine])]).len(), 1, "{engine}");
         }
     }
 

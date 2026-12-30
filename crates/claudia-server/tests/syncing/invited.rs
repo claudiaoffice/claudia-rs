@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use claudia_core::people::{InvitationState, Role, WhyOut};
 use claudia_core::storage::Store;
+use claudia_exchange::{PageMargins, PageOrientation, PageSetup};
 use claudia_server::connection::wire::Message;
 use claudia_server::host::{
     AttachedWindow, EditRefusal, Have, Invitee, ListedPerson, PeopleBytes, PlaceWindow, RequestToken, ShownText,
@@ -407,6 +408,20 @@ async fn ben_may_only_look() {
     while let Some(event) = bens.event_now() {
         assert!(!matches!(event, WindowEvent::StepsListed { .. }), "no history");
     }
+    let a5 = PageSetup::new(
+        419_528,
+        595_276,
+        PageOrientation::Portrait,
+        PageMargins::default(),
+        true,
+    )
+    .unwrap();
+    let request = || RequestToken("2".to_owned());
+    assert_eq!(bens.set_page(request(), a5).await, Err(EditRefusal::NotAllowed));
+    assert_eq!(anas.set_page(request(), a5).await, Ok(()));
+    let has_the_page = async { while bens.next_event().await.unwrap() != WindowEvent::Page(a5) {} };
+    tokio::time::timeout(WITHIN, has_the_page).await.unwrap();
+    assert_eq!(bens.page().await, Some(a5), "he prints the same pages");
     // A changed claudia could make a step for him all the same.
     lists(&anas, &[person("Ben", Role::Viewer, None)]).await;
     let forged = Author::signed_in(&b.file(), "Ben", BENS).types("No", 1);

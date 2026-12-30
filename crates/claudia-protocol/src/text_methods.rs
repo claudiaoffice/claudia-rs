@@ -290,8 +290,8 @@ pub struct Sections {
     pub sections: Vec<Section>,
 }
 
-/// `set_page`: the page.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// `set_page`: the page. Refused with `paper_size` or `no_room` when there can be no such page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetPage {
     /// The new page.

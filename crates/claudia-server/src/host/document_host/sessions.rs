@@ -34,7 +34,7 @@ pub(super) struct HostParts<'a, S> {
 
 impl<S: Store> HostParts<'_, S> {
     /// `step`, made here, for the other devices; the windows see it in the text they are shown.
-    fn made_step(output: &mut HostOutput, step: Step<Primitives>) {
+    pub(super) fn made_step(output: &mut HostOutput, step: Step<Primitives>) {
         output.made.push(MadeHere::Step(step));
     }
 
@@ -437,7 +437,7 @@ impl Sessions {
 }
 
 /// The refusal protocol 4 gives for a command not made because of `why`.
-fn refusal<E>(why: &TypingFailure<E>) -> EditRefusal {
+pub(super) fn refusal<E>(why: &TypingFailure<E>) -> EditRefusal {
     match why {
         TypingFailure::Make(MakeError::Held { claim }) => EditRefusal::Locked {
             holder: Holder::Person {

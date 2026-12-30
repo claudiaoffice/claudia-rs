@@ -3,7 +3,7 @@
 
 use claudia_composes::{StepDescription, StepWords};
 use claudia_core::replication::{AllowAll, AuthorId, OpeningId, Primitive, Primitives, Replica, Step};
-use claudia_server::host::{HistoryLine, RequestToken, TextEdit, WindowCharId, WindowEvent, WindowId};
+use claudia_server::host::{HistoryLine, LineDescription, RequestToken, TextEdit, WindowCharId, WindowEvent, WindowId};
 
 use super::device::{Device, Event, text_key};
 
@@ -19,16 +19,16 @@ fn words(text: &str) -> StepWords {
     }
 }
 
-fn typed(text: &str) -> StepDescription {
-    StepDescription::Typed(words(text))
+fn typed(text: &str) -> LineDescription {
+    LineDescription::Text(StepDescription::Typed(words(text)))
 }
 
 /// What the lines of the history say, but the one of the creating step.
-fn descriptions(ana: &mut Device) -> Vec<StepDescription> {
+fn descriptions(ana: &mut Device) -> Vec<LineDescription> {
     let mut lines = ana.host().history_lines(ALL).into_iter();
     assert_eq!(
         lines.next().map(|line| line.description),
-        Some(StepDescription::Created)
+        Some(LineDescription::Text(StepDescription::Created))
     );
     lines.map(|line| line.description).collect()
 }
@@ -111,7 +111,11 @@ fn enter_gets_a_line_of_its_own() {
     ana.tick(103);
     assert_eq!(
         descriptions(&mut ana)[1..],
-        [typed("One"), StepDescription::NewParagraph, typed("Two")]
+        [
+            typed("One"),
+            LineDescription::Text(StepDescription::NewParagraph),
+            typed("Two")
+        ]
     );
 }
 
@@ -127,7 +131,10 @@ fn words_deleted_are_told_as_deleted() {
     let (done, _) = ana.edit(window, edit);
     assert!(done.is_ok(), "{done:?}");
     ana.tick(103);
-    assert_eq!(descriptions(&mut ana)[1..], [StepDescription::Deleted(words(" world"))]);
+    assert_eq!(
+        descriptions(&mut ana)[1..],
+        [LineDescription::Text(StepDescription::Deleted(words(" world")))]
+    );
 }
 
 /// The request that made a step is echoed to its window alone (D3011): here Enter, which ends the session before it.
