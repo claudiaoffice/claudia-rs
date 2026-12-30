@@ -100,7 +100,8 @@ where
     fn gives_keys_now(&mut self) -> HostOutput {
         let mut news = PeopleBytes::default();
         self.give_keys(&mut news);
-        let connections: Vec<(_, ConnectionEvent)> = self.to_subscribed_to_people(None, news);
+        let mut connections: Vec<(_, ConnectionEvent)> = self.to_subscribed_to_people(None, news);
+        connections.extend(self.ask_for_openings_passed_over());
         HostOutput {
             connections,
             ..HostOutput::default()

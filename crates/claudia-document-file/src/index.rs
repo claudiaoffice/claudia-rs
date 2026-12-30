@@ -213,19 +213,29 @@ impl Index {
             }
             self.dropped.push_back((what, place));
         }
+        // Most of what is dropped was never here: then the steps, which can be many, are not gone through. What an opening made comes after its record, but where
+        // nothing is signed.
+        let no_records = self.openings.is_empty();
+        let made_here = self.steps.iter().chain(&self.locks).map(|(id, _)| id.opening);
+        let made_here: BTreeSet<OpeningId> = made_here.filter(|_| no_records).collect();
+        openings.retain(|id| self.openings.contains_key(id) || made_here.contains(id));
         let mut dead = 0;
         let mut stays = |line: &Place, stays: bool| {
             dead += if stays { 0 } else { line.length };
             stays
         };
-        self.openings.retain(|id, line| stays(line, !openings.contains(id)));
-        self.steps
-            .retain(|(id, line)| stays(line, !openings.contains(&id.opening)));
-        self.locks
-            .retain(|(id, line)| stays(line, !openings.contains(&id.opening)));
         self.people.retain(|(hash, line)| stays(line, !records.contains(hash)));
+        if !openings.is_empty() {
+            self.openings.retain(|id, line| stays(line, !openings.contains(id)));
+            self.steps
+                .retain(|(id, line)| stays(line, !openings.contains(&id.opening)));
+            self.locks
+                .retain(|(id, line)| stays(line, !openings.contains(&id.opening)));
+        }
         self.dead += dead;
-        self.number_the_steps();
+        if !openings.is_empty() {
+            self.number_the_steps();
+        }
         // Whole lines are forgotten: a file read again, or compacted, then says the same as before.
         while self.dropped.len() > DROPPED_LIMIT
             && let Some(&(_, oldest)) = self.dropped.front()

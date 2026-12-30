@@ -203,6 +203,18 @@ impl PeoplePart {
         self.lines_here.contains(&line)
     }
 
+    /// Whether the people record in `bytes`, not kept yet, would be dropped for good at once: it never opens, is falsely signed, or is here in other bytes.
+    #[must_use]
+    pub fn would_be_dropped(&self, bytes: &[u8]) -> bool {
+        let opened = &self.reading.opened;
+        let keys_of = |epoch| opened.get(self.reading.begun.get(&epoch)?);
+        match open_people_record(self.document, bytes, keys_of, opened.values()) {
+            OpenedRecord::Waits => false,
+            OpenedRecord::Broken => true,
+            OpenedRecord::Record(opened) => matches!(self.reading.verdict(&opened), Verdict::Drop),
+        }
+    }
+
     /// Forgets `lines`, which no record names.
     pub fn forget_lines(&mut self, lines: &[EpochKeysHash]) {
         self.lines_here.retain(|hash| !lines.contains(hash));
@@ -245,6 +257,16 @@ impl PeoplePart {
             OpenedRecord::Waits | OpenedRecord::Broken => None,
         }
     }
+}
+
+/// What is to be done with a people record that opened.
+enum Verdict {
+    /// It is kept, under this id.
+    Keep(PeopleRecordId, Box<PeopleRecord>),
+    /// Nothing: a later version may read it.
+    Leave,
+    /// It is dropped for good.
+    Drop,
 }
 
 /// Reading that goes on.
@@ -368,18 +390,14 @@ impl Reading {
 
     /// Keeps the record in `opened`, whose sealed bytes have `hash`, if this version reads it and it is not here yet.
     fn keep(&mut self, hash: [u8; 32], opened: &SealedRecord) {
-        let Some(record) = people_records::read(&opened.signed) else {
-            if people_records::is_falsely_signed(&opened.signed) {
+        let (id, record) = match self.verdict(opened) {
+            Verdict::Leave => return,
+            Verdict::Drop => {
                 self.read.to_drop.insert(hash);
+                return;
             }
-            return;
+            Verdict::Keep(id, record) => (id, *record),
         };
-        let signer = record.signer.0.as_slice().try_into().map(VerifyingKey);
-        let id = people_records::id_of(&opened.signed);
-        if !signer.is_ok_and(|signer| opened.is_sealed_by(&signer)) || self.read.records.contains_key(&id) {
-            self.read.to_drop.insert(hash);
-            return;
-        }
         match &record.change {
             PeopleChange::EpochBegun {
                 key_hashes,
@@ -396,6 +414,23 @@ impl Reading {
             _ => {}
         }
         self.read.records.insert(id, record);
+    }
+
+    /// What is to be done with the record in `opened`.
+    fn verdict(&self, opened: &SealedRecord) -> Verdict {
+        let Some(record) = people_records::read(&opened.signed) else {
+            return if people_records::is_falsely_signed(&opened.signed) {
+                Verdict::Drop
+            } else {
+                Verdict::Leave
+            };
+        };
+        let signer = record.signer.0.as_slice().try_into().map(VerifyingKey);
+        let id = people_records::id_of(&opened.signed);
+        if !signer.is_ok_and(|signer| opened.is_sealed_by(&signer)) || self.read.records.contains_key(&id) {
+            return Verdict::Drop;
+        }
+        Verdict::Keep(id, Box::new(record))
     }
 
     /// A record names `line`, its entries marked with `marks`.

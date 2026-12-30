@@ -219,6 +219,8 @@ pub(super) struct NewOpenings {
     records_here: Option<BTreeSet<PeopleRecordId>>,
     /// The epochs that openings were passed over for, as the record that begins them is not here.
     epochs_awaited: BTreeSet<PeopleRecordId>,
+    /// Whether the record of one of these came since the others were last asked.
+    epoch_has_come: bool,
     /// The lines with epochs' keys that each device brought, but for those a record names, and how many bytes each has.
     lines: BTreeMap<DeviceId, BTreeMap<EpochKeysHash, usize>>,
     /// Whether something was passed over: it is asked for as somebody signs in.
@@ -322,6 +324,14 @@ impl NewOpenings {
         *all += bytes;
     }
 
+    /// The people record `record` is kept now.
+    fn record_came(&mut self, record: PeopleRecordId) {
+        if let Some(here) = &mut self.records_here {
+            here.insert(record);
+        }
+        self.epoch_has_come |= self.epochs_awaited.remove(&record);
+    }
+
     /// `epoch` is waited for, for whose sake an opening was passed over.
     fn awaits(&mut self, epoch: PeopleRecordId) {
         self.passed_over = true;
@@ -362,7 +372,7 @@ where
                     continue;
                 }
                 None => {
-                    if !self.takes_unjudged(&record, device) {
+                    if !self.takes_unjudged(&record, from, device) {
                         continue;
                     }
                 }
@@ -398,23 +408,35 @@ where
     }
 
     /// Whether `record`, which can't be judged yet, is taken from `device`: the record that begins its epoch has to be here, and each device brings only so many.
-    fn takes_unjudged(&mut self, record: &SealedOpening, device: Option<DeviceId>) -> bool {
+    fn takes_unjudged(
+        &mut self,
+        record: &SealedOpening,
+        from: Option<ConnectionKey>,
+        device: Option<DeviceId>,
+    ) -> bool {
         // This is a first copy, whose user accepted it from that device.
         let Some(device) = device.filter(|_| self.signed_in().is_some() || !self.is_first_copy) else {
             return true;
         };
-        let Some(epoch) = epoch_of(&record.bytes) else {
-            return false;
-        };
-        if self.sealing.is_some() && !self.is_people_record_here(epoch) {
-            self.new_openings.awaits(epoch);
-            return false;
+        if let Some(sealing) = &self.sealing {
+            // Made-up epochs would keep the one out that is really waited for.
+            let is_signed = sealing.checks().opening(record).is_some();
+            let Some(epoch) = epoch_of(&record.bytes).filter(|_| is_signed) else {
+                return false;
+            };
+            if !self.is_people_record_here(epoch) {
+                self.new_openings.awaits(epoch);
+                if let Some(from) = from {
+                    self.connections.asks_once_caught_up(from);
+                }
+                return false;
+            }
         }
         self.new_openings.takes(record.id, device)
     }
 
     /// Whether a people record with the id `id` is here, as it says in the clear.
-    fn is_people_record_here(&mut self, id: PeopleRecordId) -> bool {
+    pub(super) fn is_people_record_here(&mut self, id: PeopleRecordId) -> bool {
         if self.new_openings.records_here.is_none() {
             let Ok(kept) = self.store().people() else { return false };
             let ids = kept
@@ -427,18 +449,17 @@ where
         here.is_some_and(|here| here.contains(&id))
     }
 
-    /// Asks every connection caught up anew, if `news` has a people record that openings were passed over for.
-    pub(super) fn ask_for_openings_of(&mut self, news: &PeopleBytes) -> Vec<(ConnectionKey, ConnectionEvent)> {
-        let mut has_come = false;
-        for record in &news.records {
-            let Some(clear) = read_people_record(record) else {
-                continue;
-            };
-            if let Some(here) = &mut self.new_openings.records_here {
-                here.insert(clear.id);
-            }
-            has_come |= self.new_openings.epochs_awaited.remove(&clear.id);
+    /// The people record in `bytes` is kept now: openings may have been passed over for want of it.
+    pub(super) fn people_record_came(&mut self, bytes: &[u8]) {
+        if let Some(clear) = read_people_record(bytes) {
+            self.new_openings.record_came(clear.id);
         }
+    }
+
+    /// Asks every connection caught up anew, if a people record came that openings were passed over for. One not caught up yet that brought such an opening is
+    /// asked once it is.
+    pub(super) fn ask_for_openings_passed_over(&mut self) -> Vec<(ConnectionKey, ConnectionEvent)> {
+        let has_come = std::mem::take(&mut self.new_openings.epoch_has_come);
         let caught_up: Vec<ConnectionKey> = self.connections.caught_up().filter(|_| has_come).collect();
         self.ask_anew(caught_up)
     }
@@ -452,11 +473,15 @@ where
         device.is_none_or(|device| self.new_openings.takes_of(opening, device, bytes))
     }
 
-    /// Those of `records`, of people, that are taken from `from`: once it brought too many that were dropped for good, only what somebody of the document signed.
+    /// Those of `records`, of people, that are taken from `from`: once it brought too many that were dropped for good, none that would be too. An honest device
+    /// where nobody is signed in passes junk on without knowing, so nothing else is refused.
     pub(super) fn records_taken(&self, from: ConnectionKey, mut records: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
         let device = self.connections.device(from);
-        if device.is_some_and(|device| !self.new_openings.may_bring_junk(device)) {
-            records.retain(|record| self.is_a_users(record));
+        let part = self.signed_in().and_then(|signed_in| signed_in.part.as_ref());
+        if let Some(part) = part
+            && device.is_some_and(|device| !self.new_openings.may_bring_junk(device))
+        {
+            records.retain(|record| !part.would_be_dropped(record));
         }
         records
     }
@@ -492,7 +517,12 @@ where
         if what.is_empty() || self.write_failed {
             return;
         }
-        let offered = self.offered_of(what);
+        let is_here = |what: &DroppedForGood| matches!(what, DroppedForGood::Opening(opening) if self.keeper().knows_opening(*opening));
+        let offered = if what.iter().any(is_here) {
+            self.offered_of(what)
+        } else {
+            Vec::new()
+        };
         let gone = match self.replica_mut() {
             Some(replica) => replica.drop_for_good(what),
             None => self.keeper_mut().drop_for_good(what),

@@ -122,6 +122,12 @@ Fable read the code and found eight points. The gravest: the record that went al
 its own now; a test plants one. Also fixed: checked records are remembered; previews of who is out, only looks or isn't confirmed are not shown; an old presence sent again shows nobody; made-up openings keep nobody out; long previews aren't dropped for
 being sealed. *Left:* how long a preview is can be seen; who sends falsely signed places isn't cut off (step 6). *For #1230:* who may only look then has no key to seal their presence with; it needs a way of its own.
 
+## Review of step 6
+
+Fable looked above all for honest text that could be dropped for good, and found none. It found honest things that were passed over for a while; fixed: a relay where nobody is signed in is not made to pay for a stranger's junk with what is honest; an epoch begun on the device itself
+is known as here; made-up epochs keep no real one from being waited for, and a connection not caught up yet is asked later; a kill while something is dropped is no file that went back in time; dropping what was never here goes through no steps. *Left:* a kill between dropping steps
+and correcting the numbers of a meeting still to be judged can have it count a few steps too many. *For #1230:* who may only look then has too few keys to judge an opening, so all of them count against the shares while they are signed in.
+
 ## Second opinion
 
 Fable read the plan against the code and found twelve points; all are worked in above. The gravest was a mistake in the agreed design. When Ana's laptop invites Ben while her desktop confirms Dave, the record that gives Ben the newer keys was sealed so that he

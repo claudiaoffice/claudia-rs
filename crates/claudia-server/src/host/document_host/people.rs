@@ -51,10 +51,23 @@ where
     pub fn take_people(
         &mut self,
         from: Option<ConnectionKey>,
-        mut people: PeopleBytes,
+        people: PeopleBytes,
         now: HostNow,
     ) -> Result<HostOutput, StepRefusal> {
         people.check_limits()?;
+        let mut output = self.take_checked_people(from, people, now);
+        // Also for records that this device made in answer.
+        output.connections.extend(self.ask_for_openings_passed_over());
+        Ok(output)
+    }
+
+    /// As [`take_people`](Self::take_people), of `people` within the limits.
+    fn take_checked_people(
+        &mut self,
+        from: Option<ConnectionKey>,
+        mut people: PeopleBytes,
+        now: HostNow,
+    ) -> HostOutput {
         if let Some(from) = from {
             people.epoch_keys = self.lines_taken(from, people.epoch_keys);
             people.records = self.records_taken(from, people.records);
@@ -75,12 +88,10 @@ where
         self.close_if_not_kept(&kept);
         self.drop_what_never_counts(from, &mut news);
         self.ask_for_lacking_lines(now);
-        let asked = self.ask_for_openings_of(&news);
         let mut output = HostOutput {
             connections: self.to_subscribed_to_people(from, news),
             ..HostOutput::default()
         };
-        output.connections.extend(asked);
         if self.people() != before.as_ref() {
             let answered = self.answer_the_people(from.is_none(), now);
             output.connections.extend(answered);
@@ -89,7 +100,7 @@ where
             // It may be known now who opened what.
             output.extend(self.read_what_can_be(Vec::new(), now));
             output.extend(self.recover_if_it_waited(now));
-            return Ok(output);
+            return output;
         }
         if self.how_much_is_read() != read_before {
             self.give_keys_in_a_while(now);
@@ -97,7 +108,7 @@ where
             output.extend(self.read_what_can_be(Vec::new(), now));
             output.extend(self.recover_if_it_waited(now));
         }
-        Ok(output)
+        output
     }
 
     /// How many people records, and the keys of how many epochs, who is signed in can read.
@@ -160,6 +171,7 @@ where
             let bytes = record.bytes.clone();
             if self.keeper_mut().add_people_record(record)? {
                 records_here += 1;
+                self.people_record_came(&bytes);
                 bytes_here += bytes.len();
                 news.records.push(bytes);
             }
@@ -221,7 +233,7 @@ where
 
     /// Whether a user of the document signed the people record in `bytes`, or one of the first who came with a code, as far as is
     /// known: nobody is while it is locked.
-    pub(super) fn is_a_users(&self, bytes: &[u8]) -> bool {
+    fn is_a_users(&self, bytes: &[u8]) -> bool {
         self.people().is_some_and(|people| {
             let part = self.signed_in().and_then(|signed_in| signed_in.part.as_ref());
             let record = part.and_then(|part| part.opens(bytes));

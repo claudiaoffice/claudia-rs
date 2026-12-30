@@ -232,6 +232,17 @@ impl AttachedConnections {
         caught_up && self.is_worth_asking(connection)
     }
 
+    /// `connection` brought something that is passed over for now: it is asked anew once its other end says caught up, if it didn't yet.
+    pub(crate) fn asks_once_caught_up(&mut self, connection: ConnectionKey) {
+        if self
+            .attached
+            .get(&connection)
+            .is_some_and(|one| !one.caught_up_received)
+        {
+            self.dropped.insert(connection);
+        }
+    }
+
     /// Whether `connection`, whose other end says caught up now, brought something that was dropped before.
     pub(super) fn take_dropped(&mut self, connection: ConnectionKey) -> bool {
         self.dropped.remove(&connection)

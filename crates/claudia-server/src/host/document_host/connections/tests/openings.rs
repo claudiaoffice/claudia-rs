@@ -468,8 +468,21 @@ fn must_not_break_an_opening_is_kept_only_once_the_record_of_its_epoch_is_here()
         .into_iter()
         .filter(|record| record.id != steps[0].id.opening)
         .collect();
+    // Of these epochs nobody signed anything: they are not waited for.
+    let made_up = (0..=255_u8).map(|number| {
+        let mut made_up = late[0].clone();
+        made_up.bytes[25..57].fill(number);
+        made_up
+    });
+    host.take_openings(Some(from), made_up.collect(), NOW);
     host.take_openings(Some(from), late.clone(), NOW);
     assert_eq!(host.opening_records(&[late[0].id]).unwrap(), []);
+    let to = ToPeer {
+        device: DeviceId([9; 32]),
+        replaces_one: false,
+    };
+    let (not_yet, ..) = host.attach_connection(to, NOW);
+    host.take_openings(Some(not_yet), late.clone(), NOW);
     let asks = |output: &HostOutput| {
         let asked = output.connections.iter();
         asked
@@ -486,8 +499,22 @@ fn must_not_break_an_opening_is_kept_only_once_the_record_of_its_epoch_is_here()
     };
     assert_eq!(asks(&host.take_people(Some(from), of(others), NOW).unwrap()), 0);
     assert_eq!(asks(&host.take_people(Some(from), of(begins), NOW).unwrap()), 1);
+    assert_eq!(asks(&host.caught_up_received(not_yet, NOW)), 1, "once it is caught up");
     host.take_openings(Some(from), late.clone(), NOW);
     assert_eq!(host.opening_records(&[late[0].id]).unwrap(), late);
+}
+
+/// A people record made once the document is there, which says for which epochs it is sealed, as all do but those a document is founded with: Ana invites Ben.
+fn made_later(host: &mut DocumentHost<MemoryStore>, id: DocumentId) -> Vec<u8> {
+    let ben = crate::host::Invitee::New {
+        name: "Ben".to_owned(),
+        role: claudia_core::people::Role::Editor,
+    };
+    let (name, first) = host.may_invite(&ben).unwrap();
+    let cost = claudia_encrypt::PasswordCost::cheap();
+    let (_, made) = crate::sign_in::invitations::invitation(id, first, &name, cost).unwrap();
+    host.invite(&ben, made, NOW).unwrap();
+    host.kept_people().unwrap().records.pop().unwrap().bytes
 }
 
 /// A people record that can never count goes too, is passed on to nobody, and is told as here, so that it isn't sent again. So does one of a record that is here in other bytes.
@@ -500,16 +527,7 @@ fn a_people_record_that_can_never_count_is_dropped_and_not_passed_on() {
     let have = host.people_have().unwrap();
     host.lacking_people(to, &have).unwrap();
     host.sign_in(founder(id).holder(), NOW).unwrap();
-    // One that says for which epochs it is sealed, as all do but those a document is founded with.
-    let ben = crate::host::Invitee::New {
-        name: "Ben".to_owned(),
-        role: claudia_core::people::Role::Editor,
-    };
-    let (name, first) = host.may_invite(&ben).unwrap();
-    let cost = claudia_encrypt::PasswordCost::cheap();
-    let (_, made) = crate::sign_in::invitations::invitation(id, first, &name, cost).unwrap();
-    host.invite(&ben, made, NOW).unwrap();
-    let mut broken = host.kept_people().unwrap().records.pop().unwrap().bytes;
+    let mut broken = made_later(&mut host, id);
     if let Some(last) = broken.last_mut() {
         *last ^= 1;
     }
@@ -530,9 +548,10 @@ fn a_people_record_that_can_never_count_is_dropped_and_not_passed_on() {
     assert!(host.people_have().unwrap().records.contains(&hash));
 }
 
-/// Must not break: E18.9. While Ana is signed in, a stranger could make her file longer without end with what is dropped at once. What somebody of the document signed is still taken.
+/// Must not break: E18.9. While Ana is signed in, a stranger could make her file longer without end with what is dropped at once. But an honest device where
+/// nobody is signed in passes such things on without knowing: what may count is still taken from it.
 #[test]
-fn must_not_break_a_device_that_brought_too_much_junk_brings_only_what_a_user_signed() {
+fn must_not_break_a_device_that_brought_too_much_junk_still_brings_what_may_count() {
     let (id, _, store) = whole(1);
     let scratch = Scratch::new("junk-share");
     let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store.clone());
@@ -543,9 +562,17 @@ fn must_not_break_a_device_that_brought_too_much_junk_brings_only_what_a_user_si
     host.new_openings.fill_junk(DeviceId([8; 32]), 1);
     host.take_openings(Some(from), nobodys, NOW);
     assert_eq!(host.people_have().unwrap().dropped_openings.len(), 1);
-    let anas = founder(id).people.records.clone();
-    let records = [anas.clone(), vec![b"junk".to_vec()]].concat();
-    assert_eq!(host.records_taken(from, records), anas);
+    // Of people records only those that would be dropped at once are refused, and none while nobody can tell.
+    let honest = made_later(&mut host, id);
+    let mut broken = honest.clone();
+    if let Some(last) = broken.last_mut() {
+        *last ^= 1;
+    }
+    let later = b"\xffof a later version".to_vec();
+    let records = vec![broken, later.clone()];
+    assert_eq!(host.records_taken(from, records.clone()), [later]);
+    host.lock(NOW);
+    assert_eq!(host.records_taken(from, records.clone()), records);
 }
 
 /// Checking a signature takes long: a device that goes on sending forged ones is not listened to any more, until it connects anew.
@@ -584,4 +611,40 @@ fn a_connection_that_brings_forged_presence_is_not_listened_to_for_long() {
     assert!(!is_kept(&mut host, stranger, &also));
     assert!(!is_kept(&mut host, stranger, &presence), "not listened to any more");
     assert!(is_kept(&mut host, honest, &presence));
+}
+
+/// Claudia is killed as something was dropped: what it kept beside the file names a step that is gone. That is no older file put back, and unfinished typing stays.
+#[test]
+fn what_was_dropped_as_claudia_was_killed_is_no_file_that_went_back_in_time() {
+    let (id, _, store) = whole(1);
+    let (record, junk) = pretends(id, &store, 1);
+    let scratch = Scratch::new("dropped-killed");
+    let sealing = || Sealing::new(id.creating_step(), DEVICE);
+    let mut host = sealed_host(&scratch, id, sealing(), store);
+    let from = connected(&mut host, 8);
+    host.take_openings(Some(from), vec![record], NOW);
+    host.receive(Some(from), &junk[0], NOW).unwrap();
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    let last = crate::program::LastEntries {
+        step: junk[0].id,
+        lock: None,
+    };
+    host.folder.keep_last_entries(last).unwrap();
+    let store = host.store().clone();
+    drop(host);
+    let again = sealed_host(&scratch, id, sealing(), store);
+    assert!(!again.met.came_as_a_file);
+}
+
+/// Ana's own device begins an epoch: an opening of it is taken, though its record came from nowhere else.
+#[test]
+fn an_epoch_begun_here_is_known_as_here() {
+    let (id, _, store) = whole(1);
+    let scratch = Scratch::new("begun-here");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    assert!(!host.is_people_record_here(claudia_core::storage::PeopleRecordId([9; 32])));
+    let made = made_later(&mut host, id);
+    let id = crate::sealed::read_people_record(&made).unwrap().id;
+    assert!(host.is_people_record_here(id));
 }
