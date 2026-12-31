@@ -60,9 +60,7 @@ impl AppPiece for ExchangeText {
     const APP: App = App::Composes;
 
     fn start(pieces: Vec<Self>) -> Result<Primitives, ReadError> {
-        let paragraphs = pieces.iter().flat_map(Self::paragraphs).cloned();
-        let text = Self::new(paragraphs.collect());
-        text.creating_step().map_err(|_| ReadError::TooLarge)
+        Self::joined(pieces).creating_step().map_err(|_| ReadError::TooLarge)
     }
 
     fn pieces_of(document: DocumentToExport) -> Option<impl Iterator<Item = Self>> {

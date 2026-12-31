@@ -15,8 +15,17 @@ impl OdtText<'_, '_, '_> {
     }
 
     pub(super) fn item(&mut self, item: ParagraphItem) -> Result<(), ReadError> {
+        // What a number of a page reads now is no word of its line.
+        let with_number = self.number_of(&item).map(|(number, is_plain)| {
+            let mut line = self.draft.number_line.clone();
+            line.number(number, is_plain);
+            line
+        });
         let shown = self.words.of(&item);
         self.show(shown);
+        if let Some(line) = with_number {
+            self.draft.number_line = line;
+        }
         self.beside_words(item)
     }
 

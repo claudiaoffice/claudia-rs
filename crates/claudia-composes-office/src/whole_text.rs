@@ -33,14 +33,14 @@ impl PieceReader for TextReader {
     }
 }
 
-/// Writes a whole file with the paragraphs of a text.
-type WriteFile = fn(&[ExchangeParagraph], &StopSignal) -> Result<OfficeFile, WriteError>;
+/// Writes a whole file with a text.
+type WriteFile = fn(&ExchangeText, &StopSignal) -> Result<OfficeFile, WriteError>;
 
-/// Writes `paragraphs` with `write`, each as `block` makes it, until `stop` says to stop. Nothing of them is lost in any format of
-/// texts so far: each holds every character that an [`ExchangeParagraph`] can have, which has no control characters but the tab
+/// Writes the paragraphs of `text` with `write`, each as `block` makes it, until `stop` says to stop. Nothing of them is lost in any format of
+/// texts so far: each has its page and holds every character that an [`ExchangeParagraph`] can have, which has no control characters but the tab
 /// and the end of a line.
 pub(crate) fn write_blocks<B>(
-    paragraphs: &[ExchangeParagraph],
+    text: &ExchangeText,
     stop: &StopSignal,
     block: impl Fn(&str) -> B,
     write: impl FnOnce(&mut dyn Iterator<Item = B>) -> Result<Cursor<Vec<u8>>, Error>,
@@ -50,7 +50,7 @@ pub(crate) fn write_blocks<B>(
         is_stopped = stop.check().is_err();
         !is_stopped
     };
-    let blocks = paragraphs.iter().take_while(goes_on);
+    let blocks = text.paragraphs().iter().take_while(goes_on);
     let file = write(&mut blocks.map(|paragraph| block(paragraph.text())))?;
     if is_stopped {
         return Err(WriteError::Stopped);
@@ -61,10 +61,10 @@ pub(crate) fn write_blocks<B>(
     })
 }
 
-/// Writes a text, its one piece, into a file. The paragraphs of several would follow each other.
+/// Writes a text, its one piece, into a file. The paragraphs of several would follow each other, on the page of the first.
 #[derive(Debug)]
 pub struct TextWriter {
-    paragraphs: Vec<ExchangeParagraph>,
+    pieces: Vec<ExchangeText>,
     stop: StopSignal,
     write_file: WriteFile,
 }
@@ -72,7 +72,7 @@ pub struct TextWriter {
 impl TextWriter {
     pub(crate) fn new(stop: StopSignal, write_file: WriteFile) -> Self {
         Self {
-            paragraphs: Vec::new(),
+            pieces: Vec::new(),
             stop,
             write_file,
         }
@@ -83,11 +83,11 @@ impl PieceWriter for TextWriter {
     type Piece = ExchangeText;
 
     fn write_piece(&mut self, text: ExchangeText) -> Result<(), WriteError> {
-        self.paragraphs.extend_from_slice(text.paragraphs());
+        self.pieces.push(text);
         Ok(())
     }
 
     fn finish(self) -> Result<OfficeFile, WriteError> {
-        (self.write_file)(&self.paragraphs, &self.stop)
+        (self.write_file)(&ExchangeText::joined(self.pieces), &self.stop)
     }
 }

@@ -55,6 +55,12 @@ pub enum LossKind {
     TextLook,
     /// Columns, page breaks, borders. Its count says nothing.
     PageLayout,
+    /// Pages of several kinds, of which a document has one. Its count says nothing.
+    VariousPages,
+    /// A page that no document can have, so that it gets another. Its count says nothing.
+    UnusablePage,
+    /// The numbers of the pages, which look different then. Its count says nothing.
+    PageNumber,
     /// A change that somebody proposed.
     TrackedChange,
     /// A table.

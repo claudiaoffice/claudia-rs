@@ -89,6 +89,12 @@ impl PageSetup {
         })
     }
 
+    /// The same page, with its number on each or without.
+    #[must_use]
+    pub fn with_page_numbers(self, page_numbers: bool) -> Self {
+        Self { page_numbers, ..self }
+    }
+
     /// The short side of its paper, in mpt.
     #[must_use]
     pub fn short_side(&self) -> u32 {

@@ -3001,6 +3001,21 @@
           "const": "page-layout"
         },
         {
+          "description": "Pages of several kinds, of which a document has one. Its count says nothing.",
+          "type": "string",
+          "const": "various-pages"
+        },
+        {
+          "description": "A page that no document can have, so that it gets another. Its count says nothing.",
+          "type": "string",
+          "const": "unusable-page"
+        },
+        {
+          "description": "The numbers of the pages, which look different then. Its count says nothing.",
+          "type": "string",
+          "const": "page-number"
+        },
+        {
           "description": "A change that somebody proposed.",
           "type": "string",
           "const": "tracked-change"

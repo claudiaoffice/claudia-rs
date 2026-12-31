@@ -3,7 +3,7 @@
 use claudia_docx::{
     Block, BlockContentControl, Blocks, Cell, CellContentControl, CellProperties, Cells, ContentControlProperties,
     EmbeddedDocument, Paragraph, ParagraphProperties, Row, RowContentControl, RowItem, RowProperties, Rows,
-    RunProperties, SectionProperties, ShownWords, Table, TableItem, TrackedBlocks,
+    RunProperties, ShownWords, Table, TableItem, TrackedBlocks,
 };
 use claudia_office::{LossEffect, LossKind, ReadError};
 use claudia_ooxml::AlternateContent;
@@ -24,6 +24,8 @@ pub(super) struct WordText<'c> {
     /// How many links are open around the words at hand.
     pub(super) links: usize,
     pub(super) is_note: bool,
+    /// Whether it is the text of the file, which has the pages.
+    pub(super) is_running_text: bool,
     /// Whether the next words follow the number of the note they are in, which does not come in.
     pub(super) follows_own_number: bool,
     pub(super) paragraph: ParagraphLook,
@@ -47,9 +49,18 @@ impl<'c> WordText<'c> {
             fields: OpenFields::default(),
             links: 0,
             is_note: false,
+            is_running_text: false,
             follows_own_number: false,
             paragraph: ParagraphLook::default(),
             run: WordsLook::default(),
+        }
+    }
+
+    /// The running text of the file.
+    pub(super) fn of_file(words: ShownWords, context: &'c mut FileContext) -> Self {
+        Self {
+            is_running_text: true,
+            ..Self::new(words, context)
         }
     }
 
@@ -176,7 +187,7 @@ impl<'c> WordText<'c> {
         self.paragraph_items(items)?;
         let look = std::mem::replace(&mut self.paragraph, around);
         if let Some(properties) = look.properties {
-            self.paragraph_properties(*properties)?;
+            self.paragraph_properties(*properties, joins_the_next)?;
         }
         if joins_the_next {
             return Ok(());
@@ -189,7 +200,7 @@ impl<'c> WordText<'c> {
         }
     }
 
-    fn paragraph_properties(&mut self, properties: ParagraphProperties) -> Result<(), ReadError> {
+    fn paragraph_properties(&mut self, properties: ParagraphProperties, joins_the_next: bool) -> Result<(), ReadError> {
         let ParagraphProperties {
             style,
             right_to_left,
@@ -204,7 +215,13 @@ impl<'c> WordText<'c> {
         if let Some(mark) = mark {
             self.end_mark(mark);
         }
-        section.map_or(Ok(()), |section| self.section(section))
+        match section {
+            // The next paragraph goes on in this one, and the section ends where that ends.
+            Some(section) if joins_the_next => let_go(LetGo::TakenOutByAChange, section),
+            Some(section) => self.section(section)?,
+            None => {}
+        }
+        Ok(())
     }
 
     /// The mark at the end of a paragraph. No words have its look, and nobody sees whether it is hidden.
@@ -218,41 +235,21 @@ impl<'c> WordText<'c> {
             fonts,
             no_proofing,
             hidden,
+            color,
+            size,
             languages,
             look_changed,
             unread,
         } = mark;
         let_go(
             LetGo::NobodySeesIt,
-            (style, fonts, no_proofing, hidden, languages, unread),
+            (style, fonts, no_proofing, hidden, color, size, languages, unread),
         );
         self.marked_change(ChangeKind::PutIn, inserted);
         self.marked_change(ChangeKind::TookOut, deleted);
         self.marked_change(ChangeKind::Moved, moved_from);
         self.marked_change(ChangeKind::Moved, moved_to);
         self.marked_change(ChangeKind::NewLook, look_changed);
-    }
-
-    /// The pages of a section. claudia has pages of its own, so only what somebody chose for them is a loss: pages wider
-    /// than high, and columns.
-    pub(super) fn section(&mut self, section: SectionProperties) -> Result<(), ReadError> {
-        let SectionProperties {
-            headers,
-            footers,
-            page,
-            columns,
-            unread,
-        } = section;
-        let_go(LetGo::ReportedWithTheWhole, (headers, footers));
-        let is_wide = page.as_ref().is_some_and(|page| page.width > page.height);
-        let has_columns = columns
-            .as_ref()
-            .is_some_and(|columns| columns.count.is_some_and(|count| count > 1));
-        if is_wide || has_columns {
-            self.draft.lose(LossKind::PageLayout, LossEffect::Changed);
-        }
-        let_go(LetGo::HowAllLooks, (page, columns));
-        self.all_unread(unread)
     }
 
     /// A content control. Most stand around ordinary words, and nobody sees them; one that somebody fills in is a form field.

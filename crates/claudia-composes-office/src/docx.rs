@@ -4,6 +4,7 @@ mod blocks;
 mod changes;
 mod drawings;
 mod meanings;
+mod pages;
 mod parts;
 mod runs;
 mod unknown;

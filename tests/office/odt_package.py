@@ -17,6 +17,13 @@ PAGE_LAYOUT = '<style:page-layout style:name="Page"><style:page-layout-propertie
 PAGE_LAYOUT += "</style:page-layout>"
 
 
+def page_layout(says: str, inside: str = "", name: str = "Page") -> str:
+    """How pages are."""
+    properties = f"<style:page-layout-properties {says}>{inside}</style:page-layout-properties>"
+    return f'<style:page-layout style:name="{name}">{properties}</style:page-layout>'
+
+
+
 @dataclass
 class OdfFile:
     """What a file has: its text, and what else stands beside it."""
@@ -26,6 +33,8 @@ class OdfFile:
     before_body: str = ""
     named: str = STANDARD
     margins: str = ""
+    layout: str = PAGE_LAYOUT
+    more_pages: str = ""
     parts: dict[str, tuple[str, bytes]] = field(default_factory=dict)
     kind: str = TEXT
     body_kind: str = "text"
@@ -35,8 +44,8 @@ class OdfFile:
         automatic = f"<office:automatic-styles>{self.automatic}</office:automatic-styles>"
         master = f'<style:master-page style:name="Standard" style:page-layout-name="Page">{self.margins}'
         styles = f"<office:styles>{self.named}</office:styles>"
-        styles += f"<office:automatic-styles>{PAGE_LAYOUT}</office:automatic-styles>"
-        styles += f"<office:master-styles>{master}</style:master-page></office:master-styles>"
+        styles += f"<office:automatic-styles>{self.layout}</office:automatic-styles>"
+        styles += f"<office:master-styles>{master}</style:master-page>{self.more_pages}</office:master-styles>"
         parts = {
             "content.xml": ("text/xml", xml(root("document-content", self.before_body + automatic + inside))),
             "styles.xml": ("text/xml", xml(root("document-styles", styles))),

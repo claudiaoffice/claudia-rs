@@ -169,6 +169,30 @@ impl Window {
         self.ask("replace_text", json!({"after": after, "text": text})).await["cursor"].clone()
     }
 
+    /// A new document made of the file that this one is exported to, in which claudia finds nothing that is lost.
+    async fn sends_back(&mut self, address: &str, format: TextFormat) -> Self {
+        let told = self.exports(format).await;
+        let file = fetch(address, &told["export"]).await.bytes().await;
+        let mut picked = post(address, "/api/imports", "X-Claudia-Name: Report\r\n", &file).await;
+        let mut line = String::new();
+        while !line.starts_with('{') {
+            line.clear();
+            assert!(picked.body.read_line(&mut line).await.unwrap() > 0);
+        }
+        let imported: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(imported["losses"], json!([]));
+        let mut client = Client::open(address, "new").await;
+        client
+            .hello(json!({"create": true, "name": "Report", "import": imported["import"]}))
+            .await;
+        let welcome = client.frame().await["result"].clone();
+        Self {
+            client,
+            welcome,
+            last: 1,
+        }
+    }
+
     async fn exports(&mut self, format: TextFormat) -> Value {
         self.ask("export_office", json!({"format": format.code})).await
     }
@@ -419,26 +443,23 @@ async fn a_file_sent_back_unchanged_becomes_the_same_text() {
         let scratch = Scratch::new(&format!("export-back-{}", format.code));
         let (address, _stop) = serve(scratch.path()).await;
         let mut window = Window::creates(&address, "Ana", "Dear Ben,\nMeet me at noon.").await;
-        let told = window.exports(format).await;
-        let file = fetch(&address, &told["export"]).await.bytes().await;
-        let mut picked = post(&address, "/api/imports", "X-Claudia-Name: Report\r\n", &file).await;
-        let mut line = String::new();
-        while !line.starts_with('{') {
-            line.clear();
-            assert!(picked.body.read_line(&mut line).await.unwrap() > 0);
-        }
-        let imported: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(imported["losses"], json!([]));
-        let mut client = Client::open(&address, "new").await;
-        client
-            .hello(json!({"create": true, "name": "Report", "import": imported["import"]}))
-            .await;
-        let welcome = client.frame().await["result"].clone();
-        let mut new = Window {
-            client,
-            welcome,
-            last: 1,
-        };
+        let mut new = window.sends_back(&address, format).await;
         assert_eq!(new.paragraphs().await, window.paragraphs().await);
+    }
+}
+
+/// Must not break: E18.10. The key risk of the page on its way through the device: the export or the import forgets it. "Ana exports a
+/// text with a page of her own" and "The file comes back unchanged" of `page-in-files.feature`.
+#[tokio::test]
+async fn must_not_break_the_page_goes_along_and_comes_back() {
+    for format in TEXT_FORMATS {
+        let scratch = Scratch::new(&format!("export-page-{}", format.code));
+        let (address, _stop) = serve(scratch.path()).await;
+        let mut window = Window::creates(&address, "Ana", "Dear Ben,").await;
+        let a5 = json!({"width": 419_528, "height": 595_276, "orientation": "portrait",
+                        "margins": [70_866, 70_866, 70_866, 70_866], "page_numbers": true});
+        window.ask("set_page", json!({"setup": a5})).await;
+        let mut new = window.sends_back(&address, format).await;
+        assert_eq!(new.ask("page", json!({})).await, a5, "{}", format.code);
     }
 }

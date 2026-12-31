@@ -2,11 +2,12 @@
 
 use std::marker::PhantomData;
 
-use claudia_office_package::{Error, ReadLimits, StreamedXmlType, Streaming, Unread, XmlReader};
+use claudia_office_package::{Error, ReadLimits, StreamedXmlType, Streaming, Unread, XmlReader, XmlType};
 use claudia_ooxml::{OoxmlFile, Relationship, RelationshipType};
 
 use crate::namespaces::W;
 use crate::parts::{Body, Comments, Document, DocumentItem, HeaderOrFooter, Notes, PartRoot};
+use crate::settings::Settings;
 use crate::styles::Styles;
 use crate::{Block, OpenError, SectionProperties, ShownWords};
 
@@ -110,9 +111,23 @@ impl<'a> WordFile<'a> {
     ///
     /// When the part is damaged or a limit is reached.
     pub fn styles(&self) -> Result<Styles, Error> {
-        match self.file.follow(&self.main, RelationshipType::office("styles")).first() {
-            Some(name) => XmlReader::new(self.file.part(name)?).read_root(&W, "styles"),
-            None => Ok(Styles::default()),
+        self.first_part("styles")
+    }
+
+    /// The settings of the whole file. A file without any has none; one that names several parts has those of the first.
+    ///
+    /// # Errors
+    ///
+    /// When the part is damaged or a limit is reached.
+    pub fn settings(&self) -> Result<Settings, Error> {
+        self.first_part("settings")
+    }
+
+    /// The first part of the kind `kind`, whose root has that name too; what says nothing if there is none.
+    fn first_part<T: XmlType + Default>(&self, kind: &'static str) -> Result<T, Error> {
+        match self.file.follow(&self.main, RelationshipType::office(kind)).first() {
+            Some(name) => XmlReader::new(self.file.part(name)?).read_root(&W, kind),
+            None => Ok(T::default()),
         }
     }
 

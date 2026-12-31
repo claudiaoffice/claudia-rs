@@ -15,12 +15,12 @@
 //! [`write_text_file`] writes a new file.
 //!
 //! ```
-//! use claudia_odf::{Block, Paragraph, TextFile, write_text_file};
+//! use claudia_odf::{Block, NewPages, Paragraph, TextFile, write_text_file};
 //! use claudia_office_package::ReadLimits;
 //! use std::io::Cursor;
 //!
 //! let paragraph = Block::Paragraph(Paragraph::of_words("Dear Ben,"));
-//! let bytes = write_text_file(Cursor::new(Vec::new()), [paragraph.clone()])?.into_inner();
+//! let bytes = write_text_file(Cursor::new(Vec::new()), [paragraph.clone()], &NewPages::default())?.into_inner();
 //!
 //! let file = TextFile::open(&bytes, ReadLimits::default())?;
 //! let mut body = file.read_body()?;

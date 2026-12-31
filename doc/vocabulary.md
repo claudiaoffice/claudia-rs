@@ -249,6 +249,13 @@ What a document says of its pages, whatever its app: the size of the paper, how 
 (`PageSetup`, D3287). Always one that can be printed. Protocol 4 sends it under the same name.
 _not_: page (glossary), one of the pieces of paper it is laid out on.
 
+**Page in a file**
+What a file of any format says of its pages, before it is known whether a document can have it (`PageInFile`, D3292).
+
+**Number line**
+What a header or a footer reads as, with a sign in place of each page number, by which one with nothing but the number is known (`NumberLine`,
+D3293).
+
 **Way of commands**
 What every command but typing goes through in the document host, from the check of who may to telling everybody (`commands.rs`, D3304). What is
 special about a command is its lowering.

@@ -182,15 +182,16 @@ fn pages_that_somebody_set_up_are_one_loss() {
     assert_eq!(told_of(&section(upright)), []);
     assert_eq!(
         told_of(&section("<w:pgSz w:w='500' w:h='500'/><w:cols w:num='1'/>")),
-        []
+        [(Changed, LossKind::UnusablePage, 1)],
+        "less than 9 mm"
+    );
+    assert_eq!(
+        told_of(&section("<w:pgSz w:w='16838' w:h='11906'/>")),
+        [],
+        "a wide page comes along"
     );
     let layout = [(Changed, LossKind::PageLayout, 1)];
-    for special in [
-        "<w:pgSz w:w='16838' w:h='11906'/>",
-        "<w:cols w:num='2'/>",
-        "<w:pgBorders/>",
-        "<w:lnNumType/>",
-    ] {
+    for special in ["<w:cols w:num='2'/>", "<w:pgBorders/>", "<w:lnNumType/>"] {
         assert_eq!(told_of(&section(special)), layout, "{special}");
     }
     let inner = format!("<w:p><w:pPr>{}</w:pPr></w:p>", section("<w:cols w:num='3'/>"));

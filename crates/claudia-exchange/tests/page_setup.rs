@@ -101,3 +101,12 @@ proptest! {
         prop_assert_eq!(made(PageOrientation::Portrait).is_ok(), made(PageOrientation::Landscape).is_ok());
     }
 }
+
+#[test]
+fn a_page_gets_its_numbers_and_loses_them_and_nothing_else() {
+    let page = paper(419_528, 595_276).unwrap();
+    let numbered = page.with_page_numbers(true);
+    assert!(numbered.has_page_numbers() && !page.has_page_numbers());
+    assert_eq!(numbered.short_side(), 419_528);
+    assert_eq!(numbered.with_page_numbers(false), page);
+}

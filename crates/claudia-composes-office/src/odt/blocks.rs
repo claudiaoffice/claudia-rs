@@ -238,6 +238,10 @@ impl<'c, 'r, 'b> OdtText<'c, 'r, 'b> {
             may_have_another_font: false,
         };
         let breaks_page = (!is_at_start && rules.begins_page(&paragraph)) || rules.ends_page(&paragraph);
+        let page = rules.master_page_of(&paragraph);
+        self.context
+            .pages
+            .begin(page, rules.page_number_of(&paragraph), is_at_start);
         self.words.begin_paragraph(&paragraph);
         if breaks_page {
             self.lose(LossKind::PageLayout, LossEffect::Changed);

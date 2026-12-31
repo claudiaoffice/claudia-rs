@@ -38,6 +38,7 @@ class WordFile:
     links: dict[str, tuple[str, str]] = field(default_factory=dict)
     macros: bytes | None = None
     main_type: str = f"{WORD}.document.main+xml"
+    pages: str = ""
 
     def package_parts(self) -> list[Part]:
         types = [
@@ -88,8 +89,17 @@ def section(file: WordFile) -> str:
         for number, name in enumerate(file.parts, 1)
         if name.startswith(("header", "footer"))
     )
-    page = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"'
-    return f'<w:sectPr>{references}{page} w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>'
+    return f"<w:sectPr>{references}{file.pages or pages()}</w:sectPr>"
+
+
+def pages(width: int = 11906, height: int = 16838, upright: int = 1440, beside: int = 1440, gutter: int = 0) -> str:
+    """The size and the margins of pages, in twentieths of a point: 1440 are an inch."""
+    turned = ' w:orient="landscape"' if width > height else ""
+    margins = f'w:top="{upright}" w:right="{beside}" w:bottom="{upright}" w:left="{beside}"'
+    return (
+        f'<w:pgSz w:w="{width}" w:h="{height}"{turned}/>'
+        f'<w:pgMar {margins} w:header="708" w:footer="708" w:gutter="{gutter}"/>'
+    )
 
 
 def root(name: str, content: str) -> str:
@@ -325,6 +335,16 @@ def _something_unknown() -> str:
     )
 
 
+def _wide_page_between() -> str:
+    ends_section = paragraph(properties=f"<w:sectPr>{pages()}</w:sectPr>")
+    ends_wide_one = paragraph(properties=f"<w:sectPr>{pages(16838, 11906)}</w:sectPr>")
+    wide = table(tuple("abcdefgh"))
+    return paragraph("Before the table.") + ends_section + wide + ends_wide_one + paragraph("After the table.")
+
+
+NUMBER_AT_THE_RIGHT = root("ftr", paragraph(complex_field(" PAGE ", run("3")), properties='<w:jc w:val="right"/>'))
+A_BORDER = '<w:pgBorders><w:top w:val="single" w:sz="4" w:space="24" w:color="auto"/></w:pgBorders>'
+
 WORD_FILES: dict[str, WordFile] = {
     "letter": WordFile(paragraph("Dear Ben,") + paragraph("thank you for the bread.") + paragraph() + paragraph("Ana")),
     "letter-of-libreoffice": WordFile(_letter_of_libreoffice(), {"styles": STYLES_OF_LIBREOFFICE}),
@@ -384,6 +404,16 @@ WORD_FILES: dict[str, WordFile] = {
     "special-characters": WordFile(
         _special_characters(), links={"rIdLink": ("hyperlink", "https://example.invalid/bread")}
     ),
+    "letter-paper": WordFile(paragraph("Dear Ana,"), pages=pages(12240, 15840, upright=1701, beside=1134)),
+    "page-number-at-the-right": WordFile(paragraph("The text"), {"footer1": NUMBER_AT_THE_RIGHT}),
+    "footer-with-words": WordFile(
+        paragraph("The text"), {"footer1": root("ftr", paragraph("Draft, page ", complex_field(" PAGE ", run("3"))))}
+    ),
+    "wide-page-between": WordFile(_wide_page_between()),
+    "margins-without-room": WordFile(paragraph("The text"), pages=pages(beside=5800)),
+    "two-columns": WordFile(paragraph("The text"), pages=pages() + '<w:cols w:num="2" w:space="708"/>'),
+    "page-border": WordFile(paragraph("The text"), pages=pages() + A_BORDER),
+    "room-for-binding": WordFile(paragraph("The text"), pages=pages(gutter=567)),
     "macro": WordFile(
         paragraph("This file has a macro."),
         macros=b"stand-in",

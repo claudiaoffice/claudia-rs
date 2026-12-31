@@ -1,7 +1,7 @@
 # office
 
 Small office files, each with one or two things in it, for the scenarios of import (`doc/specs/e18-10/word-import.feature`,
-`opendocument.feature`).
+`opendocument.feature`, `page-in-files.feature`).
 The golden files (`../golden/`) have none of these. Unlike a golden file, one here has no export to compare with.
 
 The files are written by a script, not by an office program, so that everything in them is there on purpose. LibreOffice
@@ -23,6 +23,12 @@ opens all but those that nobody should be able to open.
 | `fields` | A page number, a field in the code of another, one over two paragraphs, a drop-down list without a result, an index entry |
 | `content-controls` | Around a paragraph, a run, a cell, a row and in each other; one with a placeholder |
 | `special-characters` | Hyphens, tabs, breaks, symbols, spaces that count and do not, a link |
+| `letter-paper` | Letter paper, margins of 2 cm at the sides and 3 cm above and below |
+| `page-number-at-the-right` | A footer with only the number of the page, at the right edge |
+| `footer-with-words` | The footer "Draft, page 3", its number a field |
+| `wide-page-between` | A wide table on a landscape page between two upright ones |
+| `margins-without-room` | Margins that leave less than 1 cm between them |
+| `two-columns`, `page-border`, `room-for-binding` | An A4 page with one of these |
 | `macro` | A stand-in for a macro, in its part. It is not one and cannot run |
 | `picture-from-the-internet` | A picture at `https://example.invalid/`, an address that never exists |
 | `password` | **Not a really encrypted file:** a compound file with the two entries of one, both of zeros |
@@ -51,6 +57,7 @@ opens all but those that nobody should be able to open.
 | `two-earlier-versions` | The text, and two whole files of what it was before |
 | `fields`, `form-fields`, `content-controls` | A page number, dates, a table of contents, a field with a code; fields to fill in, of each family |
 | `special-characters` | Hyphens, tabs, breaks, blanks that count and do not |
+| `letter-paper`, `page-number-at-the-right`, `footer-with-words`, `wide-page-between`, `margins-without-room`, `two-columns`, `page-border`, `room-for-binding` | As in `docx/` |
 | `drawings`, `objects` | A picture in two forms, a group, curved letters; a formula, a chart, a table and an old object of other programs |
 | `macro`, `signed` | A stand-in for a macro, and for a signature. They are none |
 | `picture-from-the-internet` | A picture at `https://example.invalid/`, an address that never exists |

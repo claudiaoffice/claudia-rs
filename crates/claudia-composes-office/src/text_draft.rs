@@ -8,6 +8,9 @@ use claudia_composes::{EXCHANGE_TEXT_LIMIT, ExchangeText, bytes_in_creating_step
 use claudia_exchange::ExchangeParagraph;
 use claudia_office::{Loss, LossEffect, LossKind, LossReport, LossSpot, ReadError};
 
+use crate::number_line::NumberLine;
+use crate::pages_of_text::InMargin;
+
 /// How many spots of a loss are kept, and how many details: as many as a [`Loss`] tells of.
 const EXAMPLES: usize = 3;
 
@@ -28,6 +31,8 @@ pub(crate) struct TextDraft {
     /// Whether the last words were hidden in the file.
     was_hidden: bool,
     losses: BTreeMap<(LossEffect, LossKind), Tally>,
+    /// What it reads as if it is a header or a footer.
+    pub(crate) number_line: NumberLine,
 }
 
 /// How often something was lost, and where first.
@@ -112,6 +117,7 @@ impl TextDraft {
         self.end_open_paragraph()?;
         other.end_open_paragraph()?;
         self.count_bytes(other.bytes)?;
+        self.number_line.take_in(&other.number_line);
         let before = self.paragraphs.len();
         for (line, tally) in other.losses {
             self.losses.entry(line).or_default().take_in(tally, before);
@@ -188,6 +194,27 @@ impl TextDraft {
         self.losses.keys().any(|(_, kind)| !is_all_one(*kind)) || self.boxes.iter().any(Self::has_lost_a_thing)
     }
 
+    /// Whether something was lost that cannot stand around the number of a page: a picture, a line, something unknown.
+    fn has_lost_more_than_a_number(&self) -> bool {
+        self.losses.keys().any(|(_, kind)| !may_be_around_a_number(*kind))
+            || self.boxes.iter().any(Self::has_lost_more_than_a_number)
+    }
+
+    /// What it is if it is a header or a footer. `looks_as_claudias` says whether a number looks as claudia writes it.
+    pub(crate) fn in_margin(&self, looks_as_claudias: bool) -> InMargin {
+        if self.number_line.is_only_a_number() && !self.has_lost_more_than_a_number() {
+            if looks_as_claudias && self.number_line.reads_as_claudias() {
+                InMargin::ClaudiasNumber
+            } else {
+                InMargin::OtherNumber
+            }
+        } else if self.has_words() || self.has_lost_a_thing() {
+            InMargin::Something
+        } else {
+            InMargin::Nothing
+        }
+    }
+
     /// Whether something of `kind` was lost.
     pub(crate) fn has_lost_one(&self, kind: LossKind) -> bool {
         self.losses.keys().any(|(_, lost)| *lost == kind)
@@ -233,7 +260,11 @@ fn spot(index: usize) -> LossSpot {
 /// Whether all losses of `kind` in a text are one to a person, however many places they are at: nobody counts bold words.
 fn is_all_one(kind: LossKind) -> bool {
     match kind {
-        LossKind::TextLook | LossKind::PageLayout => true,
+        LossKind::TextLook
+        | LossKind::PageLayout
+        | LossKind::VariousPages
+        | LossKind::UnusablePage
+        | LossKind::PageNumber => true,
         LossKind::Comment
         | LossKind::HeaderOrFooter
         | LossKind::Macro
@@ -255,6 +286,16 @@ fn is_all_one(kind: LossKind) -> bool {
         | LossKind::Footnote
         | LossKind::SomethingUnknown => false,
     }
+}
+
+/// Whether a loss of `kind` in a header or a footer may be about the number of a page: how it looks, the table or the box it
+/// stands in, that it is a field.
+fn may_be_around_a_number(kind: LossKind) -> bool {
+    is_all_one(kind)
+        || kind == LossKind::UpdatingField
+        || kind == LossKind::Table
+        || kind == LossKind::TextBox
+        || kind == LossKind::TrackedChange
 }
 
 #[cfg(test)]

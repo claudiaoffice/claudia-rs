@@ -6,6 +6,8 @@ mod controls;
 mod fields;
 mod items;
 mod meanings;
+mod number_look;
+mod page_lengths;
 mod pages;
 mod parts;
 mod shapes;

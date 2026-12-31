@@ -67,8 +67,14 @@ pub enum LossKind {
     EarlierVersion,
     /// How words and paragraphs look: bold words, headings, lists.
     TextLook,
-    /// How the text lies on its pages: page breaks, columns, pages wider than high.
+    /// How the text lies on its pages: page breaks, columns, borders, room for the binding.
     PageLayout,
+    /// Pages of several kinds: some upright and some wide, or with other margins. All are alike then.
+    VariousPages,
+    /// A page that no document can have, as its margins leave no room or its paper is too small. It becomes the default one.
+    UnusablePage,
+    /// The numbers of the pages, which claudia puts in a place and a form of its own.
+    PageNumber,
     /// A change that somebody tracked, which comes in as if accepted.
     TrackedChange,
     /// A table.
@@ -95,7 +101,7 @@ pub enum LossKind {
 
 impl LossKind {
     /// Every kind of this build, as a report lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 25] = [
         Self::Comment,
         Self::HeaderOrFooter,
         Self::Macro,
@@ -107,6 +113,9 @@ impl LossKind {
         Self::EarlierVersion,
         Self::TextLook,
         Self::PageLayout,
+        Self::VariousPages,
+        Self::UnusablePage,
+        Self::PageNumber,
         Self::TrackedChange,
         Self::Table,
         Self::FormField,
@@ -135,6 +144,9 @@ impl LossKind {
             Self::EarlierVersion => "earlier-version",
             Self::TextLook => "text-look",
             Self::PageLayout => "page-layout",
+            Self::VariousPages => "various-pages",
+            Self::UnusablePage => "unusable-page",
+            Self::PageNumber => "page-number",
             Self::TrackedChange => "tracked-change",
             Self::Table => "table",
             Self::FormField => "form-field",

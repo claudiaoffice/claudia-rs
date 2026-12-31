@@ -117,25 +117,25 @@ fn documents_in(data: &Path) -> Vec<String> {
     documents
 }
 
-/// What the window reads: the words of each paragraph.
-async fn paragraphs(window: &mut Client) -> Vec<String> {
-    window.request(2, "paragraphs", json!({})).await;
-    let answer = loop {
+/// The result of `method`, the second request of the window; events are passed over.
+async fn asked(window: &mut Client, method: &str) -> Value {
+    window.request(2, method, json!({})).await;
+    loop {
         let frame = window.frame().await;
         if frame["id"] == json!(2) {
-            break frame;
+            return frame["result"].clone();
         }
-    };
+    }
+}
+
+/// What the window reads: the words of each paragraph.
+async fn paragraphs(window: &mut Client) -> Vec<String> {
+    let answer = asked(window, "paragraphs").await;
     let words = |paragraph: &Value| {
         let chunks = paragraph["chunks"].as_array().unwrap();
         chunks.iter().map(|chunk| chunk["text"].as_str().unwrap()).collect()
     };
-    answer["result"]["paragraphs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(words)
-        .collect()
+    answer["paragraphs"].as_array().unwrap().iter().map(words).collect()
 }
 
 /// Must not break: E18.10. The key risk of an import: a document is there before Ana was told what does not come along, or it
@@ -326,4 +326,39 @@ async fn a_hello_that_creates_nothing_names_no_import() {
     let (_page, told) = Page::picks(&address, "letter.docx").await;
     let asked = asks_for(&address, &told["import"], json!({"create": false})).await;
     assert_eq!(refusal(asked).await, (json!("bad_request"), 4400));
+}
+
+/// Must not break: E18.10. The key risk of a page in a file: the new document doesn't have it. "A letter on Letter paper" and "Page
+/// numbers in the footer" of `page-in-files.feature`.
+#[tokio::test]
+async fn must_not_break_a_new_document_has_the_page_of_the_file() {
+    let page = |margins: [u32; 4], page_numbers: bool, (width, height): (u32, u32)| json!({"width": width, "height": height, "orientation": "portrait", "margins": margins, "page_numbers": page_numbers});
+    let files = [
+        (
+            "letter-paper",
+            json!([]),
+            page([85_039, 56_693, 85_039, 56_693], false, (612_000, 792_000)),
+        ),
+        (
+            "page-number-at-the-right",
+            json!([{"kind": "page-number", "effect": "changed", "count": 1, "details": []}]),
+            Value::Null,
+        ),
+    ];
+    for format in TEXT_FORMATS {
+        let scratch = Scratch::new(&format!("import-page-{}", format.code()));
+        let (address, _stop) = serve(scratch.path()).await;
+        for (name, losses, expected) in &files {
+            let (_picked, told) = Page::picks(&address, &format!("{name}.{}", format.code())).await;
+            assert_eq!(told["losses"], *losses, "{name}");
+            let mut window = asks_for(&address, &told["import"], json!({})).await;
+            assert_eq!(window.frame().await["ok"], true);
+            let page = asked(&mut window, "page").await;
+            if expected.is_null() {
+                assert_eq!(page["page_numbers"], true, "{name}");
+            } else {
+                assert_eq!(page, *expected, "{name}");
+            }
+        }
+    }
 }

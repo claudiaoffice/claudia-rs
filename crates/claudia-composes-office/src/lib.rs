@@ -18,18 +18,22 @@
 //! ```
 //!
 //! What both formats of texts need is in this folder: how paragraphs are put together, where the words of notes and text
-//! boxes go, and how losses are counted (`TextDraft`), and for which reasons something may be left out (`LetGo`). What is
+//! boxes go, and how losses are counted (`TextDraft`), which page the text has (`PagesOfText`, `NumberLine`), and for which reasons
+//! something may be left out (`LetGo`). What is
 //! Word's is in `docx`, and what is `OpenDocument`'s in `odt`, each with the one table of what its names mean to a person.
 //! Three things of Word's stand here too, as `LibreOffice` keeps them in its own files: its fields (`OpenFields`), the signs of
 //! its fonts, and how words look (`WordsLook`).
 
 #![warn(clippy::wildcard_enum_match_arm)]
 
+mod claudias_page;
 mod docx;
 mod last_change;
 mod let_go;
+mod number_line;
 mod odt;
 mod open_fields;
+mod pages_of_text;
 mod signs;
 mod text_draft;
 mod whole_text;
@@ -61,9 +65,9 @@ pub fn read_text<F: OfficeFormat<Piece = ExchangeText>>(
     bytes: &[u8],
     limits: ReadLimits,
 ) -> Result<ImportedText, ReadError> {
-    let mut paragraphs = Vec::new();
-    let report = F::read(bytes, limits)?.read_all(|text| paragraphs.extend_from_slice(text.paragraphs()))?;
-    let text = ExchangeText::new(paragraphs);
+    let mut pieces = Vec::new();
+    let report = F::read(bytes, limits)?.read_all(|text| pieces.push(text))?;
+    let text = ExchangeText::joined(pieces);
     Ok(ImportedText { text, report })
 }
 

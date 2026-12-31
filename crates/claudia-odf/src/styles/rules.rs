@@ -3,9 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use claudia_office_package::{Unread, UnreadKind, XmlName};
-
 use super::font::{FontFaces, without_quotes};
+use super::look::{LookProperty, PlainLook, says_something};
 use super::properties::{Columns, ParagraphProperties, TextProperties};
 use super::style::{Style, StyleFamily, Styles};
 use crate::content::{Paragraph, Section, SectionDisplay, Span, Table};
@@ -34,6 +33,11 @@ struct Rule {
     has_look: bool,
     /// Whether the look is its own, and not only that of a style with a name.
     has_own_look: bool,
+    /// What it says itself, if that is all of its look.
+    own_look: Option<Arc<[LookProperty]>>,
+    /// The kind of page that begins with it.
+    master_page: Option<Arc<str>>,
+    page_number: Option<Arc<str>>,
     font: Option<Arc<str>>,
     hides: Option<bool>,
     breaks: Breaks,
@@ -45,9 +49,6 @@ struct Breaks {
     before: bool,
     after: bool,
 }
-
-/// How a paragraph looks when nobody chose anything, by the name of each property.
-type PlainLook<'s> = BTreeMap<&'s XmlName, &'s str>;
 
 impl StyleRules {
     /// The rules of the styles with names and of the automatic ones of a part, whose fonts are in `fonts`.
@@ -82,6 +83,37 @@ impl StyleRules {
     #[must_use]
     pub fn has_look_of_its_own(&self, paragraph: &Paragraph) -> bool {
         self.of_paragraph(paragraph).has_own_look
+    }
+
+    /// What makes the paragraph look other than one for which nobody chose anything; `None` when that is a style with a name
+    /// or a list, whose look is not known here.
+    #[must_use]
+    pub fn own_look(&self, paragraph: &Paragraph) -> Option<&[LookProperty]> {
+        own_look(Some(self.of_paragraph(paragraph)))
+    }
+
+    /// As [`StyleRules::own_look`], for words, beside what their paragraph says.
+    #[must_use]
+    pub fn span_own_look(&self, span: &Span) -> Option<&[LookProperty]> {
+        own_look(self.of_words(span.style.as_ref()))
+    }
+
+    /// The kind of page that begins with the paragraph, by the name of its [`MasterPage`](crate::MasterPage).
+    #[must_use]
+    pub fn master_page_of(&self, paragraph: &Paragraph) -> Option<&str> {
+        self.of_paragraph(paragraph).master_page.as_deref()
+    }
+
+    /// As [`StyleRules::master_page_of`], for a table.
+    #[must_use]
+    pub fn table_master_page_of(&self, table: &Table) -> Option<&str> {
+        self.of_table(table)?.master_page.as_deref()
+    }
+
+    /// The number that the page beginning with the paragraph has, as it is written, if it is not simply the next one.
+    #[must_use]
+    pub fn page_number_of(&self, paragraph: &Paragraph) -> Option<&str> {
+        self.of_paragraph(paragraph).page_number.as_deref()
     }
 
     /// The font of the paragraph's words, by the name people know, if a style of it names one.
@@ -159,6 +191,13 @@ impl StyleRules {
 
     fn of_words(&self, name: Option<&String>) -> Option<&Rule> {
         self.words.get(name?)
+    }
+}
+
+fn own_look(rule: Option<&Rule>) -> Option<&[LookProperty]> {
+    match rule {
+        Some(rule) if rule.has_look => rule.own_look.as_deref(),
+        _ => Some(&[]),
     }
 }
 
@@ -248,14 +287,20 @@ impl<'s> StylesOfFamily<'s> {
 
     fn rules(&self, plain_look: &PlainLook<'_>, fonts: &Fonts<'_>) -> BTreeMap<String, Rule> {
         let rules = self.said().into_iter().map(|(name, said)| {
-            let has_own_look = self.has_own_look(name, plain_look);
+            let own_look = self.own_look(name, plain_look);
+            let has_own_look = own_look.as_ref().is_none_or(|own| !own.is_empty());
+            let has_named_look = self.has_named_look(name);
+            let page_number = said.page_number.filter(|number| !["auto", ""].contains(number));
             let rule = Rule {
-                has_look: has_own_look || self.has_named_look(name),
+                has_look: has_own_look || has_named_look,
                 has_own_look,
+                own_look: own_look.filter(|_| !has_named_look && has_own_look).map(Arc::from),
+                master_page: said.master_page.filter(|page| !page.is_empty()).map(Arc::from),
+                page_number: page_number.map(Arc::from),
                 font: said.font.map(|font| fonts.family(&font)),
                 hides: said.hides,
                 breaks: Breaks {
-                    before: [said.master_page, said.break_before].contains(&Some(true)),
+                    before: said.master_page.is_some_and(|page| !page.is_empty()) || said.break_before == Some(true),
                     after: said.break_after == Some(true),
                 },
             };
@@ -302,18 +347,22 @@ impl<'s> StylesOfFamily<'s> {
         parent.is_some_and(|parent| !self.is_plain(parent))
     }
 
-    /// Whether the style is an automatic one that says something special itself.
-    fn has_own_look(&self, name: &str, plain_look: &PlainLook<'_>) -> bool {
+    /// What the style says itself that is special, if it is an automatic one; `None` when it gives numbers or dots, too.
+    fn own_look(&self, name: &str, plain_look: &PlainLook<'_>) -> Option<Vec<LookProperty>> {
         let Some(style) = self.automatic.get(name) else {
-            return false;
+            return Some(Vec::new());
         };
         let is_numbered = style.list_style.as_deref().is_some_and(|list| !list.is_empty());
         let of_paragraph = style.paragraph.iter().flat_map(|properties| &properties.unread);
         let of_words = style.text.iter().flat_map(|properties| &properties.unread);
-        is_numbered
-            || of_paragraph
-                .chain(of_words)
-                .any(|property| says_something(property, plain_look))
+        let special = of_paragraph
+            .chain(of_words)
+            .filter(|property| says_something(property, plain_look));
+        let look = special.map(|property| LookProperty {
+            name: property.name.clone(),
+            value: property.raw.clone(),
+        });
+        (!is_numbered).then(|| look.collect())
     }
 }
 
@@ -328,8 +377,9 @@ fn with_parent<'s>(style: &'s Style, said: &BTreeMap<&str, Said<'s>>) -> Said<'s
 struct Said<'s> {
     hides: Option<bool>,
     font: Option<NamedFont<'s>>,
-    /// Whether another kind of page begins.
-    master_page: Option<bool>,
+    /// The kind of page that begins. An empty name says that none does.
+    master_page: Option<&'s str>,
+    page_number: Option<&'s str>,
     break_before: Option<bool>,
     break_after: Option<bool>,
     /// Whether there are several columns.
@@ -349,7 +399,8 @@ impl<'s> Said<'s> {
         Self {
             font: style.text.as_ref().and_then(NamedFont::of),
             hides: display.map(|display| display != SectionDisplay::Shown),
-            master_page: style.master_page.as_ref().map(|page| !page.is_empty()),
+            master_page: style.master_page.as_deref(),
+            page_number: paragraph.and_then(|paragraph| paragraph.page_number.as_deref()),
             break_before: of_break(break_before.or_else(|| table?.break_before.as_ref())),
             break_after: of_break(break_after.or_else(|| table?.break_after.as_ref())),
             columns: columns.map(Columns::are_several),
@@ -361,6 +412,7 @@ impl<'s> Said<'s> {
             font: self.font.or(parent.font),
             hides: self.hides.or(parent.hides),
             master_page: self.master_page.or(parent.master_page),
+            page_number: self.page_number.or(parent.page_number),
             break_before: self.break_before.or(parent.break_before),
             break_after: self.break_after.or(parent.break_after),
             columns: self.columns.or(parent.columns),
@@ -394,70 +446,4 @@ fn plain_look<'s>(named: Option<&'s Styles>, paragraphs: &StylesOfFamily<'s>) ->
         take(style.paragraph.as_ref(), style.text.as_ref());
     }
     look
-}
-
-/// Values with which a property says that there is nothing special.
-const NOTHING_SPECIAL: [&str; 14] = [
-    "none",
-    "normal",
-    "false",
-    "auto",
-    "start",
-    "left",
-    "lr-tb",
-    "lr",
-    "page",
-    "no-limit",
-    "transparent",
-    "baseline",
-    "100%",
-    "",
-];
-
-/// Whether a property says more than that something is as it is anyway.
-fn says_something(property: &Unread, plain_look: &PlainLook<'_>) -> bool {
-    if is_no_look(&property.name) {
-        return false;
-    }
-    let plain = plain_look.get(&property.name).copied();
-    // Two values can both say that there is nothing special, as `page` and `lr-tb` do of the direction of writing.
-    plain != Some(property.raw.as_str())
-        && !(is_nothing_special(property.kind, &property.raw)
-            && plain.is_none_or(|plain| is_nothing_special(property.kind, plain)))
-}
-
-fn is_nothing_special(kind: UnreadKind, value: &str) -> bool {
-    if kind == UnreadKind::Element {
-        is_empty_element(value)
-    } else {
-        NOTHING_SPECIAL.contains(&value) || is_zero(value)
-    }
-}
-
-/// Whether the property is about something that nobody sees: the language, for spelling, the numbers of revisions, and how
-/// many lines stay together at the end of a page.
-fn is_no_look(name: &XmlName) -> bool {
-    let local = name.local.as_str();
-    let is_language = ["language", "country", "script", "rfc-language-tag"]
-        .iter()
-        .any(|start| {
-            local
-                .strip_prefix(start)
-                .is_some_and(|rest| ["", "-asian", "-complex"].contains(&rest))
-        });
-    let is_known = name.is(&FO, local) || name.is(&STYLE, local);
-    matches!(local, "rsid" | "paragraph-rsid" | "orphans" | "widows") || (is_language && is_known)
-}
-
-/// Whether the value is a zero of any unit: `0in`, `0cm`, `0%`.
-fn is_zero(value: &str) -> bool {
-    let number = value.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
-    number.parse().is_ok_and(|number: f64| number == 0.0)
-}
-
-/// Whether the element, as a file has it, has neither attributes nor anything in it: no tab stops, say.
-fn is_empty_element(raw: &str) -> bool {
-    let is_open_tag = |tag: &str| !tag.contains([' ', '\t', '\n', '\r', '/']);
-    raw.split_once("></")
-        .is_some_and(|(tag, rest)| is_open_tag(tag) && rest.matches('<').count() == 0)
 }

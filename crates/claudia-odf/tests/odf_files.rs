@@ -125,7 +125,7 @@ fn of_the_repository() -> Vec<PathBuf> {
             !cannot_be_read.contains(&name) && name != is_long
         })
         .collect();
-    assert_eq!(made.len(), 32);
+    assert_eq!(made.len(), 40);
     files.extend(made);
     files
 }

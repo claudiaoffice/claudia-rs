@@ -16,12 +16,12 @@ impl<S: Store> DocumentHost<S>
 where
     S::Error: Send + Sync + 'static,
 {
-    /// The text `window` shows now; `None` when it is not attached, as while the document is locked.
+    /// The text `window` shows now, and the page of the document; `None` when it is not attached, as while the document is locked.
     #[must_use]
     pub fn text_to_export(&self, window: WindowId) -> Option<ExchangeText> {
         let held = self.shown.held_by(window)?;
         let previews: Vec<&TypingPreview> = self.previews.shown_to(window).collect();
-        Some(as_drawn(held, &previews))
+        Some(as_drawn(held, &previews).on_page(self.page()))
     }
 }
 

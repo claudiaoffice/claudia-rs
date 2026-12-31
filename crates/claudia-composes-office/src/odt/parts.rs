@@ -12,7 +12,7 @@ use super::blocks::OdtText;
 use super::changes::ChangesToTell;
 use super::controls::Controls;
 use super::meanings::{Meaning, meaning_of};
-use super::pages::{has_special_sections, read_styles};
+use super::pages::{NamedPages, has_special_sections, read_styles};
 use crate::let_go::{LetGo, let_go};
 use crate::text_draft::TextDraft;
 
@@ -35,6 +35,7 @@ pub(super) struct FileContext<'r, 'b> {
     pub(super) changes: ChangesToTell,
     /// The notes that the text refers to, in its order.
     pub(super) notes: VecDeque<NoteToPlace>,
+    pub(super) pages: NamedPages,
     /// Whether a small program stands in the text.
     pub(super) has_macros: bool,
 }
@@ -48,6 +49,7 @@ impl<'r, 'b> FileContext<'r, 'b> {
             controls: Controls::default(),
             changes: ChangesToTell::default(),
             notes: VecDeque::new(),
+            pages: NamedPages::default(),
             has_macros: false,
         }
     }
@@ -73,9 +75,10 @@ pub(super) fn read(bytes: &[u8], limits: ReadLimits) -> Result<(ExchangeText, Lo
     let changes = context.changes.tell_the_rest();
     text.lose_beside(LossKind::TrackedChange, LossEffect::Changed, changes);
     let has_macros = read_end(body.finish()?, &mut text) || context.has_macros;
-    read_styles(&file, styles, &stop, &mut text)?;
+    let page = read_styles(&file, styles, &context.pages, &stop, &mut text)?;
     read_beside(&file, has_macros, &mut text)?;
-    text.finish()
+    let (text, report) = text.finish()?;
+    Ok((text.on_page(page), report))
 }
 
 /// What stands around the text in its part. Says whether there are macros.

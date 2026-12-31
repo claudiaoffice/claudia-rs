@@ -12,7 +12,7 @@ use std::io::Cursor;
 use std::path::Path;
 use std::process::Command;
 
-use claudia_odf::{Block, Paragraph, write_text_file};
+use claudia_odf::{Block, NewPages, Paragraph, write_text_file};
 use claudia_office_package::{Error, Package, ReadLimits};
 use proptest::prelude::*;
 
@@ -30,7 +30,9 @@ const LETTER: [&str; 9] = [
 
 fn written(lines: &[&str]) -> Vec<u8> {
     let blocks = lines.iter().map(|line| Block::Paragraph(Paragraph::of_words(line)));
-    write_text_file(Cursor::new(Vec::new()), blocks).unwrap().into_inner()
+    write_text_file(Cursor::new(Vec::new()), blocks, &NewPages::default())
+        .unwrap()
+        .into_inner()
 }
 
 #[test]
@@ -121,7 +123,9 @@ fn what_is_unread_is_not_written() {
     let file = claudia_odf::TextFile::open(&bytes, ReadLimits::default()).unwrap();
     let mut body = file.read_body().unwrap();
     let blocks: Vec<_> = std::iter::from_fn(|| body.next_block().unwrap()).collect();
-    let bytes = write_text_file(Cursor::new(Vec::new()), blocks).unwrap().into_inner();
+    let bytes = write_text_file(Cursor::new(Vec::new()), blocks, &NewPages::default())
+        .unwrap()
+        .into_inner();
     let read = reading::read(&bytes).unwrap();
     assert_eq!(read.lines, ["Before.", "xz"]);
 }
@@ -129,7 +133,9 @@ fn what_is_unread_is_not_written() {
 #[test]
 fn a_character_that_no_file_can_hold_is_an_error() {
     let blocks = [Block::Paragraph(Paragraph::of_words("a\u{7}b"))];
-    let error = write_text_file(Cursor::new(Vec::new()), blocks).map(drop).unwrap_err();
+    let error = write_text_file(Cursor::new(Vec::new()), blocks, &NewPages::default())
+        .map(drop)
+        .unwrap_err();
     assert!(matches!(error, Error::CannotWrite(_)), "{error}");
 }
 

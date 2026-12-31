@@ -1,9 +1,10 @@
 //! A text as plain values, without ids, history or branches (D3241): made into a document's creating step by an import,
 //! read from a branch by an export.
 
-use claudia_core::replication::{Key, PARAGRAPH_BREAK, Primitive, Primitives, Sequence};
+use claudia_core::replication::{Key, PARAGRAPH_BREAK, Primitive, Primitives, Registers, Sequence};
 use claudia_core::storage::SEALED_LIMIT;
-use claudia_exchange::ExchangeParagraph;
+use claudia_exchange::{ExchangeParagraph, PageSetup};
+use claudia_page::set_page;
 
 use crate::paragraphs;
 
@@ -28,23 +29,41 @@ pub fn body_key() -> Key {
     Key::of_document("body")
 }
 
-/// The text of a compose as plain values. It has at least one paragraph, as every compose has.
+/// The text of a compose as plain values, and the page it is printed on. It has at least one paragraph, as every compose has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExchangeText {
     paragraphs: Vec<ExchangeParagraph>,
+    page: PageSetup,
 }
 
 impl ExchangeText {
-    /// The text of `paragraphs`, in order; without any, the text of a new compose, one empty paragraph.
+    /// The text of `paragraphs`, in order, on the page of a new compose; without any, its text too, one empty paragraph.
     #[must_use]
     pub fn new(mut paragraphs: Vec<ExchangeParagraph>) -> Self {
         if paragraphs.is_empty() {
             paragraphs.push(ExchangeParagraph::default());
         }
-        Self { paragraphs }
+        Self {
+            paragraphs,
+            page: PageSetup::default(),
+        }
     }
 
-    /// What `text`, the body of a compose on some branch, reads as: its visible characters, by paragraph (D3073).
+    /// The same text on `page`.
+    #[must_use]
+    pub fn on_page(self, page: PageSetup) -> Self {
+        Self { page, ..self }
+    }
+
+    /// The text of all `pieces`, one after the other, on the page of the first.
+    #[must_use]
+    pub fn joined(pieces: Vec<Self>) -> Self {
+        let page = pieces.first().map_or_default(Self::page);
+        Self::new(pieces.into_iter().flat_map(|piece| piece.paragraphs).collect()).on_page(page)
+    }
+
+    /// What `text`, the body of a compose on some branch, reads as: its visible characters, by paragraph (D3073). Its page is
+    /// no part of the body.
     #[must_use]
     pub fn of(text: &Sequence<char>) -> Self {
         let read = paragraphs(text).into_iter().map(|paragraph| {
@@ -60,7 +79,13 @@ impl ExchangeText {
         &self.paragraphs
     }
 
-    /// The primitives of the creating step of a compose that holds this text. The caller adds the registers that
+    /// The page it is printed on.
+    #[must_use]
+    pub fn page(&self) -> PageSetup {
+        self.page
+    }
+
+    /// The primitives of the creating step of a compose that holds this text and its page. The caller adds the registers that
     /// belong to the document, such as its name, after them.
     ///
     /// # Errors
@@ -76,11 +101,13 @@ impl ExchangeText {
             text.push(PARAGRAPH_BREAK);
             text.push_str(paragraph.text());
         }
-        Ok(Primitives(vec![Primitive::Insert {
+        let mut primitives = vec![Primitive::Insert {
             sequence: body_key(),
             after: None,
             text,
-        }]))
+        }];
+        primitives.extend(set_page(&Registers::default(), &self.page).0);
+        Ok(Primitives(primitives))
     }
 }
 
