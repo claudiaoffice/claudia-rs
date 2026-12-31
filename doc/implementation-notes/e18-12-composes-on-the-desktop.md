@@ -12,6 +12,7 @@ in the same program.
 | `destination::of` | `claudia-linux`, `destination` | Where the page may go |
 | `Shell`, `Window`, `Core` | `claudia-linux`, `shell` | GTK: carries out what the others decide |
 | `install.sh` | `crates/claudia-linux/desktop` | Puts the icon among the person's programs, until there is a package |
+| `apparmor` | `crates/claudia-linux/desktop` | The profile that lets WebKit's sandbox work on Ubuntu 24.04 |
 
 ## Trying it
 
@@ -26,6 +27,10 @@ crates/claudia-linux/desktop/install.sh
 ```
 
 It works with the person's own documents. `install.sh remove` takes the icon away again.
+
+**On Ubuntu 24.04** it needs an AppArmor profile besides. The system denies user namespaces to programs without one, WebKit's sandbox needs them, and without
+the sandbox WebKit ends the program at the first page. `install.sh` says so and gives the two commands, which need an administrator. Later systems
+have a profile for the sandbox itself. The sandbox stays on everywhere.
 
 ## How it works
 

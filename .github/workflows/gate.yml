@@ -340,6 +340,12 @@ jobs:
         run: npm ci && npm run build
       - name: Build the client and its tests
         run: cargo test --locked -p claudia-linux --no-run
+      # As a person does it who runs a build of their own; later systems have a profile for WebKit's sandbox itself.
+      - name: Allow WebKit's sandbox with claudia's AppArmor profile
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          crates/claudia-linux/desktop/install.sh profile debug | sudo tee /etc/apparmor.d/claudia-linux
+          sudo apparmor_parser --replace /etc/apparmor.d/claudia-linux
       - name: The client's scenarios
         env:
           WAYLAND_DISPLAY: claudia-test

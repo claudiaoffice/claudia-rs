@@ -19,6 +19,8 @@ brings the owner only the points that the story touches. Rules:
   *Matters when* deleting a document on a device is built. (#1259)
 - **The desktop client's own words follow the system's language,** the page's its own setting, so "Claudia is starting…" can be German above an
   English page. *Matters when* contract 2 tells the client the page's language, slice 2 of E18.12. (#1260)
+- **The desktop client's package has to install its AppArmor profile,** `crates/claudia-linux/desktop/apparmor`. Without it, claudia ends at its
+  first page on Ubuntu 24.04. *Matters when* installing and updating becomes a story. (#1259, D3325)
 - **The side panel beyond the history.** Chat between people, checkpoints and branches say "not in this build yet". Each is
   probably a story of its own. *Matters when* one of them is wanted. (#1147)
 - **The sealed download and the exit record.** "Download" in the menu does nothing yet, and nothing notes what left a document in

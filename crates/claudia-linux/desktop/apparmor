@@ -1,0 +1,11 @@
+# Allows everything, and is there so that claudia-linux may use user namespaces: WebKit's sandbox around each page needs
+# them, and Ubuntu 24.04 denies them to every program without a profile. Later systems have a profile for the sandbox itself.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile claudia-linux "/usr/bin/claudia-linux" flags=(unconfined) {
+  userns,
+
+  include if exists <local/claudia-linux>
+}
