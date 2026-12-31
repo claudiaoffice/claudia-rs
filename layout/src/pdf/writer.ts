@@ -13,7 +13,7 @@
  */
 import { zlibSync } from 'fflate'
 import { cosMillionths, sinMillionths } from '../display/angles'
-import { type DisplayItem, type DisplayPage, type GlyphRun, type Gradient, type GradientStop, type GroupItem, type ImageItem, isGradient, type Paint, type PathItem, type PathOp } from '../display/list'
+import { type DisplayItem, type DisplayPage, type GlyphRun, type Gradient, type GradientStop, type GroupItem, type ImageItem, isGradient, type Paint, type PathItem, type PathOp, type RunGlyph } from '../display/list'
 import { faceId, type FaceRef, type FontSet } from '../fonts/fontset'
 import { readSfnt } from '../fonts/sfnt'
 import { isJpeg, readJpeg } from '../image/jpeg'
@@ -88,6 +88,36 @@ function pdfDate(iso: string | undefined): string | null {
   return `D:${m[1]}${m[2]}${m[3]}${m[4]}${m[5]}${m[6]}Z`
 }
 
+/** The text a glyph stands for in the whole file; `own` when it is that of the glyph alone, wherever it stands. */
+interface GlyphText {
+  text: string
+  own: boolean
+}
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/u
+const ADDED = /[\p{M}\p{Default_Ignorable_Code_Point}]/u
+
+/** The text of each glyph of a run. A glyph has one text in a PDF, so a letter whose accents are glyphs of their own must
+ *  not take them along: every plain letter of the file would be searched and copied with them. */
+function* glyphTexts(glyphs: readonly RunGlyph[]): Generator<[number, GlyphText]> {
+  for (let i = 0; i < glyphs.length; ) {
+    let next = i + 1
+    while (next < glyphs.length && glyphs[next]!.chars === '') next++
+    const sign = glyphs.slice(i, next)
+    i = next
+    const whole = sign[0]!.chars
+    // the last characters, one for each glyph but the first, if they are accents or can't be seen
+    const parts = [...whole.normalize('NFD')]
+    const base = parts.length - sign.length + 1
+    if (sign.length > 1 && base > 0 && parts.slice(base).every((part) => ADDED.test(part))) {
+      yield [sign[0]!.gid, { text: parts.slice(0, base).join('').normalize('NFC'), own: true }]
+      for (const [k, part] of parts.slice(base).entries()) yield [sign[k + 1]!.gid, { text: part, own: !INVISIBLE.test(part) }]
+    } else if (whole) {
+      const seen = [...whole].filter((character) => !INVISIBLE.test(character)).join('')
+      yield [sign[0]!.gid, { text: seen || whole, own: sign.length === 1 && seen !== '' }]
+    }
+  }
+}
+
 function* allItems(items: readonly DisplayItem[]): Generator<DisplayItem> {
   for (const it of items) {
     yield it
@@ -128,8 +158,8 @@ export function writePdf(pages: readonly DisplayPage[], fonts: FontSet, images: 
   const pagesRoot = reserve()
   const infoObj = reserve()
 
-  // ---- what every face needs: its glyphs, and the text each glyph stands for (first seen wins)
-  const faces = new Map<string, { ref: FaceRef; gids: Set<number>; chars: Map<number, string> }>()
+  // ---- what every face needs: its glyphs, and the text each glyph stands for
+  const faces = new Map<string, { ref: FaceRef; gids: Set<number>; chars: Map<number, GlyphText> }>()
   const imageIds: string[] = []
   for (const page of pages) {
     for (const it of allItems(page.items)) {
@@ -137,9 +167,10 @@ export function writePdf(pages: readonly DisplayPage[], fonts: FontSet, images: 
         const id = faceId(it.face)
         let f = faces.get(id)
         if (!f) faces.set(id, (f = { ref: it.face, gids: new Set(), chars: new Map() }))
-        for (const g of it.glyphs) {
-          f.gids.add(g.gid)
-          if (g.chars && !f.chars.has(g.gid)) f.chars.set(g.gid, g.chars)
+        for (const g of it.glyphs) f.gids.add(g.gid)
+        for (const [gid, said] of glyphTexts(it.glyphs)) {
+          const known = f.chars.get(gid)
+          if (!known || (said.own && !known.own)) f.chars.set(gid, said)
         }
       } else if (it.kind === 'image') {
         if (!imageIds.includes(it.image)) imageIds.push(it.image)
@@ -180,7 +211,7 @@ export function writePdf(pages: readonly DisplayPage[], fonts: FontSet, images: 
     }
     const pairs: string[] = []
     for (const gid of gids) {
-      const chars = f.chars.get(gid)
+      const chars = f.chars.get(gid)?.text
       if (gid !== 0 && chars) pairs.push(`<${hex4(gid)}> <${utf16Hex(chars)}>`)
     }
     const cmap: string[] = [
@@ -467,7 +498,8 @@ function glyphOps(run: GlyphRun, font: EmbeddedFont, H: number, gs: string): str
     const target = mulDivRound(g.dx, 1_000_000, run.size)
     if (cur !== target) parts.push(fmt3(cur - target)) // a TJ number moves left by thousandths of an em
     cur = target
-    parts.push(`<${hex4(g.gid)}>`)
+    // an accent on another one stands higher: a text rise for this glyph alone
+    parts.push(g.rise ? `] TJ ${fmt3(g.rise)} Ts [<${hex4(g.gid)}>] TJ 0 Ts [` : `<${hex4(g.gid)}>`)
     cur += font.widths.get(g.gid) ?? 0
   }
   return `${gs ? 'q ' + gs + ' ' : ''}BT /${font.name} ${fmt3(run.size)} Tf ${rgb(run.color)} rg 1 0 0 1 ${fmt3(run.x)} ${fmt3(H - run.y)} Tm [${parts.join(' ')}] TJ ET${gs ? ' Q' : ''}`

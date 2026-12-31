@@ -113,6 +113,13 @@ brings the owner only the points that the story touches. Rules:
   each. *Matters when* an exported file can hold pictures. (#1235)
 - **A PDF's name is not made safe for a file.** The print preview saves it under the document's id; an export has `fileNameOf` for that.
   *Matters when* printing is built on protocol 4. (#995)
+- **Paper and screen look different.** A text's one style gives no size and no spaces, so pages have 12 pt lines close together and no space between
+  paragraphs, and the editor has 16.5 px lines far apart. Lines break at other words. The screen has only the Latin letters of Inter and takes others
+  from the computer. *Matters when* File ▸ Print is connected on a device. (#1239)
+- **A letter that one font lacks isn't taken from another.** It is a box with a note (D3291, which says what it takes). *Matters when* a device has a second
+  font: Fraunces, for titles, has no Greek and no Cyrillic. (#1239)
+- **Words from right to left would stand in the wrong order on paper.** The layout sets the words of a line from left to right. Today they are boxes with a note, as Inter
+  has no Hebrew and no Arabic. *Matters when* a font with such letters is added. (#1239)
 - **An unencrypted claudia file can't be exported from a text.** The old dialog offered it, no claudia device makes it, and the new one leaves it
   out. *Matters when* #1240 is built.
 

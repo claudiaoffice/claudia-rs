@@ -43,6 +43,8 @@ export interface Shaped {
   gids: number[]
   advances: number[]
   xOffsets: number[]
+  /** how far above the baseline each glyph is drawn: an accent on another one */
+  yOffsets: number[]
   /** the text each glyph stands for: the whole cluster on its first glyph, `''` on the others */
   chars: string[]
   /** UTF-16 index in the shaped text where each glyph's cluster starts */
@@ -162,12 +164,13 @@ export class FontSet {
 function toShaped(glyphs: Glyph[], text: string): Shaped {
   const starts = [...new Set(glyphs.map((g) => g.cluster))].sort((a, b) => a - b)
   const seen = new Set<number>()
-  const out: Shaped = { gids: [], advances: [], xOffsets: [], chars: [], clusters: [] }
+  const out: Shaped = { gids: [], advances: [], xOffsets: [], yOffsets: [], chars: [], clusters: [] }
   for (const g of glyphs) {
-    if (g.yOffset !== 0 || g.yAdvance !== 0) throw new Error('glyphs with vertical offsets (stacked marks) are not supported yet')
+    if (g.yAdvance !== 0) throw new Error('text that runs from top to bottom is not supported yet')
     out.gids.push(g.gid)
     out.advances.push(g.xAdvance)
     out.xOffsets.push(g.xOffset)
+    out.yOffsets.push(g.yOffset)
     out.clusters.push(g.cluster)
     if (seen.has(g.cluster)) out.chars.push('')
     else {

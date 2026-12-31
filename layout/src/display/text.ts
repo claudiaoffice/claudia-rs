@@ -8,7 +8,7 @@ import type { FontSet } from '../fonts/fontset'
 import type { BoxDecoration } from '../text/css'
 import type { Line, ParagraphLayout } from '../text/paragraph'
 import { mulDivRound } from '../units'
-import { type DisplayItem, type GlyphRun, type PathItem, type Rect, rectPath } from './list'
+import { type DisplayItem, type GlyphRun, type PathItem, type Rect, rectPath, runGlyphs } from './list'
 
 /**
  * The items of one line: a glyph run per word, and decoration lines. `left` is where the paragraph's content box
@@ -26,7 +26,7 @@ export function lineItems(fonts: FontSet, layout: ParagraphLayout, line: Line, l
       color: style.color,
       x: left + w.x,
       y,
-      glyphs: w.gids.map((gid, i) => ({ gid, dx: w.dx[i]!, chars: w.chars[i]! })),
+      glyphs: runGlyphs(w),
       text: w.text,
     }
     items.push(run)

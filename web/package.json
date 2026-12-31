@@ -5,9 +5,9 @@
   "version": "0.1.0",
   "scripts": {
     "postinstall": "node node_modules/@claudia/layout/scripts/ensure-deps.mjs",
-    "predev": "node node_modules/@claudia/layout/scripts/ensure-deps.mjs && node node_modules/@claudia/layout/scripts/copy-wasm.mjs public/wasm",
+    "predev": "node node_modules/@claudia/layout/scripts/ensure-deps.mjs && node node_modules/@claudia/layout/scripts/copy-wasm.mjs public/wasm && node scripts/own-fonts.mjs",
     "dev": "nuxt dev",
-    "prebuild": "node node_modules/@claudia/layout/scripts/ensure-deps.mjs && node node_modules/@claudia/layout/scripts/copy-wasm.mjs public/wasm",
+    "prebuild": "node node_modules/@claudia/layout/scripts/ensure-deps.mjs && node node_modules/@claudia/layout/scripts/copy-wasm.mjs public/wasm && node scripts/own-fonts.mjs",
     "build": "nuxt generate",
     "test": "vitest run",
     "coverage": "vitest run --coverage",

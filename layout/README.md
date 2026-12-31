@@ -14,7 +14,7 @@ D906, D918); computes prints through the same preview with an adapter of its own
 | Fonts | `fonts/` | Reads sfnt tables; shapes and subsets with pinned HarfBuzz WebAssembly (D903); a `FontSet` of faces by SHA-256 and variation; CSS font matching over a catalogue (`FontResolver`, D905, D911) |
 | Text | `text/` | A paragraph to lines (UAX #14 breaks, hyphenation by TeX's patterns, lines chosen for the whole paragraph by Knuth and Plass, alignment, justification); CSS to a paragraph style; boxes clipped at their border |
 | Flow | `flow/` | Paper sizes, page geometry, pagination with orphans, widows, keep-with-next and collapsing margins (D909); tables between rows with the header repeated (`table.ts`, E9.32, D1213) |
-| Display list | `display/` | Glyph runs, paths (colours, gradients), images and groups (clip rectangle or path, rotation, transform, opacity); deterministic trigonometry; shape outlines |
+| Display list | `display/` | Glyph runs, paths (colours, gradients), images and groups (clip rectangle or path, rotation, transform, opacity); deterministic trigonometry; shape outlines; a box and a note for every sign the font does not have (`signs.ts`, D3291) |
 | SVG | `svg/` | Any SVG picture as display items: an XML reader of its own, styles, transforms, paths, gradients, clip paths, text in the server's fonts (D914) |
 | Images | `image/` | PNG, JPEG, GIF and BMP decoders of its own |
 | PDF | `pdf/writer.ts` | A PDF from a display list: embedded subset fonts (CID = GID, ToUnicode), images, gradients, clipping, transparency groups |
@@ -45,7 +45,7 @@ const pages = layoutText(textDocument, fonts, new FontResolver(catalogue), { hyp
 const pdf = writePdf(pages.list, fonts, id => imageBytes[id], { title, lang })
 ```
 
-The web app's `app/lib/print/` shows the whole round trip: fetching `/api/fonts` and the wasm, painting a page as
+The web app's `app/lib/print/` shows the whole round trip: loading the fonts and the wasm, painting a page as
 SVG, and printing.
 
 ## Develop
