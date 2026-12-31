@@ -36,4 +36,11 @@ Fable read the plan and each of the steps 3 to 6. The gravest it found, each sho
 
 ## Mutation tests
 
-Still to be run on the whole of part 4.
+Run on all that part 4 changes, before main was merged: 974 faults, of which 213 don't compile. 49 went unnoticed in the kernel and the file, and all are noticed now. In the server 26 went unnoticed with all its tests; 14 are noticed now, each tried by hand. The other 12 are left:
+
+- **`reads_the_document_for`** (4): only whether signing in is done on a thread of its own. The answer is the same.
+- **The numbers of limits** (5) in `peer_bodies.rs`, `people.rs` and `openings.rs`, and whether 256 or 257 epochs are waited for (1): the tests are about what happens at a limit, not how high it is.
+- **`forget_lines`, the lines as they were read** (1): they are read again with the next news.
+- **`read_place`, which record is known already** (1): an opening's id is made from its key, so another record of it is checked with the same key.
+
+What main brought with the merge, a view's format 3 and the page set by a command, was not run again. A command waits for new keys as typing does (`commands.rs`), tested in `came_in/tests.rs`.
