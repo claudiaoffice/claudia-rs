@@ -12,7 +12,6 @@ import { useListedDocumentChanges } from '~/lib/listed-document-changes'
 import { useServerList } from '~/lib/server-list'
 import { keepRefreshing } from '~/lib/listing-refresh'
 import { keyOf, type MineEntry } from '~/lib/mine'
-import { holdPresence } from '~/lib/presence'
 import { defaultLabel } from '~/lib/server-bookmarks'
 import { createShellBridge, detectHandler, detectParentSink, isApp, type ShellBridge } from '~/lib/shell-bridge'
 import { LANGUAGES, useI18n } from '~/lib/i18n'
@@ -297,14 +296,6 @@ onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 onMounted(() => window.addEventListener('click', collections.closeMenu))
 onBeforeUnmount(() => window.removeEventListener('click', collections.closeMenu))
-
-/** The front page holds the presence socket while it is shown (D434, D445): it has no document's connection, and a
- * desktop server stops once nothing is connected. In File ▸ Open the document's own connection does that. */
-let releasePresence: (() => void) | null = null
-onMounted(() => {
-  if (!props.modal) releasePresence = holdPresence(origin.value)
-})
-onBeforeUnmount(() => releasePresence?.())
 
 let stopRefreshing: (() => void) | null = null
 let left = false

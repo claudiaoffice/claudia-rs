@@ -46,7 +46,7 @@ function formOn(documents: Listed[] = [THESIS], more: { windowApp?: string; onDe
 
 beforeEach(() => {
   vi.resetAllMocks()
-  openOnDevice.mockResolvedValue({ state: { doc: 'a-1' } })
+  openOnDevice.mockResolvedValue({ state: { doc: 'a-1', app: 'composes' } })
 })
 
 describe('the document meant', () => {
@@ -72,10 +72,11 @@ describe('the document meant', () => {
 
 describe('signing in', () => {
   it('[must not break: E18.14] sends what was typed to the device, for the document meant', async () => {
-    const { form, opened } = formOn()
+    const { form, opened, keepOpened } = formOn()
     await form.go('open')
     expect(openOnDevice).toHaveBeenCalledWith(expect.objectContaining({ doc: 'a-1', name: undefined, user: 'Ana', password: 'Thesis-2027', create: false }))
-    expect(opened).toHaveBeenCalledWith({ state: { doc: 'a-1' } })
+    expect(opened).toHaveBeenCalledWith({ state: { doc: 'a-1', app: 'composes' } })
+    expect(keepOpened, 'for “opened before”').toHaveBeenCalledExactlyOnceWith('composes', 'a-1')
     await form.create()
     expect(openOnDevice).toHaveBeenLastCalledWith(expect.objectContaining({ doc: 'new', name: 'Thesis', create: true }))
     expect(form.busy.value).toBe(false)

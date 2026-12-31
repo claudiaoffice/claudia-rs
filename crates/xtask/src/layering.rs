@@ -22,7 +22,7 @@ struct Layer {
 
 /// The layers from bottom to top (coding standards §3; `doc/notes/e18-10-architecture.md`). A crate that is in none
 /// fails the check, so that whoever adds a crate says where it stands.
-const LAYERS: [Layer; 16] = [
+const LAYERS: [Layer; 17] = [
     Layer {
         name: "kernel",
         crates: &["claudia-core"],
@@ -114,6 +114,12 @@ const LAYERS: [Layer; 16] = [
             "mappings",
             "security",
         ],
+    },
+    // The only ones above the host: each holds the core in its own program (D3321).
+    Layer {
+        name: "desktop clients",
+        crates: &["claudia-linux"],
+        may_use: &["host", "protocol"],
     },
     Layer {
         name: "Python shims",

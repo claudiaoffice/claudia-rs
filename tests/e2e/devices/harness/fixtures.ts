@@ -1,13 +1,8 @@
 // The fixtures of the device harness (D3019): `devices` starts real `claudia` programs, all stopped when the test
-// ends; `openWindow` opens a browser page on a device. A test fails when a page logged an error to its console that is
-// not expected today, and a test that fails shows what every device and page said.
+// ends; `openWindow` opens a browser page on a device. A test fails when a page logged an error to its console that it
+// does not expect, and a test that fails shows what every device and page said.
 import { test as base, type Page } from '@playwright/test'
 import { HarnessDevices } from './devices.js'
-
-/** The console errors the web client logs today only because the program does not serve yet what the page asks for,
- *  each matched as part of the message. The start page's presence socket (`web/app/lib/presence.ts`) is answered with
- *  the page, as the program serves protocol 3's presence on no socket; it goes with Taiga #1138 (protocol 3 removed). */
-export const EXPECTED_TODAY = ['/api/presence']
 
 /** What browsers log of a page whose device is gone: it follows its device at this address (D3214), and dials it every two
  *  seconds; and the start page asks for its documents, of which Chromium names no address. */
@@ -30,7 +25,7 @@ export interface HarnessWindow {
   device: WindowDevice
   page: Page
   console: string[]
-  /** The console errors a test expects of this page besides those of today, each matched as part of the message: as
+  /** The console errors a test expects of this page, each matched as part of the message: as
    *  when the test kills its device, and the page dials it in vain until it is back. */
   expectedErrors: string[]
 }
@@ -71,9 +66,8 @@ export const test = base.extend<Fixtures>({
   },
 })
 
-/** The errors among `console`'s lines, but for those expected today and those of `alsoExpected`. */
-export function unexpectedConsoleErrors(console: string[], alsoExpected: string[] = []): string[] {
-  const expected = [...EXPECTED_TODAY, ...alsoExpected]
+/** The errors among `console`'s lines, but for those that hold one of `expected`. */
+export function unexpectedConsoleErrors(console: string[], expected: string[] = []): string[] {
   return console.filter((line) => line.startsWith('error: ') && !expected.some((each) => line.includes(each)))
 }
 

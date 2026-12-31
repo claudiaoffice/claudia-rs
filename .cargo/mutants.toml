@@ -137,4 +137,7 @@ exclude_re = [
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job
 # (D3016). Their logic lives in the crates they call, which are mutated. Goes away with the shims (M12).
-exclude_globs = ["crates/claudia-py/**"]
+#
+# What is GTK's in the Linux desktop client is tested in a Wayland session only, in CI's linux-client job, where no mutants
+# run. What it decides lies in the crate's other modules, which are mutated. Goes away if mutants get such a session.
+exclude_globs = ["crates/claudia-py/**", "crates/claudia-linux/src/shell/**", "crates/claudia-linux/src/main.rs"]

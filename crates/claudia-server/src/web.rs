@@ -20,7 +20,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path as AxumPath, Request};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::Serialize;
@@ -72,11 +73,22 @@ pub(crate) fn router(
         Some(folder) => {
             let page = ServeFile::new(folder.join("index.html"));
             let client = get(move |request: Request| client_page(page.clone(), request));
-            router.fallback_service(ServeDir::new(folder).fallback(client))
+            let build = Router::new()
+                .fallback_service(ServeDir::new(folder).fallback(client))
+                .layer(map_response(never_kept));
+            router.fallback_service(build)
         }
         None => router.route("/", get(async || (StatusCode::NOT_FOUND, NO_WEB_BUILD))),
     };
     own_address::only_for_own_address(router, port)
+}
+
+/// `response` of the web build, which no browser and no desktop client is to keep: after an update they would show the
+/// pages of before it. Asking whether a file is newer does not help, as a package's files can be older than those they replace.
+async fn never_kept(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// `answer` in JSON.

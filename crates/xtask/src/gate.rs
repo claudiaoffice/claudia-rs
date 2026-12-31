@@ -25,8 +25,9 @@ pub const HINTS_ARGS: [&str; 10] = [
 pub const COVERAGE_SUMMARY: &str = "target/llvm-cov-summary.json";
 
 /// The files left out of the coverage report: the `PyO3` shims, which the `PyO3` loop tests and `cargo test` cannot
-/// (D3016). Either separator, for Windows.
-pub const NOT_MEASURED: &str = r"crates[/\\]claudia-py[/\\]";
+/// (D3016), and what is GTK's in the Linux desktop client, which CI's job `linux-client` tests in a Wayland session
+/// (Taiga #1259). Either separator, for Windows.
+pub const NOT_MEASURED: &str = r"crates[/\\](claudia-py[/\\]|claudia-linux[/\\]src[/\\](shell[/\\]|main\.rs|lib\.rs))";
 
 /// One check of the gate.
 #[derive(Debug, Clone, PartialEq, Eq)]

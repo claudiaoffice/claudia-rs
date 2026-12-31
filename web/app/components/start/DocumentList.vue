@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The documents of the start page (CODE-39): Mine (opened before from this browser, or the collection shown) and the
+// The documents of the start page (CODE-39): Mine (opened before here, or the collection shown) and the
 // documents of the place shown, each row with Details…, its collections and Delete or "take off". Narrowed by the
 // search, the tag and the app. Choosing a row only says so: the page around it opens documents.
 import { computed, nextTick, ref, type Reactive } from 'vue'
@@ -7,7 +7,7 @@ import { vMenuKeys } from '~/lib/menu-keys'
 import { labelOf } from '~/lib/document-choice'
 import type { Collections } from '~/lib/collections'
 import { useI18n } from '~/lib/i18n'
-import { entriesOf, keyOf, type MineEntry } from '~/lib/mine'
+import { entriesOf, keyOf, withoutMissing, type MineEntry } from '~/lib/mine'
 import { filterByTag, filterListed, type Listed } from '~/lib/open'
 import { ago } from '~/lib/people'
 import { hostOf } from '~/lib/server-list'
@@ -69,7 +69,7 @@ function detailsOf(entry: MineEntry): { name?: string; description?: string; tag
 const mineHere = computed(() => {
   const collection = list.collections.find((c) => c.name === list.shown) ?? { name: '', entries: [] }
   const entries = list.shown === null ? list.mine : entriesOf(collection, list.mine)
-  const described = entries.map((e) => ({ ...e, ...detailsOf(e) }))
+  const described = withoutMissing(entries, props.origin, props.documents).map((e) => ({ ...e, ...detailsOf(e) }))
   return filterByTag(filterListed(described, props.query, props.shownApp), tagFilter.value)
 })
 /** The documents of the place shown. */
@@ -94,8 +94,8 @@ async function openMenu(row: string) {
 <template>
   <div class="mine">
     <h2>{{ list.shown === null ? t('Mine · opened before') : t('In {name}', { name: list.shown }) }}</h2>
-    <p v-if="!mineHere.length" class="hint">
-      {{ list.shown === null ? t('Nothing opened yet from this browser.') : t('Nothing in this collection yet. Add a document with the bookmark button next to it, or drag it onto the collection.') }}
+    <p v-if="!mineHere.length && !listError" class="hint">
+      {{ list.shown === null ? t('Nothing opened here yet.') : t('Nothing in this collection yet. Add a document with the bookmark button next to it, or drag it onto the collection.') }}
     </p>
     <ul v-else>
       <li v-for="e in mineHere" :key="keyOf(e)" draggable="true" @dragstart="list.dragStart($event, keyOf(e))">
@@ -155,7 +155,7 @@ async function openMenu(row: string) {
   </div>
   <div v-if="list.shown === null" class="list" data-testid="server-documents">
     <div class="list-head">
-      <h2>{{ onBoth ? t('On both · {count}', { count: placeCount }) : isSuite ? t('{place} · {count}', { place: placeLabel, count: placeCount }) : t('On this server') }}</h2>
+      <h2>{{ onBoth ? t('On both · {count}', { count: placeCount }) : isSuite ? t('{place} · {count}', { place: placeLabel, count: placeCount }) : t('On this device') }}</h2>
       <div class="filters">
         <select v-if="placeTags.length" v-model="tagFilter" class="filter" data-testid="tag-filter" :aria-label="t('Which tags')">
           <option value="">{{ t('all tags') }}</option>

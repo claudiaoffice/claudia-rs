@@ -14,7 +14,7 @@ export interface MineEntry {
   origin: string
   app: string
   id: string
-  /** When it was last opened from this browser (ISO 8601). */
+  /** When it was last opened here (ISO 8601). */
   opened: string
 }
 
@@ -55,6 +55,12 @@ export function keyOf(entry: { origin: string; app: string; id: string }): strin
 /** Mine, the most recently opened first. */
 export function listMine(store: Store = safeStorage()): MineEntry[] {
   return read(MINE_KEY, isEntry, store).sort((a, b) => b.opened.localeCompare(a.opened))
+}
+
+/** `entries` without those of `origin` that its list, `documents`, doesn't have: their file was deleted or put elsewhere, and
+ *  nothing could open them. They are only left out, and come back with their file. */
+export function withoutMissing(entries: MineEntry[], origin: string, documents: ReadonlyArray<{ id: string; app: string }>): MineEntry[] {
+  return entries.filter((entry) => entry.origin !== origin || documents.some((d) => d.id === entry.id && d.app === entry.app))
 }
 
 /** Remember that this document was just opened (it moves to the top). */

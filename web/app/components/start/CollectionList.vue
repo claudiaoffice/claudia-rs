@@ -54,7 +54,7 @@ function dropOn(name: string, event: DragEvent) {
       <button type="button" class="btn small" @click="newName = null">{{ t('Cancel') }}</button>
     </div>
   </form>
-  <p class="hint kept">{{ t('Mine and the collections are kept in this browser.') }}</p>
+  <p class="hint kept">{{ t('Mine and the collections are kept on this computer only.') }}</p>
 </template>
 
 <style scoped src="~/assets/start-sidebar.css"></style>

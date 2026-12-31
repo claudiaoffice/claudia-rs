@@ -5,6 +5,16 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ## Unreleased
 
+### claudia as a program of the GNOME desktop (E18.12)
+
+- **Claudia Composes** (D3321, #1259): a window of its own with its own icon, and claudia inside it: no terminal, no browser, no server to start. It works
+  with the same documents. While claudia starts, and when it can't, the window says so. `crates/claudia-linux/desktop/install.sh` puts it among the
+  programs until there is a package. Building it needs GTK 4.14, libadwaita 1.5 and WebKitGTK 2.44 or later.
+- **"Mine · opened before" is filled**, in the browser too: it always stayed empty on a claudia device. A document whose file is gone is left out until it is back.
+- The front page says "On this device" and "on this computer only", no longer "server" and "browser".
+- The web UI is no longer kept by the browser (`no-store`), so the first start after an update shows the new one.
+- Building the whole workspace on Linux (`cargo xtask gate`) needs GTK's development packages; `cargo run` doesn't.
+
 ### Only the people I choose can read my document (E18.9)
 
 - **Protocol between devices 1.0** (D3187, D3272, #1229): everything two devices send each other goes through TLS 1.3, in which each proves its
