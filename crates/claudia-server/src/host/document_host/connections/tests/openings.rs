@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use claudia_core::replication::{Branch, DotRange, Primitives};
-use claudia_core::storage::{Keeper, SealedLock, SealedOpening, Seals};
+use claudia_core::storage::{DroppedForGood, Keeper, SealedLock, SealedOpening, Seals};
 use claudia_encrypt::{DeviceId, OpeningKey};
 
 use super::*;
@@ -404,6 +404,50 @@ fn must_not_break_what_nobody_of_the_document_wrote_goes_as_ana_signs_in_and_nev
     check(&mut again);
 }
 
+/// How many steps were here as something happened is counted again, without those dropped.
+#[test]
+fn of_what_was_here_at_a_meeting_the_steps_dropped_count_no_more() {
+    let (id, steps, store) = whole(3);
+    let (record, junk) = pretends(id, &store, 4);
+    let scratch = Scratch::new("counted-again");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    let from = connected(&mut host, 8);
+    let theirs = Have {
+        steps: junk.iter().chain(&steps).map(|step| step.id).collect(),
+        ..Have::default()
+    };
+    host.keep_first_have(from, theirs);
+    host.take_openings(Some(from), vec![record.clone()], NOW);
+    for step in &junk {
+        host.receive(Some(from), step, NOW).unwrap();
+    }
+    let mut met = host.met.clone();
+    met.unjudged[0].kept_before = steps.len() - 1;
+    met.unjudged[0].kept_since = steps.len() + 3;
+    met.together_once = Some(steps.len() + 4);
+    host.keep_met(met).unwrap();
+    host.drop_for_good(&[DroppedForGood::Opening(record.id)]);
+    let meeting = &host.met.unjudged[0];
+    assert_eq!(
+        (meeting.kept_before, meeting.kept_since),
+        (steps.len() - 1, steps.len())
+    );
+    assert_eq!(host.met.together_once, Some(steps.len()));
+}
+
+/// The document's first step is never dropped, whatever its opening's record says: nothing would be left.
+#[test]
+fn the_opening_that_created_the_document_is_never_dropped() {
+    let (id, steps, store) = whole(2);
+    let scratch = Scratch::new("creating-stays");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    let reading = host.signed_in().unwrap().reading.as_ref().unwrap();
+    reading.openers.is_nobodys(id.creating_step().opening);
+    host.drop_what_never_counts(None, &mut PeopleBytes::default());
+    assert_eq!(host.keeper().number_kept(), steps.len());
+}
+
 /// A device that dropped something for good says so, and is not sent it: not by one where nobody is signed in either.
 #[test]
 fn what_another_device_dropped_for_good_is_not_sent_to_it_and_stays_here() {
@@ -682,4 +726,28 @@ fn of_lines_that_no_record_names_only_so_many_stay_as_somebody_signs_in() {
         .collect();
     let stay = named.into_iter().map(|line| line.bytes).chain((44..300).map(line));
     assert_eq!(kept, stay.collect::<Vec<_>>());
+    // One that is gone is asked for, should a record name it after all.
+    let part = host.signed_in().unwrap().part.as_ref().unwrap();
+    let is_here = |number| part.has_line(crate::sealed::hash_of_line(&line(number)));
+    assert_eq!([0, 43, 44, 299].map(is_here), [false, false, true, true]);
+}
+
+/// They count by their bytes too: of six of a megabyte, the last four stay.
+#[test]
+fn of_long_lines_that_no_record_names_fewer_stay_as_somebody_signs_in() {
+    let (id, _, store) = whole(1);
+    let named = store.people().unwrap().epoch_keys.len();
+    let scratch = Scratch::new("long-unnamed-lines");
+    let mut host = sealed_host(&scratch, id, Sealing::new(id.creating_step(), DEVICE), store);
+    let lines: Vec<Vec<u8>> = (0..6).map(|number| vec![number; 1024 * 1024]).collect();
+    for line in &lines {
+        let people = PeopleBytes {
+            epoch_keys: vec![line.clone()],
+            ..PeopleBytes::default()
+        };
+        host.take_people(None, people, NOW).unwrap();
+    }
+    host.sign_in(founder(id).holder(), NOW).unwrap();
+    let kept = host.kept_people().unwrap().epoch_keys.into_iter().skip(named);
+    assert!(kept.map(|line| line.bytes).eq(lines[2..].iter().cloned()));
 }

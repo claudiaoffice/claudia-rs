@@ -408,6 +408,20 @@ fn must_not_break_an_older_presence_sent_again_shows_nobody_who_left() {
     assert_eq!(host.peer_people().len(), 1, "he is back");
 }
 
+/// The connection it came on closed, and it comes another way before Ben's device sends the next: he was there all the time.
+#[test]
+fn the_same_presence_that_comes_another_way_after_its_connection_closed_is_shown() {
+    let scratch = Scratch::new("another-way");
+    let mut host = scratch.host();
+    let (first, second) = (connection(&mut host), connection(&mut host));
+    let presence = bens_presence(5, PresenceBranch::Main);
+    host.peer_place(first, &presence, at(0));
+    host.forget_places_of(first, at(0));
+    assert_eq!(host.peer_people(), []);
+    host.peer_place(second, &presence, at(1));
+    assert_eq!(host.peer_people().len(), 1);
+}
+
 /// What somebody types is shown only if what they write is: not of who may only look, is out, or is not confirmed yet.
 #[test]
 fn a_preview_of_somebody_who_may_not_write_is_not_shown() {

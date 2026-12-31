@@ -414,9 +414,8 @@ impl<R: AsyncRead + Unpin> Exchange<R> {
     /// Hands the document host a presence or preview that came: one whose body is over [`SEALED_BODY_LIMIT`] is not kept,
     /// and the connection stays (D3163). A document host that ended is noticed at the next request.
     async fn place_came(&mut self, place: PeerPlace) -> Result<(), Ended> {
-        let (PeerPlace::Presence { body, .. } | PeerPlace::Preview { body, .. }) = &place;
-        if body.len() > SEALED_BODY_LIMIT {
-            tracing::debug!(bytes = body.len(), "a presence or preview over the limit was not kept");
+        if is_over_the_limit(&place) {
+            tracing::debug!("a presence or preview over the limit was not kept");
             return Ok(());
         }
         let _ = self.host.place_came(self.connection, place).await;
@@ -510,6 +509,12 @@ fn frames_of(steps: Vec<SealedStep>) -> Vec<Vec<SealedStep>> {
         }
     }
     frames
+}
+
+/// Whether the body of `place` is over [`SEALED_BODY_LIMIT`].
+fn is_over_the_limit(place: &PeerPlace) -> bool {
+    let (PeerPlace::Presence { body, .. } | PeerPlace::Preview { body, .. }) = place;
+    body.len() > SEALED_BODY_LIMIT
 }
 
 #[cfg(test)]

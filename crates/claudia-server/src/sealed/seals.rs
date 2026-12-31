@@ -169,6 +169,12 @@ impl Openers {
         openers.insert(opening, opener);
     }
 
+    /// Has `opening` be nobody's.
+    #[cfg(test)]
+    pub(crate) fn is_nobodys(&self, opening: OpeningId) {
+        self.insert(opening, Opener::Nobody);
+    }
+
     /// Judges `record`, opened with those of `keyring`, by `people`, the people that the records `here` make. Says
     /// whether it is judged now: it is not while its keys, its user or theirs may still be on their way.
     #[expect(clippy::must_use_candidate, reason = "it is asked again as more comes")]

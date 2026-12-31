@@ -294,3 +294,10 @@ fn a_connection_brought_what_only_the_other_end_had() {
         [false, false, true]
     );
 }
+
+/// Else a device whose clock is set off would keep what comes from others by another time than what is made on it.
+#[test]
+fn the_core_is_told_the_time_from_the_clock_given() {
+    let clock = WallClock::set_off(-3_600);
+    assert_eq!(ConnectionChannels::reading(clock).clock, clock);
+}

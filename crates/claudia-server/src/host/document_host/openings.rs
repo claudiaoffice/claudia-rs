@@ -101,7 +101,7 @@ pub(super) struct Reading {
     sealing: Sealing,
     own: OwnOpening,
     keyring: Keyring,
-    openers: Openers,
+    pub(super) openers: Openers,
     /// The records of openings that could not be judged yet.
     unjudged: Vec<SealedOpening>,
     /// The record of this opening that its presence brings along, and the epoch it is sealed with. Another than the one that is kept once something is
@@ -513,7 +513,7 @@ where
     }
 
     /// Drops `what` for good, and all that counts what is kept by its number follows.
-    fn drop_for_good(&mut self, what: &[DroppedForGood]) {
+    pub(super) fn drop_for_good(&mut self, what: &[DroppedForGood]) {
         if what.is_empty() || self.write_failed {
             return;
         }

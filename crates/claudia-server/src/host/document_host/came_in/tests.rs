@@ -12,7 +12,10 @@ use claudia_encrypt::{KeySlotTry, PasswordCost, open_key_slot};
 
 use super::*;
 use crate::host::connections::{ConnectionEvent, ConnectionKey, LockEntries};
-use crate::host::{EditRefusal, ListedPerson, RequestToken, TextEdit, ToPeer, WindowCharId, WindowEvent, WindowId};
+use crate::host::{
+    EditRefusal, ListedPerson, PeerPlace, PeerWindowPlace, PresenceBody, PresenceBranch, PresenceCaret, RequestToken,
+    TextEdit, ToPeer, WindowCharId, WindowEvent, WindowId,
+};
 use crate::program::{DocumentFolder, DocumentId, Settings};
 use crate::sign_in::OneTimeCode;
 use crate::sign_in::invitations::{come_in, invitation};
@@ -773,7 +776,19 @@ fn must_not_break_what_is_typed_while_somebody_out_has_every_key_waits_for_new_o
     assert_eq!(again.types("more "), Err(EditRefusal::NoKeysYet));
     assert_eq!(again.sets_the_page(), Err(EditRefusal::NoKeysYet));
     assert_eq!(steps(&again), before, "nothing is sealed with keys the old code opened");
-    again.takes_all_of(&mut ana);
+    let (lines, others): (Vec<_>, Vec<_>) = ana.has().into_iter().partition(|thing| matches!(thing, Thing::Keys(_)));
+    for thing in &others {
+        again.takes(thing);
+    }
+    assert_eq!(again.text(), "", "the new keys are still on their way");
+    for line in &lines {
+        again.takes(line);
+    }
+    assert_eq!(
+        again.text().trim(),
+        "unfinished",
+        "at once, though they change nothing about the people"
+    );
     again.sets_the_page().unwrap();
     again.types("more ").unwrap();
     assert_eq!(again.text().trim(), "more unfinished");
@@ -821,7 +836,11 @@ fn must_not_break_a_line_with_keys_that_a_record_names_is_asked_for_until_it_is_
     }
     assert_eq!(asks(&mut ben, 107..110), [(108, caught_up)]);
     // Long after he gave up asking, the other device has caught up.
-    assert_eq!(asks(&mut ben, 110..300).len(), 3);
+    assert_eq!(asks(&mut ben, 110..290).len(), 3);
+    for thing in &others {
+        ben.takes(thing);
+    }
+    assert_eq!(asks(&mut ben, 290..300), [], "nor does he begin again for the same");
     ben.host.caught_up_received(later, HostNow { wall_seconds: 300 });
     assert_eq!(asks(&mut ben, 300..305), [(303, caught_up), (303, later)]);
     for line in &lines {
@@ -831,6 +850,54 @@ fn must_not_break_a_line_with_keys_that_a_record_names_is_asked_for_until_it_is_
     ana.types("New. ").unwrap();
     ben.takes_all_of(&mut ana);
     assert_eq!(ben.text(), ana.text());
+}
+
+/// The host is woken at the second at which it is to give keys: if it didn't then, it would be woken again and again.
+#[test]
+fn keys_are_given_at_the_second_they_are_due() {
+    let mut ana = Device::anas("due-ana");
+    ana.host.gives_keys_at = Some(NOW);
+    ana.host.give_keys_if_due(HostNow {
+        wall_seconds: NOW.wall_seconds - 1,
+    });
+    assert_eq!(ana.host.gives_keys_at, Some(NOW));
+    ana.host.give_keys_if_due(NOW);
+    assert_eq!(ana.host.gives_keys_at, None);
+}
+
+/// Must not break: E18.9. Somebody who is out can still be connected: Ana isn't shown where they are.
+#[test]
+fn must_not_break_who_is_out_is_not_shown_to_be_there() {
+    let mut laptop = Device::anas("there-laptop");
+    let code = laptop.invites_ben(Role::Editor).unwrap();
+    let mut desktop = Device::anas("there-desktop");
+    desktop.takes_all_of(&mut laptop);
+    let mut ben = Device::locked("there-ben");
+    ben.takes_all_of(&mut laptop);
+    ben.ben_comes_in(&code).unwrap();
+    laptop.takes_all_of(&mut ben);
+    let (connection, ..) = laptop.host.attach_connection(ToPeer::SOME, NOW);
+    let presence = PresenceBody {
+        author: ben.host.user().unwrap(),
+        colour: "#d6477a".to_owned(),
+        branch: PresenceBranch::Main,
+        windows: vec![PeerWindowPlace {
+            window: 0,
+            caret: Some(PresenceCaret::Start),
+            selection: None,
+        }],
+    };
+    let presence = PeerPlace::Presence {
+        opening: OpeningId::from_random(0xbe2),
+        number: 1,
+        body: presence.encode(),
+    };
+    laptop.host.peer_place(connection, &presence, NOW);
+    let shown = |device: &Device| (device.host.peer_people().len(), device.host.peer_window_places().len());
+    assert_eq!(shown(&laptop), (1, 1));
+    desktop.invites_ben(Role::Editor).unwrap();
+    laptop.takes_all_of(&mut desktop);
+    assert_eq!(shown(&laptop), (0, 0));
 }
 
 /// Must not break: E18.9. The key risk of giving keys unasked: Ana's laptop and her desktop change the people apart, and somebody never gets the keys of what the other began, or

@@ -19,6 +19,7 @@ use crate::people_records;
 
 /// The most epochs one new epoch follows.
 const FOLLOWED: usize = EPOCHS / 2;
+const _: () = assert!(FOLLOWED <= EPOCHS, "a record is sealed for all it follows");
 
 /// A line with keys, and the record that names it: the line goes first.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -538,6 +538,34 @@ async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch
     assert_eq!(other.message().await, Message::Steps(steps));
 }
 
+#[test]
+fn a_presence_or_preview_of_the_limits_size_is_kept_and_none_over_it() {
+    for (over, bytes) in [
+        (false, 0),
+        (false, SEALED_BODY_LIMIT),
+        (true, SEALED_BODY_LIMIT + 1),
+        (true, 2 * SEALED_BODY_LIMIT),
+    ] {
+        let (opening, body) = (OpeningId::from_random(5), vec![1; bytes]);
+        let claim = Dot { opening, counter: 1 };
+        let preview = PeerPlace::Preview {
+            claim,
+            number: 1,
+            body: body.clone(),
+        };
+        for place in [
+            PeerPlace::Presence {
+                opening,
+                number: 1,
+                body,
+            },
+            preview,
+        ] {
+            assert_eq!(is_over_the_limit(&place), over, "{bytes}");
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
     let scratch = Scratch::new("slow-hello");
