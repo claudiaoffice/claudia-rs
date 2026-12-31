@@ -199,6 +199,11 @@ async fn must_not_break_nothing_beside_the_file_says_what_is_written_or_by_whom(
         "it is saved: {files:?}"
     );
     for file in &files {
+        // Claudia holds these while it runs, and Windows then lets nobody read them: there is nothing in them.
+        if file.ends_with("lock") || file.ends_with(".claudia-lock") {
+            assert_eq!(std::fs::metadata(file).unwrap().len(), 0, "{}", file.display());
+            continue;
+        }
         let bytes = std::fs::read(file).unwrap();
         let decoded = decoded(&String::from_utf8_lossy(&bytes));
         for word in &words {
