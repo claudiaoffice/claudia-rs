@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
-use claudia_core::people::{InvitationState, WhyOut};
+use claudia_core::people::{EpochAccess, EpochForWriting, InvitationState, KeyHolders, WhyOut};
 use claudia_core::replication::{
     AllowAll, Branch, Dot, Key, LockKind, PARAGRAPH_BREAK, Primitive, Primitives, Replica,
 };
 use claudia_core::storage::{MemoryStore, SealedLock, SealedStep};
-use claudia_encrypt::{KeySlotTry, PasswordCost, open_key_slot};
+use claudia_encrypt::{KeySlotTry, PasswordCost, ReceivingKeyPair, SigningKeyPair, open_key_slot};
 
 use super::*;
 use crate::host::connections::{ConnectionEvent, ConnectionKey, LockEntries};
@@ -1071,4 +1071,29 @@ fn kept_records(device: &Device) -> Vec<Vec<u8>> {
 fn open_slot(kept: &claudia_core::storage::KeptPeople, secret: &str) -> KeySlotTry {
     let slots: Vec<_> = kept.key_slots.iter().map(|slot| slot.bytes.as_slice()).collect();
     open_key_slot(&slots, crate::sign_in::salt_of(THESIS), "Ben", secret).unwrap()
+}
+
+/// Between working out what to give and giving it, the keys can turn out not to be here: then nothing is said of them.
+#[test]
+fn no_keys_are_given_that_are_not_here_or_that_nobody_lacks() {
+    let mut ana = Device::anas("gives-nothing");
+    ana.invites_ben(Role::Editor).unwrap();
+    let signed_in = ana.host.signed_in().unwrap();
+    let (part, epochs) = (signed_in.part.as_ref().unwrap(), signed_in.epochs.as_ref().unwrap());
+    let signing = signed_in.signing.as_ref().unwrap();
+    let Some(EpochForWriting::Use(epoch)) = epochs.to_write.clone() else {
+        panic!("Ana can write");
+    };
+    // Somebody who lacks them.
+    let (theirs, receiving) = (SigningKeyPair::draw().unwrap(), ReceivingKeyPair::draw().unwrap());
+    let keys = crate::people_records::public_keys(&theirs, &receiving).unwrap();
+    let with = KeyHolders::from([(keys, EpochAccess::Everything)]);
+    let share = |epoch| EpochForWriting::Share {
+        epoch,
+        with: with.clone(),
+    };
+    let gives = |does: &EpochForWriting| epochs.give(does, part, &signed_in.people, signing).unwrap().is_some();
+    assert!(gives(&share(epoch)));
+    assert!(!gives(&share(PeopleRecordId([7; 32]))), "its keys are not here");
+    assert!(!gives(&EpochForWriting::Use(epoch)));
 }

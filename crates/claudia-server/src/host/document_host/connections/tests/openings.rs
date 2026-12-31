@@ -261,6 +261,26 @@ fn bytes_that_are_no_step_are_passed_over_in_a_sealed_document() {
     assert_eq!(output.connections, []);
 }
 
+/// As for a step; and the good one behind it in the same frame counts.
+#[test]
+fn bytes_that_are_no_lock_entry_are_passed_over_in_a_sealed_document() {
+    let another = Another::made();
+    let scratch = Scratch::new("no-lock-entry");
+    let mut host = another.host(&scratch);
+    let (connection, ..) = host.attach_connection(ToPeer::SOME, NOW);
+    host.take_openings(Some(connection), vec![another.record.clone()], NOW);
+    host.receive(Some(connection), &another.step, NOW).unwrap();
+    let [first, second] = &another.claims;
+    let none = SealedLock {
+        bytes: Vec::new(),
+        ..second.clone()
+    };
+    host.receive_locks(Some(connection), &locks(&[&none, first]), NOW)
+        .unwrap();
+    let have = host.have();
+    assert!(have.locks.contains(first.id) && !have.locks.contains(second.id));
+}
+
 /// A device that was asked in vain several times is asked again once it brought something: a lock entry too, but none that is passed over.
 #[test]
 fn a_connection_that_brought_a_lock_entry_is_worth_asking_again() {
@@ -665,6 +685,43 @@ fn a_connection_that_brings_forged_presence_is_not_listened_to_for_long() {
     assert!(!is_kept(&mut host, stranger, &also));
     assert!(!is_kept(&mut host, stranger, &presence), "not listened to any more");
     assert!(is_kept(&mut host, honest, &presence));
+}
+
+/// Where nobody is signed in, a presence goes on to other devices without being read. As Ana signs in, one that somebody made in her name is told
+/// apart from that of her other device.
+#[test]
+fn a_presence_made_in_anas_name_is_forgotten_as_she_signs_in() {
+    let (id, _, store) = whole(1);
+    let sealing = || Sealing::new(id.creating_step(), DEVICE);
+    let presence_of = |name: &str, who| {
+        let there = Scratch::new(name);
+        let mut host = sealed_host(&there, id, sealing(), store.clone());
+        host.sign_in(who, NOW).unwrap();
+        let to_here = connected(&mut host, 7);
+        host.subscribe_places(to_here, NOW).remove(0)
+    };
+    let ana = || founder(id).holder();
+    let pretender = crate::host::SlotHolder {
+        signing: Arc::new(claudia_encrypt::SigningKeyPair::draw().unwrap()),
+        ..ana()
+    };
+    let hers = presence_of("presence-hers", ana());
+    let made_up = presence_of("presence-made-up", pretender);
+
+    let scratch = Scratch::new("presence-here");
+    let mut host = sealed_host(&scratch, id, sealing(), store.clone());
+    let from = connected(&mut host, 8);
+    for place in [&hers, &made_up] {
+        host.peer_place(from, place, NOW);
+    }
+    let known = |host: &mut DocumentHost<MemoryStore>| {
+        let connection = connected(host, 9);
+        let places = host.subscribe_places(connection, NOW);
+        [&hers, &made_up].map(|place| places.contains(place))
+    };
+    assert_eq!(known(&mut host), [true, true]);
+    host.sign_in(ana(), NOW).unwrap();
+    assert_eq!(known(&mut host), [true, false]);
 }
 
 /// Claudia is killed as something was dropped: what it kept beside the file names a step that is gone. That is no older file put back, and unfinished typing stays.

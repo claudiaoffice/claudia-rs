@@ -12,6 +12,7 @@ use claudia_core::replication::{AllowAll, Dot, Key, OpeningId, PARAGRAPH_BREAK, 
 use claudia_core::storage::{MemoryStore, SealedStep, Store};
 use claudia_server::host::{DocumentHost, HostNow, ShownTextOperation, WindowEvent, WindowId};
 use claudia_server::program::{DataFolder, DocumentFolder, DocumentId, Settings};
+use empty_document::claudia_file;
 use failing_store::{FailingStore, kept};
 
 #[path = "../empty_document/mod.rs"]
@@ -20,6 +21,8 @@ mod empty_document;
 mod failing_store;
 #[path = "../new_document/mod.rs"]
 mod new_document;
+#[path = "../sealed_document/mod.rs"]
+mod sealed_document;
 #[path = "../signed_in/mod.rs"]
 mod signed_in;
 

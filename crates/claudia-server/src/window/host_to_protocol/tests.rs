@@ -234,6 +234,10 @@ fn each_refusal_has_its_code_and_a_locked_one_says_whether_it_is_the_own_other_w
         ErrorCode::WaitsForKeys
     );
     assert_eq!(
+        protocol_error(&EditRefusal::NotBuilt, "Ana").code,
+        ErrorCode::NotInThisBuild
+    );
+    assert_eq!(
         protocol_error(&EditRefusal::NotAllowed, "Ana").code,
         ErrorCode::Forbidden
     );

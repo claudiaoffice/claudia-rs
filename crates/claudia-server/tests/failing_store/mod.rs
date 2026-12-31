@@ -23,6 +23,8 @@ pub(crate) struct FailingStore {
     recorded: usize,
     /// How many people records are written, and what the next ones do; `None`: none fails.
     pub(crate) people_from: Option<(usize, Then)>,
+    /// Whether no record of an opening can be written.
+    pub(crate) keeps_no_opening: bool,
 }
 
 /// Each test file that shares this uses a part of it: the rest is named here, so that it doesn't count as dead.
@@ -113,6 +115,9 @@ impl Store for FailingStore {
         Ok(kept(self.store.missing_from(version_vector)))
     }
     fn add_opening(&mut self, record: SealedOpening) -> Result<(), Failed> {
+        if self.keeps_no_opening {
+            return Err(Failed);
+        }
         kept(self.store.add_opening(record));
         Ok(())
     }
