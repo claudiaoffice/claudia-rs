@@ -50,7 +50,7 @@ pub(crate) fn char_id(id: WindowCharId) -> CharId {
 ///
 /// # Errors
 ///
-/// When its series is neither 16 lowercase hexadecimal digits nor `~k` with k from 1, or its counter is 0.
+/// When its series is neither 32 lowercase hexadecimal digits nor `~k` with k from 1, or its counter is 0.
 pub(crate) fn window_char_id(id: &CharId) -> Result<WindowCharId, BadCharId> {
     let CharId(series, counter) = id;
     if *counter == 0 {
@@ -62,16 +62,13 @@ pub(crate) fn window_char_id(id: &CharId) -> Result<WindowCharId, BadCharId> {
         if session.starts_with('0') {
             return Err(BadCharId);
         }
-        let session = digits(session, 10)?;
+        let session = number(session)?;
         return Ok(WindowCharId::Provisional(ProvisionalId {
             session,
             local: counter,
         }));
     }
-    if series.len() != 16 || series.bytes().any(|byte| byte.is_ascii_uppercase()) {
-        return Err(BadCharId);
-    }
-    let opening = OpeningId::from_random(digits(series, 16)?);
+    let opening = series.parse().map_err(|_| BadCharId)?;
     Ok(WindowCharId::Real(Dot { opening, counter }))
 }
 
@@ -215,6 +212,12 @@ pub(crate) fn protocol_error(refusal: &EditRefusal, author: &str) -> ProtocolErr
             name.clone().map(User),
             Some(false),
         ),
+        EditRefusal::NoKeysYet => (
+            ErrorCode::WaitsForKeys,
+            "This waits for new keys from somebody who can edit the document.",
+            None,
+            None,
+        ),
         EditRefusal::NotAllowed => (ErrorCode::Forbidden, "You may only look at this document.", None, None),
         EditRefusal::NotBuilt => (
             ErrorCode::NotInThisBuild,
@@ -239,7 +242,7 @@ pub(crate) fn protocol_error(refusal: &EditRefusal, author: &str) -> ProtocolErr
     }
 }
 
-/// A dot as protocol 4's step or branch id (D3130): as D3110 writes a dot, its opening in 16 lowercase hexadecimal
+/// A dot as protocol 4's step or branch id (D3130): as D3110 writes a dot, its opening in 32 lowercase hexadecimal
 /// digits, `-`, its counter in lowercase hexadecimal.
 #[must_use]
 pub(crate) fn dot_id(dot: Dot) -> String {
@@ -474,7 +477,7 @@ fn text_chunk(chunk: &ShownChunk) -> TextChunk {
 }
 
 fn series(opening: OpeningId) -> String {
-    format!("{:016x}", u64::from_be_bytes(opening.to_bytes()))
+    format!("{opening:x}")
 }
 
 fn provisional_series(session: u64) -> ProvisionalSeries {
@@ -491,12 +494,12 @@ fn counter(counter: u64) -> u32 {
     })
 }
 
-/// `text` as a number in `radix`, digits only: no sign, no space, not empty.
-fn digits(text: &str, radix: u32) -> Result<u64, BadCharId> {
-    if text.is_empty() || !text.chars().all(|digit| digit.is_digit(radix)) {
+/// `text` as a decimal number, digits only: no sign, no space, not empty.
+fn number(text: &str) -> Result<u64, BadCharId> {
+    if !text.bytes().all(|digit| digit.is_ascii_digit()) {
         return Err(BadCharId);
     }
-    u64::from_str_radix(text, radix).map_err(|_| BadCharId)
+    text.parse().map_err(|_| BadCharId)
 }
 
 #[cfg(test)]

@@ -24,6 +24,9 @@ pub mod people_records;
 pub mod places;
 pub mod program;
 pub mod sealed;
+#[cfg(test)]
+#[path = "../tests/sealed_document/mod.rs"]
+mod sealed_document;
 pub mod sign_in;
 #[cfg(test)]
 #[path = "../tests/signed_in/mod.rs"]

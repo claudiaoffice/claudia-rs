@@ -220,7 +220,13 @@ async fn a_window_on_an_id_with_no_document_is_refused_and_nothing_is_made() {
     });
     let refused = signed_in::window(&documents, unknown).await;
     assert!(matches!(refused, Err(Error::NoSuchDocument)), "{refused:?}");
-    assert!(!scratch.path().join("documents").join("000000000000004e-1").exists());
+    assert!(
+        !scratch
+            .path()
+            .join("documents")
+            .join("0000000000000000000000000000004e-1")
+            .exists()
+    );
     assert!(documents.connection(unknown).is_none());
 }
 

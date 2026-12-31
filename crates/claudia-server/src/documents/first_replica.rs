@@ -8,7 +8,7 @@ use tokio::sync::watch;
 
 use super::{Documents, HostState, wait_for_the_end};
 use crate::Error;
-use crate::host::WindowRequest;
+use crate::host::{OfferedAs, WindowRequest};
 use crate::program::DocumentId;
 
 /// How fetching a document ended.
@@ -29,12 +29,17 @@ where
     /// Fetches the document `id`: when it is not here, a document host waits for it (D3190), which makes its file only once
     /// its creating step comes from a place, and this completes when that document host ends.
     pub async fn fetch(&self, id: DocumentId) -> FetchEnded {
+        self.fetch_offered(id, None).await
+    }
+
+    /// As [`fetch`](Self::fetch), of a document that was `offered` so: until somebody signs in, that is all it can say of itself.
+    pub async fn fetch_offered(&self, id: DocumentId, offered: Option<OfferedAs>) -> FetchEnded {
         if self.data.has_document(id) {
             return FetchEnded::Here;
         }
         // Its file may have been put back since the last look.
         let opened = match self.look_before_fetching(id).await {
-            Ok(()) => self.windows_channel(id, NotHere::FirstReplica),
+            Ok(()) => self.windows_channel(id, NotHere::FirstReplica(offered.as_ref())),
             Err(error) => Err(error),
         };
         match opened {
@@ -104,11 +109,11 @@ where
 
 /// What opening a document that is not in the working folder does.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum NotHere {
+pub(super) enum NotHere<'a> {
     /// Refuses it: [`Error::NoSuchDocument`].
     Refuse,
-    /// Starts a first replica of it (D3190).
-    FirstReplica,
+    /// Starts a first replica of it (D3190), which was offered so, if it was.
+    FirstReplica(Option<&'a OfferedAs>),
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ export const WELCOME: Welcome = {
   supported: [4],
   user: 'Ana',
   role: 'owner',
-  doc: '000000000000004d-1',
+  doc: '0000000000000000000000000000004d-1',
   name: 'Letter',
   app: 'composes',
   branch: 'main',

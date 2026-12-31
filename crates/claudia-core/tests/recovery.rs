@@ -182,6 +182,28 @@ fn a_session_ended_again_after_its_result_failed_does_not_take_another_step_as_i
     assert_eq!(words(&ana), "hell!o?");
 }
 
+/// Else the others would wait for a claim that nobody ends any more.
+#[test]
+fn a_session_whose_release_alone_was_not_stored_has_not_ended() {
+    let mut ana = flaky(ANA);
+    ana.make(AUTHOR, 0, typing(None, "hello"), &AllowAll).unwrap();
+    let mut session = ana.begin_session(AUTHOR, 0, &Branch::Main, text(), 1..4, 3).unwrap();
+    session.type_text("!", 1);
+    // The saved session naming the result and the result are kept; the release is not, and the store works again.
+    ana.store().once.set(true);
+    ana.store().fail_after(2);
+    assert_eq!(
+        ana.end_session(&mut session, 2, &AllowAll),
+        Err(EndError::Store(Failed))
+    );
+    assert!(ana.store().session().unwrap().is_some(), "still saved");
+    assert_eq!(ana.claims(&Branch::Main).len(), 1);
+    ana.end_session(&mut session, 3, &AllowAll).unwrap().unwrap();
+    assert_eq!(ana.store().session(), Ok(None));
+    assert_eq!(ana.claims(&Branch::Main).len(), 0);
+    assert_eq!(words(&ana), "hell!o", "made once");
+}
+
 #[test]
 fn a_session_ended_again_does_not_take_the_same_typing_of_another_author_as_its_result() {
     let mut ana = flaky(ANA);

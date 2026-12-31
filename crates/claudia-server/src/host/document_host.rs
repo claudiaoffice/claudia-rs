@@ -6,14 +6,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use claudia_core::replication::{Dot, LockKind, LockTimes, Replica, VersionVector};
-use claudia_core::storage::{Keeper, Store};
+use claudia_core::storage::{CoverLine, Keeper, Store};
 use claudia_document_file::{FileAt, FileState};
 use claudia_exchange::PageSetup;
 
-use super::connections::{ConnectionKey, Have};
+use super::connections::ConnectionKey;
 use super::{Attached, RequestToken, WindowGone, WindowId};
 use crate::Error;
-use crate::people_records::CheckedRecords;
 use crate::program::{DocumentFolder, Met, Settings};
 
 mod commands;
@@ -22,6 +21,7 @@ mod history_lines;
 mod peer_places;
 mod presence;
 mod previews;
+mod sealed_places;
 mod sessions;
 mod shown_text;
 mod windows_shown;
@@ -89,12 +89,16 @@ pub struct DocumentHost<S> {
     next_window: u64,
     /// A write to the store failed in this opening, so it does not close cleanly (D3074, Taiga #1088).
     write_failed: bool,
-    /// What the list of documents shows of it, as it was last read for that while locked, and what was kept then.
-    read_while_locked: Option<(Have, overview::DocumentOverview)>,
+    /// The line everybody can read, as the store has it (D3277).
+    cover: Option<CoverLine>,
+    /// When this device last kept a step, in whole seconds since 1970; in the line to the minute, and exactly once the document closes or is locked.
+    changed: Option<u64>,
     /// How long lock sessions last, by the settings (D3028).
     lock_times: LockTimes,
-    /// The people records of the document as they were checked, each once.
-    checked_records: CheckedRecords,
+    /// When this device gives keys to those who lack some, unless another does before.
+    gives_keys_at: Option<HostNow>,
+    /// What a crash left who is signed in is not recovered yet, as they can't write for now.
+    recovers_later: bool,
     /// How many words on each side of the caret a lock session holds, by the settings.
     radius: usize,
     /// Where each window is, and what each is shown of the others (D3107).
@@ -113,13 +117,21 @@ pub struct DocumentHost<S> {
     buffer_shares: buffer_shares::BufferShares,
     /// When the others are asked anew for what kept steps follow and is not here (D3265).
     asking: asking::Asking,
-    /// The acknowledgements known, this device's own among them once sent (D3162).
-    acknowledgements: acknowledgements::Acknowledgements,
+    /// When they are asked anew for what a people record names and is not here: lines with keys, and how confirmed users came in.
+    asking_for_keys: asking::Asking,
+    /// The hashes and ids of that.
+    named_and_lacking: BTreeSet<[u8; 32]>,
     /// What this device knows of the document meeting others, as its folder keeps it.
     met: Met,
     /// The meetings going on that are kept to be judged (D3266), each by the connection that judges it, and whether it is a first
     /// one: not to be looked for again with each step.
     meetings_kept: BTreeSet<(ConnectionKey, bool)>,
+    /// How the document is sealed; `None` where everything is in the clear.
+    sealing: Option<Sealing>,
+    /// What devices brought of new openings while nobody was signed in.
+    new_openings: openings::NewOpenings,
+    /// Whether the document came empty and nobody signed in to it yet.
+    is_first_copy: bool,
     /// Presence and previews between devices (Taiga #1061).
     places: peer_places::PeerPlaces,
     /// How the store says how the document's file stands (D3225).
@@ -142,18 +154,41 @@ where
     ///
     /// When that cannot be written, or the store cannot be opened, is damaged or holds another document.
     pub fn open(
+        folder: DocumentFolder,
+        settings: &Settings,
+        open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
+    ) -> Result<Self, Error> {
+        Self::open_sealed(folder, settings, None, open_store)
+    }
+
+    /// As [`open`](Self::open), of a document sealed as `sealing` says. What of its file was changed is read as not here, and taken back, so that
+    /// other devices send it again (D3274); the file is copied aside first.
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open).
+    pub fn open_sealed(
         mut folder: DocumentFolder,
         settings: &Settings,
+        sealing: Option<Sealing>,
         open_store: impl FnOnce(&DocumentFolder) -> Result<S, Error>,
     ) -> Result<Self, Error> {
         folder.opens()?;
         let opened = folder.met().and_then(|met| {
             let store = open_store(&folder)?;
-            let keeper = Keeper::open(store).map_err(|error| Error::Document(Box::new(error)))?;
-            creating::check_named_by_its_folder(&folder, &keeper)?;
-            Ok((met, keeper))
+            let opened = match &sealing {
+                None => Keeper::open(store).map(|keeper| (keeper, Vec::new())),
+                Some(sealing) => Keeper::open_checked(store, sealing.checks()),
+            };
+            let (keeper, taken_back) = opened.map_err(|error| Error::Document(Box::new(error)))?;
+            creating::check_named_by_its_folder(&folder, &keeper, sealing.is_some())?;
+            let cover = keeper.store().cover();
+            let cover = cover.map_err(|error| Error::Document(Box::new(error)))?;
+            let people = keeper.store().people();
+            let changed = people::changed_in(&people.map_err(|error| Error::Document(Box::new(error)))?);
+            Ok((met, keeper, (taken_back, changed), cover))
         });
-        let (met, keeper) = match opened {
+        let (met, keeper, (taken_back, changed), cover) = match opened {
             Ok(opened) => opened,
             Err(error) => {
                 if folder.did_not_open().is_err() {
@@ -164,13 +199,19 @@ where
         };
         let mut host = Self {
             folder,
-            document: Document::Locked(keeper),
+            sealing,
+            new_openings: openings::NewOpenings::default(),
+            // Not one all of whose steps somebody changed.
+            is_first_copy: keeper.number_kept() == 0 && taken_back.is_empty(),
+            document: Document::Locked(Box::new(keeper)),
             windows: BTreeSet::new(),
             next_window: 0,
             write_failed: false,
-            read_while_locked: None,
+            changed: cover.as_ref().and_then(|cover| cover.changed),
+            cover,
             lock_times: settings.lock_times(),
-            checked_records: CheckedRecords::default(),
+            gives_keys_at: None,
+            recovers_later: false,
             radius: usize::try_from(settings.radius()).unwrap_or(usize::MAX),
             presences: Presences::default(),
             shown: WindowsShown::default(),
@@ -180,14 +221,24 @@ where
             connections: connections::AttachedConnections::default(),
             buffer_shares: buffer_shares::BufferShares::default(),
             asking: asking::Asking::default(),
-            acknowledgements: acknowledgements::Acknowledgements::default(),
+            asking_for_keys: asking::Asking::default(),
+            named_and_lacking: BTreeSet::new(),
             met,
             meetings_kept: BTreeSet::new(),
             places: peer_places::PeerPlaces::default(),
             file_state: |_| FileState::AsItWas,
             file_at: |_, _| None,
         };
-        host.fit_to_the_file()?;
+        host.fit_to_the_file(!taken_back.is_empty())?;
+        if !taken_back.is_empty() || !changed.is_empty() {
+            tracing::warn!("a document's file was changed: what doesn't fit is asked of other devices again");
+            file_in_time::set_aside(&host.folder.file());
+            // Last: a crash before finds it again.
+            let keeper = host.keeper_mut();
+            let forgotten = keeper.forget_people(&changed);
+            let done = forgotten.and_then(|()| keeper.take_back(&taken_back));
+            done.map_err(|error| Error::Document(Box::new(error)))?;
+        }
         host.keep_last_entries();
         Ok(host)
     }
@@ -275,10 +326,17 @@ where
         if self.user().is_some() && !self.may_type() {
             return (Err(EditRefusal::NotAllowed), HostOutput::default());
         }
+        let (is_ready, mut given) = self.ready_to_write();
+        if !is_ready {
+            return (Err(EditRefusal::NoKeysYet), given);
+        }
+        given.extend(self.recover_if_it_waited(now));
         let Some((sessions, mut parts)) = self.parts() else {
             return (Err(EditRefusal::DocumentClosing), HostOutput::default());
         };
-        let (mut done, output) = sessions.replace_text(&mut parts, window, edit, now);
+        let (mut done, made) = sessions.replace_text(&mut parts, window, edit, now);
+        let mut output = given;
+        output.extend(made);
         if let Err(EditRefusal::Locked {
             holder: Holder::Person { opening, name },
         }) = &mut done
@@ -338,33 +396,36 @@ where
         if let Some((sessions, mut parts)) = self.parts() {
             output = sessions.tick(&mut parts, now);
         }
-        let acknowledged = self.own_acknowledgement_if_due(now);
-        output.connections.extend(acknowledged);
+        output.extend(self.give_keys_if_due(now));
+        output.extend(self.recover_if_it_waited(now));
         let asked_anew = self.ask_anew_for_waiting(now);
         output.connections.extend(asked_anew);
+        let asked_for_keys = self.ask_for_keys_if_due(now);
+        output.connections.extend(asked_for_keys);
         self.finish(output, now, ShownTextChange::OnlyByWhatIsMade)
     }
 
-    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, this
-    /// device's acknowledgement after a release (D3162), or asking anew for what steps that wait follow (Taiga #1201).
+    /// When [`DocumentHost::tick`] is due next; `None` when nothing waits for a time: a session's deadline, or
+    /// asking anew for what steps that wait follow (Taiga #1201), or for
+    /// lines with keys.
     #[must_use]
     pub fn deadline(&self) -> Option<HostNow> {
         let signed_in = self.signed_in();
         let sessions = signed_in.and_then(|signed_in| signed_in.sessions.deadline(&signed_in.replica));
-        let acknowledgement = self.acknowledgements.deadline();
         let places = self.places_deadline();
         let asking = self
             .buffer_shares
             .deadline()
             .into_iter()
             .chain(self.asking.deadline())
+            .chain(self.asking_for_keys.deadline())
             .min()
             .map(|wall_seconds| HostNow { wall_seconds });
         sessions
             .into_iter()
-            .chain(acknowledgement)
             .chain(places)
             .chain(asking)
+            .chain(self.gives_keys_at)
             .min()
     }
 
@@ -379,6 +440,9 @@ where
     /// the command passed on itself, and then its presence and preview when they changed or are due (D3162). Returns
     /// the command's whole output. While the document is locked, only what is due to be forgotten is.
     fn finish(&mut self, mut output: HostOutput, now: HostNow, change: ShownTextChange) -> HostOutput {
+        if output.made.iter().any(|made| matches!(made, MadeHere::Step(_))) {
+            self.has_changed(now);
+        }
         let Some((sessions, mut parts)) = self.parts() else {
             self.forget_due_places(now);
             return output;
@@ -419,6 +483,7 @@ where
 
     /// Whether a write to the store failed in this opening: the document then closes until the program restarts
     /// (D3093), as a store that failed may have lost a write that a later one would follow.
+    #[must_use]
     pub fn store_failed(&self) -> bool {
         self.write_failed
     }
@@ -428,6 +493,7 @@ where
     /// the session made, and whether a write to the store failed in this document host, that ending included (D3093).
     pub fn close(mut self, now: HostNow) -> HostClosed {
         let output = self.end_what_is_signed_in(now);
+        self.keep_when_changed();
         self.forget_meetings_judged();
         // Also when the file was changed from outside, from memory: by it, the next opening sees what the file lacks. Before it counts
         // as closed cleanly: by older ones, the file would be taken for another copy (D3228).
@@ -452,18 +518,22 @@ where
         if self.write_failed {
             return output;
         }
+        self.keep_when_changed();
         self.forget_meetings_judged();
         // One with a claim left is recovered as its user signs in again.
         if self.closes_cleanly() && self.folder.close_openings(&[self.folder.opening()]).is_err() {
             tracing::warn!("{LIST_NOT_WRITTEN}");
         }
-        self.document = Document::Locked(self.document.take().into_keeper());
+        self.document = Document::Locked(Box::new(self.document.take().into_keeper()));
         self.presences = Presences::default();
         self.listed = ListedSteps::default();
         self.page_told = None;
         self.places.locked();
-        self.acknowledgements.locked();
         self.asking.end();
+        self.asking_for_keys.end();
+        self.named_and_lacking.clear();
+        self.gives_keys_at = None;
+        self.recovers_later = false;
         self.keep_last_entries();
         output
     }
@@ -507,17 +577,19 @@ fn every_claim_is_released<S: Store>(replica: &Replica<S>) -> bool {
 /// What is said when the list of the openings made here cannot be written.
 const LIST_NOT_WRITTEN: &str = "the list of a document's openings could not be written";
 
-mod acknowledgements;
 mod apart;
 mod asking;
 mod buffer_shares;
 mod came_in;
 mod connections;
+mod cover;
 mod creating;
+mod epochs;
 mod file_in_time;
 mod first_meeting;
 mod lock_sync;
 mod no_place_left;
+mod openings;
 mod overview;
 mod people;
 mod recovery;
@@ -532,7 +604,8 @@ mod who_writes;
 pub use buffer_shares::{BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS};
 pub use came_in::{Invitee, MadeInvitation};
 pub use connections::AttachedConnections;
-pub(super) use creating::name_given_in;
+pub use cover::OfferedAs;
+pub use openings::Sealing;
 pub use overview::DocumentOverview;
 pub(crate) use overview::read_overview;
 pub use peer_places::{PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING};

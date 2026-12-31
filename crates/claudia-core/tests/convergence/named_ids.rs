@@ -92,7 +92,7 @@ struct Device {
 
 /// Three devices of a document holding "hello world", typed on the first.
 fn devices() -> Vec<Device> {
-    let opening = |number: u64| OpeningId::from_random(0xd0_0000 + number);
+    let opening = |number: u64| OpeningId::from_random((0xd0_0000 + number).into());
     let mut first = Replica::new(opening(0));
     first
         .create(

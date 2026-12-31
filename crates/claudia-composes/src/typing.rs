@@ -400,7 +400,7 @@ impl TextTyping {
         }
         replica
             .save_session(&typed)
-            .map_err(|error| TypingFailure::Make(MakeError::Store(error)))?;
+            .map_err(|error| TypingFailure::Make(error.into()))?;
         let caret = typed.caret();
         self.live = Some(typed);
         Ok(Some(TypingOutcome {
@@ -421,6 +421,7 @@ fn unended_why<E>(error: Option<EndError<E>>) -> MakeError<E> {
         Some(EndError::Store(error)) => MakeError::Store(error),
         Some(EndError::NotFound { id }) => MakeError::NotFound { id },
         Some(EndError::Limit(over)) => MakeError::Limit(over),
+        Some(EndError::NotSealed(error)) => MakeError::NotSealed(error),
     }
 }
 

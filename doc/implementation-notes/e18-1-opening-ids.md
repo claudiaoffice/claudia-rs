@@ -6,7 +6,7 @@ opened and never used again.
 
 | Item | What it is |
 | --- | --- |
-| `OpeningId` | The id in every dot, `DeviceId` before: 64 random bits the host draws at every opening (D3074) |
+| `OpeningId` | The id in every dot, `DeviceId` before: 128 random bits (64 until D3278) the host draws at every opening (D3074) |
 | `Dot::opening`, `DotRange::opening`, `Stamp::opening`, `History::opening` | `device` before |
 | `Replica::recover(openings, time, rights)` | Ends the saved session as a step of this opening, then releases every claim not released of the openings named; `recover_session` before |
 | `Recovered { step, releases }` | What `recover` made, to be sent to the others |

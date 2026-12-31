@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Dot, LockEntry, Step};
+use super::{Dot, LockEntry, OpeningId, Step};
+use crate::storage::Opened;
 
 /// What something waits for: steps and lock entries are numbered apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -15,6 +16,8 @@ pub(crate) enum Missing {
     Step(Dot),
     /// The lock entry of this id.
     Lock(Dot),
+    /// That it is known who opened this.
+    Opening(OpeningId),
 }
 
 /// Whether something can be delivered now.
@@ -33,8 +36,8 @@ pub(crate) trait Source<T> {
     /// Why it could not be read.
     type Error;
 
-    /// What has the id `id`; `None` when there is nothing that can be read: then it is never delivered.
-    fn take(&mut self, id: Dot) -> Result<Option<T>, Self::Error>;
+    /// What has the id `id`, as far as it can be read.
+    fn take(&mut self, id: Dot) -> Result<Opened<T>, Self::Error>;
 
     /// `item`, taken before, still waits.
     fn put_back(&mut self, _item: T) {}
@@ -44,8 +47,8 @@ pub(crate) trait Source<T> {
 impl<P> Source<Step<P>> for BTreeMap<Dot, Step<P>> {
     type Error = std::convert::Infallible;
 
-    fn take(&mut self, id: Dot) -> Result<Option<Step<P>>, Self::Error> {
-        Ok(self.remove(&id))
+    fn take(&mut self, id: Dot) -> Result<Opened<Step<P>>, Self::Error> {
+        Ok(self.remove(&id).map_or(Opened::Never, Opened::Read))
     }
 
     fn put_back(&mut self, step: Step<P>) {
@@ -53,15 +56,33 @@ impl<P> Source<Step<P>> for BTreeMap<Dot, Step<P>> {
     }
 }
 
-impl Source<LockEntry> for BTreeMap<Dot, LockEntry> {
+/// What was read from a store at once.
+impl<T: HasId> Source<T> for BTreeMap<Dot, Opened<T>> {
     type Error = std::convert::Infallible;
 
-    fn take(&mut self, id: Dot) -> Result<Option<LockEntry>, Self::Error> {
-        Ok(self.remove(&id))
+    fn take(&mut self, id: Dot) -> Result<Opened<T>, Self::Error> {
+        Ok(self.remove(&id).unwrap_or(Opened::Never))
     }
 
-    fn put_back(&mut self, entry: LockEntry) {
-        self.insert(entry.id, entry);
+    fn put_back(&mut self, item: T) {
+        self.insert(item.id(), Opened::Read(item));
+    }
+}
+
+/// A step or lock entry.
+pub(crate) trait HasId {
+    fn id(&self) -> Dot;
+}
+
+impl<P> HasId for Step<P> {
+    fn id(&self) -> Dot {
+        self.id
+    }
+}
+
+impl HasId for LockEntry {
+    fn id(&self) -> Dot {
+        self.id
     }
 }
 
@@ -118,6 +139,32 @@ impl Undelivered {
                 }
             }
         }
+    }
+
+    /// It is known now who opened `openings`: what waits for that is to be looked at again.
+    pub(crate) fn openings_judged(&mut self, openings: &[OpeningId]) {
+        for &opening in openings {
+            self.delivered(Missing::Opening(opening), Missing::Opening(opening));
+        }
+    }
+
+    /// Nothing of `openings` is here any more.
+    pub(crate) fn dropped(&mut self, openings: &BTreeSet<OpeningId>) {
+        let stays = |id: &Dot| !openings.contains(&id.opening);
+        self.places.retain(|id, _| stays(id));
+        self.to_look_at.retain(|(_, id)| stays(id));
+        self.lacking.retain(|_, waiting| {
+            waiting.retain(stays);
+            !waiting.is_empty()
+        });
+    }
+
+    /// How many lack a step or lock entry that is not here: not those that wait to be known by whom they are, nor those that never can be
+    /// delivered, as asking for what they lack brings nothing.
+    pub(crate) fn lacking(&self) -> usize {
+        let of_entries = self.lacking.iter();
+        let of_entries = of_entries.filter(|(missing, _)| !matches!(missing, Missing::Opening(_)));
+        of_entries.map(|(_, waiting)| waiting.len()).sum()
     }
 
     /// Whether `id` is here and not delivered.

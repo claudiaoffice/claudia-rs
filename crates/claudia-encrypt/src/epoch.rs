@@ -194,6 +194,13 @@ impl EpochKeys {
         said.into_iter().all(|((part, key), hash)| hash_of(part, key) == *hash)
     }
 
+    /// What the unused key slots of a document are made from, whose first epoch has these keys (D3194): every user has them, and works out the
+    /// same slots; nobody else can tell which slots are unused.
+    #[must_use]
+    pub fn unused_slots_secret(&self) -> Secret {
+        ObjectKey::derive(&self.people, b"unused key slots\0", &[]).0
+    }
+
     /// What the access key of the epoch whose keys have `hashes`, these, is sealed with.
     pub(crate) fn access_key_key(&self, hashes: &EpochKeyHashes) -> ObjectKey {
         ObjectKey::derive(&self.people, SealedKind::AccessKey.label(), &hashes.fingerprint())

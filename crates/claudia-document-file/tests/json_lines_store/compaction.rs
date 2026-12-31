@@ -126,6 +126,7 @@ fn a_file_with_less_than_a_quarter_dead_is_not_compacted() {
 fn prunes_replaced_by_later_ones_are_compacted() {
     let folder = Folder::new("replaced-prunes");
     let mut store = folder.open();
+    store.append(sealed(ANA, 1)).unwrap();
     for _ in 0..3 {
         store.prune_locks(&[], &vec![5; 400_000]).unwrap();
     }
@@ -147,7 +148,7 @@ fn a_crash_during_compaction_leaves_the_file_as_it_was() {
     let folder = Folder::new("compaction-crash");
     with_dead_lines(&folder);
     let temporary = folder.0.join("document.jsonl.tmp");
-    std::fs::write(&temporary, b"{\"claudia\":3,\"kind\":\"document-store\"}\n{\"t\":\"st").unwrap();
+    std::fs::write(&temporary, b"{\"claudia\":4,\"kind\":\"document-store\"}\n{\"t\":\"st").unwrap();
     holds_the_live_lines(&folder);
     assert!(!temporary.exists());
 }
@@ -195,4 +196,29 @@ fn a_compaction_whose_rename_cannot_be_flushed_hands_out_no_store() {
         assert!(length(&folder) < 1_000, "{} bytes left", length(&folder));
     }
     holds_the_live_lines(&folder);
+}
+
+/// A file all of whose steps were taken back, as somebody changed the first of them: with the lines gone, its document would be taken for one that
+/// was never made, and its file be removed at the next start (D3224).
+#[test]
+fn must_not_break_a_file_with_no_step_left_is_not_compacted() {
+    let folder = Folder::new("nothing-left");
+    let mut store = folder.open();
+    let large = claudia_core::storage::SealedStep {
+        id: dot(ANA, 1),
+        bytes: vec![7; 1_500_000],
+    };
+    store.append(large).unwrap();
+    let all = claudia_core::storage::TakeBack {
+        opening: ANA,
+        record: true,
+        steps: Some(0),
+        locks: Some(0),
+    };
+    store.take_back(&all).unwrap();
+    drop(store);
+    drop(folder.open());
+    assert!(length(&folder) > 1_500_000);
+    let document = claudia_document_file::document_in(&folder.file()).unwrap();
+    assert_eq!(document, Some(dot(ANA, 1)));
 }

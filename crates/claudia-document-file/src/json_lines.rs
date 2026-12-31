@@ -4,9 +4,10 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use claudia_core::replication::{AuthorId, Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, SealedEpochKeys, SealedKeySlot, SealedLock,
+    SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 use crate::guard::Guard;
@@ -74,16 +75,16 @@ pub enum FileAt {
 const KNOWN_ENDING: u64 = 64;
 
 impl JsonLinesStore {
-    /// Makes a document's file at `file`, with its first line and no step, for [`JsonLinesStore::open`] to open; its
-    /// folder must exist. A crash can leave the first line cut short, which [`first_step`](crate::first_step) reads as a
+    /// Makes the file of the document `document`, by its creating step, at `file`, with its first line and no step, for [`JsonLinesStore::open`] to open; its
+    /// folder must exist. A crash can leave the first line cut short, which [`document_in`](crate::document_in) reads as a
     /// file with no step.
     ///
     /// # Errors
     ///
     /// When something has the name already, which is left as it is: an [`Error::Io`] of the kind `AlreadyExists`; and
     /// when the file cannot be written, which then may be left with no whole line.
-    pub fn make(file: &Path) -> Result<(), Error> {
-        durable::write_new(file, record::header(record::DOCUMENT).as_bytes())
+    pub fn make(file: &Path, document: Dot) -> Result<(), Error> {
+        durable::write_new(file, record::header(document).as_bytes())
     }
 
     /// The store in the file at `file`, which [`JsonLinesStore::make`] made, its saved session at `session`. Reads every line once; passes over a torn last line, which only a crash leaves; deletes temporary
@@ -95,7 +96,7 @@ impl JsonLinesStore {
     /// When the file is missing, which is never made here, so that a document whose file is gone does not come back empty
     /// (D3223); when another store in this program has it open; when it cannot be read; when it is of a newer or an
     /// older format, which is then left as it is; when its first line is not this store's; when a line is damaged or a
-    /// step, blob, people record or key slot kept twice, which is refused, never repaired; and when the folder cannot
+    /// blob, people record or key slot kept twice, which is refused, never repaired; and when the folder cannot
     /// be flushed after a compaction.
     pub fn open(file: impl Into<PathBuf>, session: impl Into<PathBuf>) -> Result<Self, Error> {
         let path = file.into();
@@ -138,6 +139,12 @@ impl JsonLinesStore {
         })
     }
 
+    /// The document the file says it holds.
+    #[must_use]
+    pub fn document(&self) -> Dot {
+        self.index.document
+    }
+
     /// How the file stands to what this store wrote, looked at now.
     #[must_use]
     pub fn file_state(&self) -> FileState {
@@ -175,11 +182,11 @@ impl JsonLinesStore {
 
     /// Writes `record` as the next line, and takes it in.
     fn write(&mut self, record: &Record) -> Result<(), Error> {
-        // What else is here already is passed over before: only a step comes here twice.
-        if self.index.refuses(record).is_some() {
+        // What else is here already is passed over before.
+        if let Some(reason) = self.index.refuses(record) {
             return Err(Error::Refused {
                 path: self.path.clone(),
-                reason: "a step is stored already",
+                reason,
             });
         }
         if self.failed {
@@ -264,6 +271,14 @@ impl JsonLinesStore {
         })
     }
 
+    /// The record of an opening whose line is at `place`.
+    fn read_opening(&self, place: Place) -> Result<SealedOpening, Error> {
+        self.read(place, |record| match record {
+            Record::Opening(record) => Some(record),
+            _ => None,
+        })
+    }
+
     /// The lock entry whose line is at `place`.
     fn read_lock(&self, place: Place) -> Result<SealedLock, Error> {
         self.read(place, |record| match record {
@@ -295,6 +310,26 @@ impl Store for JsonLinesStore {
             .filter(|(id, _)| !version_vector.contains(*id))
             .map(|&(_, place)| self.read_step(place))
             .collect()
+    }
+
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Error> {
+        self.write(&Record::Opening(record))
+    }
+
+    fn opening(&self, opening: OpeningId) -> Result<Option<SealedOpening>, Error> {
+        let place = self.index.openings.get(&opening);
+        place.map(|&place| self.read_opening(place)).transpose()
+    }
+
+    fn openings(&self) -> Result<Vec<SealedOpening>, Error> {
+        let mut places: Vec<Place> = self.index.openings.values().copied().collect();
+        places.sort_unstable();
+        places.into_iter().map(|place| self.read_opening(place)).collect()
+    }
+
+    /// One line says it, so that all of it goes or nothing.
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Error> {
+        self.write(&Record::TakeBack(*back))
     }
 
     /// A blob at an address already here is passed over: it is on the disk already.
@@ -355,15 +390,41 @@ impl Store for JsonLinesStore {
         })
     }
 
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Error> {
+        if self.index.epoch_keys.iter().any(|(hash, _)| *hash == keys.hash) {
+            return Ok(false);
+        }
+        self.write(&Record::EpochKeys(keys)).map(|()| true)
+    }
+
+    /// One line names all of it that is here; none is written when nothing is.
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Error> {
+        let index = &self.index;
+        let here = ToForget {
+            epoch_keys: those(&forgotten.epoch_keys, |hash| {
+                index.epoch_keys.iter().any(|(here, _)| here == hash)
+            }),
+            records: those(&forgotten.records, |hash| {
+                index.people.iter().any(|(here, _)| here == hash)
+            }),
+            key_slots: those(&forgotten.key_slots, |hash| index.key_slots.contains_key(hash)),
+        };
+        if here.is_empty() {
+            return Ok(());
+        }
+        self.write(&Record::Forget(here))
+    }
+
     fn add_people_record(&mut self, record: SealedPeopleRecord) -> Result<bool, Error> {
-        if self.index.people.iter().any(|(id, _)| *id == record.id) {
+        let is_here = self.index.people.iter().any(|(hash, _)| *hash == record.hash);
+        if is_here || self.index.is_dropped(DroppedForGood::PeopleRecord(record.hash)) {
             return Ok(false);
         }
         self.write(&Record::People(record)).map(|()| true)
     }
 
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Error> {
-        if self.index.key_slots.contains_key(&slot.hash) || self.index.dropped_key_slots.contains(&slot.hash) {
+        if self.index.key_slots.contains_key(&slot.hash) || self.index.dropped_key_slots.contains_key(&slot.hash) {
             return Ok(false);
         }
         self.write(&Record::KeySlot(slot)).map(|()| true)
@@ -371,16 +432,61 @@ impl Store for JsonLinesStore {
 
     /// One line names them all: they are dropped together or not at all. Nothing is written when each was dropped
     /// before.
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Error> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Error> {
         let before = &self.index.dropped_key_slots;
-        let hashes: Vec<KeySlotHash> = dropped.iter().filter(|hash| !before.contains(hash)).copied().collect();
-        if hashes.is_empty() {
+        let is_new = |slot: &&DroppedKeySlot| !before.contains_key(&slot.hash);
+        let slots: Vec<DroppedKeySlot> = dropped.iter().filter(is_new).copied().collect();
+        if slots.is_empty() {
             return Ok(());
         }
-        self.write(&Record::DropKeySlots(hashes))
+        self.write(&Record::DropKeySlots(slots))
+    }
+
+    /// One line names them all, as with key slots.
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Error> {
+        let is_new = |what: &DroppedForGood| !self.index.is_dropped(*what);
+        let mut seen = std::collections::BTreeSet::new();
+        let dropped: Vec<DroppedForGood> = dropped
+            .iter()
+            .copied()
+            .filter(is_new)
+            .filter(|what| seen.insert(*what))
+            .collect();
+        if dropped.is_empty() {
+            return Ok(());
+        }
+        self.write(&Record::Drop(dropped))
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Error> {
+        Ok(self.index.dropped.iter().map(|&(what, _)| what).collect())
+    }
+
+    /// A cover that says the same writes nothing.
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Error> {
+        if self.cover()?.as_ref() == Some(cover) {
+            return Ok(());
+        }
+        self.write(&Record::Cover(cover.clone()))
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Error> {
+        let Some(place) = self.index.cover else {
+            return Ok(None);
+        };
+        self.read(place, |record| match record {
+            Record::Cover(cover) => Some(Some(cover)),
+            _ => None,
+        })
     }
 
     fn people(&self) -> Result<KeptPeople, Error> {
+        let epoch_keys = self.index.epoch_keys.iter().map(|&(_, place)| {
+            self.read(place, |record| match record {
+                Record::EpochKeys(keys) => Some(keys),
+                _ => None,
+            })
+        });
         let records = self.index.people.iter().map(|&(_, place)| {
             self.read(place, |record| match record {
                 Record::People(record) => Some(record),
@@ -394,6 +500,7 @@ impl Store for JsonLinesStore {
             })
         });
         Ok(KeptPeople {
+            epoch_keys: epoch_keys.collect::<Result<_, _>>()?,
             records: records.collect::<Result<_, _>>()?,
             key_slots: key_slots.collect::<Result<_, _>>()?,
             dropped_key_slots: self.index.dropped_key_slots.clone(),
@@ -418,6 +525,11 @@ impl Store for JsonLinesStore {
     fn clear_session(&mut self) -> Result<(), Error> {
         session::remove(&self.session)
     }
+}
+
+/// Those of `hashes` that are here.
+fn those<T: Copy>(hashes: &[T], is_here: impl Fn(&T) -> bool) -> Vec<T> {
+    hashes.iter().filter(|hash| is_here(hash)).copied().collect()
 }
 
 #[cfg(test)]

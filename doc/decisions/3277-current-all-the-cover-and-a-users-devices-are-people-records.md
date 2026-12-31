@@ -1,7 +1,7 @@
 ---
 id: D3277
 title: "A document's cover and the devices of its users are people records"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 1 (Taiga #994)"
@@ -18,6 +18,9 @@ superseded-by: []
 - *Which counts:* each names the covers it replaces, and the one counts that no other replaces; of several, the one with the lowest id.
 - *At most* 2,000 characters of description and 50 keywords, each and the title as long as a name may be.
 
+- *A kind this version doesn't know* is kept as its number, as in an offer. Such a document is listed, and opening it says that a newer claudia is needed. Whoever changes the description or keywords with an older
+  claudia writes the same number again. A document without a cover counts as a text.
+
 **`DeviceNamed`** says that a user signed in on a device for the first time, with the device's id and what it receives keys with. Whoever begins an epoch seals its access key for
 every device of everybody who counts, so that a locked device gets it too (D3187).
 
@@ -28,3 +31,5 @@ every device of everybody who counts, so that a locked device gets it too (D3187
 the document can see how many devices each user has, but no names of them. *Rejected:* a cover signed for everybody to check: a
 locked device doesn't know who may edit. Extends D3197 and D3205 by two kinds of record. Changes D3097: the title moves out of the creating step once the file is encrypted. Second
 opinion on the design: Fable. Design agreed with the owner on 2026-12-29.
+
+Amended, 2026-12-29, with the owner's agreement (Taiga #1253, #1226): a cover keeps a kind of document it doesn't know. Before, one such cover would have made its whole record unreadable for an older claudia.

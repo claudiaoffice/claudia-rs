@@ -4,7 +4,8 @@ use claudia_core::replication::{
 
 use claudia_core::replication::Step;
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, TakeBack, ToForget,
 };
 use tokio::sync::mpsc::error::TryRecvError;
 
@@ -277,6 +278,22 @@ fn lock_entries_from_a_connection_not_attached_are_not_taken_in() {
     let _ = std::fs::remove_dir_all(&path);
 }
 
+/// A connection the document host let go while it was being caught up: how far that went is forgotten, so it would begin again for ever. The
+/// answer is dropped, which closes it.
+#[test]
+fn a_connection_not_attached_is_given_no_catch_up() {
+    let (path, mut task, _) = on_hi("catch-up-not-attached");
+    let (answer, mut answered) = oneshot::channel();
+    task.serve_connection(ConnectionRequest::CatchUp {
+        connection: ConnectionKey(7),
+        theirs: crate::host::Have::default(),
+        sent: 200,
+        answer,
+    });
+    assert_eq!(answered.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+    let _ = std::fs::remove_dir_all(&path);
+}
+
 /// A store in memory whose lock entries cannot be written.
 #[derive(Debug)]
 struct LocksFail(MemoryStore);
@@ -313,6 +330,20 @@ impl Store for LocksFail {
     fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, LockFailed> {
         Ok(kept(self.0.missing_from(version_vector)))
     }
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), LockFailed> {
+        kept(self.0.add_opening(record));
+        Ok(())
+    }
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, LockFailed> {
+        Ok(kept(self.0.opening(id)))
+    }
+    fn openings(&self) -> Result<Vec<SealedOpening>, LockFailed> {
+        Ok(kept(self.0.openings()))
+    }
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), LockFailed> {
+        kept(self.0.take_back(back));
+        Ok(())
+    }
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), LockFailed> {
         kept(self.0.put_blob(address, bytes));
         Ok(())
@@ -343,10 +374,37 @@ impl Store for LocksFail {
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, LockFailed> {
         Ok(kept(self.0.add_key_slot(slot)))
     }
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), LockFailed> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), LockFailed> {
         kept(self.0.drop_key_slots(dropped));
         Ok(())
     }
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, LockFailed> {
+        Ok(kept(self.0.add_epoch_keys(keys)))
+    }
+
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), LockFailed> {
+        kept(self.0.forget_people(forgotten));
+        Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), LockFailed> {
+        kept(self.0.drop_for_good(dropped));
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, LockFailed> {
+        Ok(kept(self.0.dropped()))
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), LockFailed> {
+        kept(self.0.set_cover(cover));
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, LockFailed> {
+        Ok(kept(self.0.cover()))
+    }
+
     fn people(&self) -> Result<KeptPeople, LockFailed> {
         Ok(kept(self.0.people()))
     }

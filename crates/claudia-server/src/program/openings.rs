@@ -46,7 +46,7 @@ pub(super) struct Openings {
     open: bool,
 }
 
-/// The file: each opening with its ids as 16 hexadecimal digits, as TOML's integers stop at 2⁶³.
+/// The file: each opening with its id as 32 hexadecimal digits and its user's as 16, as TOML's integers stop at 2⁶³.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OpeningsFile {
@@ -80,7 +80,7 @@ impl Openings {
             .into_iter()
             .map(|opening| {
                 Ok(Opening {
-                    id: OpeningId::from_random(versioned::hex(&path, &opening.id)?),
+                    id: versioned::opening(&path, &opening.id)?,
                     user: opening
                         .user
                         .map(|user| versioned::hex(&path, &user).map(AuthorId))
@@ -233,7 +233,7 @@ impl Openings {
         let openings = list
             .iter()
             .map(|made| OpeningFile {
-                id: versioned::hex_of(made.id.to_bytes()),
+                id: format!("{:x}", made.id),
                 user: made.user.map(|user| versioned::hex_of(user.0.to_be_bytes())),
                 state: made.state,
             })
@@ -256,7 +256,7 @@ mod tests {
     const ANA: AuthorId = AuthorId(7);
 
     fn opening(number: u64) -> OpeningId {
-        OpeningId::from_random(number)
+        OpeningId::from_random(number.into())
     }
 
     struct Folder(PathBuf);
@@ -331,7 +331,7 @@ mod tests {
     fn a_list_without_the_mark_tells_a_crash_by_an_opening_that_runs() {
         let folder = Folder::new("no-mark");
         std::fs::create_dir_all(&folder.0).unwrap();
-        let running = "format = 1\n[[openings]]\nid = \"0000000000000012\"\nstate = \"running\"\n";
+        let running = "format = 1\n[[openings]]\nid = \"00000000000000000000000000000012\"\nstate = \"running\"\n";
         std::fs::write(folder.0.join(OPENINGS), running).unwrap();
         assert!(folder.list().was_left_open());
     }

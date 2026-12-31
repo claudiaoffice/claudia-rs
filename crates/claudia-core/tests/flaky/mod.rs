@@ -4,7 +4,8 @@ use std::cell::Cell;
 
 use claudia_core::replication::{AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 use super::document;
@@ -23,13 +24,15 @@ impl std::error::Error for Failed {}
 
 /// A store in memory whose appends fail once `succeeding` more have worked; `None` never fails. When `lands` is set,
 /// the first write that fails is kept all the same, as the disk may keep a write whose flush failed; then the store
-/// refuses every write after it, as `JsonLinesStore` does after a failed flush, until it is opened again.
+/// refuses every write after it, as `JsonLinesStore` does after a failed flush, until it is opened again. When `once` is
+/// set, the store works again after the first write that fails.
 #[derive(Debug, Default)]
 pub(crate) struct Flaky {
     pub(crate) inner: MemoryStore,
     pub(crate) succeeding: Cell<Option<u32>>,
     pub(crate) lands: Cell<bool>,
     pub(crate) refusing: Cell<bool>,
+    pub(crate) once: Cell<bool>,
 }
 
 impl Flaky {
@@ -69,6 +72,25 @@ impl Store for Flaky {
         }
         let Ok(steps) = self.inner.missing_from(version_vector);
         Ok(steps)
+    }
+
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Failed> {
+        let Ok(()) = self.inner.add_opening(record);
+        Ok(())
+    }
+
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Failed> {
+        let Ok(record) = self.inner.opening(id);
+        Ok(record)
+    }
+    fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
+        let Ok(openings) = self.inner.openings();
+        Ok(openings)
+    }
+
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Failed> {
+        let Ok(()) = self.inner.take_back(back);
+        Ok(())
     }
 
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {
@@ -118,9 +140,39 @@ impl Store for Flaky {
         Ok(is_new)
     }
 
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Failed> {
         let Ok(()) = self.inner.drop_key_slots(dropped);
         Ok(())
+    }
+
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Failed> {
+        let Ok(done) = self.inner.add_epoch_keys(keys);
+        Ok(done)
+    }
+
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Failed> {
+        let Ok(()) = self.inner.forget_people(forgotten);
+        Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Failed> {
+        let Ok(()) = self.inner.drop_for_good(dropped);
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Failed> {
+        let Ok(done) = self.inner.dropped();
+        Ok(done)
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Failed> {
+        let Ok(()) = self.inner.set_cover(cover);
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Failed> {
+        let Ok(done) = self.inner.cover();
+        Ok(done)
     }
 
     fn people(&self) -> Result<KeptPeople, Failed> {
@@ -160,6 +212,9 @@ impl Flaky {
         }
         match self.succeeding.get() {
             Some(0) => {
+                if self.once.get() {
+                    self.work();
+                }
                 if self.lands.get() {
                     keep(&mut self.inner);
                     self.refusing.set(true);

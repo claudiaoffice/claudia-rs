@@ -27,7 +27,7 @@ fn after_heads(heads: usize) -> Replica {
 pub(crate) fn receive_heads(replica: &mut Replica, heads: usize) {
     let creating = document::creating_step().id;
     for number in 0..heads {
-        let opening = OpeningId::from_random(0x1_0000 + u64::try_from(number).unwrap());
+        let opening = OpeningId::from_random((0x1_0000 + u64::try_from(number).unwrap()).into());
         let step = Step {
             id: dot(opening, 1),
             author: AUTHOR,
@@ -54,7 +54,7 @@ fn letters(characters: usize) -> String {
 )]
 fn sealing_adds() -> usize {
     let mut probe = document::replica(ANA);
-    let typed = SEALED_LIMIT - 64;
+    let typed = SEALED_LIMIT - 128;
     let step = probe.make(AUTHOR, 0, typing(None, &letters(typed)), &AllowAll).unwrap();
     SealedStep::seal(step).bytes.len() - typed
 }

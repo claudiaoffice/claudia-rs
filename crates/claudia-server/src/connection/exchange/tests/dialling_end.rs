@@ -34,7 +34,7 @@ async fn the_dialler_passes_over_pings_before_the_listeners_hello() {
     assert_eq!(hello.document, other.naming.unwrap().theirs(LETTER));
     other.write(&Message::Ping).await;
     other.write(&Message::Ping).await;
-    other.say_hello(LETTER, [9; 8], vec![1]).await;
+    other.say_hello(LETTER, [9; 8], vec![STEP_FORMAT]).await;
     assert!(matches!(other.message().await, Message::PeopleHave(_)));
     assert!(matches!(other.message().await, Message::Have(_)));
 }
@@ -55,7 +55,7 @@ async fn a_hello_for_another_document_or_another_first_frame_is_malformed() {
         let (mut other, ended) = dialling(scratch.documents(&[]));
         other.listen().await;
         if is_a_hello {
-            other.say_hello(MEMO, [9; 8], vec![1]).await;
+            other.say_hello(MEMO, [9; 8], vec![STEP_FORMAT]).await;
         } else {
             other.write(&Message::Have(Have::default())).await;
         }

@@ -2,7 +2,7 @@
 
 use super::Received;
 use crate::replication::{Dot, PassedOver, ReplayError};
-use crate::storage::{OverLimit, UnsealError};
+use crate::storage::{NotSealed, OverLimit, UnsealError};
 
 /// Why a step, a claim or a release was not made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +39,8 @@ pub enum MakeError<E> {
     /// It would be over a limit of D3163, as a step of more than 4 MiB sealed or after more than 1,024 heads: no other
     /// device would take it, and every later step of the opening would wait behind it everywhere.
     Limit(OverLimit),
+    /// It could not be sealed.
+    NotSealed(NotSealed),
     /// The store failed.
     Store(E),
 }
@@ -54,6 +56,7 @@ impl<E: std::fmt::Display> std::fmt::Display for MakeError<E> {
             Self::Unclaimed => write!(formatter, "a lock session on main claims what it holds"),
             Self::NotFound { id } => write!(formatter, "the step names {id:?}, which is not in its branch"),
             Self::Limit(over) => write!(formatter, "the step is not made: {over}"),
+            Self::NotSealed(error) => write!(formatter, "the step is not made: {error}"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }
@@ -65,6 +68,8 @@ impl<E: std::error::Error> std::error::Error for MakeError<E> {}
 /// and its result with it, for a later ending.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EndError<E> {
+    /// It could not be sealed.
+    NotSealed(NotSealed),
     /// The store failed: what was stored before stays.
     Store(E),
     /// Its result names a character or an id that its branch does not hold (Taiga #1115). The session keeps to what
@@ -79,9 +84,37 @@ pub enum EndError<E> {
     Limit(OverLimit),
 }
 
+/// Why a lock session was not saved: the saved session saved before stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveError<E> {
+    /// The store failed.
+    Store(E),
+    /// It could not be sealed.
+    NotSealed(NotSealed),
+}
+
+impl<E> From<SaveError<E>> for MakeError<E> {
+    fn from(error: SaveError<E>) -> Self {
+        match error {
+            SaveError::Store(error) => Self::Store(error),
+            SaveError::NotSealed(error) => Self::NotSealed(error),
+        }
+    }
+}
+
+impl<E> From<SaveError<E>> for EndError<E> {
+    fn from(error: SaveError<E>) -> Self {
+        match error {
+            SaveError::Store(error) => Self::Store(error),
+            SaveError::NotSealed(error) => Self::NotSealed(error),
+        }
+    }
+}
+
 impl<E: std::fmt::Display> std::fmt::Display for EndError<E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NotSealed(error) => write!(formatter, "the session's result is not made: {error}"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
             Self::NotFound { id } => write!(
                 formatter,
@@ -119,6 +152,8 @@ pub enum UndoError<E> {
     },
     /// The reversal would be over a limit of D3163, as after more than 1,024 heads.
     Limit(OverLimit),
+    /// It could not be sealed.
+    NotSealed(NotSealed),
     /// The store failed.
     Store(E),
 }
@@ -133,6 +168,7 @@ impl<E: std::fmt::Display> std::fmt::Display for UndoError<E> {
             Self::Held { claim } => write!(formatter, "the part is held by the claim {claim:?}"),
             Self::NotFound { id } => write!(formatter, "the undo names {id:?}, which is not in its branch"),
             Self::Limit(over) => write!(formatter, "the undo is not made: {over}"),
+            Self::NotSealed(error) => write!(formatter, "the undo is not made: {error}"),
             Self::Store(error) => write!(formatter, "the store failed: {error}"),
         }
     }

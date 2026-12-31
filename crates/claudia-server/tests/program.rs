@@ -1,23 +1,28 @@
 //! Starting the program: its settings, the places it knows, and where other devices reach it.
 
+mod claudia_file;
 mod common;
-mod empty_document;
 #[path = "devices/scripted.rs"]
 mod scripted;
+mod sealed_document;
 mod signed_in;
 
+use std::sync::LazyLock;
+
 use clap::Parser;
-use claudia_core::replication::{Dot, OpeningId};
 use claudia_server::connection::wire::{ConnectionEnd, Message};
-use claudia_server::program::{CommandLine, DataFolder, DocumentId, Program};
+use claudia_server::program::{CommandLine, DataFolder, Program};
 use common::Scratch;
 use scripted::Scripted;
+use sealed_document::{NewDocument, nothing_but_a_paragraph};
 
-/// The document "letter": named by the creating step another device makes in these tests, its opening 77 (D3110).
-const LETTER: DocumentId = DocumentId::of_creating_step(Dot {
-    opening: OpeningId::from_random(0x4d),
-    counter: 1,
-});
+/// The document "letter", another in every run (D3110).
+static LETTER: LazyLock<NewDocument> = LazyLock::new(NewDocument::draw);
+
+/// Puts "letter", empty, into the data folder of `scratch`.
+fn make_letter(scratch: &Scratch) {
+    drop(LETTER.make(scratch.path(), nothing_but_a_paragraph()));
+}
 
 /// The program started on the data folder `scratch`, with `more` on its command line.
 #[expect(clippy::panic, reason = "a helper of the tests, where a panic is the failure wanted")]
@@ -43,17 +48,17 @@ fn the_settings_are_read_from_the_data_folder() {
 #[tokio::test]
 async fn the_program_opens_its_documents_in_its_working_folder() {
     let scratch = Scratch::new("program-documents");
-    empty_document::make(scratch.path(), LETTER);
+    make_letter(&scratch);
     let program = start(&scratch, &[]);
-    let window = signed_in::window(program.documents(), LETTER).await;
+    let window = signed_in::window(program.documents(), LETTER.id).await;
     assert!(window.is_ok());
 }
 
 #[tokio::test]
 async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_at_its_stop() {
     let scratch = Scratch::new("program-start-stop");
-    let letter = scratch.path().join("documents").join(LETTER.to_string());
-    empty_document::make(scratch.path(), LETTER);
+    let letter = scratch.path().join("documents").join(LETTER.id.to_string());
+    make_letter(&scratch);
     let program = start(&scratch, &[]);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     program.serve(listener, std::future::ready(())).await.unwrap();
@@ -61,7 +66,7 @@ async fn the_program_opens_every_document_at_its_start_and_closes_each_cleanly_a
     assert!(letter.join("replica.toml").exists());
     assert!(letter.join("openings.toml").exists());
     let data = DataFolder::lock(scratch.path()).unwrap();
-    assert_eq!(data.open_document(LETTER).unwrap().not_closed_cleanly(), []);
+    assert_eq!(data.open_document(LETTER.id).unwrap().not_closed_cleanly(), []);
 }
 
 #[tokio::test]
@@ -104,7 +109,7 @@ async fn a_program_dials_the_places_it_knows() {
 #[tokio::test]
 async fn a_program_answers_a_device_that_connects_to_it() {
     let scratch = Scratch::new("program-answers");
-    empty_document::make(scratch.path(), LETTER);
+    make_letter(&scratch);
     let program = start(&scratch, &[]);
     let _accepting = scripted::accepting_everything(program.places());
     let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -114,10 +119,10 @@ async fn a_program_answers_a_device_that_connects_to_it() {
     let serving = tokio::spawn(program.serve_with_devices(web, Some(devices), async {
         let _ = stopped.await;
     }));
-    let mut other = Scripted::dial(address, LETTER).await;
-    assert!(other.hears_hello_for(LETTER).await);
+    let mut other = Scripted::dial(address, LETTER.id).await;
+    assert!(other.hears_hello_for(LETTER.id).await);
     let people = other.people_have().await;
-    assert_eq!((people.records.len(), people.key_slots.len()), (2, 8));
+    assert_eq!((people.records.len(), people.key_slots.len()), (3, 8));
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

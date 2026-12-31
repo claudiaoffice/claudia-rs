@@ -24,16 +24,17 @@ use claudia_exchange::PageSetup;
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub use connections::{
-    Acknowledgement, CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries,
-    PART_BYTES, PART_STEPS, StepRefusal, ToPeer,
+    CONNECTION_EVENTS, CatchUpPart, ConnectionEvent, ConnectionKey, FirstHaves, Have, LockEntries, PART_BYTES,
+    PART_STEPS, StepRefusal, ToPeer,
 };
 pub(crate) use connections::{ConnectionChannels, ConnectionRequest, PresenceRequest};
 pub use document_host::{
     AttachedConnections, BUFFER_SHARE_BYTES, BUFFER_SHARE_STEPS, DocumentHost, DocumentOverview, EditDone, EditRefusal,
     HeldBy, HeldWords, HistoryLine, Holder, HostClosed, HostNow, HostOutput, Invitee, LineDescription, ListedPerson,
-    MadeHere, MadeInvitation, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING, PeerPerson,
-    PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, ShownChunk, ShownDocument, ShownParagraph,
-    ShownText, ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome, WindowCharId, WindowPlace,
+    MadeHere, MadeInvitation, OfferedAs, PRESENCE_KEPT, PRESENCE_OPENINGS, PRESENCE_RESENT, PREVIEWS_WAITING,
+    PeerPerson, PeerWindow, PlaceWindow, PresentAuthor, ProvisionalId, ProvisionalName, Sealing, ShownChunk,
+    ShownDocument, ShownParagraph, ShownText, ShownTextOperation, SlotHolder, TextEdit, TextLock, Welcome,
+    WindowCharId, WindowPlace,
 };
 pub use first_replica::FIRST_REPLICA_WITHIN;
 pub(crate) use first_replica::serve_first_replica;
@@ -42,7 +43,7 @@ pub use main_fingerprint::{
 };
 pub use peer_bodies::{
     BODY_FORMAT, BODY_LIMIT, PeerWindowPlace, PresenceBody, PresenceBranch, PresenceCaret, PreviewBody, ReadBody,
-    author_colour,
+    SEALED_BODY_LIMIT, author_colour,
 };
 pub use people::{KEY_SLOTS_LIMIT, PEOPLE_RECORDS_LIMIT, PeopleBytes, PeopleHave};
 pub use presence_outbox::{PeerPlace, PresenceOutbox};
@@ -211,6 +212,8 @@ pub(crate) enum WindowRequest {
     CameIn {
         /// Their key slot.
         key_slot: Vec<u8>,
+        /// The lines that give them the keys the code opened.
+        epoch_keys: Vec<Vec<u8>>,
         /// The people record that says so.
         record: Vec<u8>,
         /// Where the answer goes.
@@ -575,14 +578,6 @@ where
     end
 }
 
-/// Sends `read`, what was read of the document, on `answer`; dropping it says that the document can't be read.
-fn answer_if_read<T>(answer: oneshot::Sender<T>, read: Result<T, Error>) {
-    if let Ok(read) = read {
-        // Whoever asked stopped waiting: nothing to do.
-        let _ = answer.send(read);
-    }
-}
-
 /// Tells each window `why` the document host lets it go as it closes, before its
 /// channel of events closes; after a panic, unwinding tells none of them, which they take for a document host that
 /// ended (Taiga #1042).
@@ -646,27 +641,28 @@ where
         .await
     }
 
-    /// Whether serving `request` reads the whole document: signing in to it does while it is locked, and what is asked of a locked one.
+    /// Whether serving `request` reads the whole document: signing in to it does while it is locked.
     fn reads_the_document_for(&self, request: &WindowRequest) -> bool {
         match request {
             WindowRequest::Attach { user, .. } => self.host.user().is_none() || self.host.makes_way_for(user),
-            WindowRequest::Overview { .. } => self.host.overview_reads(),
-            WindowRequest::DebugFingerprint { .. } => self.host.user().is_none(),
             _ => false,
         }
     }
 
+    /// Answers with the people records and key slots, once a connection caught up where the document is still coming.
+    fn tell_people(&mut self, answer: oneshot::Sender<Result<KeptPeople, Error>>) {
+        if let Some(waiting) = &mut self.waiting {
+            waiting.wait(answer);
+            return;
+        }
+        let people = self.host.kept_people();
+        // Whoever asked stopped waiting: nothing to do.
+        let _ = answer.send(people.map_err(|error| Error::Document(Box::new(error))));
+    }
+
     fn serve_window(&mut self, request: WindowRequest) {
         match request {
-            WindowRequest::People { answer } => {
-                if let Some(waiting) = &mut self.waiting {
-                    waiting.wait(answer);
-                    return;
-                }
-                let people = self.host.kept_people();
-                // Whoever asked stopped waiting: nothing to do.
-                let _ = answer.send(people.map_err(|error| Error::Document(Box::new(error))));
-            }
+            WindowRequest::People { answer } => self.tell_people(answer),
             WindowRequest::Attach { user, channels, answer } => self.attach(user, channels, answer),
             WindowRequest::Detach(window) => self.detach(window),
             WindowRequest::ReplaceText {
@@ -737,9 +733,10 @@ where
             }
             WindowRequest::CameIn {
                 key_slot,
+                epoch_keys,
                 record,
                 answer,
-            } => self.came_in(key_slot, record, answer),
+            } => self.came_in(key_slot, epoch_keys, record, answer),
             WindowRequest::HistoryLines { limit, answer, .. } => {
                 // A window that stopped waiting is gone: its detach follows.
                 let _ = answer.send(self.host.history_lines(limit));
@@ -753,7 +750,7 @@ where
                 self.send(output);
             }
             WindowRequest::Overview { answer } => {
-                answer_if_read(answer, self.host.overview());
+                let _ = answer.send(self.host.overview());
             }
             WindowRequest::CheckFile { file, answer } => self.check_file(file.as_deref(), answer),
             WindowRequest::LeaveFile { goes_on_with } => {
@@ -766,7 +763,11 @@ where
             }
             WindowRequest::NoPlaceLeft { answer } => self.no_place_left(answer),
             WindowRequest::DebugFingerprint { answer } => {
-                answer_if_read(answer, self.host.main_fingerprint());
+                // Dropping the answer says that the document is locked.
+                let _ = self
+                    .host
+                    .main_fingerprint()
+                    .is_some_and(|main| answer.send(main).is_ok());
             }
         }
     }
@@ -787,8 +788,14 @@ where
     }
 
     /// Somebody came in with a one-time code: `answer` is told once their key slot and the record that says so are stored.
-    fn came_in(&mut self, key_slot: Vec<u8>, record: Vec<u8>, answer: oneshot::Sender<Result<(), Error>>) {
-        let output = self.host.take_slot_then_record(key_slot, record, self.clock.now());
+    fn came_in(
+        &mut self,
+        key_slot: Vec<u8>,
+        epoch_keys: Vec<Vec<u8>>,
+        record: Vec<u8>,
+        answer: oneshot::Sender<Result<(), Error>>,
+    ) {
+        let output = self.host.take_in_order(key_slot, epoch_keys, record, self.clock.now());
         self.send(output);
         let stored = if self.host.store_failed() {
             Err(Error::StoreFailed)

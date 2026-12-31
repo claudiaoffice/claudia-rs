@@ -5,6 +5,7 @@ use claudia_core::replication::{Branch, DotRange, LockEntry, LockKind, PARAGRAPH
 
 use super::*;
 use crate::host::{MadeHere, RequestToken, ShownTextOperation, TextEdit, WindowCharId, WindowEvent, WindowId};
+use claudia_core::storage::SealedLock;
 
 const TEXT: &str = "The quick brown fox jumps over the lazy dog";
 

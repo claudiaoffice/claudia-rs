@@ -9,8 +9,9 @@ use super::{People, PeopleChange, PeopleRecord, PublicKey, Role};
 use crate::replication::AuthorId;
 use crate::storage::PeopleRecordId;
 
-/// Which app a document belongs to.
+/// Which app a document belongs to: one byte, in its cover and in an offer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "u8", into = "u8")]
 pub enum DocumentApp {
     /// A text.
     Composes,
@@ -18,6 +19,30 @@ pub enum DocumentApp {
     Computes,
     /// Slides.
     Creates,
+    /// An app this version does not know, by its byte: whoever sets the cover anew writes the same.
+    Unknown(u8),
+}
+
+impl From<u8> for DocumentApp {
+    fn from(byte: u8) -> Self {
+        match byte {
+            1 => Self::Composes,
+            2 => Self::Computes,
+            3 => Self::Creates,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+impl From<DocumentApp> for u8 {
+    fn from(app: DocumentApp) -> Self {
+        match app {
+            DocumentApp::Composes => 1,
+            DocumentApp::Computes => 2,
+            DocumentApp::Creates => 3,
+            DocumentApp::Unknown(byte) => byte,
+        }
+    }
 }
 
 /// What a document says of itself to everybody who finds its file.

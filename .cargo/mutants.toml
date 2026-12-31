@@ -133,6 +133,10 @@ exclude_re = [
     "replace History<P>::is_refused_merge -> bool with true",
     "replace && with \\|\\| in History<P>::is_refused_merge",
     "replace < with <= in History<P>::is_refused_merge",
+    # Whether a request that reads the whole document is served on a thread of its own: the answer is the same, and only how long other
+    # tasks wait meanwhile differs, which no test can see without the wall clock (coding standards §2). See
+    # doc/implementation-notes/e18-9-switch.md.
+    "HostTask<S>::reads_the_document_for",
 ]
 
 # The PyO3 shims have no Rust tests: the Python core's tests test them through the PyO3 loop, in CI's pyo3-loop job

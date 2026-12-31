@@ -20,7 +20,7 @@ const DEVICES: usize = 3;
 const READER: OpeningId = OpeningId::from_random(0x9ead);
 
 fn opening(device: usize) -> OpeningId {
-    OpeningId::from_random(0xd0 + device as u64)
+    OpeningId::from_random((0xd0 + device as u64).into())
 }
 
 fn body() -> Key {

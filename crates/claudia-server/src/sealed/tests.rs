@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{AuthorId, DotRange, Key, LockEntry, LockKind, Primitive, Primitives, Step};
+use claudia_core::replication::{AuthorId, DotRange, Key, LockEntry, LockKind, OpeningId, Primitive, Primitives, Step};
 use claudia_core::storage::PeopleRecordId;
 use claudia_encrypt::{DeviceId, EpochKeys, OpeningKey, SigningKeyPair, sha256};
 use proptest::prelude::*;
@@ -11,6 +11,7 @@ use super::*;
 
 mod document;
 mod people;
+mod seals;
 mod vectors;
 
 const EPOCH: PeopleRecordId = PeopleRecordId([7; 32]);
@@ -53,7 +54,7 @@ impl Bens {
 
     fn dot(&self, counter: u64) -> Dot {
         Dot {
-            opening: kernel_opening(self.opening.id()),
+            opening: OpeningId::from_bytes(self.opening.id()),
             counter,
         }
     }
@@ -262,6 +263,11 @@ fn must_not_break_an_opening_is_whose_it_says_only_with_their_signature() {
         (bens.opening.id(), EPOCH, bens.opening.public())
     );
     assert_eq!(check_opening(budget(), &bytes), None);
+    assert_eq!(check_opening_of_places(thesis(), &bytes), None);
+    let of_places = seal_opening_of_places(thesis(), (EPOCH, &bens.keys), &record, &ben, &bens.opening);
+    let of_places = of_places.unwrap().unwrap();
+    assert_eq!(check_opening(thesis(), &of_places), None);
+    assert_eq!(check_opening_of_places(thesis(), &of_places), Some(clear));
     let opened = open_opening(&bytes, &bens.keys).unwrap();
     assert_eq!(opened.record, record);
     assert!(opened.is_signed_by(&ben.public()) && !opened.is_signed_by(&carla.public()));

@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { documentToOpen, labelOf } from '~/lib/document-choice'
 
-const thesis = { id: '000000000000000a-1', name: 'Thesis' }
-const letter = { id: '000000000000000b-1', name: 'Letter' }
-const otherLetter = { id: '000000000000000c-1', name: 'Letter' }
-const unnamed = { id: '000000000000000d-1', name: '' }
+const thesis = { id: '0000000000000000000000000000000a-1', name: 'Thesis' }
+const letter = { id: '0000000000000000000000000000000b-1', name: 'Letter' }
+const otherLetter = { id: '0000000000000000000000000000000c-1', name: 'Letter' }
+const unnamed = { id: '0000000000000000000000000000000d-1', name: '' }
 const documents = [thesis, letter, otherLetter, unnamed]
 
 describe('labelOf', () => {
   it('is the name, or the id of a document without one', () => {
     expect(labelOf(thesis)).toBe('Thesis')
-    expect(labelOf(unnamed)).toBe('000000000000000d-1')
+    expect(labelOf(unnamed)).toBe('0000000000000000000000000000000d-1')
     expect(labelOf({ id: 'budget-2027' })).toBe('budget-2027')
   })
 })
@@ -34,11 +34,11 @@ describe('documentToOpen', () => {
   })
 
   it('takes a document by its id, before a name that reads the same', () => {
-    expect(documentToOpen(letter.id, '', [...documents, { id: '000000000000000e-1', name: letter.id }])).toEqual({ id: letter.id })
+    expect(documentToOpen(letter.id, '', [...documents, { id: '0000000000000000000000000000000e-1', name: letter.id }])).toEqual({ id: letter.id })
   })
 
   it('passes on what the list does not know, such as the id of a document on another device', () => {
-    expect(documentToOpen('00000000000000ff-1', '', documents)).toEqual({ id: '00000000000000ff-1' })
+    expect(documentToOpen('000000000000000000000000000000ff-1', '', documents)).toEqual({ id: '000000000000000000000000000000ff-1' })
     expect(documentToOpen('Thesis', '', [])).toEqual({ id: 'Thesis' })
   })
 })

@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 84d09d3beb297f845b888f9eaa28df3806efdbe716ed5b26d29ada27f44998c4 # shrinks to happened = [Invites(true, false), ComesIn(true), Invites(true, false)], turned = 0
+cc bd22fddb9126896728980570c816e2e67f555dd72c0199f8e419bd45b1ffc98e # shrinks to happened = [(false, Some(Invites(true, false))), (false, Some(ComesIn(true))), (true, Some(Invites(true, false))), (true, Some(Invites(true, false)))]

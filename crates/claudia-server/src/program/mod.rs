@@ -31,7 +31,7 @@ pub(crate) use data_folder::NewDocument;
 pub use document_folder::DocumentFolder;
 pub(crate) use document_folder::LastEntries;
 pub use document_id::DocumentId;
-pub(crate) use document_id::DotText;
+pub(crate) use document_id::{DotText, is_of_an_older_version};
 pub use met::{Met, UnjudgedMeeting};
 pub use place::{ApartBranch, AuthorPlace, OtherBranch, PlaceBranch};
 pub use settings::Settings;
@@ -80,7 +80,9 @@ impl Program {
         };
         let places = Places::open(data.path())?;
         let by_itself = data.settings().listen().then_some(LISTEN);
-        let documents = Documents::new(data).with_wall_clock(WallClock::set_off(line.debug_clock_offset));
+        let documents = Documents::new(data)
+            .sealed_on(places.device_id())
+            .with_wall_clock(WallClock::set_off(line.debug_clock_offset));
         Ok(Self {
             places: Arc::new(places),
             documents: Arc::new(documents),

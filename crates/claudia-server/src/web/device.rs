@@ -156,9 +156,8 @@ async fn file_of(documents: &Documents, id: &str) -> Option<(DocumentId, Offered
     let id = id.parse::<DocumentId>().ok()?;
     let size = documents.file_size(id).await?;
     let overview = documents.overview(id, NAME_WITHIN).await;
+    let app = overview.as_ref().map_or(OfferedApp::Composes, |overview| overview.app);
     let name = overview.and_then(|overview| overview.name).unwrap_or_default();
-    // The one app whose documents this program serves yet.
-    let app = OfferedApp::Composes;
     Some((id, OfferedFile { name, app, size }))
 }
 

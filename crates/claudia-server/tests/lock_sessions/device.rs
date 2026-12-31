@@ -422,7 +422,12 @@ fn anas_store(folder: &DocumentFolder) -> JsonLinesStore {
 
 fn open(file: PathBuf, session: PathBuf) -> JsonLinesStore {
     if !file.exists() {
-        JsonLinesStore::make(&file).unwrap();
+        // No program finds it: which document it says it is does not matter.
+        let some = claudia_core::replication::Dot {
+            opening: claudia_core::replication::OpeningId::from_random(1),
+            counter: 1,
+        };
+        JsonLinesStore::make(&file, some).unwrap();
     }
     JsonLinesStore::open(file, session)
         .map_err(|error| Error::Document(Box::new(error)))

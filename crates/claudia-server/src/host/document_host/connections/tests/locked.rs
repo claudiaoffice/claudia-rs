@@ -1,6 +1,7 @@
 //! A locked document (D3188, D3267): other devices get the same from it as from one somebody is signed in to, but for what that one
 //! makes itself; and what stays, and goes, as it is locked, or can't be unlocked.
 
+use claudia_core::people::DocumentApp;
 use claudia_core::replication::{Branch, DotRange, LockEntry, LockKind};
 use claudia_core::storage::SealedLock;
 use proptest::prelude::*;
@@ -8,8 +9,8 @@ use proptest::prelude::*;
 use super::*;
 use crate::Error;
 use crate::host::{
-    LockEntries, PREVIEWS_WAITING, PeerPlace, PresenceBody, PresenceBranch, PreviewBody, RequestToken, TextEdit,
-    ToPeer, WindowCharId,
+    LockEntries, OfferedAs, PREVIEWS_WAITING, PeerPlace, PresenceBody, PresenceBranch, PreviewBody, RequestToken,
+    TextEdit, ToPeer, WindowCharId,
 };
 use crate::signed_in::{author_called, people_of};
 
@@ -49,7 +50,6 @@ fn made(rounds: u64) -> Vec<Came> {
         };
         let presence = PresenceBody {
             author,
-            name: "Ben".to_owned(),
             colour: "#d6477a".to_owned(),
             branch: PresenceBranch::Main,
             windows: Vec::new(),
@@ -117,7 +117,6 @@ fn passed_on(
     assert!(!host.store_failed());
     let own = host.folder.opening();
     let is_own = |event: &ConnectionEvent| match event {
-        ConnectionEvent::Acknowledgement(_) => true,
         ConnectionEvent::Place(PeerPlace::Presence { opening, .. }) => *opening == own,
         _ => false,
     };
@@ -152,7 +151,7 @@ proptest! {
         let nothing = Have::default();
         let caught_up = |host: &mut DocumentHost<MemoryStore>| host.catch_up(keys[0], &nothing, 0).unwrap();
         prop_assert_eq!(caught_up(&mut locked), caught_up(&mut read));
-        prop_assert_eq!(locked.lock_catch_up(&nothing).unwrap().0, read.lock_catch_up(&nothing).unwrap().0);
+        prop_assert_eq!(locked.lock_catch_up(&nothing).unwrap(), read.lock_catch_up(&nothing).unwrap());
         prop_assert!(locked.replica().is_none());
     }
 }
@@ -292,24 +291,43 @@ fn a_document_that_can_t_be_unlocked_stays_locked_and_goes_on() {
     assert_eq!(host.user(), Some(author_called("Ana")));
 }
 
-/// Of a locked document the front page shows its name and when it changed: read for it, and only once until something comes.
+/// Of a locked document the front page shows what it was offered with, and when this device last kept something of it, by its own clock.
 #[test]
-fn a_locked_document_is_read_for_the_list_once_until_something_comes() {
+fn a_locked_document_says_what_it_was_offered_with_and_when_something_last_came() {
     let scratch = Scratch::new("overview");
     let mut host = locked_host(&scratch);
-    let steps = sealed(&steps_of_a_peer(&["a"]));
+    let steps = sealed(&steps_of_a_peer(&["a", "a", "a"]));
     host.receive(None, &steps[0], NOW).unwrap();
-    assert!(host.overview_reads());
-    let first = host.overview().unwrap();
+    let first = host.overview();
     assert_eq!((first.name.as_deref(), first.windows), (None, 0));
-    assert!(!host.overview_reads() && host.overview().unwrap() == first);
-    host.receive(None, &steps[1], NOW).unwrap();
-    assert!(host.overview_reads());
-    let locked = host.main_fingerprint().unwrap();
+    host.is_offered_as(OfferedAs {
+        title: "Thesis".to_owned(),
+        app: DocumentApp::Unknown(9),
+    })
+    .unwrap();
+    host.receive(None, &steps[1], HostNow { wall_seconds: 77 }).unwrap();
+    host.receive(None, &steps[1], HostNow { wall_seconds: 99 }).unwrap();
+    let then = host.overview();
+    assert_eq!(
+        (then.name.as_deref(), then.app, then.changed),
+        (Some("Thesis"), DocumentApp::Unknown(9), 77)
+    );
+    let said = |host: &DocumentHost<MemoryStore>| host.store().cover().unwrap().unwrap().changed;
+    assert_eq!(said(&host), Some(77), "also in the file");
+    host.receive(None, &steps[2], HostNow { wall_seconds: 136 }).unwrap();
+    assert_eq!(
+        (host.overview().changed, said(&host)),
+        (136, Some(77)),
+        "at most once a minute"
+    );
+    host.receive(None, &steps[3], HostNow { wall_seconds: 137 }).unwrap();
+    assert_eq!(said(&host), Some(137));
+    assert_eq!(host.main_fingerprint(), None, "nobody can read it");
     host.unlock(author_called("Ana"), people_of("Ana"), NOW).unwrap();
-    assert!(!host.overview_reads());
-    assert_eq!(host.main_fingerprint().unwrap(), locked);
-    assert_eq!(locked.texts[0].text, "a");
+    assert_eq!(host.main_fingerprint().unwrap().texts[0].text, "aaa");
+    host.lock(HostNow { wall_seconds: 999 });
+    let kept = host.store().cover().unwrap().unwrap();
+    assert_eq!((kept.title.as_str(), kept.changed), ("Thesis", Some(137)));
 }
 
 /// Must not break: E18.9. A locked document can't tell whether a claim still holds, so somebody could have it keep previews of
@@ -324,7 +342,7 @@ fn must_not_break_a_locked_document_keeps_no_more_previews_of_a_connection_than_
     }
     let claim = host.keeper().locks().lasts().next().unwrap();
     let never_made = |number: u64| Dot {
-        opening: OpeningId::from_random(1000 + number),
+        opening: OpeningId::from_random((1000 + number).into()),
         counter: 0,
     };
     let claims = std::iter::once(claim).chain((0..100).map(never_made));
@@ -347,7 +365,6 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
     let [from, to, _] = subscribed(&mut host);
     let presence = PresenceBody {
         author: AuthorId(9),
-        name: "Ben".to_owned(),
         colour: "#d6477a".to_owned(),
         branch: PresenceBranch::Main,
         windows: vec![crate::host::PeerWindowPlace {
@@ -356,7 +373,7 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
             selection: None,
         }],
     };
-    let bodies = [(5, presence.encode()), (6, vec![1, 0xff])];
+    let bodies = [(5, presence.encode()), (6, vec![crate::host::BODY_FORMAT, 0xff])];
     for (opening, body) in bodies {
         let place = PeerPlace::Presence {
             opening: OpeningId::from_random(opening),
@@ -372,7 +389,7 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
             counter: 4,
         },
         number: 1,
-        body: vec![1, 0xff],
+        body: vec![crate::host::BODY_FORMAT, 0xff],
     };
     assert_eq!(passed_on(&mut host, from, &Came::Place(preview)).len(), 2);
     let ana = |host: &mut DocumentHost<MemoryStore>| host.unlock(author_called("Ana"), people_of("Ana"), NOW).unwrap();
@@ -380,14 +397,14 @@ fn presence_and_previews_that_came_while_locked_are_read_as_somebody_signs_in() 
     let names = |host: &DocumentHost<MemoryStore>| -> Vec<String> {
         host.peer_people().into_iter().map(|person| person.name).collect()
     };
-    assert_eq!(names(&host), ["Ben"]);
+    assert_eq!(names(&host), ["Writer 9"]);
     let again = subscribed(&mut host)[0];
     let known = host.subscribe_places(again, NOW);
     assert!(known.iter().all(|place| !matches!(place, PeerPlace::Preview { .. })));
     host.lock(NOW);
     assert_eq!(names(&host), Vec::<String>::new(), "nobody can read who is there");
     ana(&mut host);
-    assert_eq!(names(&host), ["Ben"], "he still is");
+    assert_eq!(names(&host), ["Writer 9"], "he still is");
 }
 
 /// Kept first, it would have the document taken for another at the next start.
@@ -450,7 +467,7 @@ fn a_document_that_can_t_be_read_stays_locked_and_is_passed_on() {
     let mut host = DocumentHost::open(folder, &Settings::default(), |_| Ok(store)).unwrap();
     let refused = host.unlock(author_called("Ana"), people_of("Ana"), NOW);
     assert!(matches!(refused, Err(Error::Document(_))), "{refused:?}");
-    assert!(host.overview().is_err() && host.main_fingerprint().is_err());
+    assert_eq!(host.main_fingerprint(), None);
     let connection = subscribed(&mut host)[0];
     host.receive(None, &steps[1], NOW).unwrap();
     assert!(host.user().is_none() && host.is_attached(connection));

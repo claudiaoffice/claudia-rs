@@ -53,3 +53,6 @@ an editor with a changed claudia could begin an epoch with entries that open for
 *Rejected:* a list of the key holders in the record, which could say anything and is no better checked; and the change and its epoch in
 one record, which an editor's device could not make. Adds to D3193 and D3260, which let an editor's device begin an epoch but say
 nothing of sharing. Second opinion: Fable. Agreed with the owner on 2026-12-28.
+
+Changed in part by D3276 (2026-12-29): nobody asks for keys, as they are given unasked; and what somebody unconfirmed may write with.
+Changed in part by D3360 (2026-12-30): an invitation gets its first keys from its own record, without an `EpochShared`.

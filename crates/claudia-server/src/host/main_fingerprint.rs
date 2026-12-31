@@ -12,7 +12,7 @@ use serde::Serialize;
 
 /// The version of [`MainFingerprint`]'s shape, its first field in JSON: a test that reads another knows it compares
 /// something else.
-pub const MAIN_FINGERPRINT_VERSION: u32 = 1;
+pub const MAIN_FINGERPRINT_VERSION: u32 = 2;
 
 /// Main of one document on one device: its heads, the steps it holds back, and its content as the kernel holds it,
 /// each sorted: every text and id list that is not empty, and every register set. A text or register keyed by a thing

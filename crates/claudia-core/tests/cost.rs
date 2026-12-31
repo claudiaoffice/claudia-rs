@@ -10,7 +10,8 @@ use claudia_core::replication::{
     VersionVector,
 };
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -55,6 +56,21 @@ impl Store for Counting {
         Ok(steps)
     }
 
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Infallible> {
+        self.inner.add_opening(record)
+    }
+
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Infallible> {
+        self.inner.opening(id)
+    }
+    fn openings(&self) -> Result<Vec<SealedOpening>, Infallible> {
+        self.inner.openings()
+    }
+
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Infallible> {
+        self.inner.take_back(back)
+    }
+
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Infallible> {
         self.inner.put_blob(address, bytes)
     }
@@ -96,8 +112,32 @@ impl Store for Counting {
         self.inner.add_key_slot(slot)
     }
 
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Infallible> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Infallible> {
         self.inner.drop_key_slots(dropped)
+    }
+
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Infallible> {
+        self.inner.add_epoch_keys(keys)
+    }
+
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Infallible> {
+        self.inner.forget_people(forgotten)
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Infallible> {
+        self.inner.drop_for_good(dropped)
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Infallible> {
+        self.inner.dropped()
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Infallible> {
+        self.inner.set_cover(cover)
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Infallible> {
+        self.inner.cover()
     }
 
     fn people(&self) -> Result<KeptPeople, Infallible> {

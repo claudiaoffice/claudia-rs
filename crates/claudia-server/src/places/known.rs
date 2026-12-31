@@ -11,7 +11,7 @@ use super::DeviceAddress;
 use super::hex::{of_hex, to_hex};
 use super::names::shown_name;
 use crate::Error;
-use crate::program::{DocumentId, versioned};
+use crate::program::{DocumentId, is_of_an_older_version, versioned};
 
 /// The file's name in the data folder.
 const FILE: &str = "places.toml";
@@ -81,6 +81,12 @@ struct PlaceEntry {
     had: Vec<String>,
 }
 
+/// The documents whose ids are `texts`; `None` when one is no id. Those of documents that don't open any more are passed over.
+fn documents(texts: &[String]) -> Option<BTreeSet<DocumentId>> {
+    let still_open = texts.iter().filter(|text| !is_of_an_older_version(text));
+    still_open.map(|text| text.parse().ok()).collect()
+}
+
 impl PlaceEntry {
     /// The place, unless the entry names no device, or an address or a document that is none.
     fn read(&self) -> Option<(DeviceId, KnownPlace)> {
@@ -93,9 +99,6 @@ impl PlaceEntry {
             .as_deref()
             .map(shown_name)
             .filter(|called| !called.is_empty());
-        let documents = |texts: &[String]| -> Option<BTreeSet<DocumentId>> {
-            texts.iter().map(|document| document.parse().ok()).collect()
-        };
         let place = KnownPlace {
             name: shown_name(&self.name),
             called,
@@ -123,8 +126,7 @@ impl KnownPlaces {
                 reason: "a place in it has no device id, or an address or a document that is none".into(),
             });
         };
-        let without_place = kept.without_place.iter().map(|document| document.parse().ok());
-        let Some(without_place) = without_place.collect() else {
+        let Some(without_place) = documents(&kept.without_place) else {
             return Err(Error::Corrupt {
                 path: file,
                 reason: "a document without a place in it is none".into(),
@@ -280,7 +282,7 @@ mod tests {
     fn a_place_met_again_keeps_the_persons_name_and_the_documents() {
         let data = folder("again");
         let ben = DeviceId([1; 32]);
-        let thesis: DocumentId = "0000000000000a7a-1".parse().unwrap();
+        let thesis: DocumentId = "00000000000000000000000000000a7a-1".parse().unwrap();
         let mut known = KnownPlaces::load(&data).unwrap();
         known.meet(ben, "Ben's laptop".into(), None);
         assert_eq!(known.get(ben).unwrap().shown_name(), "Ben's laptop");
@@ -304,6 +306,25 @@ mod tests {
         );
         assert_eq!(place.documents, [thesis].into());
         again.change(DeviceId([2; 32]), |_| unreachable!("it is no place"));
+    }
+
+    /// After the update that made ids longer: Ana's old documents don't open any more, but her places are to stay.
+    #[test]
+    fn a_place_stays_whose_documents_an_older_version_made() {
+        let data = folder("older");
+        let ben = DeviceId([1; 32]);
+        let thesis: DocumentId = "00000000000000000000000000000a7a-1".parse().unwrap();
+        let file = format!(
+            "format = 1\nwithout_place = [\"0000000000000b7b-1\"]\n[[places]]\ndevice = \"{}\"\nname = \"Ben's laptop\"\n\
+             documents = [\"0000000000000a7a-1\", \"{thesis}\"]\nhad = [\"0000000000000c7c-1a\"]\n",
+            "01".repeat(32)
+        );
+        std::fs::write(data.join(FILE), file).unwrap();
+        let known = KnownPlaces::load(&data).unwrap();
+        std::fs::remove_dir_all(&data).unwrap();
+        let place = known.get(ben).unwrap();
+        assert_eq!((&place.documents, &place.had), (&[thesis].into(), &[].into()));
+        assert!(known.without_place.is_empty());
     }
 
     #[test]

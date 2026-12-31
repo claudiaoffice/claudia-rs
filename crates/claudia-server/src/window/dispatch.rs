@@ -363,7 +363,7 @@ mod tests {
             after: Some(dot(1)),
             ..preview.clone()
         };
-        let series = "000000000000004d";
+        let series = "0000000000000000000000000000004d";
         assert_eq!(
             frame(WindowEvent::Previews(vec![preview, empty])),
             json!({"event": "previews", "data": {"items": [

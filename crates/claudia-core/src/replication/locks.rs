@@ -19,7 +19,7 @@ pub(crate) use rule::Attempt;
 
 use super::undelivered::{Missing, Readiness, Source, Undelivered};
 use super::{Branch, Dot, History, LockEntry, LockKind, OpeningId, Primitives, ReplayError, Rights, VersionVector};
-use crate::storage::OverLimit;
+use crate::storage::{Opened, OverLimit};
 
 /// A claim or release delivered, with the branch it covers.
 #[derive(Debug, Clone)]
@@ -66,15 +66,20 @@ impl Locks {
     ///
     /// The first entry that comes before the one before it in its opening, or a second time.
     pub(crate) fn replay(
-        entries: Vec<LockEntry>,
+        entries: Vec<(Dot, Opened<LockEntry>)>,
         floor: Option<&LockFloor>,
         history: &History<Primitives>,
         rights: &impl Rights<Primitives>,
     ) -> Result<Self, ReplayError> {
         let mut locks = Self::default();
-        let counted = |entry: &LockEntry| floor.is_some_and(|floor| floor.version_vector.contains(entry.id));
-        let (before, since): (Vec<LockEntry>, Vec<LockEntry>) = entries.into_iter().partition(counted);
-        let (claims, releases): (Vec<LockEntry>, Vec<LockEntry>) = before.into_iter().partition(LockEntry::is_claim);
+        let counted = |id: Dot| floor.is_some_and(|floor| floor.version_vector.contains(id));
+        let (before, since): (Vec<_>, Vec<_>) = entries.into_iter().partition(|&(id, _)| counted(id));
+        let read = |(_, entry)| match entry {
+            Opened::Read(entry) => Some(entry),
+            Opened::Waits | Opened::Never => None,
+        };
+        let (claims, releases): (Vec<LockEntry>, Vec<LockEntry>) =
+            before.into_iter().filter_map(read).partition(LockEntry::is_claim);
         for entry in claims.into_iter().chain(releases) {
             if locks.delivered.contains_key(&entry.id) {
                 return Err(ReplayError { step: entry.id });
@@ -86,12 +91,11 @@ impl Locks {
         }
         let mut here = locks.version_vector.clone();
         let mut held = BTreeMap::new();
-        for entry in since {
-            if entry.id.counter != here.last(entry.id.opening) + 1 {
-                return Err(ReplayError { step: entry.id });
+        for (id, entry) in since {
+            if id.counter != here.last(id.opening) + 1 {
+                return Err(ReplayError { step: id });
             }
-            here.advance_to(entry.id);
-            let id = entry.id;
+            here.advance_to(id);
             held.insert(id, entry);
             let Ok(_) = locks.receive(&[id], history, rights, &mut held);
         }
@@ -154,23 +158,38 @@ impl Locks {
         let mut delivered = Vec::new();
         while let Some(id) = self.undelivered.first() {
             let entry = match source.take(id) {
-                Ok(entry) => entry,
+                Ok(Opened::Read(entry)) => entry,
+                Ok(Opened::Waits) => {
+                    let opening = Missing::Opening(id.opening);
+                    self.undelivered.looked_at(id, Readiness::Lacks(opening));
+                    continue;
+                }
+                Ok(Opened::Never) => {
+                    self.undelivered.looked_at(id, Readiness::Never);
+                    continue;
+                }
                 Err(error) => return Err((delivered, error)),
             };
-            let ready = entry
-                .as_ref()
-                .map_or(Readiness::Never, |entry| self.readiness(entry, history));
+            let ready = self.readiness(&entry, history);
             self.undelivered.looked_at(id, ready);
-            match (entry, ready) {
-                (Some(entry), Readiness::Ready) => {
-                    delivered.push(id);
-                    self.deliver(entry, history, rights);
-                }
-                (Some(entry), _) => source.put_back(entry),
-                (None, _) => {}
+            if ready == Readiness::Ready {
+                delivered.push(id);
+                self.deliver(entry, history, rights);
+            } else {
+                source.put_back(entry);
             }
         }
         Ok(delivered)
+    }
+
+    /// It may be known now who opened what was not known: the entries that wait for that are looked at again as the next come.
+    pub(crate) fn openings_judged(&mut self, openings: &[OpeningId]) {
+        self.undelivered.openings_judged(openings);
+    }
+
+    /// What `openings` made is gone: none of these entries was delivered.
+    pub(crate) fn openings_dropped(&mut self, openings: &BTreeSet<OpeningId>) {
+        self.undelivered.dropped(openings);
     }
 
     /// The step `step` was delivered, up to its dot `last`: the entries that follow it are to be looked at again.
@@ -314,6 +333,11 @@ impl Locks {
     /// The ids of the entries that wait for what they follow.
     pub(crate) fn undelivered(&self) -> impl Iterator<Item = Dot> + '_ {
         self.undelivered.ids()
+    }
+
+    /// How many entries lack a step or lock entry that is not here.
+    pub(crate) fn lacking(&self) -> usize {
+        self.undelivered.lacking()
     }
 
     /// How many entries wait for what they follow.

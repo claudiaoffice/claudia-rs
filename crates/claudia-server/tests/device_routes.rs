@@ -311,7 +311,7 @@ async fn an_address_where_no_claudia_is_and_ones_own_are_told_apart() {
 async fn what_can_not_be_sent_is_refused_with_its_reason() {
     let ana = Person::starts("refused", "Ana's laptop", true).await;
     let thesis = ana.thesis.clone().unwrap();
-    let (nobody, no_document) = ("00".repeat(32), "0000000000000001-1");
+    let (nobody, no_document) = ("00".repeat(32), "00000000000000000000000000000001-1");
     for (body, status, error) in [
         (
             json!({"document": thesis, "to": {"address": "ben's laptop"}}),

@@ -15,7 +15,10 @@ pub(crate) fn open(data: &Path, id: &str) -> Result<JsonLinesStore, Box<dyn Erro
     std::fs::create_dir_all(&folder)?;
     let file = working.join(format!("{id}.claudia"));
     if !file.exists() {
-        JsonLinesStore::make(&file)?;
+        JsonLinesStore::make(
+            &file,
+            id.parse::<claudia_server::program::DocumentId>()?.creating_step(),
+        )?;
         std::fs::write(
             folder.join("file.toml"),
             format!("format = 1\nname = \"{id}.claudia\"\n"),

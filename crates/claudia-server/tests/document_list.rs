@@ -9,6 +9,7 @@
 
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the tests of the list type nothing")]
 mod window_client;
@@ -64,7 +65,7 @@ async fn the_list_names_each_document_the_newest_change_first() {
     // "letter" was made at 0, has no name and no window.
     assert_eq!(
         documents[1],
-        json!({"id": LETTER, "app": "composes", "name": "", "modified": 0, "online": 0})
+        json!({"id": &*LETTER, "app": "composes", "name": "", "modified": 0, "online": 0})
     );
 }
 
@@ -79,7 +80,7 @@ async fn a_document_that_cannot_be_opened_is_left_out_and_the_others_are_listed(
     damaged.extend_from_slice(b"damaged\nmore\n");
     let other = String::from_utf8(damaged)
         .unwrap()
-        .replace("0000000000000009", "00000000000000aa");
+        .replace("00000000000000000000000000000009", "000000000000000000000000000000aa");
     std::fs::write(working.join("Damaged.claudia"), other).unwrap();
     let (address, _stop) = serve(scratch.path()).await;
     // Also once it is known that it cannot be.
@@ -91,7 +92,7 @@ async fn a_document_that_cannot_be_opened_is_left_out_and_the_others_are_listed(
             .iter()
             .map(|one| &one["id"])
             .collect();
-        assert_eq!(ids, [&json!(LETTER)]);
+        assert_eq!(ids, [&json!(&*LETTER)]);
     }
 }
 
@@ -103,7 +104,7 @@ async fn a_file_an_older_version_made_is_named_apart() {
     let working = scratch.path().join("Claudia");
     std::fs::write(
         working.join("Thesis.claudia"),
-        "{\"claudia\":2,\"kind\":\"document-store\"}\n",
+        "{\"claudia\":3,\"kind\":\"document-store\"}\n",
     )
     .unwrap();
     std::fs::write(working.join("No store.claudia"), "not a store\n").unwrap();

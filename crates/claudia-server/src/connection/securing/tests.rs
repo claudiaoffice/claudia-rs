@@ -37,7 +37,7 @@ async fn must_not_break_an_older_claudia_that_dials_is_told_the_version_and_noth
     let refusing = tokio::spawn(async move { as_listener(NetworkBytes::new(ours), &ben).await.map(drop) });
     let mut told = Vec::new();
     older.read_to_end(&mut told).await.unwrap();
-    assert_eq!(told, b"claudia\0\0\x01\0\0", "claudia 1.0, as an older one reads it");
+    assert_eq!(told, b"claudia\0\0\x01\0\x01", "claudia 1.1, as an older one reads it");
     // It is let go once it closed, not before: what it was told could get lost.
     tokio::task::yield_now().await;
     assert!(!refusing.is_finished());

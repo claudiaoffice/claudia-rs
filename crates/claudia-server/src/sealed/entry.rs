@@ -17,14 +17,14 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AuthorId, Dot, LockEntry, LockKind, Payload as _, Primitives, Step};
+use claudia_core::replication::{AuthorId, Dot, LockEntry, LockKind, OpeningId, Payload as _, Primitives, Step};
 use claudia_core::storage::PeopleRecordId;
 use claudia_encrypt::{EpochKeys, Error, OpeningKey, SIGNATURE, SealedKind, SignedKind, VerifyingKey, random, sha256};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::reading::{Reading, decoded, encoded};
-use super::{Place, VERSION, kernel_opening};
+use super::{Place, VERSION};
 
 /// Which of an opening's two rows an entry is in. Each has counters and hashes of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,7 +359,7 @@ pub fn open_lock(bytes: &[u8], place: &Place, keys: &EpochKeys, author: AuthorId
 
 fn dot(place: &Place, entry: &Entry) -> Dot {
     Dot {
-        opening: kernel_opening(place.opening),
+        opening: OpeningId::from_bytes(place.opening),
         counter: entry.counter,
     }
 }

@@ -33,7 +33,7 @@ impl Drop for Side {
 
 fn document(number: u64) -> DocumentId {
     use claudia_core::replication::{Dot, OpeningId};
-    let opening = OpeningId::from_random(number);
+    let opening = OpeningId::from_random(number.into());
     DocumentId::of_creating_step(Dot { opening, counter: 1 })
 }
 

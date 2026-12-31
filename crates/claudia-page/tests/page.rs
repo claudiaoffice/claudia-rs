@@ -26,7 +26,7 @@ fn sheets() -> (Replica, Step<Primitives>) {
 
 /// Another device that has `steps`.
 fn device(number: u64, steps: &[&Step<Primitives>]) -> Replica {
-    let mut replica = Replica::new(OpeningId::from_random(number));
+    let mut replica = Replica::new(OpeningId::from_random(number.into()));
     for step in steps {
         replica.receive((*step).clone(), &AllowAll).unwrap();
     }

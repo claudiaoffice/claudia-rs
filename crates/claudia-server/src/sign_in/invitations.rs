@@ -4,21 +4,26 @@
 use std::sync::Arc;
 
 use claudia_core::people::{CodeState, PeopleChange, PeopleRecord};
-use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
-use claudia_encrypt::{KeySlotKey, KeySlotTry, PasswordCost, SignedKind, compared_name, open_key_slot, sha256};
+use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store, WhySpent};
+use claudia_encrypt::{
+    KeySlotKey, KeySlotTry, PasswordCost, ReceivingKeyPair, SignedKind, compared_name, open_key_slot, sha256,
+};
 
 use super::new_user::NewKeys;
-use super::{OneTimeCode, SignedIn, is_out, may_be_chosen, salt_of};
+use super::{OneTimeCode, SignedIn, is_out, may_be_chosen, people_of, salt_of};
 use crate::documents::{Documents, blocking};
 use crate::error::{Error, UserName};
 use crate::host::{AttachedWindow, Invitee, MadeInvitation, PeopleRequests, SlotHolder};
 use crate::people_records;
 use crate::program::DocumentId;
+use crate::sealed::{DocumentBytes, EpochsNow, OwnKeys, PeoplePart, hashes_of};
 
 /// Somebody who came in with a code: what is kept of it in the document, and who they are.
 pub(crate) struct CameIn {
     pub(crate) holder: SlotHolder,
     pub(crate) key_slot: Vec<u8>,
+    /// The lines that give them the keys their code opened.
+    pub(crate) epoch_keys: Vec<Vec<u8>>,
     pub(crate) record: Vec<u8>,
 }
 
@@ -90,10 +95,11 @@ where
         let CameIn {
             holder,
             key_slot,
+            epoch_keys,
             record,
         } = came_in;
         let slot = KeySlotHash(sha256(&key_slot));
-        self.keep_who_came_in(id, key_slot, record).await?;
+        self.keep_who_came_in(id, key_slot, epoch_keys, record).await?;
         let window = self.attach_first(id, &holder).await?;
         self.sign_ins.remember(
             id,
@@ -124,6 +130,7 @@ pub(crate) fn invitation(
         keys: public,
         key_slot: key.seal(&content)?,
         locator: key.locator(),
+        secret: content.key_records_secret,
     };
     Ok((code, made))
 }
@@ -142,32 +149,51 @@ pub(crate) fn come_in(
     let tried = open_key_slot(&slots, salt_of(id), name, code.secret()).map_err(Error::Cryptography)?;
     let (opened, locator) = match tried {
         KeySlotTry::Opened { slots, key } => (slots, key.locator()),
-        // The slot of a code used or replaced is dropped; its invitation still says what became of it.
-        KeySlotTry::NoneOpened { locators } => return Err(why_no_slot(id, kept, &locators)),
+        // The slot of a code used or replaced is dropped; what became of it is kept beside that.
+        KeySlotTry::NoneOpened { locators } => return Err(why_no_slot(kept, &locators)),
     };
     // Whoever knows the code can add a slot it opens; of several, the one of an open invitation counts.
     let mut why = Error::CodeWrong;
     let mut open = None;
     for (_, content) in opened {
         let first = PeopleRecordId(content.first_people_record);
-        let people = people_records::people_of(first, &kept.records);
-        let people = people.filter(|people| people.document() == id.creating_step());
-        match people.and_then(|people| people.code(&locator)) {
-            Some(CodeState::Open(invitation)) => open = Some((first, invitation, content)),
-            other => why = refusal(other),
+        let receiving = content.receiving.private();
+        let (own, signing) = OwnKeys::of_slot(content);
+        let mut part = PeoplePart::new(DocumentBytes::of(id.creating_step()), Arc::new(own));
+        part.take_in(kept);
+        let people = part
+            .people(first)
+            .filter(|people| people.document() == id.creating_step());
+        let state = people.as_ref().and_then(|people| people.code(&locator));
+        match (state, people) {
+            (Some(CodeState::Open(invitation)), Some(people)) => {
+                open = Some((first, invitation, (signing, receiving), part, people));
+            }
+            (other, _) => why = refusal(other),
         }
     }
-    let Some((first, invitation, content)) = open else {
+    let Some((first, invitation, (codes_signing, codes_receiving), part, people)) = open else {
         return Err(why);
     };
+    // The code stays open: they come in with a newer claudia.
+    if part.needs_a_newer_version(&people) {
+        return Err(Error::MadeByNewerVersion);
+    }
     let new = NewKeys::draw().map_err(Error::Cryptography)?;
     let user = new.user();
     let public = new.public.clone();
     let make = || {
-        let (own, signing) = new.into_content(first)?;
-        let key_slot = KeySlotKey::derive(salt_of(id), name, password, cost)?.seal(&own)?;
+        let (mut content, signing) = new.into_content(first)?;
+        content.invitation_receiving = Some(ReceivingKeyPair::of_private(&codes_receiving)?);
+        let key_slot = KeySlotKey::derive(salt_of(id), name, password, cost)?.seal(&content)?;
+        let (own, _) = OwnKeys::of_slot(content);
+        // What the code reads, they read from now on.
+        let Some(epochs) = EpochsNow::of(&part, &people, user) else {
+            return Ok(None);
+        };
+        let lines = epochs.own_entries(&part, &own.secret)?;
         let record = PeopleRecord {
-            signer: people_records::public_key(&content.signing),
+            signer: people_records::public_key(&codes_signing),
             knew: [invitation].into(),
             change: PeopleChange::Accepted {
                 invitation,
@@ -175,30 +201,36 @@ pub(crate) fn come_in(
                 keys: public,
                 key_slot: KeySlotHash(sha256(&key_slot)),
                 proof: signing.sign(SignedKind::Acceptance, &invitation.0)?.to_vec(),
+                own_entries: hashes_of(&lines).into_values().collect(),
             },
         };
-        let record = people_records::signed(&record, &content.signing)?;
-        Ok((key_slot, record, signing))
+        let record = epochs.seal(&part, &record, &codes_signing)?;
+        Ok(record.map(|record| CameIn {
+            holder: SlotHolder {
+                document: id.creating_step(),
+                user,
+                first_people_record: first,
+                signing: Arc::new(signing),
+                own: Arc::new(own),
+            },
+            key_slot,
+            epoch_keys: lines.into_values().collect(),
+            record,
+        }))
     };
-    let (key_slot, record, signing) = make().map_err(Error::Cryptography)?;
-    Ok(CameIn {
-        holder: SlotHolder {
-            user,
-            first_people_record: first,
-            signing: Arc::new(signing),
-        },
-        key_slot,
-        record,
-    })
+    // A code that opens no keys lets nobody in: a changed claudia made it, or the lines with them are still to come.
+    make().map_err(Error::Cryptography)?.ok_or(Error::CodeWrong)
 }
 
-/// Why a name and a code that make one of `locators` open no slot of the document `id`.
-fn why_no_slot(id: DocumentId, kept: &KeptPeople, locators: &[[u8; 32]]) -> Error {
-    let peoples = people_records::who_invited_with(id.creating_step(), &kept.records, locators);
-    let mut states = peoples
-        .iter()
-        .flat_map(|people| locators.iter().filter_map(|locator| people.code(locator)));
-    refusal(states.next())
+/// Why a name and a code that make one of `locators` open no slot, by the slots dropped.
+fn why_no_slot(kept: &KeptPeople, locators: &[[u8; 32]]) -> Error {
+    let mut codes = kept.dropped_key_slots.values().flatten();
+    let spent = codes.find(|code| locators.contains(&code.locator));
+    match spent.map(|code| code.why) {
+        Some(WhySpent::Used) => Error::CodeUsed,
+        Some(WhySpent::Replaced) => Error::CodeReplaced,
+        None => Error::CodeWrong,
+    }
 }
 
 /// Why a code that is not open lets nobody in.
@@ -211,9 +243,9 @@ fn refusal(state: Option<CodeState>) -> Error {
     }
 }
 
-/// What `who` is called by `people`.
-fn name_of(who: &SlotHolder, people: &KeptPeople) -> String {
-    let people = people_records::people_of(who.first_people_record, &people.records);
+/// What `who` is called by the people part `kept`.
+fn name_of(who: &SlotHolder, kept: &KeptPeople) -> String {
+    let people = people_of(who, kept);
     let name = people.and_then(|people| people.user(who.user).map(|user| user.name.clone()));
     name.unwrap_or_default()
 }

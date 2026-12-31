@@ -65,6 +65,8 @@ export function textNoteWords(note: TextNote): string {
     case 'held':
       if (note.own) return t('You are typing here in another window')
       return note.user === null ? t('Someone on another device is typing here') : t('{name} is typing here', { name: personName(note.user) })
+    case 'waits_for_keys':
+      return t('You can’t type yet. Someone who can edit this document has to be online first, so that nobody with an old code can read what you write.')
     case 'reloaded':
       return t('Your device and this window disagreed about the text, so it was loaded again: what you typed last may be missing.')
     case 'dropped':

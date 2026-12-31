@@ -1,7 +1,7 @@
 ---
 id: D3276
 title: "Keys are given unasked, and who is not confirmed yet writes with an epoch that only lacks somebody"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 1 (Taiga #994)"

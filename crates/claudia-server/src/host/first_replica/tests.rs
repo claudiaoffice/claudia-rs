@@ -1,8 +1,6 @@
 //! The document host of a first replica, driven over its channels as `documents` and the connections drive it.
 
-use claudia_core::replication::{
-    AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica, VersionVector,
-};
+use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, PARAGRAPH_BREAK, Primitive, Primitives, Replica};
 use claudia_core::storage::{MemoryStore, SealedStep};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -35,8 +33,8 @@ struct Running {
 }
 
 /// Opens the document in `folder` on a store in memory, as `documents` does once the creating step came.
-fn open_in(folder: std::path::PathBuf) -> impl FnOnce(&str) -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> {
-    move |_| {
+fn open_in(folder: std::path::PathBuf) -> impl FnOnce() -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> {
+    move || {
         let now = HostNow { wall_seconds: 0 };
         crate::signed_in::open_host(
             "Ana",
@@ -61,7 +59,7 @@ impl Running {
         creating: &SealedStep,
         within: Duration,
         folder: std::path::PathBuf,
-        open: impl FnOnce(&str) -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> + Send + 'static,
+        open: impl FnOnce() -> Result<(DocumentHost<MemoryStore>, HostOutput), Error> + Send + 'static,
     ) -> Self {
         let (windows, windows_requests) = mpsc::unbounded_channel();
         let (connections, connections_requests) = mpsc::channel(CONNECTION_REQUESTS);
@@ -74,7 +72,7 @@ impl Running {
             stopping: stopped,
         };
         let task = tokio::spawn(serve_first_replica(
-            creating.id,
+            (creating.id, None),
             within,
             open,
             requests,
@@ -218,11 +216,6 @@ async fn a_first_replica_holds_nothing_until_its_creating_step_comes_and_then_ta
         .send(ConnectionRequest::Receive(typed.clone()))
         .await
         .unwrap();
-    // Its caught up, which came before the document, was told at the hand-over: this device acknowledged.
-    let Some(ConnectionEvent::Acknowledgement(acknowledgement)) = events.recv().await else {
-        panic!("the caught up before the document is acknowledged at the hand-over");
-    };
-    assert_eq!(acknowledgement.steps, VersionVector::default());
     assert_eq!(events.recv().await, Some(ConnectionEvent::Steps(vec![typed])));
     host.stopping.send_replace(true);
     assert_eq!((&mut host.task).await.unwrap(), HostEnd::Closed);
@@ -261,7 +254,7 @@ async fn a_first_replica_refuses_another_documents_creating_step() {
 async fn a_first_replica_whose_document_cannot_be_opened_ends_with_the_reason() {
     let creating = creating_step();
     let folder = std::env::temp_dir().join("claudia-server-unit-never");
-    let mut host = Running::start_opening(&creating, Duration::from_secs(60), folder, |_| {
+    let mut host = Running::start_opening(&creating, Duration::from_secs(60), folder, || {
         Err(Error::Document("cannot".into()))
     });
     let (connection, _, _events) = host.attach().await;
@@ -273,7 +266,6 @@ async fn a_first_replica_whose_document_cannot_be_opened_ends_with_the_reason() 
 fn presence_of(opening: u64) -> PeerPlace {
     let body = crate::host::PresenceBody {
         author: AuthorId(opening),
-        name: String::new(),
         colour: crate::host::author_colour(AuthorId(opening)).to_owned(),
         branch: crate::host::PresenceBranch::Main,
         windows: vec![crate::host::PeerWindowPlace {
@@ -283,7 +275,7 @@ fn presence_of(opening: u64) -> PeerPlace {
         }],
     };
     PeerPlace::Presence {
-        opening: OpeningId::from_random(opening),
+        opening: OpeningId::from_random(opening.into()),
         number: 1,
         body: body.encode(),
     }
@@ -451,4 +443,79 @@ async fn a_first_replica_keeps_the_people_only_of_connections_that_stand() {
     host.connections.send(ConnectionRequest::Closed(gone)).await.unwrap();
     host.steps(standing, vec![creating.clone()]).await.unwrap().unwrap();
     assert_eq!(lacking().await, [record(b"Ana")]);
+}
+
+/// Must not break: E18.9. The key risk of a first copy: somebody sends records of openings that crowd out the one it needs, or a false one
+/// under its id, and the document never comes.
+#[test]
+fn must_not_break_no_other_record_keeps_out_that_of_the_opening_that_made_the_document() {
+    use claudia_encrypt::OpeningKey;
+
+    let new = crate::sealed_document::NewDocument::draw();
+    let start = crate::sealed_document::nothing_but_a_paragraph();
+    let made = new.make_in(MemoryStore::default(), start);
+    let creating = made.store().step(new.id.creating_step()).unwrap().unwrap();
+    let real = made.store().openings().unwrap().remove(0);
+    let ana = crate::signed_in::founder(new.id).holder();
+    let part = crate::signed_in::founders_part(new.id);
+    let another = || {
+        let key = Arc::new(OpeningKey::draw().unwrap());
+        let seals = crate::sealed_document::seals(&key, &ana, &part, &[]);
+        seals.opening_record().unwrap()
+    };
+    let others: Vec<SealedOpening> = (0..OPENINGS_KEPT + 5).map(|_| another()).collect();
+    let forged = SealedOpening {
+        id: real.id,
+        bytes: others[0].bytes.clone(),
+    };
+    let mut awaiting = Awaiting {
+        document: new.id.creating_step(),
+        sealing: Some(Sealing::new(new.id.creating_step(), crate::sealed_document::DEVICE)),
+        attached: AttachedConnections::default(),
+        connections: BTreeMap::new(),
+        places: Vec::new(),
+        people: Vec::new(),
+        openings: BTreeMap::new(),
+        windows: WaitingWindows::new(Duration::ZERO),
+    };
+    let [stranger, anas, gone] = [1, 2, 3].map(ConnectionKey);
+    for connection in [stranger, anas] {
+        let (events, _) = mpsc::channel(1);
+        awaiting
+            .connections
+            .insert(connection, AwaitingConnection { events, outbox: None });
+    }
+    awaiting.openings_came(stranger, [vec![forged], others[1..].to_vec()].concat());
+    assert_eq!(awaiting.openings.len(), OPENINGS_KEPT);
+    assert!(!awaiting.is_creating(&creating), "its record is not here yet");
+    awaiting.openings_came(gone, vec![others[0].clone()]);
+    assert_eq!(awaiting.openings.len(), OPENINGS_KEPT);
+    awaiting.openings_came(anas, vec![others[0].clone()]);
+    assert_eq!(
+        awaiting.openings.len(),
+        OPENINGS_KEPT + 1,
+        "another has room of its own"
+    );
+    awaiting.openings_came(stranger, vec![real]);
+    assert!(awaiting.is_creating(&creating));
+    let changed = SealedStep {
+        bytes: [&creating.bytes[..], &[0]].concat(),
+        ..creating
+    };
+    assert!(!awaiting.is_creating(&changed));
+    // Only its signature: what is in it could still be read.
+    let mut unsigned = SealedStep {
+        bytes: changed.bytes[..changed.bytes.len() - 1].to_vec(),
+        ..changed
+    };
+    *unsigned.bytes.last_mut().unwrap() ^= 1;
+    assert!(!awaiting.is_creating(&unsigned));
+    awaiting.detach(anas);
+    assert_eq!(
+        awaiting.openings.len(),
+        OPENINGS_KEPT + 1,
+        "the stranger's and the real one"
+    );
+    awaiting.detach(stranger);
+    assert!(awaiting.openings.is_empty());
 }

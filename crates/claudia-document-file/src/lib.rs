@@ -25,7 +25,7 @@ use claudia_core::replication::Dot;
 pub use error::Error;
 pub(crate) use error::io_error;
 pub use json_lines::{FileAt, FileState, JsonLinesStore};
-pub use reading::read;
+pub use reading::{FileCover, cover_in, read};
 pub use record::FORMAT as FILE_FORMAT;
 
 /// Whether the file at `file` ends with a whole line. One that does not was cut short by a crash, or is still being
@@ -44,14 +44,14 @@ pub fn ends_whole(file: &Path) -> Result<bool, Error> {
     Ok(last == b"\n")
 }
 
-/// The id of the first step in the document's file at `file`, which is the document's own (D3110), without opening its
-/// store: reads no further than that step. `None` when the file has no whole step yet, as a crash leaves one that was
+/// The document that the file at `file` says it holds, by its creating step (D3110), without opening its
+/// store: reads no further than its first step. `None` when the file has no whole step yet, as a crash leaves one that was
 /// being made.
 ///
 /// # Errors
 ///
 /// When the file cannot be read, is of a newer format, is not a document's file, or is damaged before its first step.
-pub fn first_step(file: &Path) -> Result<Option<Dot>, Error> {
+pub fn document_in(file: &Path) -> Result<Option<Dot>, Error> {
     let reader = BufReader::new(File::open(file).map_err(io_error(file))?);
-    index::first_step(reader, file)
+    index::document_in(reader, file)
 }

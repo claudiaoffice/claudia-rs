@@ -8,7 +8,11 @@ fn new_store(test: &str) -> (PathBuf, JsonLinesStore) {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("document.jsonl");
-    JsonLinesStore::make(&file).unwrap();
+    let some = Dot {
+        opening: claudia_core::replication::OpeningId::from_random(1),
+        counter: 1,
+    };
+    JsonLinesStore::make(&file, some).unwrap();
     let store = JsonLinesStore::open(file, folder.join("session")).unwrap();
     (folder, store)
 }
@@ -25,7 +29,7 @@ fn step() -> SealedStep {
 
 fn record_of_ana() -> SealedPeopleRecord {
     SealedPeopleRecord {
-        id: claudia_core::storage::PeopleRecordId([5; 32]),
+        hash: claudia_core::storage::SealedRecordHash([5; 32]),
         bytes: b"Ana".to_vec(),
     }
 }
@@ -172,7 +176,7 @@ fn a_failed_flush_cuts_off_its_line_and_refuses_every_write_after_it() {
 fn a_line_that_is_not_the_person_or_slot_remembered_is_an_error() {
     let (folder, mut store) = new_store("another-person");
     let slot = SealedKeySlot {
-        hash: KeySlotHash([3; 32]),
+        hash: claudia_core::storage::KeySlotHash([3; 32]),
         bytes: vec![4],
     };
     store.append(step()).unwrap();

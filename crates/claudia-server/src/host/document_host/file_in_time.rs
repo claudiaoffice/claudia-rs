@@ -3,12 +3,40 @@
 
 use std::collections::BTreeSet;
 
-use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Replica, Session};
+use std::path::{Path, PathBuf};
+
+use claudia_core::replication::{AuthorId, Dot, MakeError, OpeningId, Replica};
 use claudia_core::storage::Store;
 
 use super::{DocumentHost, HostNow, HostOutput, MadeHere};
 use crate::Error;
 use crate::program::{ApartBranch, AuthorPlace, LastEntries, Met, PlaceBranch};
+
+/// What a copy of a file that was changed ends with, beside it: no claudia file, so that nobody takes it for the document.
+const DAMAGED: &str = ".damaged";
+
+/// Copies `file`, in which something was changed, aside, unless there is such a copy: a person may want to look at it, as what this device wrote and
+/// never sent can come from nobody else.
+pub(super) fn set_aside(file: &Path) {
+    let beside = |ending: &str| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(ending);
+        PathBuf::from(name)
+    };
+    let copy = beside(DAMAGED);
+    if copy.exists() {
+        return;
+    }
+    // Under another name until it is whole: a crash would leave half of it.
+    let half = beside(&format!("{DAMAGED}.tmp"));
+    if std::fs::copy(file, &half)
+        .and_then(|_| std::fs::rename(&half, &copy))
+        .is_err()
+    {
+        // The document goes on: what was changed in it is still in its file until that is compacted.
+        tracing::warn!("a document's file that was changed could not be copied aside");
+    }
+}
 
 impl<S: Store> DocumentHost<S>
 where
@@ -21,9 +49,11 @@ where
     /// # Errors
     ///
     /// When the folder's files cannot be read or written.
-    pub(super) fn fit_to_the_file(&mut self) -> Result<(), Error> {
+    pub(super) fn fit_to_the_file(&mut self, taken_back: bool) -> Result<(), Error> {
         let kept = self.folder.last_entries()?;
-        let went_back = kept.is_some_and(|last| !self.has_step(last.step));
+        // What was dropped for good as claudia was killed is not in the file either (D3360).
+        let is_gone = |last: Dot| !self.has_step(last) && !self.keeper().is_dropped(last.opening);
+        let went_back = taken_back || kept.is_some_and(|last| is_gone(last.step));
         let crashed = self.folder.is_after_a_crash();
         if went_back || crashed {
             self.folder.draw_replica_anew()?;
@@ -162,8 +192,7 @@ where
 
     /// Whether the saved session holds a claim that is not in the file. One that cannot be read is left as it is.
     fn saved_session_is_of_another_file(&self) -> bool {
-        let saved = self.store().session().ok().flatten();
-        let claim = saved.and_then(|sealed| Session::claim_of_saved(&sealed).ok().flatten());
+        let claim = self.replica().and_then(Replica::claim_of_saved_session);
         let entries = self.replica().map_or_default(Replica::lock_entries);
         claim.is_some_and(|claim| !entries.iter().any(|entry| entry.id == claim))
     }

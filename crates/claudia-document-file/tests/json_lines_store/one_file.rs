@@ -1,7 +1,7 @@
 //! A document's file among a person's own files (D3220, D3223): made only under a free name, never made by opening, and
 //! never written to once somebody else changed it.
 
-use claudia_document_file::{Error, first_step};
+use claudia_document_file::{Error, document_in};
 
 use super::*;
 
@@ -15,7 +15,7 @@ fn a_file_is_made_only_under_a_free_name() {
     let folder = Folder::new("make-taken");
     std::fs::create_dir_all(&folder.0).unwrap();
     std::fs::write(folder.file(), "somebody's own words").unwrap();
-    let error = JsonLinesStore::make(&folder.file()).unwrap_err();
+    let error = JsonLinesStore::make(&folder.file(), dot(ANA, 1)).unwrap_err();
     assert!(
         matches!(&error, Error::Io { source, .. } if source.kind() == std::io::ErrorKind::AlreadyExists),
         "{error}"
@@ -105,14 +105,16 @@ fn a_file_deleted_or_replaced_by_its_own_copy_is_not_written_to() {
 }
 
 #[test]
-fn a_file_names_its_first_step_without_being_opened() {
+fn a_file_names_its_document_without_being_opened() {
     let folder = Folder::new("first-step");
     let mut store = folder.open();
-    assert_eq!(first_step(&folder.file()).unwrap(), None);
+    assert_eq!(document_in(&folder.file()).unwrap(), None);
     store.append_lock(lock(BEN, 1)).unwrap();
-    store.append(sealed(ANA, 1)).unwrap();
+    // Not by its first step, which may not be the creating one in a file that somebody changed.
     store.append(sealed(BEN, 1)).unwrap();
-    assert_eq!(first_step(&folder.file()).unwrap(), Some(dot(ANA, 1)));
+    store.append(sealed(ANA, 1)).unwrap();
+    assert_eq!(store.document(), dot(ANA, 1));
+    assert_eq!(document_in(&folder.file()).unwrap(), Some(dot(ANA, 1)));
 }
 
 /// What a crash leaves as a document is created: the first line, or the creating step's, cut short at any byte.
@@ -123,7 +125,7 @@ fn a_file_cut_short_before_its_first_step_was_whole_has_none() {
     let whole = std::fs::read(folder.file()).unwrap();
     for end in 0..whole.len() {
         std::fs::write(folder.file(), &whole[..end]).unwrap();
-        assert_eq!(first_step(&folder.file()).unwrap(), None, "cut at {end}");
+        assert_eq!(document_in(&folder.file()).unwrap(), None, "cut at {end}");
     }
 }
 
@@ -133,18 +135,23 @@ fn a_file_that_is_no_document_has_no_first_step_but_an_error() {
     drop(folder.open());
     let header = std::fs::read(folder.file()).unwrap();
     std::fs::write(folder.file(), "{\"claudia\":99,\"kind\":\"document-store\"}\n").unwrap();
-    assert!(matches!(first_step(&folder.file()), Err(Error::NewerFormat { .. })));
+    assert!(matches!(document_in(&folder.file()), Err(Error::NewerFormat { .. })));
     std::fs::write(folder.file(), "a letter").unwrap();
-    assert!(matches!(first_step(&folder.file()), Err(Error::Corrupt { .. })));
+    assert!(matches!(document_in(&folder.file()), Err(Error::Corrupt { .. })));
+    // Cut short, but by no crash as a document of this format was created: another word stands before the id.
+    let word = header.windows(4).position(|bytes| bytes == b"\"id\"").unwrap();
+    let other = [&header[..word], b"\"ix"].concat();
+    std::fs::write(folder.file(), other).unwrap();
+    assert!(document_in(&folder.file()).is_err());
     // Not read to its end: a file with no line feed may be of any size.
     std::fs::write(folder.file(), vec![b'x'; 1 << 20]).unwrap();
-    assert!(matches!(first_step(&folder.file()), Err(Error::Corrupt { .. })));
+    assert!(matches!(document_in(&folder.file()), Err(Error::Corrupt { .. })));
     let damaged = [header.as_slice(), b"damaged\n", b"more\n"].concat();
     std::fs::write(folder.file(), damaged).unwrap();
     assert!(matches!(
-        first_step(&folder.file()),
+        document_in(&folder.file()),
         Err(Error::Damaged { line: 2, .. })
     ));
     std::fs::remove_file(folder.file()).unwrap();
-    assert!(matches!(first_step(&folder.file()), Err(Error::Io { .. })));
+    assert!(matches!(document_in(&folder.file()), Err(Error::Io { .. })));
 }

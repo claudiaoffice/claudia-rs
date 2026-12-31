@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::undelivered::{Missing, Readiness, Source, Undelivered};
 use super::{AuthorId, Branch, Dot, LockEntry, OpeningId, Payload, Step, VersionVector};
-use crate::storage::OverLimit;
+use crate::storage::{Opened, OverLimit};
 
 /// The rights check on receipt (D3038): was the author allowed to make this step, or this claim or release? The step names
 /// its author, its payload and, by its parents, its causal past. What is refused is kept and passed on but never applied,
@@ -117,9 +117,14 @@ impl<P: Payload> History<P> {
         Ok(history)
     }
 
-    /// Forgets the content of the steps that wait, which a store has.
-    pub(crate) fn hold_none(&mut self) {
-        self.held.clear();
+    /// It may be known now who opened what was not known: the steps that wait for that are looked at again as the next come.
+    pub(crate) fn openings_judged(&mut self, openings: &[OpeningId]) {
+        self.undelivered.openings_judged(openings);
+    }
+
+    /// What `openings` made is gone: none of these steps was delivered.
+    pub(crate) fn openings_dropped(&mut self, openings: &BTreeSet<OpeningId>) {
+        self.undelivered.dropped(openings);
     }
 
     /// Makes a step in this opening, after everything this replica has, on main, and delivers it checked by `rights`,
@@ -211,18 +216,25 @@ impl<P: Payload> History<P> {
         let mut delivered = Vec::new();
         while let Some(id) = self.undelivered.first() {
             let step = match source.take(id) {
-                Ok(step) => step,
+                Ok(Opened::Read(step)) => step,
+                Ok(Opened::Waits) => {
+                    let opening = Missing::Opening(id.opening);
+                    self.undelivered.looked_at(id, Readiness::Lacks(opening));
+                    continue;
+                }
+                Ok(Opened::Never) => {
+                    self.undelivered.looked_at(id, Readiness::Never);
+                    continue;
+                }
                 Err(error) => return Err((delivered, error)),
             };
-            let ready = step.as_ref().map_or(Readiness::Never, |step| self.readiness(step));
+            let ready = self.readiness(&step);
             self.undelivered.looked_at(id, ready);
-            match (step, ready) {
-                (Some(step), Readiness::Ready) => {
-                    delivered.push(id);
-                    self.deliver_checked(step, rights);
-                }
-                (Some(step), _) => source.put_back(step),
-                (None, _) => {}
+            if ready == Readiness::Ready {
+                delivered.push(id);
+                self.deliver_checked(step, rights);
+            } else {
+                source.put_back(step);
             }
         }
         Ok(delivered)
@@ -409,6 +421,11 @@ impl<P: Payload> History<P> {
     #[must_use]
     pub fn heads(&self) -> &BTreeSet<Dot> {
         &self.heads
+    }
+
+    /// How many steps lack a step that is not here.
+    pub(crate) fn lacking(&self) -> usize {
+        self.undelivered.lacking()
     }
 
     /// How many steps are here and wait for what they follow.

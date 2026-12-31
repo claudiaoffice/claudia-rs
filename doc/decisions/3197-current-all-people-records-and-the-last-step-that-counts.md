@@ -44,3 +44,5 @@ the refused ones was considered and dropped, since every later step would go too
 wins" was dropped: an owner removed a year ago could have used it to remove the others (Fable). Names stay in the
 records for good; that changes D3098, after the owner's word of 2026-12-17 that a document keeps its users' names (Taiga
 #1081). Agreed with the owner on 2026-12-26.
+
+Extended by D3277 (2026-12-29): the cover and the devices of users are people records.

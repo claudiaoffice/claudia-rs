@@ -45,6 +45,7 @@ describe('the words of a composes window on a device', () => {
     expect(textNoteWords({ kind: 'held', user: 'Ben', own: false })).toBe('Ben is typing here')
     expect(textNoteWords({ kind: 'held', user: '', own: false })).toBe('Someone without a name is typing here')
     expect(textNoteWords({ kind: 'held', user: null, own: false })).toBe('Someone on another device is typing here')
+    expect(textNoteWords({ kind: 'waits_for_keys' })).toContain('has to be online first')
     expect(textNoteWords({ kind: 'reloaded' })).toContain('loaded again')
     expect(textNoteWords({ kind: 'stuck' })).toContain('Reload the page')
     expect(textNoteWords({ kind: 'dropped' })).toContain('may be missing')

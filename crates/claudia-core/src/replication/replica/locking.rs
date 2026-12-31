@@ -1,10 +1,10 @@
 //! A replica's locks (P2P design, decisions 22–25; D3032): claims and releases made, received and checked.
 
-use super::{Came, MakeError, ReceiveError, Received, Replica};
+use super::{Came, MakeError, ReceiveError, Received, Replica, open_lock};
 use crate::replication::{
     Acknowledged, AuthorId, Branch, Dot, DotRange, Footprint, LockEntry, LockKind, LockTimes, Primitives, Rights,
 };
-use crate::storage::{OverLimit, SealedLock, Store, seal};
+use crate::storage::{Envelope, NotSealed, Opened, OverLimit, SealedLock, Store, seal};
 
 /// Where the lock entries of an opening begin at one moment ([`Replica::lock_mark`]): the id the next one takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,9 +72,17 @@ impl<S: Store> Replica<S> {
         let entry = self.replicated.next_lock_entry(author, time, branch, kind);
         // Refused after it took a tick of the clock: a timestamp never used leaves no gap anyone counts (D3163).
         OverLimit::check_parents(entry.parents.len()).map_err(MakeError::Limit)?;
-        let sealed = SealedLock::seal(&entry);
+        let (envelope, sealed) = match self.seals.clone() {
+            None => (Envelope::of_lock(entry.id), SealedLock::seal(&entry)),
+            Some(seals) => {
+                let (_, previous) = self.hashes_before(&*seals)?;
+                let sealed = seals.lock(&entry, previous).map_err(MakeError::NotSealed)?;
+                let envelope = self.keeper.read_lock(&sealed);
+                (envelope.map_err(|_| MakeError::NotSealed(NotSealed))?, sealed)
+            }
+        };
         OverLimit::check_bytes(sealed.bytes.len()).map_err(MakeError::Limit)?;
-        self.keeper.keep_made_lock(sealed).map_err(MakeError::Store)?;
+        self.keeper.keep_made_lock(envelope, sealed).map_err(MakeError::Store)?;
         self.replicated.deliver_made_lock(entry).ok_or(MakeError::NotHeld)
     }
 
@@ -114,8 +122,37 @@ impl<S: Store> Replica<S> {
         if of_this_opening && !self.replicated.can_deliver_lock(&entry) || names_what_is_not_made {
             return Ok(Received::default());
         }
-        let kept = self.keeper.keep_lock(sealed);
-        self.deliver_kept(kept, Came::Lock(entry), rights)
+        let Ok(envelope) = self.keeper.read_lock(&sealed) else {
+            return Ok(Received::default());
+        };
+        let kept = self.keeper.keep_lock(envelope, sealed);
+        let came = if self.keeper.just_kept(&envelope) {
+            Came::Lock(entry)
+        } else {
+            Came::UnreadLock
+        };
+        self.deliver_kept(kept, came, rights)
+    }
+
+    /// Takes in the lock entry `sealed` as [`Replica::receive_sealed`] takes in a step.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails: see [`ReceiveError`].
+    pub fn receive_sealed_lock(
+        &mut self,
+        sealed: SealedLock,
+        rights: &impl Rights<Primitives>,
+    ) -> Result<Received, ReceiveError<S::Error>> {
+        if let Ok(Opened::Read(entry)) = open_lock(self.seals.as_deref(), &sealed) {
+            return self.receive_lock_as_it_came(entry, sealed, rights);
+        }
+        let ours = self.is_of_this_opening(sealed.id);
+        let Some(envelope) = self.keeper.read_lock(&sealed).ok().filter(|_| !ours) else {
+            return Ok(Received::default());
+        };
+        let kept = self.keeper.keep_lock(envelope, sealed);
+        self.deliver_kept(kept, Came::UnreadLock, rights)
     }
 
     /// The claims that hold on `branch` now: not released and not lost (P2P design, decision 24), each with what it

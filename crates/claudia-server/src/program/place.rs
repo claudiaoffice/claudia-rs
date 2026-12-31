@@ -30,11 +30,9 @@ pub struct AuthorPlace {
 pub struct OtherBranch {
     /// The branch, by the dot that starts it; main's when the other wrote on main.
     pub branch: Dot,
-    /// Its author, by the first of their steps on it that this device lacked at the meeting: their presence names
-    /// them once it comes (D3162).
+    /// Its author, by the first of their steps on it that this device lacked at the meeting: the document's people records say what they are called,
+    /// which stands here in no name, as anybody can read the file.
     pub author: Option<AuthorId>,
-    /// Its author's name, from their presence, once known; else the window says "another device".
-    pub author_name: Option<String>,
     /// Whether it is main, on which this device's author wrote too meanwhile: both texts are together in it (D3218).
     pub together: bool,
 }
@@ -105,8 +103,6 @@ struct OtherFile {
     /// 16 hexadecimal digits, as the author file writes an author.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     author: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     together: bool,
 }
@@ -179,7 +175,6 @@ impl AuthorPlace {
                         .as_deref()
                         .map(|digits| versioned::hex(path, digits).map(AuthorId))
                         .transpose()?,
-                    author_name: other.name.clone(),
                     together: other.together,
                 })
             })
@@ -219,7 +214,6 @@ impl AuthorPlace {
                 .map(|other| OtherFile {
                     branch: text(&other.branch),
                     author: other.author.map(|author| versioned::hex_of(author.0.to_be_bytes())),
-                    name: other.author_name.clone(),
                     together: other.together,
                 })
                 .collect(),

@@ -10,6 +10,7 @@
 
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the presence tests close no window and wait for no close")]
 mod window_client;
@@ -20,7 +21,7 @@ use window_client::{Client, LETTER, seed, serve};
 
 /// The id of the character of opening 9 counted `counter`, as protocol 4 names it.
 fn id(counter: u64) -> Value {
-    json!([format!("{:016x}", 9), counter])
+    json!([LETTER.opening(), counter])
 }
 
 /// The frames `window` is sent until the answer to request `id`, which comes last.
@@ -49,8 +50,8 @@ async fn the_other_window_is_sent_the_held_words_and_the_one_that_types_is_not()
     let scratch = Scratch::new("window-presence-held");
     let i = seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut first, _) = Client::welcomed(&address, LETTER).await;
-    let (mut second, _) = Client::welcomed(&address, LETTER).await;
+    let (mut first, _) = Client::welcomed(&address, &LETTER).await;
+    let (mut second, _) = Client::welcomed(&address, &LETTER).await;
     first
         .request(2, "replace_text", json!({"after": id(i.counter), "text": "!"}))
         .await;
@@ -71,7 +72,7 @@ async fn the_other_window_is_sent_the_held_words_and_the_one_that_types_is_not()
         }]}),
         "the paragraph's break, then \"Hi\""
     );
-    let (mut third, _) = Client::welcomed(&address, LETTER).await;
+    let (mut third, _) = Client::welcomed(&address, &LETTER).await;
     let after_welcome = third.frame().await;
     assert_eq!(after_welcome["event"], json!("held"), "{after_welcome}");
     assert_eq!(&after_welcome["data"], held);
@@ -82,8 +83,8 @@ async fn the_other_window_is_sent_where_a_window_looks_and_what_it_selects() {
     let scratch = Scratch::new("window-presence-people");
     let i = seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut first, _) = Client::welcomed(&address, LETTER).await;
-    let (mut second, welcome) = Client::welcomed(&address, LETTER).await;
+    let (mut first, _) = Client::welcomed(&address, &LETTER).await;
+    let (mut second, welcome) = Client::welcomed(&address, &LETTER).await;
     first.request(2, "look", json!({"at": id(i.counter)})).await;
     until_answer(&mut first, 2).await;
     let selection = json!({"from": id(i.counter - 1), "to": id(i.counter)});

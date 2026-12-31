@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role, User};
 use crate::replication::{AuthorId, OpeningId};
-use crate::storage::{KeySlotHash, PeopleRecordId};
+use crate::storage::{KeySlotHash, PeopleRecordId, SpentCode, WhySpent};
 
 /// Why somebody who came in with a code is no user, or no more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,14 +117,16 @@ pub(super) struct Outcome {
     /// The invitations a new code for each person takes the place of; none once somebody of that name is confirmed.
     pub(super) replaceable: BTreeMap<String, (InvitedPerson, BTreeSet<PeopleRecordId>)>,
     pub(super) codes: Vec<([u8; 32], CodeState)>,
-    /// The slots of the invitations that let nobody in any more.
-    pub(super) spent_slots: BTreeSet<KeySlotHash>,
+    /// The slots of the invitations that let nobody in any more, and what became of their codes.
+    pub(super) spent_slots: BTreeMap<KeySlotHash, SpentCode>,
     /// The slots of those that still do.
     pub(super) open_slots: BTreeSet<KeySlotHash>,
     /// The keys and roles of those that still do.
     pub(super) open_invitations: Vec<(PublicKeys, Role)>,
-    /// Whether somebody is a confirmed user whose own record is not here, so that their keys are not known.
-    pub(super) lacks_acceptance: bool,
+    /// The records of confirmed users that are not here, so that their keys are not known: those of how they came in.
+    pub(super) lacking_acceptances: BTreeSet<PeopleRecordId>,
+    /// The keys of everybody who came in with a code, and beside them those of the invitation, which their slot holds too.
+    pub(super) came_in_by: BTreeMap<PublicKeys, PublicKeys>,
     /// What the holders of a code sign with, and how many came in with each.
     pub(super) codes_sign_with: BTreeMap<PublicKey, usize>,
 }
@@ -181,6 +183,7 @@ impl<'a> CameIn<'a> {
                 key_slot,
                 locator,
                 replaces,
+                ..
             } if *role != Role::Owner => {
                 self.replaced.extend(replaces);
                 let invitation = Invitation {
@@ -242,19 +245,27 @@ impl<'a> CameIn<'a> {
             let taken = self.is_taken(id, invitations);
             let spent =
                 taken || self.replaced.contains(&id) || self.voided.contains(&id) || self.confirmed.contains_key(&id);
-            let slots = if spent {
-                &mut outcome.spent_slots
+            if spent {
+                let why = if self.replaced.contains(&id) {
+                    WhySpent::Replaced
+                } else {
+                    WhySpent::Used
+                };
+                let locator = invitation.locator;
+                let code = SpentCode { locator, why };
+                outcome.spent_slots.insert(invitation.key_slot, code);
             } else {
-                &mut outcome.open_slots
-            };
-            slots.insert(invitation.key_slot);
-            if !spent {
+                outcome.open_slots.insert(invitation.key_slot);
                 standing.insert(id);
                 outcome
                     .open_invitations
                     .push((invitation.keys.clone(), invitation.role));
             }
-            outcome.lacks_acceptance |= !taken && self.lacks_acceptance(id, invitation);
+            if !taken {
+                outcome
+                    .lacking_acceptances
+                    .extend(self.lacking_acceptance(id, invitation));
+            }
             let used = spent || !invitation.accepted.is_empty();
             let state = match (self.replaced.contains(&id), used) {
                 (true, _) => CodeState::Replaced,
@@ -267,6 +278,8 @@ impl<'a> CameIn<'a> {
                 .entry(invitation.keys.signing.clone())
                 .or_default() += invitation.accepted.len();
             for by in &invitation.accepted {
+                let keys = by.user.keys.clone();
+                outcome.came_in_by.insert(keys, invitation.keys.clone());
                 if let Some(why) = self.why_out(id, by, taken) {
                     outcome.out.insert(by.author, (by.user.clone(), why));
                     continue;
@@ -309,12 +322,14 @@ impl<'a> CameIn<'a> {
         outcome.invited.push(person);
     }
 
-    /// Whether somebody was confirmed for `invitation`, whose id is `id`, who would be a user if their own record were here.
-    fn lacks_acceptance(&self, id: PeopleRecordId, invitation: &Invitation<'_>) -> bool {
+    /// The record of who was confirmed for `invitation`, whose id is `id`, and would be a user if it were here.
+    fn lacking_acceptance(&self, id: PeopleRecordId, invitation: &Invitation<'_>) -> Option<PeopleRecordId> {
         let counts = !self.replaced.contains(&id) && !self.voided.contains(&id);
         let confirmed = self.confirmed.get(&id).filter(|confirmed| confirmed.len() == 1);
-        let mut confirmed = confirmed.into_iter().flatten();
-        counts && confirmed.any(|acceptance| invitation.accepted.iter().all(|by| by.id != *acceptance))
+        let mut confirmed = confirmed.into_iter().flatten().filter(|_| counts);
+        confirmed
+            .find(|&acceptance| invitation.accepted.iter().all(|by| by.id != *acceptance))
+            .copied()
     }
 
     /// Why `by`, who accepted the invitation `id`, is out; `None` when they are in. `taken` says whether somebody was confirmed

@@ -49,7 +49,7 @@ struct Listed {
     app: &'static str,
     /// Empty when the document has no name, or did not say it in time.
     name: String,
-    /// When its last step was made, in whole seconds since 1970; `null` when the document did not say in time.
+    /// When this device last kept a step of it, in whole seconds since 1970; `null` when the document did not say in time.
     modified: Option<u64>,
     /// How many of this device's windows are on it.
     online: usize,

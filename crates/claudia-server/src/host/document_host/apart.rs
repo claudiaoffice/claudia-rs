@@ -271,7 +271,6 @@ where
         let other = OtherBranch {
             branch,
             author: Some(author),
-            author_name: self.name_of(author).map(str::to_owned),
             together,
         };
         match place.others.iter_mut().find(|noted| noted.branch == branch) {
@@ -375,7 +374,7 @@ where
     fn other_wrote(&self, other: &OtherBranch) -> OtherWrote {
         OtherWrote {
             branch: other.branch,
-            author_name: other.author_name.clone(),
+            author_name: other.author.and_then(|author| self.name_of(author)).map(str::to_owned),
             on_main: self.main() == Some(other.branch),
             together: other.together,
         }

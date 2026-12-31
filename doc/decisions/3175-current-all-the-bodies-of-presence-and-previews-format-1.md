@@ -45,3 +45,5 @@ nested inside. The colour is picked by the author's id from protocol 3's three c
 
 Superseded in part, 2026-12-30, by D3302: format 1 gives way to format 2, in which a caret at the start of a text and a preview
 with nothing before it name their text. All else stands. The code follows with Taiga #1257.
+
+Changed in part by D3361 (2026-12-30): bodies are format 2: a presence has no name, and its author must be who opened the opening.

@@ -419,7 +419,7 @@ export class TextView {
     this.applyWaitingEvents(null)
     this.sent = null
     const code = error instanceof Refused ? error.code : 'internal'
-    if (code !== 'locked') this.drawnAtLoss ??= this.state.paragraphs
+    if (code !== 'locked' && code !== 'waits_for_keys') this.drawnAtLoss ??= this.state.paragraphs
     if (code === 'closed') {
       // Whether the device took it is not known: the next welcome's text shows. What was not sent yet stays.
       if (this.keepUnsent(edit)) this.state.note = { kind: 'dropped' }
@@ -432,6 +432,9 @@ export class TextView {
       this.takeBack(edit, removed) // D3120: the race, when the lock reached the window after the keystroke was drawn
       // whose lock it is, by `own_window` alone, never by a missing `held_by` (D3177)
       noteForAWhile(this.state, { kind: 'held', user: error.heldBy, own: error.ownWindow }, this.sleep)
+    } else if (code === 'waits_for_keys') {
+      this.takeBack(edit, removed)
+      this.state.note = { kind: 'waits_for_keys' }
     } else this.becomeOutOfStep() // `not_found` and the rest: the window's ids are wrong, so it asks for the text
     this.redraw()
     this.pump()

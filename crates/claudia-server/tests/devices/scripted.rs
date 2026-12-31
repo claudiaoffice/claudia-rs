@@ -155,7 +155,7 @@ impl Scripted {
         let hello = Hello {
             document: self.naming.ours(document),
             program_run: [9; 8],
-            step_formats: vec![1],
+            step_formats: vec![claudia_core::storage::STEP_FORMAT],
         };
         self.send(&Message::Hello(hello)).await;
     }
@@ -177,16 +177,27 @@ impl Scripted {
         }
     }
 
+    /// Sends `message`; before steps, the records of the openings that begin with them (D3274).
     pub(crate) async fn send(&mut self, message: &Message) {
+        if let Message::Steps(steps) = message {
+            let records = crate::sealed_document::records_before(steps);
+            if !records.is_empty() {
+                assert!(self.writes(&encode(&Message::Openings(records))).await);
+            }
+        }
         assert!(self.writes(&encode(message)).await);
     }
 
-    /// The next message other than a ping. It pings while it waits, as every end does (D3164): a device busy with what came
+    /// The next message other than a ping and the records of openings, which go before steps. It pings while it waits, as every end does (D3164): a device busy with what came
     /// would else close the connection as quiet.
     pub(crate) async fn message(&mut self) -> Message {
         loop {
             match self.frames.frame().unwrap() {
-                Some(Received::Message(Message::Ping)) => {}
+                // The device's own pings, each just within a second, would keep the wait below from ever ending.
+                Some(Received::Message(Message::Ping)) => {
+                    self.pings().await;
+                }
+                Some(Received::Message(Message::Openings(_))) => {}
                 Some(Received::Message(message)) => return message,
                 Some(other) => panic!("not a message: {other:?}"),
                 None => {

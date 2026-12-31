@@ -7,9 +7,11 @@ use claudia_composes::ExchangeText;
 use claudia_core::replication::{Dot, OpeningId, Primitives};
 use claudia_core::storage::Store;
 
+use claudia_encrypt::OpeningKey;
+
 use super::{Documents, HostState, OpenStore};
 use crate::Error;
-use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput, SlotHolder};
+use crate::host::{AttachedWindow, DocumentHost, HostNow, HostOutput, OfferedAs, Sealing, SlotHolder};
 use crate::program::{DataFolder, DocumentId, NewDocument, random};
 use crate::sign_in::{Founder, may_be_chosen};
 
@@ -19,14 +21,14 @@ pub(super) struct Sources {
     /// The time now, in whole seconds since 1970.
     clock: fn() -> u64,
     /// A random number, for the opening that makes a document's creating step.
-    draw: fn() -> Result<u64, Error>,
+    draw: fn() -> Result<u128, Error>,
 }
 
 impl Default for Sources {
     fn default() -> Self {
         Self {
             clock: wall_seconds,
-            draw: random::draw,
+            draw: random::draw_opening,
         }
     }
 }
@@ -36,17 +38,17 @@ pub(super) enum HostStart {
     /// It opens it at once.
     Opening(HostOpening),
     /// The document is another device's: it waits until its creating step has come from there (Taiga #1062), then
-    /// [takes it in](take_in).
-    FirstReplica,
+    /// [takes it in](take_in). It was offered so, if it was.
+    FirstReplica(Option<OfferedAs>),
 }
 
 /// A document to create: what it starts with, and what a person says as they create it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DocumentToCreate {
-    /// What its creating step puts in beside its name, by the engine of its app: [`new_text`], or what was read of a file
+    /// What its creating step puts in, by the engine of its app: [`new_text`], or what was read of a file
     /// (D3255).
     pub start: Primitives,
-    /// What the document is called, kept in the document, so that it travels with it (D3097); empty when they gave no name.
+    /// What the document is called, kept in its cover, so that it travels with it (D3277); empty when they gave no name.
     pub name: String,
     /// What they are called in it, for good (D3197).
     pub user: String,
@@ -96,6 +98,8 @@ pub(super) enum HostOpening {
         start: Primitives,
         /// Who creates it.
         founder: Box<Founder>,
+        /// The key of the opening that creates it, which its id is made from; `None` where nothing is sealed.
+        key: Option<OpeningKey>,
     },
 }
 
@@ -106,6 +110,7 @@ impl HostOpening {
         self,
         data: &DataFolder,
         id: DocumentId,
+        sealing: Option<Sealing>,
         open_store: OpenStore<S>,
         now: HostNow,
     ) -> Result<(DocumentHost<S>, HostOutput), Error>
@@ -114,7 +119,7 @@ impl HostOpening {
     {
         match self {
             Self::Existing { signed_in } => {
-                let opened = DocumentHost::open(data.open_document(id)?, data.settings(), open_store);
+                let opened = DocumentHost::open_sealed(data.open_document(id)?, data.settings(), sealing, open_store);
                 let mut host = opened.map_err(|error| {
                     // Moved since it was found: that is no document that cannot be opened.
                     let is_there = data.working().file_of(id).is_none_or(|file| file.exists());
@@ -130,10 +135,15 @@ impl HostOpening {
                 name,
                 start,
                 founder,
+                key,
             } => {
+                let sealing = sealing.map(|sealing| match key {
+                    Some(key) => sealing.creating_with(key),
+                    None => sealing,
+                });
                 let new = data.create_document(id, &name)?;
                 let now = HostNow { wall_seconds: time };
-                open_new(data, new, open_store, |host| {
+                open_new(data, new, sealing, open_store, |host| {
                     let made = host.found(founder.holder(), founder.people, now)?;
                     host.create(time, start, &name)?;
                     Ok(made)
@@ -143,18 +153,24 @@ impl HostOpening {
     }
 }
 
-/// Opens the document `id`, called `name`, which comes from another device, in a claudia file made for it in the working
+/// Opens the document `id`, `offered` so if it was, which comes from another device, in a claudia file made for it in the working
 /// folder of `data` (D3190, D3220): its replica is empty, to take the creating step in, and the document locked.
 pub(super) fn take_in<S: Store>(
     data: &DataFolder,
     id: DocumentId,
-    name: &str,
+    offered: Option<OfferedAs>,
+    sealing: Option<Sealing>,
     open_store: OpenStore<S>,
 ) -> Result<DocumentHost<S>, Error>
 where
     S::Error: Send + Sync + 'static,
 {
-    open_new(data, data.take_in_document(id, name)?, open_store, |_| Ok(())).map(|(host, ())| host)
+    let name = offered.as_ref().map_or("", |offered| &offered.title);
+    let new = data.take_in_document(id, name)?;
+    let opened = open_new(data, new, sealing, open_store, |host| {
+        offered.map_or(Ok(()), |offered| host.is_offered_as(offered))
+    });
+    opened.map(|(host, ())| host)
 }
 
 /// Opens the document just made in `data` as any document opens (D3090), and makes in it what `make` makes. When
@@ -162,13 +178,14 @@ where
 fn open_new<S: Store, T>(
     data: &DataFolder,
     NewDocument { folder, undo }: NewDocument,
+    sealing: Option<Sealing>,
     open_store: OpenStore<S>,
     make: impl FnOnce(&mut DocumentHost<S>) -> Result<T, Error>,
 ) -> Result<(DocumentHost<S>, T), Error>
 where
     S::Error: Send + Sync + 'static,
 {
-    DocumentHost::open(folder, data.settings(), open_store)
+    DocumentHost::open_sealed(folder, data.settings(), sealing, open_store)
         .and_then(|mut host| make(&mut host).map(|made| (host, made)))
         .inspect_err(|_| data.undo(undo))
 }
@@ -202,10 +219,10 @@ where
         if !may_be_chosen(&password) {
             return Err(Error::WeakPassword);
         }
-        let id = self.draw_new_id()?;
+        let (id, key) = self.draw_new_id()?;
         let founder = self.found(id, user.trim(), &password).await?;
         let holder = founder.holder();
-        self.start_creating(id, name, start, founder)?;
+        self.start_creating(id, name, start, Box::new(founder), key)?;
         self.attach(id, holder, false).await
     }
 
@@ -220,40 +237,52 @@ where
     /// These documents, the openings that create them drawn by `draw`, as for tests: the system's random numbers
     /// otherwise.
     #[must_use]
-    pub fn with_draws(mut self, draw: fn() -> Result<u64, Error>) -> Self {
+    pub fn with_draws(mut self, draw: fn() -> Result<u128, Error>) -> Self {
         self.creating.draw = draw;
         self
     }
 
     /// Draws a new document's id: its creating step's dot, the first of the opening that creates it (D3110). An id whose
     /// document host has not ended is drawn again (D3074); one that meets a folder on the disk only makes its document host
-    /// fail at the folder, which it never touches.
-    fn draw_new_id(&self) -> Result<DocumentId, Error> {
+    /// fail at the folder, which it never touches. Where documents are sealed, it is made from the key of that opening, which comes with it.
+    fn draw_new_id(&self) -> Result<(DocumentId, Option<OpeningKey>), Error> {
         loop {
-            let opening = OpeningId::from_random((self.creating.draw)()?);
+            let (opening, key) = if self.sealed_on.is_some() {
+                let key = OpeningKey::draw().map_err(Error::Cryptography)?;
+                (OpeningId::from_bytes(key.id()), Some(key))
+            } else {
+                (OpeningId::from_random((self.creating.draw)()?), None)
+            };
             let id = DocumentId::of_creating_step(Dot { opening, counter: 1 });
             let documents = self.documents();
             let started = documents.get(&id).and_then(|document| document.host.as_ref());
             if started.is_none_or(|host| matches!(host.state(), HostState::Ended | HostState::FileChanged)) {
-                return Ok(id);
+                return Ok((id, key));
             }
         }
     }
 
     /// Starts the document host that creates the document `id`, called `name`, which starts with `start`, for `founder`.
-    fn start_creating(&self, id: DocumentId, name: String, start: Primitives, founder: Founder) -> Result<(), Error> {
+    fn start_creating(
+        &self,
+        id: DocumentId,
+        name: String,
+        start: Primitives,
+        founder: Box<Founder>,
+        key: Option<OpeningKey>,
+    ) -> Result<(), Error> {
         let mut documents = self.documents();
         // Under the lock, so that `stop` waits for this document host too.
         if *self.stopping.borrow() {
             return Err(Error::Stopping);
         }
         let time = self.clock.tells((self.creating.clock)());
-        let founder = Box::new(founder);
         let create = HostOpening::Create {
             time,
             name,
             start,
             founder,
+            key,
         };
         self.start(&mut documents, id, HostStart::Opening(create));
         Ok(())

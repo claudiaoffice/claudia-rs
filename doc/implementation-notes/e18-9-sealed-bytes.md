@@ -19,8 +19,6 @@ everything named `check_…` and `read_…`. `open_…` checks no signature: who
 
 ## What the next parts have to do
 
-- *Ids of 128 bits (part 2):* until then `kernel_opening` and `DocumentBytes::of` use only the first half. Both go with it, and `vectors/make.py` changes in
-  the two places that build a document's and an opening's id.
 - *The chains (part 3):* `hash_of` gives what the next entry names, `check_entry` checks one signature. Walking along them is the store's.
 - *Who signed an opening (part 3):* `OpenedOpening::is_signed_by` has to be asked with the key of the user the people records name.
 - *Only 256 lines that no record names (part 4)* may be kept, and few records that name no epoch, as nobody can tell yet whether these are junk.

@@ -32,9 +32,9 @@ use std::fmt::Debug;
 
 use claudia_core::replication::{
     Acknowledged, AllowAll, AuthorId, Branch, Content, Dot, Key, LockEntry, MakeError, OpeningId, PARAGRAPH_BREAK,
-    Pending, Primitive, Primitives, Replica, Stacks, Step, UndoError,
+    Pending, Primitive, Primitives, Replica, Rights, Stacks, Step, UndoError,
 };
-use claudia_core::storage::Store;
+use claudia_core::storage::{SealedLock, SealedOpening, SealedStep, Store};
 pub(crate) use comparing::assert_converged;
 use leaving::{Judge, Records, WRITER, claimant, maker};
 use locking::{claim, lock_entries, release_all, release_oldest};
@@ -51,6 +51,51 @@ pub(crate) trait Stores {
     fn empty(&mut self, replica: usize) -> Self::Store;
     /// The store of replica number `replica`, `store`, as a replica opened later would find it.
     fn reopen(&mut self, replica: usize, store: &Self::Store) -> Self::Store;
+    /// A replica with `store`, in the opening `opening`.
+    fn replica(opening: OpeningId, store: Self::Store, judge: &impl Rights<Primitives>) -> Replica<Self::Store> {
+        Replica::open(opening, store, judge).expect("a replica's own store opens")
+    }
+    /// The steps that `replica` passes on.
+    fn steps(replica: &Replica<Self::Store>) -> Vec<Sent> {
+        replica.history().steps().iter().cloned().map(Sent::Step).collect()
+    }
+    /// The lock entries that `replica` passes on.
+    fn locks(replica: &Replica<Self::Store>) -> Vec<Sent> {
+        lock_entries(replica).into_iter().map(Sent::Lock).collect()
+    }
+}
+
+/// What one replica passes on to another: as it reads it, or, of a sealed document, as it keeps it, with the record of its opening.
+#[derive(Debug, Clone)]
+pub(crate) enum Sent {
+    Step(Step<Primitives>),
+    Lock(LockEntry),
+    SealedStep(SealedOpening, SealedStep),
+    SealedLock(SealedOpening, SealedLock),
+}
+
+/// Only some of the tests that share this file have a sealed document.
+const _: () = {
+    let _ = (Sent::SealedStep, Sent::SealedLock);
+};
+
+impl Sent {
+    /// `to` takes it in.
+    fn reaches<S: Store<Error: Debug>>(self, to: &mut Replica<S>, judge: &Judge) {
+        let taken = match self {
+            Self::Step(step) => to.receive(step, judge).map(drop),
+            Self::Lock(entry) => to.receive_lock(entry, judge).map(drop),
+            Self::SealedStep(record, step) => {
+                to.keeper_mut().keep_opening(record).expect("the store failed");
+                to.receive_sealed(step, judge).map(drop)
+            }
+            Self::SealedLock(record, entry) => {
+                to.keeper_mut().keep_opening(record).expect("the store failed");
+                to.receive_sealed_lock(entry, judge).map(drop)
+            }
+        };
+        assert!(taken.is_ok(), "the store failed");
+    }
 }
 
 /// One thing that happens while the peers work.
@@ -152,13 +197,13 @@ pub(crate) fn scenario(events: std::ops::Range<usize>, on_rows: bool) -> impl St
 
 /// The first opening of replica number `replica`; the newcomer's number is the number of peers.
 fn opening(replica: usize) -> OpeningId {
-    OpeningId::from_random(0x5eed_0000 + u64::try_from(replica).unwrap_or_default())
+    OpeningId::from_random((0x5eed_0000 + u64::try_from(replica).unwrap_or_default()).into())
 }
 
 /// The opening of replica number `replica` at the event number `event`, when it is opened again.
 fn opening_again(replica: usize, event: usize) -> OpeningId {
     let event = u64::try_from(event).unwrap_or_default();
-    OpeningId::from_random(0x5eed_0000 + (event + 1) * 0x100 + u64::try_from(replica).unwrap_or_default())
+    OpeningId::from_random((0x5eed_0000 + (event + 1) * 0x100 + u64::try_from(replica).unwrap_or_default()).into())
 }
 
 /// A peer while it works.
@@ -199,7 +244,7 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
     let mut replicas: Vec<Replica<S::Store>> = (0..scenario.peers)
         .map(|number| empty(number, stores, &judge))
         .collect();
-    let mut made = vec![(create(&mut replicas, &judge), WRITER)];
+    let mut made = vec![(create::<S>(&mut replicas, &judge), WRITER)];
     let mut peers: Vec<Peer<S::Store>> = replicas
         .into_iter()
         .map(|replica| Peer {
@@ -231,8 +276,7 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
                 let opening = opening_again(number, at);
                 records.begins(opening, &peer.known);
                 peer.judge = records.judge(&peer.known);
-                peer.replica = Replica::open(opening, stores.reopen(number, peer.replica.store()), &peer.judge)
-                    .expect("a replica's own store opens");
+                peer.replica = S::replica(opening, stores.reopen(number, peer.replica.store()), &peer.judge);
                 peer.holding.clear();
             }
             Event::Sync {
@@ -244,7 +288,7 @@ pub(crate) fn play<S: Stores>(scenario: &Scenario, stores: &mut S) -> Played<S::
             } => {
                 let from = &peers[from % scenario.peers];
                 let known = from.known.clone();
-                let (steps, entries) = (from.replica.history().steps().to_vec(), lock_entries(&from.replica));
+                let (steps, entries) = (S::steps(&from.replica), S::locks(&from.replica));
                 let to = &mut peers[to % scenario.peers];
                 if *told == Some(true) {
                     to.hears(&known, &records);
@@ -334,7 +378,7 @@ fn finish<S: Stores>(
     let mut shuffler = Shuffler::new(scenario.seed);
     for (from, to) in shuffler.deal(&pairs(scenario.peers), 0) {
         let from = &peers[from].replica;
-        let (steps, entries) = (from.history().steps().to_vec(), lock_entries(from));
+        let (steps, entries) = (S::steps(from), S::locks(from));
         let to = &mut peers[to];
         pass_on(&steps, &entries, &mut to.replica, &to.judge, 4, shuffler.next());
     }
@@ -344,7 +388,7 @@ fn finish<S: Stores>(
     }
     let mut newcomer = empty(scenario.peers, stores, &judge);
     let from = &peers[scenario.newcomer_from].replica;
-    let (steps, entries) = (from.history().steps().to_vec(), lock_entries(from));
+    let (steps, entries) = (S::steps(from), S::locks(from));
     pass_on(&steps, &entries, &mut newcomer, &judge, 4, shuffler.next());
     let mut replicas: Vec<Replica<S::Store>> = peers.into_iter().map(|peer| peer.replica).collect();
     replicas.push(newcomer);
@@ -364,7 +408,7 @@ fn finish<S: Stores>(
 
 /// The first replica creates the document, its body holding one paragraph break, and the others receive the creating
 /// step (D3055). Returns its id.
-fn create<S: Store<Error: Debug>>(replicas: &mut [Replica<S>], judge: &Judge) -> Dot {
+fn create<S: Stores>(replicas: &mut [Replica<S::Store>], judge: &Judge) -> Dot {
     let first_break = Primitive::Insert {
         sequence: Key::of_document("body"),
         after: None,
@@ -373,11 +417,13 @@ fn create<S: Store<Error: Debug>>(replicas: &mut [Replica<S>], judge: &Judge) ->
     let creating = replicas[0]
         .create(WRITER, 0, Primitives(vec![first_break]), judge)
         .expect("an empty replica creates the document")
-        .clone();
-    for replica in &mut replicas[1..] {
-        replica.receive(creating.clone(), judge).expect("the store failed");
+        .id;
+    for sent in S::steps(&replicas[0]) {
+        for replica in &mut replicas[1..] {
+            sent.clone().reaches(replica, judge);
+        }
     }
-    creating.id
+    creating
 }
 
 /// `peer` makes a step of `primitives` as `author` on the branch it is on, merging `merged`; a step that starts a branch puts
@@ -447,7 +493,7 @@ fn known<S: Store>(replica: &Replica<S>, number: usize) -> Branch {
 }
 
 fn empty<S: Stores>(number: usize, stores: &mut S, judge: &Judge) -> Replica<S::Store> {
-    Replica::open(opening(number), stores.empty(number), judge).expect("an empty store opens")
+    S::replica(opening(number), stores.empty(number), judge)
 }
 
 /// Every ordered pair of different peers.
@@ -460,8 +506,8 @@ fn pairs(peers: usize) -> Vec<(usize, usize)> {
 /// `to` receives about `share` quarters of `steps`, then of `entries`, each in an order drawn from `seed`, about a
 /// third of them twice.
 fn pass_on<S: Store<Error: Debug>>(
-    steps: &[Step<Primitives>],
-    entries: &[LockEntry],
+    steps: &[Sent],
+    entries: &[Sent],
     to: &mut Replica<S>,
     judge: &Judge,
     share: u8,
@@ -469,9 +515,9 @@ fn pass_on<S: Store<Error: Debug>>(
 ) {
     let mut shuffler = Shuffler::new(seed);
     for step in shuffler.share(steps, share) {
-        to.receive(step, judge).expect("the store failed");
+        step.reaches(to, judge);
     }
     for entry in shuffler.share(entries, share) {
-        to.receive_lock(entry, judge).expect("the store failed");
+        entry.reaches(to, judge);
     }
 }

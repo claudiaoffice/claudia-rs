@@ -1,6 +1,6 @@
 //! The kinds of place connections and of people (D3202, D3272): their bytes, pinned, their limits, and that they come back as they went.
 
-use claudia_core::storage::{KeySlotHash, PeopleRecordId};
+use claudia_core::storage::{EpochKeysHash, KeySlotHash, SealedRecordHash};
 use claudia_encrypt::AccessKey;
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -58,23 +58,37 @@ fn each_kind() -> [(Message, u8, Vec<u8>); 8] {
                 access_key: AccessKey::new([0xac; 32]),
             }),
             16,
-            [&[0x0f; 16][..], &[0xfa, 0x14, 1], &[0xac; 32]].concat(),
+            [&[0x0f; 16][..], &[0; 14], &[0x0a, 0x7a, 1], &[0xac; 32]].concat(),
         ),
         (
             Message::PeopleHave(PeopleHave {
-                records: vec![PeopleRecordId([3; 32])],
+                epoch_keys: vec![EpochKeysHash([2; 32])],
+                records: vec![SealedRecordHash([3; 32])],
                 key_slots: vec![KeySlotHash([4; 32]), KeySlotHash([5; 32])],
+                dropped_openings: vec![OpeningId::from_bytes([6; 16])],
             }),
             17,
-            [&[1][..], &[3; 32], &[2], &[4; 32], &[5; 32]].concat(),
+            [
+                &[1][..],
+                &[2; 32],
+                &[1],
+                &[3; 32],
+                &[2],
+                &[4; 32],
+                &[5; 32],
+                &[1],
+                &[6; 16],
+            ]
+            .concat(),
         ),
         (
             Message::People(PeopleBytes {
+                epoch_keys: vec![vec![6]],
                 records: vec![vec![7, 8]],
                 key_slots: vec![vec![9], vec![]],
             }),
             18,
-            vec![1, 2, 7, 8, 2, 1, 9, 0],
+            vec![1, 1, 6, 1, 2, 7, 8, 2, 1, 9, 0],
         ),
     ]
 }
@@ -180,10 +194,12 @@ proptest! {
             Message::OfferAnswer(OfferAnswer { offer: OFFER, accepted }),
             Message::Tags(hashes.iter().copied().map(DocumentTag).collect()),
             Message::PeopleHave(PeopleHave {
-                records: hashes.iter().copied().map(PeopleRecordId).collect(),
+                epoch_keys: hashes.iter().copied().map(EpochKeysHash).collect(),
+                records: hashes.iter().copied().map(SealedRecordHash).collect(),
                 key_slots: hashes.iter().copied().map(KeySlotHash).collect(),
+                dropped_openings: hashes.iter().map(|&[first, ..]| OpeningId::from_random(first.into())).collect(),
             }),
-            Message::People(PeopleBytes { records: bytes.clone(), key_slots: bytes }),
+            Message::People(PeopleBytes { epoch_keys: bytes.clone(), records: bytes.clone(), key_slots: bytes }),
         ];
         for message in messages {
             prop_assert_eq!(read(&encode(&message)), Ok(Some(Received::Message(message))));

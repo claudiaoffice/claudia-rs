@@ -1,7 +1,7 @@
 ---
 id: D3274
 title: "Each step names the hash of the one before it, signature included, and only its opening record says whose it is"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 1 (Taiga #994)"

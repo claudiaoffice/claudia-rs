@@ -97,7 +97,7 @@ finds two crates that use one name; E18.15 brings it.
 - *E18.15, "Texts have names":* `DocumentHost` has the module `commands` and the field `page_told`. A history line has a `LineDescription`
   instead of composes' `StepDescription`; what each part says of a step goes there. The layer "shared parts" is in `layering.rs`, and
   `claudia-text` belongs in it.
-- *E18.9:* views are in format 2, and `ComposeView` has `page()`. A device that makes views needs nothing more: the page depends on the same
+- *E18.9:* views are in format 3 (with the ids of D3278), and `ComposeView` has `page()`. A device that makes views needs nothing more: the page depends on the same
   three things as the text (D3269).
 
 ## Assumptions

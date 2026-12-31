@@ -76,6 +76,40 @@ const CLEAR: usize = 1 + size_of::<DocumentBytes>() + 32 + PUBLIC_KEY;
 /// When the system gives no random numbers.
 pub fn seal_opening(
     document: DocumentBytes,
+    epoch: (PeopleRecordId, &EpochKeys),
+    record: &OpeningRecord,
+    user: &SigningKeyPair,
+    opening: &OpeningKey,
+) -> Result<Option<Vec<u8>>, Error> {
+    seal(SignedKind::OpeningRecord, document, epoch, record, user, opening)
+}
+
+/// As [`seal_opening`], a record that goes along with the opening's presence and previews. It is signed as another kind: were it taken for the one that
+/// is kept, whatever the opening writes would not fit it, and be passed over for good.
+///
+/// # Errors
+///
+/// When the system gives no random numbers.
+pub fn seal_opening_of_places(
+    document: DocumentBytes,
+    epoch: (PeopleRecordId, &EpochKeys),
+    record: &OpeningRecord,
+    user: &SigningKeyPair,
+    opening: &OpeningKey,
+) -> Result<Option<Vec<u8>>, Error> {
+    seal(
+        SignedKind::OpeningRecordOfPlaces,
+        document,
+        epoch,
+        record,
+        user,
+        opening,
+    )
+}
+
+fn seal(
+    kind: SignedKind,
+    document: DocumentBytes,
     (epoch, keys): (PeopleRecordId, &EpochKeys),
     record: &OpeningRecord,
     user: &SigningKeyPair,
@@ -91,13 +125,30 @@ pub fn seal_opening(
     let mut bytes = clear;
     let sealed = key.seal(&bytes, &content)?;
     bytes.extend(sealed);
-    bytes.extend(opening.sign(SignedKind::OpeningRecord, &bytes)?);
+    bytes.extend(opening.sign(kind, &bytes)?);
     Ok(Some(bytes))
+}
+
+/// The epoch that the opening record `bytes`, which was checked before, says it is sealed with.
+#[must_use]
+pub fn epoch_of(bytes: &[u8]) -> Option<PeopleRecordId> {
+    let after = bytes.get(1 + size_of::<DocumentBytes>()..)?;
+    after.first_chunk().copied().map(PeopleRecordId)
 }
 
 /// What everybody can read of the opening record `bytes`; `None` when it is none of `document`, or its opening didn't sign it.
 #[must_use]
 pub fn check_opening(document: DocumentBytes, bytes: &[u8]) -> Option<OpeningClear> {
+    check(SignedKind::OpeningRecord, document, bytes)
+}
+
+/// As [`check_opening`], of a record that [`seal_opening_of_places`] made.
+#[must_use]
+pub fn check_opening_of_places(document: DocumentBytes, bytes: &[u8]) -> Option<OpeningClear> {
+    check(SignedKind::OpeningRecordOfPlaces, document, bytes)
+}
+
+fn check(kind: SignedKind, document: DocumentBytes, bytes: &[u8]) -> Option<OpeningClear> {
     let (signed, signature) = bytes.split_last_chunk::<SIGNATURE>()?;
     let mut reading = Reading(signed);
     reading.exactly(VERSION)?;
@@ -106,12 +157,11 @@ pub fn check_opening(document: DocumentBytes, bytes: &[u8]) -> Option<OpeningCle
     }
     let epoch = reading.record_id()?;
     let key = VerifyingKey(reading.array()?);
-    key.verifies(SignedKind::OpeningRecord, signed, signature)
-        .then(|| OpeningClear {
-            id: opening_id(&key),
-            epoch,
-            key,
-        })
+    key.verifies(kind, signed, signature).then(|| OpeningClear {
+        id: opening_id(&key),
+        epoch,
+        key,
+    })
 }
 
 /// The opening record `bytes`, which [`check_opening`] checked, opened with `keys`, those of its epoch. `None` when they don't open

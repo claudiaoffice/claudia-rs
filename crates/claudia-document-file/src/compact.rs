@@ -14,7 +14,9 @@ const LEAST_DEAD: u64 = 1 << 20;
 /// Whether a file of `length` bytes, with the live lines `index`, is worth compacting: also for one key slot that was
 /// dropped, whatever the size, so that the file no longer opens by an old password or a used code (D3203).
 pub(crate) fn is_worth_it(index: &Index, length: u64) -> bool {
-    index.holds_a_dropped_key_slot || index.dead > LEAST_DEAD && index.dead > length / 4
+    // Without one, its document would be taken for one that was never made: all steps were taken back, and may come again (D3274).
+    let has_a_step = !index.steps.is_empty();
+    has_a_step && (index.holds_a_dropped_key_slot || index.dead > LEAST_DEAD && index.dead > length / 4)
 }
 
 /// Writes the first line and the live lines of `file`, at `path`, to a temporary file, and renames it over the file.
@@ -52,7 +54,7 @@ fn copy(file: &File, index: &Index, temporary: &Path) -> std::io::Result<()> {
     // Before anything is in it that others may not read.
     made.set_permissions(file.metadata()?.permissions())?;
     let mut writer = BufWriter::new(made);
-    writer.write_all(record::header(record::DOCUMENT).as_bytes())?;
+    writer.write_all(record::header(index.document).as_bytes())?;
     for place in index.live() {
         writer.write_all(&durable::read_at(file, place.offset, place.length)?)?;
     }
@@ -64,7 +66,16 @@ fn copy(file: &File, index: &Index, temporary: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use claudia_core::replication::{Dot, OpeningId};
+
+    use crate::index::Place;
+
     use super::*;
+
+    const SOME: Dot = Dot {
+        opening: OpeningId::from_random(1),
+        counter: 1,
+    };
 
     /// A folder for one test, emptied first.
     fn folder(test: &str) -> std::path::PathBuf {
@@ -80,7 +91,7 @@ mod tests {
     fn a_compaction_that_cannot_write_its_temporary_file_does_nothing() {
         let folder = folder("no-temporary");
         let file = File::create(folder.join("document.jsonl")).unwrap();
-        let compacted = compact(&folder.join("missing").join("document.jsonl"), &file, &Index::default());
+        let compacted = compact(&folder.join("missing").join("document.jsonl"), &file, &Index::of(SOME));
         assert!(matches!(compacted, Ok(false)));
         std::fs::remove_dir_all(&folder).unwrap();
     }
@@ -93,7 +104,7 @@ mod tests {
         std::fs::write(&path, b"as it was").unwrap();
         std::fs::create_dir(durable::temporary(&path)).unwrap();
         let file = File::open(&path).unwrap();
-        assert!(matches!(compact(&path, &file, &Index::default()), Ok(false)));
+        assert!(matches!(compact(&path, &file, &Index::of(SOME)), Ok(false)));
         assert_eq!(std::fs::read(&path).unwrap(), b"as it was");
         std::fs::remove_dir_all(&folder).unwrap();
     }
@@ -106,7 +117,7 @@ mod tests {
         let path = folder.join("document.jsonl");
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("inside"), b"").unwrap();
-        assert!(matches!(compact(&path, &file, &Index::default()), Ok(false)));
+        assert!(matches!(compact(&path, &file, &Index::of(SOME)), Ok(false)));
         assert!(path.join("inside").exists());
         std::fs::remove_dir_all(&folder).unwrap();
     }
@@ -115,7 +126,8 @@ mod tests {
         is_worth_it(
             &Index {
                 dead,
-                ..Index::default()
+                steps: vec![(SOME, Place { offset: 0, length: 0 })],
+                ..Index::of(SOME)
             },
             length,
         )

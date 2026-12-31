@@ -49,3 +49,5 @@ exported for `EXPORTER-claudia connection`.
 way. *What is not hidden:* the recovery key's slot is known by its cost, as D3201 already accepts. *The public key's form:* `rustls` also
 takes the hybrid form, whose first byte is 6 or 7; one key would then have two forms. None of these bytes is in a file or on the network
 yet; that comes with Taiga #1226 and #1229. Agreed with the owner on 2026-12-27.
+
+Changed in part by D3275 (2026-12-29): entries and older epochs are bound to the hashes of the keys, not to the epoch's id, and each entry has a mark.

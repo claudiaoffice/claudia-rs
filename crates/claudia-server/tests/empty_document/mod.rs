@@ -7,7 +7,7 @@ use claudia_core::replication::{AllowAll, Key, PARAGRAPH_BREAK, Primitive, Primi
 use claudia_server::program::DocumentId;
 
 #[path = "../claudia_file/mod.rs"]
-mod claudia_file;
+pub(crate) mod claudia_file;
 
 /// Makes the document `id` in the data folder at `data`, unless it is there.
 #[expect(

@@ -7,6 +7,25 @@ the document file (CONTRIBUTING rule 5). Newest first.
 
 ### Only the people I choose can read my document (E18.9)
 
+- **Ids of documents are longer** (D3278, #1226): 32 hexadecimal digits before the `-`, not 16, in addresses, the working folder's files, the data folder, and the
+  `CharId`, step, branch and `Version` texts of protocol 4, which clients keep opaque.
+- **Document file: format 4** (D3278). Documents made before don't open any more, and claudia says that an older version made them.
+- **Protocol between devices 1.1** (D3278): opening ids have 16 bytes, and a step's format is 2. A device with 1.0 is refused.
+- In protocol 1.1 there is a message *openings* (kind 19), with the records of who opened a document (D3274, D3279). It goes right before the first step, and the first lock entry, of an opening.
+  Steps and lock entries are sealed and signed, and one that doesn't fit is passed over; it no longer closes the connection.
+- In format 4 of the document file the first line has the document's `id`, and there are lines `opening` and `take-back` (D3279). Steps and lock entries are sealed.
+- Format 4 also has a line `cover` in the clear: `title`, `description`, `keywords`, `app`, `created` and `changed` (D3277). There are lines `epoch-keys`, `forget` and `drop`; a `people` line has a
+  `hash`, no `id`, and `drop-key-slots` names `slots`, each with what became of its code (D3360).
+- **What is in a document is sealed with keys that only its users have** (D3193, D3275, D3360). Whoever finds its file reads the cover and nothing else. In protocol 1.1 *people have* and *people* (kinds 17 and 18) also
+  carry the lines with these keys, first.
+- **Who can't type for now is told why** (D3276): an edit that waits for new keys is refused with `waits_for_keys`, and the window says so beside the caret. Keys that don't reach a device are asked for again.
+- **Where somebody is, what they are typing, and typing left by a crash are sealed too** (D3361). In protocol 1.1 the body of a presence and preview is the opening's record and sealed bytes, in format 2; the message
+  *acknowledgement* (kind 6) is gone. `place-<user>.toml` has no names.
+- **What nobody of the document wrote is dropped for good** (D3360), and no device sends it again: *people have* names the openings dropped. A locked document takes an opening only once the record is here that begins its epoch.
+- Opening a document of a kind this version doesn't know answers `made_by_newer_version` (D3277).
+- A code that was used or replaced is told from a wrong one only on a device that had it before; elsewhere claudia says that the code is wrong.
+- **A document's name is in its cover, not in its creating step** (D3277). `GET /api/docs` and the files of a document take name and time from there; `modified` is when this device last kept a step.
+- `GET /debug/documents/{id}/fingerprint` answers 404 while the document is locked.
 - **Protocol between devices 1.0** (D3187, D3272, #1229): everything two devices send each other goes through TLS 1.3, in which each proves its
   device key. The preamble has no random bytes any more, and `hello` and `device hello` no `device`: the id is that of the proved key. The tags
   of documents are made with TLS's exported secret. The 5 seconds for the hello are for TLS too.
@@ -55,7 +74,7 @@ the document file (CONTRIBUTING rule 5). Newest first.
 - Protocol 4: `snapshot` has the document's page, by default with margins of 2.5 cm, no more an inch. It no longer ends the window's typing, so its text can have
   provisional ids (D3289).
 - Document file: a step may set the register `page` (D3287). Older files have none.
-- The view of a compose is in format 2, with the page. Format 1 is still read (D3288).
+- The view of a compose is in format 3, with the page (D3288) and ids of openings of 128 bits (D3278). Older ones are refused.
 
 ### Sharing a document (E18.14)
 

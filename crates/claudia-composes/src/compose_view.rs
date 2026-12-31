@@ -11,11 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{TextChunk, body_key};
 
-/// The version of the bytes of a [`ComposeView`], their first byte. Those of version 1 have no page.
-pub const COMPOSE_VIEW_FORMAT: u8 = 2;
-
-/// The version before the page came into a view.
-const WITHOUT_PAGE: u8 = 1;
+/// The version of the bytes of a [`ComposeView`], their first byte. Older ones, which no program kept, are refused.
+pub const COMPOSE_VIEW_FORMAT: u8 = 3;
 
 /// What the device that made a view knew: everything its text depends on. Two devices that know the same have the same text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,7 +160,7 @@ impl ComposeView {
         .concat()
     }
 
-    /// The view that `bytes` hold; one of version 1 has the default page.
+    /// The view that `bytes` hold.
     ///
     /// # Errors
     ///
@@ -177,7 +174,6 @@ impl ComposeView {
         let read = match format {
             COMPOSE_VIEW_FORMAT => decode::<(ViewSource, Vec<ViewChunk>, Vec<u8>)>(encoded)
                 .and_then(|(source, chunks, page)| Some((source, chunks, page_from_bytes(&page)?))),
-            WITHOUT_PAGE => decode(encoded).map(|(source, chunks)| (source, chunks, PageSetup::default())),
             _ => None,
         };
         read.filter(|(source, chunks, _)| are_sound(chunks, &source.steps))

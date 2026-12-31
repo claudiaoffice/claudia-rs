@@ -27,7 +27,7 @@ async fn a_listener_whose_program_stops_closes_stopping() {
     documents.stop().await;
     let (mut other, ended) = listening(documents);
     other.preambles(ConnectionEnd::Dialler).await;
-    other.say_hello(LETTER, [9; 8], vec![1]).await;
+    other.say_hello(LETTER, [9; 8], vec![STEP_FORMAT]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::Stopping));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Stopping));
 }

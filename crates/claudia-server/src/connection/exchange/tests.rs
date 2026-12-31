@@ -185,11 +185,9 @@ impl Scripted {
     async fn message(&mut self) -> Message {
         loop {
             match self.read().await {
-                // This device's own acknowledgement goes out whenever it took in a catch-up (D3162), and presence and
+                // Presence and
                 // previews come first and on every change: the tests of them read them.
-                Received::Message(
-                    Message::Ping | Message::Acknowledgement(_) | Message::Presence { .. } | Message::Preview { .. },
-                ) => {}
+                Received::Message(Message::Ping | Message::Presence { .. } | Message::Preview { .. }) => {}
                 Received::Message(message) => return message,
                 other @ Received::Unknown(_) => panic!("not a message: {other:?}"),
             }
@@ -236,7 +234,7 @@ impl Scripted {
 
     /// The hellos, then the other end's first have.
     async fn met(&mut self) -> Have {
-        self.hellos(vec![1]).await;
+        self.hellos(vec![STEP_FORMAT]).await;
         assert!(matches!(self.message().await, Message::PeopleHave(_)));
         let Message::Have(have) = self.message().await else {
             panic!("a have after the hello");
@@ -303,7 +301,7 @@ async fn the_listener_answers_a_hello_for_a_document_here_with_its_own_and_its_h
     let documents = scratch.documents(&steps);
     let run_id = documents.program_run_id(LETTER).unwrap();
     let (mut other, _ended) = listening(documents);
-    let hello = other.hellos(vec![1]).await;
+    let hello = other.hellos(vec![STEP_FORMAT]).await;
     assert_eq!(
         hello,
         Hello {
@@ -412,7 +410,7 @@ async fn a_hello_for_a_document_not_here_is_closed_not_here_and_leaves_nothing_k
     let documents = std::sync::Arc::new(scratch.documents(&[]));
     let (mut other, ended) = listening_on(std::sync::Arc::clone(&documents));
     other.preambles(ConnectionEnd::Dialler).await;
-    other.say_hello(MEMO, [9; 8], vec![1]).await;
+    other.say_hello(MEMO, [9; 8], vec![STEP_FORMAT]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::NotHere));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::NotHere));
     assert_eq!(documents.known(), 0);
@@ -422,7 +420,7 @@ async fn a_hello_for_a_document_not_here_is_closed_not_here_and_leaves_nothing_k
 async fn an_end_that_reads_none_of_the_step_formats_here_is_closed_step_format() {
     let scratch = Scratch::new("format");
     let (mut other, ended) = listening(scratch.documents(&[]));
-    other.hellos(vec![2]).await;
+    other.hellos(vec![STEP_FORMAT - 1, STEP_FORMAT + 1]).await;
     assert_eq!(other.message().await, Message::Closing(ClosingReason::StepFormat));
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::StepFormat));
 }
@@ -483,7 +481,7 @@ async fn bytes_that_are_no_lock_entry_close_the_connection_malformed() {
 async fn a_second_hello_is_malformed_and_a_closing_ends_the_connection() {
     let scratch = Scratch::new("second-hello");
     let (mut other, ended) = listening(scratch.documents(&[]));
-    let hello = other.hellos(vec![1]).await;
+    let hello = other.hellos(vec![STEP_FORMAT]).await;
     other.write(&Message::Hello(hello)).await;
     assert_eq!(ended.await.unwrap(), Ended::Closed(ClosingReason::Malformed));
     let (mut other, ended) = listening(scratch.documents(&[]));
@@ -523,7 +521,7 @@ async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch
         .write(&Message::Presence {
             opening: OpeningId::from_random(5),
             number: 1,
-            body: vec![1; crate::host::BODY_LIMIT + 1],
+            body: vec![1; crate::host::SEALED_BODY_LIMIT + 1],
         })
         .await;
     other.write(&Message::Have(Have::default())).await;
@@ -540,6 +538,34 @@ async fn a_presence_over_the_limit_is_passed_over_and_presence_goes_before_catch
     assert_eq!(other.message().await, Message::Steps(steps));
 }
 
+#[test]
+fn a_presence_or_preview_of_the_limits_size_is_kept_and_none_over_it() {
+    for (over, bytes) in [
+        (false, 0),
+        (false, SEALED_BODY_LIMIT),
+        (true, SEALED_BODY_LIMIT + 1),
+        (true, 2 * SEALED_BODY_LIMIT),
+    ] {
+        let (opening, body) = (OpeningId::from_random(5), vec![1; bytes]);
+        let claim = Dot { opening, counter: 1 };
+        let preview = PeerPlace::Preview {
+            claim,
+            number: 1,
+            body: body.clone(),
+        };
+        for place in [
+            PeerPlace::Presence {
+                opening,
+                number: 1,
+                body,
+            },
+            preview,
+        ] {
+            assert_eq!(is_over_the_limit(&place), over, "{bytes}");
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
     let scratch = Scratch::new("slow-hello");
@@ -548,7 +574,7 @@ async fn an_end_whose_hello_does_not_come_within_5_seconds_is_closed_limit() {
     let hello = encode(&Message::Hello(Hello {
         document: other.naming.unwrap().ours(LETTER),
         program_run: [9; 8],
-        step_formats: vec![1],
+        step_formats: vec![STEP_FORMAT],
     }));
     // A byte a second is not quiet (D3164); the hello is still not whole after 5 s.
     for &byte in &hello[..6] {
@@ -627,7 +653,7 @@ async fn must_not_break_a_stranger_is_told_the_same_whether_the_document_is_here
         let hello = Hello {
             document: other.naming.unwrap().ours(document),
             program_run: [9; 8],
-            step_formats: vec![1],
+            step_formats: vec![STEP_FORMAT],
         };
         other.write(&Message::Hello(hello)).await;
         assert_eq!(other.message().await, Message::Closing(ClosingReason::NotHere));

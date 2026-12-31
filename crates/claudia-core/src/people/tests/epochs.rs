@@ -365,8 +365,13 @@ fn who_is_not_confirmed_writes_unless_somebody_who_is_out_could_read_it() {
     records.add(9, "code 2", &[8], accepted(8, CAROL, "Carol"));
     records.add(10, "Ana", &[8], invited("Dave", Role::Editor, "code 3", &[]));
     assert_eq!(records.writing(CAROL, &[3, 7]), uses(7));
+    let safe = |records: &Records, held: &[u8]| records.epochs().newest_safe(&ids(held));
+    assert_eq!(safe(&records, &[3, 7]), Some(id(7)));
+    assert_eq!(safe(&records, &[3]), Some(id(3)));
+    assert_eq!(safe(&records, &[]), None);
     records.add(11, "Ana", &[10], voided(&[4]));
     assert!(records.cannot_write(CAROL, &[3, 7]));
+    assert_eq!(safe(&records, &[7]), None, "nor say where she is");
 }
 
 #[test]
@@ -505,4 +510,83 @@ fn who_has_no_keys_of_a_document_that_has_epochs_begins_none() {
     assert_eq!(records.epochs().for_writing(ANA, &ids(&[])), Some(begins(&[])));
     records.add(3, "Ana", &[2], begun(&[]));
     assert_eq!(records.epochs().for_writing(ANA, &ids(&[])), None);
+}
+
+/// As [`invited`], where the code opens the keys of the epochs `opens`.
+fn invited_to(name: &str, code: &str, opens: &[u8]) -> PeopleChange {
+    let mut change = invited(name, Role::Editor, code, &[]);
+    if let PeopleChange::Invited { opens: opened, .. } = &mut change {
+        opened.extend(opens.iter().map(|&epoch| (id(epoch), EpochKeysHash([9; 32]))));
+    }
+    change
+}
+
+#[test]
+fn a_code_has_the_keys_its_invitation_says_and_no_record_more_is_needed() {
+    let mut records = Records::with_an_epoch();
+    records.add(4, "Ana", &[3], invited_to("Ben", "code 1", &[3]));
+    assert_eq!(records.holders_of(3), holders(&[("Ana", ALL), ("code 1", ALL)]));
+    assert_eq!(records.writing(ANA, &[3]), uses(3));
+    // Somebody who is no owner can say so of nobody.
+    records.add(5, "Stranger", &[3], invited_to("Eve", "code 2", &[3]));
+    assert_eq!(records.holders_of(3), holders(&[("Ana", ALL), ("code 1", ALL)]));
+    // Nor is a code said to open an epoch begun by what whoever made it did not know.
+    records.add(6, "Ana", &[4], invited("Dave", Role::Editor, "code 3", &[]));
+    records.add(8, "Ana", &[6], begun(&[3]));
+    records.add(7, "Ana", &[4], invited_to("Frida", "code 4", &[8]));
+    assert!(records.holders_of(8).contains_key(&keys("code 3")));
+    assert!(!records.holders_of(8).contains_key(&keys("code 4")));
+}
+
+/// Must not break: E18.9. The key risk of giving keys afterwards: who gets them can't read the record that says so.
+#[test]
+fn must_not_break_who_is_given_keys_can_read_the_record_that_gives_them() {
+    // Apart: a code for Ben that opens epoch 3, and Dave, for whom Ana's other device begins 7.
+    let mut records = Records::with_an_epoch();
+    records.add(4, "Ana", &[3], invited("Dave", Role::Editor, "code 1", &[]));
+    records.add(5, "code 1", &[4], accepted(4, BEN, "Dave"));
+    records.add(6, "Ana", &[4], confirmed(4, 5));
+    records.add(7, "Ana", &[6], begun(&[3]));
+    records.add(8, "Ana", &[4], invited_to("Carol", "code 2", &[3]));
+    let sealed_for =
+        |records: &Records, does: &EpochForWriting, held: &[u8]| records.epochs().sealed_for(does, &ids(held));
+
+    let gives = records.giving(ANA, &[3, 7]).unwrap();
+    assert_eq!(gives, shares(7, &[("code 2", ALL)]));
+    assert_eq!(
+        sealed_for(&records, &gives, &[3, 7]),
+        ids(&[3, 7]),
+        "the code opens 3 only"
+    );
+    assert_eq!(
+        sealed_for(&records, &uses(7), &[3, 7]),
+        ids(&[7]),
+        "all others need no more"
+    );
+
+    // She came in by the code before she had the keys of 7: her own slot has the invitation's pair, so she reads what the code reads.
+    records.add(9, "code 2", &[8], accepted(8, CAROL, "Carol"));
+    records.add(10, "Ana", &[6, 8], confirmed(8, 9));
+    let gives = records.writing(ANA, &[3, 7]);
+    assert_eq!(gives, shares(7, &[("Carol", ALL)]));
+    assert_eq!(sealed_for(&records, &gives, &[3, 7]), ids(&[3, 7]));
+    assert_eq!(sealed_for(&records, &begins(&[7]), &[3, 7]), ids(&[3, 7]));
+    // Once she has the keys of 7, the epoch it follows is enough for a new one.
+    records.add(11, "Ana", &[6, 8], shared(7));
+    assert_eq!(sealed_for(&records, &begins(&[7]), &[3, 7]), ids(&[7]));
+}
+
+#[test]
+fn what_nobody_is_known_to_read_is_sealed_as_every_record() {
+    let mut records = Records::with_an_epoch();
+    assert_eq!(records.epochs().sealed_for(&uses(3), &ids(&[3])), ids(&[3]));
+    records.add(4, "Ana", &[3], invited("Ben", Role::Editor, "code 1", &[]));
+    let gives = records.giving(ANA, &[3]).unwrap();
+    assert_eq!(records.epochs().sealed_for(&gives, &ids(&[3])), ids(&[3]));
+    let first = Records::of_anas_document().epochs();
+    assert_eq!(
+        first.sealed_for(&begins(&[]), &ids(&[])),
+        ids(&[]),
+        "the first has none before it"
+    );
 }

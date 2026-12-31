@@ -1,5 +1,5 @@
 use claudia_core::replication::VersionVector;
-use claudia_core::storage::{KeySlotHash, MemoryStore, SealedKeySlot};
+use claudia_core::storage::{DroppedKeySlot, KeySlotHash, MemoryStore, SealedKeySlot};
 
 use super::*;
 use crate::host::HostNow;
@@ -28,14 +28,14 @@ fn host(test: &str) -> DocumentHost<MemoryStore> {
 fn records(bytes: &[&[u8]]) -> PeopleBytes {
     PeopleBytes {
         records: bytes.iter().map(|bytes| bytes.to_vec()).collect(),
-        key_slots: Vec::new(),
+        ..PeopleBytes::default()
     }
 }
 
 fn slots(bytes: &[&[u8]]) -> PeopleBytes {
     PeopleBytes {
         key_slots: records(bytes).records,
-        records: Vec::new(),
+        ..PeopleBytes::default()
     }
 }
 
@@ -71,6 +71,7 @@ fn what_is_new_goes_once_to_every_other_connection_that_was_sent_the_rest() {
     let news = PeopleBytes {
         records: vec![b"Ben".to_vec()],
         key_slots: vec![b"slot".to_vec()],
+        ..PeopleBytes::default()
     };
     let made_here = take(&mut host, None, more.clone()).unwrap();
     let event = ConnectionEvent::People(news);
@@ -84,7 +85,9 @@ fn a_dropped_slot_is_not_taken_in_again_nor_asked_for() {
     let mut host = host("dropped");
     let connection = subscribed(&mut host);
     let hash = KeySlotHash(claudia_encrypt::sha256(b"used code"));
-    host.keeper_mut().drop_key_slots(&[hash]).unwrap();
+    host.keeper_mut()
+        .drop_key_slots(&[DroppedKeySlot { hash, code: None }])
+        .unwrap();
     assert_eq!(take(&mut host, Some(connection), slots(&[b"used code"])).unwrap(), []);
     assert_eq!(host.people_have().unwrap().key_slots, [hash]);
 }
@@ -143,20 +146,26 @@ fn large_news_goes_out_in_parts() {
     assert_eq!(events, expected);
 }
 
+fn some_document() -> crate::program::DocumentId {
+    crate::program::DocumentId::of_creating_step(claudia_core::replication::Dot {
+        opening: claudia_core::replication::OpeningId::from_random(1),
+        counter: 1,
+    })
+}
+
 /// Whoever is connected can send records too; those a user of the document signed, and the slots these name, come in all the
 /// same, or somebody could keep an invitation from ever reaching Ana's other device.
 #[test]
 fn what_a_user_signed_is_kept_whatever_else_somebody_sent() {
-    let document = crate::program::DocumentId::of_creating_step(claudia_core::replication::Dot {
-        opening: claudia_core::replication::OpeningId::from_random(1),
-        counter: 1,
-    });
+    let document = some_document();
     let founder = crate::signed_in::founder(document);
     let people = founder.people.clone();
     let mut host = locked("too-many-records");
     let connection = subscribed(&mut host);
+    // Not the record that names her slot.
     let first = PeopleBytes {
-        records: vec![people.records[0].clone()],
+        epoch_keys: people.epoch_keys.clone(),
+        records: vec![people.records[0].clone(), people.records[2].clone()],
         key_slots: Vec::new(),
     };
     let signed_in = host.found(founder.holder(), first, HostNow { wall_seconds: 0 });
@@ -186,8 +195,7 @@ fn nobody_signs_in_beside_somebody_else() {
     let mut host = host("another");
     let ana = crate::host::SlotHolder {
         user: crate::signed_in::author_called("Ana"),
-        first_people_record: claudia_core::storage::PeopleRecordId([1; 32]),
-        signing: std::sync::Arc::new(claudia_encrypt::SigningKeyPair::draw().unwrap()),
+        ..crate::signed_in::founder(some_document()).holder()
     };
     let now = HostNow { wall_seconds: 0 };
     assert!(host.sign_in(ana.clone(), now).is_ok(), "in another window");

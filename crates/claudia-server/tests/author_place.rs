@@ -14,7 +14,7 @@ const ANA: AuthorId = AuthorId(7);
 
 fn dot(opening: u64, counter: u64) -> Dot {
     Dot {
-        opening: OpeningId::from_random(opening),
+        opening: OpeningId::from_random(opening.into()),
         counter,
     }
 }
@@ -74,13 +74,11 @@ fn every_place_reads_back_as_it_was_kept() {
                 OtherBranch {
                     branch: dot(6, 2),
                     author: Some(AuthorId(0xab)),
-                    author_name: Some("Ben".to_owned()),
                     together: true,
                 },
                 OtherBranch {
                     branch: dot(7, 1),
                     author: None,
-                    author_name: None,
                     together: false,
                 },
             ],
@@ -130,7 +128,7 @@ fn the_place_file_names_its_format_and_writes_dots_as_ids_do() {
         .unwrap();
     let text = std::fs::read_to_string(scratch.path().join("place-0000000000000007.toml")).unwrap();
     assert!(text.starts_with("format = 1\n"), "{text}");
-    assert!(text.contains("00000000000000ab-1f"), "{text}");
+    assert!(text.contains("000000000000000000000000000000ab-1f"), "{text}");
     assert!(
         !scratch.path().join("Letter.claudia").exists(),
         "never in the document's file"
@@ -144,11 +142,11 @@ fn a_place_file_the_program_did_not_write_is_refused() {
     for body in [
         "format = 1\nbranch = \"main\"\nextra = 1\n",
         "format = 1\nbranch = \"MAIN\"\n",
-        "format = 1\nbranch = \"main\"\n[apart]\non = \"main\"\nfrom = [\"x\"]\nafter = \"00000000000000ab-1f\"\n",
-        "format = 1\nbranch = \"00000000000000ab-1f\"\nmerging = \"00000000000000ab-1f\"\n",
-        "format = 1\nbranch = \"main\"\n[apart]\non = \"main\"\nfrom = []\nafter = \"00000000000000ab-1f\"\n[apart.also_wrote]\nbranch = \"x\"\nauthor = \"00000000000000ab\"\n",
+        "format = 1\nbranch = \"main\"\n[apart]\non = \"main\"\nfrom = [\"x\"]\nafter = \"000000000000000000000000000000ab-1f\"\n",
+        "format = 1\nbranch = \"000000000000000000000000000000ab-1f\"\nmerging = \"000000000000000000000000000000ab-1f\"\n",
+        "format = 1\nbranch = \"main\"\n[apart]\non = \"main\"\nfrom = []\nafter = \"000000000000000000000000000000ab-1f\"\n[apart.also_wrote]\nbranch = \"x\"\nauthor = \"00000000000000ab\"\n",
         "format = 1\nbranch = \"main\"\n[[others]]\nbranch = \"x\"\n",
-        "format = 1\nbranch = \"main\"\n[[others]]\nbranch = \"00000000000000ab-1f\"\nauthor = \"ab\"\n",
+        "format = 1\nbranch = \"main\"\n[[others]]\nbranch = \"000000000000000000000000000000ab-1f\"\nauthor = \"ab\"\n",
     ] {
         std::fs::write(scratch.path().join("place-0000000000000007.toml"), body).unwrap();
         assert!(

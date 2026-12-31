@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::came_in::{CameIn, Outcome};
 use super::{CodeState, InvitedPerson, PeopleChange, PeopleRecord, PublicKey, PublicKeys, Role, ToDecide, WhyOut};
 use crate::replication::{AuthorId, Dot, OpeningId};
-use crate::storage::{KeySlotHash, PeopleRecordId};
+use crate::storage::{KeySlotHash, PeopleRecordId, SpentCode};
 
 /// The people of a document as its records make them: the same on every device that has the same records.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +124,12 @@ impl People {
             || came_in.is_some_and(|&accepted| accepted < ACCEPTANCES_KEPT)
     }
 
+    /// The records of confirmed users that are not here, by which they came in: each is kept however many there are, or nobody could write (D3264).
+    #[must_use]
+    pub fn lacking_acceptances(&self) -> &BTreeSet<PeopleRecordId> {
+        &self.came_in.lacking_acceptances
+    }
+
     /// Whether `slot` lets somebody in: a user's, or that of an invitation that stands.
     #[must_use]
     pub fn names_slot(&self, slot: KeySlotHash) -> bool {
@@ -138,10 +144,10 @@ impl People {
         (of_use + self.came_in.spent_slots.len(), of_use)
     }
 
-    /// The slots of invitations that let nobody in any more, to be dropped for good (D3203). Only ever an invitation's, which an
+    /// The slots of invitations that let nobody in any more, to be dropped for good (D3203), with what became of their codes. Only ever an invitation's, which an
     /// owner's own record names: so nobody can have the slot of somebody else dropped.
     #[must_use]
-    pub fn spent_slots(&self) -> &BTreeSet<KeySlotHash> {
+    pub fn spent_slots(&self) -> &BTreeMap<KeySlotHash, SpentCode> {
         &self.came_in.spent_slots
     }
 

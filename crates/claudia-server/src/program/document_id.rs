@@ -1,16 +1,13 @@
 //! A document's id as its folder and the URLs people share write it (D3110, agreed with the owner on 2026-12-19,
-//! Taiga #1046): the dot of the document's creating step (D3055), as 16 lowercase hexadecimal digits of its opening,
-//! `-`, and its counter in lowercase hexadecimal without leading zeros, as `3f9a0c1d2e4b5a69-1`.
+//! Taiga #1046): the dot of the document's creating step (D3055), as 32 lowercase hexadecimal digits of its opening,
+//! `-`, and its counter in lowercase hexadecimal without leading zeros, as `3f9a0c1d2e4b5a6978b0c1d2e3f40516-1`.
 
 use std::fmt;
 use std::str::FromStr;
 
-use claudia_core::replication::{Dot, OpeningId};
+use claudia_core::replication::Dot;
 
 use crate::Error;
-
-/// How many hexadecimal digits the opening is written with: all of its 64 bits.
-const OPENING_DIGITS: usize = 16;
 
 /// A document's id: its creating step's dot (D3055), which every replica of the document has first. It has one
 /// string, and every other string is refused, so that a document has one folder and is asked for by one name (D3086,
@@ -45,8 +42,7 @@ pub(crate) struct DotText(pub(crate) Dot);
 
 impl fmt::Display for DotText {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let opening = u64::from_be_bytes(self.0.opening.to_bytes());
-        write!(formatter, "{opening:016x}-{:x}", self.0.counter)
+        write!(formatter, "{:x}-{:x}", self.0.opening, self.0.counter)
     }
 }
 
@@ -56,12 +52,11 @@ impl FromStr for DocumentId {
     /// Reads the id's one string: anything else, such as capitals, leading zeros or a counter of 0, is refused.
     fn from_str(id: &str) -> Result<Self, Error> {
         let (opening, counter) = id.split_once('-').ok_or(Error::NotADocumentId)?;
-        let canonical_counter = !counter.starts_with('0');
-        if opening.len() != OPENING_DIGITS || !canonical_counter {
+        if counter.starts_with('0') {
             return Err(Error::NotADocumentId);
         }
         Ok(Self(Dot {
-            opening: OpeningId::from_random(hexadecimal(opening)?),
+            opening: opening.parse().map_err(|_| Error::NotADocumentId)?,
             counter: hexadecimal(counter)?,
         }))
     }
@@ -74,4 +69,12 @@ fn hexadecimal(digits: &str) -> Result<u64, Error> {
         return Err(Error::NotADocumentId);
     }
     u64::from_str_radix(digits, 16).map_err(|_| Error::NotADocumentId)
+}
+
+/// Whether `text` is a document's id as claudia wrote it until file format 3, with 16 digits for the opening. No such document opens
+/// any more, so what is kept of it is passed over.
+pub(crate) fn is_of_an_older_version(text: &str) -> bool {
+    text.split_once('-').is_some_and(|(opening, counter)| {
+        opening.len() == 16 && hexadecimal(opening).is_ok() && !counter.starts_with('0') && hexadecimal(counter).is_ok()
+    })
 }

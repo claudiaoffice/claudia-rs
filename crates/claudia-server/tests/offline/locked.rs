@@ -2,7 +2,7 @@
 //! anybody could. Nothing is made there until then, and then the meeting ends as if she had been there.
 
 use claudia_server::Error;
-use claudia_server::host::{EditRefusal, Have, HostOutput, KnownBranches, RequestToken, TextEdit, WindowEvent};
+use claudia_server::host::{EditRefusal, HostOutput, KnownBranches, RequestToken, TextEdit, WindowEvent};
 use claudia_server::program::{AuthorPlace, PlaceBranch};
 
 use crate::pair::{Pair, SOMEBODY, Who};
@@ -105,14 +105,6 @@ fn a_locked_document_passes_on_and_makes_nothing() {
     pair.types_after(Who::Ben, "dog", "!");
     let (steps, bens) = (pair.ana.host().have().steps, pair.ben.host().have().steps);
     assert_eq!(steps, bens);
-    // Those known are from the time they met before, hers among them, passed on by Ben.
-    let hold_everything = |pair: &mut Pair| {
-        let (_, all) = pair.ana.host().lock_catch_up(&Have::default()).unwrap();
-        all.iter().filter(|one| one.steps == bens).count()
-    };
-    assert_eq!(hold_everything(&mut pair), 0);
-    pair.signs_in(Who::Ana);
-    assert_eq!(hold_everything(&mut pair), 1);
 }
 
 /// A window that was there before the document was locked, and asks all the same, gets nothing and changes nothing.

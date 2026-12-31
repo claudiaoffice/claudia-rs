@@ -1,7 +1,7 @@
 ---
 id: D3275
 title: "A people record has a key of its own, sealed for each epoch that opens it, and names the line with an epoch's keys"
-status: undecided
+status: current
 applies-to: all
 date: 2026-12-29
 round: "E18.9 Only the people I choose can read my document: step 4, part 1 (Taiga #994)"
@@ -51,3 +51,5 @@ would seem to be used twice, and he would be out. Or somebody without any key cu
 for good, and who has only the epoch that was cut out would never get it. *False lines:* entries look alike on purpose, so somebody who is out could send lines with thousands that
 look like Ben's. The marks let him pass them over. *What is seen from outside:* how many entries, older epochs and devices there are. Changes in part: D3192 and D3205 (a
 record's own key, its id), D3263 (what entries and older epochs are bound to; the mark). An independent review of the code by Fable found the need for the signature and the marks. Second opinion on the design: Fable. Design agreed with the owner on 2026-12-29.
+
+Changed in part by D3360 (2026-12-30): a record that gives keys is also sealed for an epoch each recipient can read already; and what is dropped for good.

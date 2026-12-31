@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use claudia_core::replication::{Dot, VersionVector};
-use claudia_core::storage::{SealedLock, SealedStep, Store};
+use claudia_core::replication::{Dot, OpeningId, VersionVector};
+use claudia_core::storage::{SealedLock, SealedOpening, SealedStep, Store};
 use claudia_encrypt::DeviceId;
 use tokio::sync::{mpsc, oneshot};
 
@@ -44,18 +44,6 @@ pub struct LockEntries {
     pub entries: Vec<SealedLock>,
     /// The sealed floor (D3066): none in the cut, which prunes nothing between devices (Taiga #1060, Q9).
     pub floor: Option<Vec<u8>>,
-}
-
-/// What one replica of the document acknowledged (D3032, D3162): how far it has the steps and the lock entries. Kept
-/// and passed on as it came, never combined (D3167).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Acknowledgement {
-    /// The replica: a random number per device and document, kept beside the document's file (D3162).
-    pub replica: [u8; 8],
-    /// How far it has the steps.
-    pub steps: VersionVector,
-    /// How far it has the lock entries, pruned ones included.
-    pub locks: VersionVector,
 }
 
 /// The two first haves of a connection, what each end held when they met: what the meeting decision is taken on
@@ -129,13 +117,14 @@ pub enum ConnectionEvent {
     /// while another connection's copy waited (D3163): the other end's catch-up offers them again, as only what was
     /// delivered is in the version vectors.
     AskAnew(Have),
+    /// Send that this end has these people records, lines with keys and key slots, as a record names a line that isn't here: the other end answers with
+    /// all that is lacking.
+    AskPeopleAnew(PeopleHave),
     /// Lock entries delivered here, and so stored, in the order delivered, sealed as stored: made here or received
     /// from any other connection (Taiga #1060).
     Locks(LockEntries),
     /// People records and key slots that are new here, made here or received from any other connection (D3203).
     People(PeopleBytes),
-    /// An acknowledgement, this device's own or one that came and was news, passed on as it came (D3162).
-    Acknowledgement(Acknowledgement),
     /// A presence or preview to send (D3162): it goes to the connection's [`PresenceOutbox`], never its channel, so that
     /// it never waits behind steps nor fills the channel.
     Place(PeerPlace),
@@ -163,13 +152,14 @@ pub(crate) enum ConnectionRequest {
         /// The other's first have.
         theirs: Have,
     },
-    /// The next part of catch-up for `theirs`, after the first `sent` steps of what it lacks, sent before.
+    /// The next part of catch-up for `theirs`: one pass through what is here, from its start when `sent` is 0. It goes on where it was,
+    /// whatever the other kept of what it was sent, as it may pass some over for good.
     CatchUp {
         /// The connection.
         connection: ConnectionKey,
         /// What the other has.
         theirs: Have,
-        /// How many of the steps it lacks were sent since that have.
+        /// How many steps were sent in this pass.
         sent: usize,
         /// Where the part goes; dropped when the store cannot be read.
         answer: oneshot::Sender<CatchUpPart>,
@@ -192,6 +182,20 @@ pub(crate) enum ConnectionRequest {
         locks: LockEntries,
         /// Where the answer goes.
         answer: oneshot::Sender<Result<Have, StepRefusal>>,
+    },
+    /// The records of `openings`, whose first step or first lock entry is about to be sent (D3274).
+    OpeningRecords {
+        /// The openings.
+        openings: Vec<OpeningId>,
+        /// Where the records go, none for one without; dropped when the store cannot be read.
+        answer: oneshot::Sender<Vec<SealedOpening>>,
+    },
+    /// Take in records of openings from the other end.
+    Openings {
+        /// The connection; `None` for one that came from none, as [`ConnectionRequest::Receive`] says.
+        connection: Option<ConnectionKey>,
+        /// The records, as they came.
+        records: Vec<SealedOpening>,
     },
     /// Which people records and key slots are here (D3203).
     PeopleHere {
@@ -217,19 +221,14 @@ pub(crate) enum ConnectionRequest {
         /// Where the answer goes.
         answer: oneshot::Sender<Result<(), StepRefusal>>,
     },
-    /// Catch-up's lock entries and acknowledgements for `theirs`, after the last part of steps (D3162).
+    /// Catch-up's lock entries for `theirs`, after the last part of steps (D3162).
     LockCatchUp {
+        /// The connection.
+        connection: ConnectionKey,
         /// What the other has.
         theirs: Have,
         /// Where they go; dropped when the store cannot be read.
-        answer: oneshot::Sender<(Vec<LockEntries>, Vec<Acknowledgement>)>,
-    },
-    /// An acknowledgement from the other end (D3162).
-    Acknowledgement {
-        /// The connection.
-        connection: ConnectionKey,
-        /// The acknowledgement, as it came.
-        acknowledgement: Acknowledgement,
+        answer: oneshot::Sender<Vec<LockEntries>>,
     },
     /// The other end said caught up (D3162).
     CaughtUpReceived(ConnectionKey),
@@ -326,7 +325,7 @@ impl ConnectionChannels {
                 theirs,
                 sent,
                 answer,
-            } => {
+            } if self.events.contains_key(&connection) => {
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.catch_up(connection, &theirs, sent).map(|part| answer.send(part));
             }
@@ -347,12 +346,21 @@ impl ConnectionChannels {
                 locks,
                 answer,
             } if self.events.contains_key(&connection) => {
-                let taken = host.receive_locks(Some(connection), &locks, self.clock.now());
-                let (answer_with, output) = match taken {
+                let (answer_with, output) = match host.receive_locks(Some(connection), &locks, self.clock.now()) {
                     Ok(output) => (Ok(host.have()), output),
                     Err(refusal) => (Err(refusal), HostOutput::default()),
                 };
                 let _ = answer.send(answer_with);
+                return self.send(host, output);
+            }
+            ConnectionRequest::OpeningRecords { openings, answer } => {
+                // As above.
+                let _ = host.opening_records(&openings).map(|records| answer.send(records));
+            }
+            ConnectionRequest::Openings { connection, records }
+                if connection.is_none_or(|connection| self.events.contains_key(&connection)) =>
+            {
+                let output = host.take_openings(connection, records, self.clock.now());
                 return self.send(host, output);
             }
             // When the store cannot be read, the answer is dropped, which closes the connection.
@@ -372,31 +380,20 @@ impl ConnectionChannels {
                 connection,
                 people,
                 answer,
+            } => return self.serve_people(host, connection, people, answer),
+            // From a connection the document host let go: dropped, which closes it. Its catch-up would begin again for ever.
+            ConnectionRequest::Steps { .. }
+            | ConnectionRequest::Locks { .. }
+            | ConnectionRequest::Openings { .. }
+            | ConnectionRequest::CatchUp { .. } => {}
+            ConnectionRequest::LockCatchUp {
+                connection,
+                theirs,
+                answer,
             } => {
-                let taken = host.take_people(connection, people, self.clock.now());
-                let (answer_with, output) = match taken {
-                    Ok(output) => (Ok(()), output),
-                    Err(refusal) => (Err(refusal), HostOutput::default()),
-                };
-                // When the store failed, the answer is dropped: nobody is told that what was not stored was. A
-                // connection that stopped waiting has closed: its `Closed` follows.
-                if !host.store_failed() {
-                    let _ = answer.send(answer_with);
-                }
-                return self.send(host, output);
-            }
-            // From a connection the document host let go: dropped, which closes it.
-            ConnectionRequest::Steps { .. } | ConnectionRequest::Locks { .. } => {}
-            ConnectionRequest::LockCatchUp { theirs, answer } => {
+                let theirs = host.with_what_it_drops(connection, theirs);
                 // When the store cannot be read, the answer is dropped, which closes the connection.
                 let _ = host.lock_catch_up(&theirs).map(|caught_up| answer.send(caught_up));
-            }
-            ConnectionRequest::Acknowledgement {
-                connection,
-                acknowledgement,
-            } => {
-                let events = host.receive_acknowledgement(connection, acknowledgement);
-                self.send_to_connections(host, events);
             }
             ConnectionRequest::CaughtUpReceived(connection) => {
                 let output = host.caught_up_received(connection, self.clock.now());
@@ -405,6 +402,29 @@ impl ConnectionChannels {
             ConnectionRequest::Closed(connection) => self.detach(host, connection),
         }
         HostOutput::default()
+    }
+
+    /// Takes in the people records `people` that `connection` brought, answers it, and returns the rest of what the document host gave.
+    fn serve_people<S: Store>(
+        &mut self,
+        host: &mut DocumentHost<S>,
+        connection: Option<ConnectionKey>,
+        people: PeopleBytes,
+        answer: oneshot::Sender<Result<(), StepRefusal>>,
+    ) -> HostOutput
+    where
+        S::Error: Send + Sync + 'static,
+    {
+        let (answer_with, output) = match host.take_people(connection, people, self.clock.now()) {
+            Ok(output) => (Ok(()), output),
+            Err(refusal) => (Err(refusal), HostOutput::default()),
+        };
+        // When the store failed, the answer is dropped: nobody is told that what was not stored was. A connection
+        // that stopped waiting has closed: its `Closed` follows.
+        if !host.store_failed() {
+            let _ = answer.send(answer_with);
+        }
+        self.send(host, output)
     }
 
     /// Serves `request`, about presence and previews, and returns what the document host gave, to send (D3094).

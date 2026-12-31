@@ -7,20 +7,29 @@
 //! saved lock session (D3028).
 //! Snapshots with their undo units and redaction come with the tasks that make what they hold.
 
+mod checks;
+mod cover;
 mod keeper;
 mod limits;
 mod memory;
 mod people;
 mod sealed;
+mod seals;
 
-pub use keeper::{KeepError, Keeper, StepEnvelope};
-pub use limits::{OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
+pub use checks::{Checks, EntryHash, Envelope, OpeningMark, Plain, SealedOpening, TakeBack};
+pub use cover::CoverLine;
+pub use keeper::{Checked, Gone, KeepError, Keeper, TakenBack};
+pub use limits::{DROPPED_LIMIT, OverLimit, PARENTS_LIMIT, SEALED_LIMIT};
 pub use memory::MemoryStore;
-pub use people::{EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedKeySlot, SealedPeopleRecord};
-pub use sealed::{SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
-pub(crate) use sealed::{seal, seal_in, unseal, unseal_in};
+pub use people::{
+    DroppedForGood, DroppedKeySlot, EpochKeysHash, KeptPeople, KeySlotHash, PeopleRecordId, SealedEpochKeys,
+    SealedKeySlot, SealedPeopleRecord, SealedRecordHash, SpentCode, ToForget, WhySpent,
+};
+pub use sealed::{SEALED_SESSION_FORMAT, SESSION_FORMAT, STEP_FORMAT, SealedLock, SealedStep, UnsealError};
+pub(crate) use sealed::{after_format, seal, seal_in, unseal, unseal_in};
+pub use seals::{NotSealed, Opened, Seals};
 
-use crate::replication::{AuthorId, Dot, VersionVector};
+use crate::replication::{AuthorId, Dot, OpeningId, VersionVector};
 
 /// Where a replica keeps its document. A step is appended before anyone is told of it: when `append` returns, the
 /// step is durable. Steps come back in the order they were appended, in which each follows the one before it in its opening,
@@ -53,6 +62,35 @@ pub trait Store {
     ///
     /// When the store could not be read.
     fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Self::Error>;
+
+    /// Keeps the record of an opening whose id is not in the store yet, and was not dropped for good, durably, as `append` keeps a step.
+    ///
+    /// # Errors
+    ///
+    /// When the record could not be kept durably.
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Self::Error>;
+
+    /// The record of `opening`, if it is here.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn opening(&self, opening: OpeningId) -> Result<Option<SealedOpening>, Self::Error>;
+
+    /// The records of openings here, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn openings(&self) -> Result<Vec<SealedOpening>, Self::Error>;
+
+    /// Forgets what `back` names of an opening. Others can take its place: a file was changed, and other devices send again what was there
+    /// (D3274).
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Self::Error>;
 
     /// Keeps `bytes` under `address`, durably. A blob already at `address` stays as it is: the address names its
     /// content.
@@ -107,8 +145,22 @@ pub trait Store {
     /// When the store could not be read.
     fn lock_floor(&self) -> Result<Option<Vec<u8>>, Self::Error>;
 
-    /// Keeps the people record `record` after those kept before, durably, and says whether it is new: one whose id is
-    /// here already is passed over. The store judges nothing (D3203).
+    /// Keeps the line `keys` with an epoch's keys, durably, and says whether it is new: one here already is passed over.
+    ///
+    /// # Errors
+    ///
+    /// When the line could not be kept durably.
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Self::Error>;
+
+    /// Forgets what `forgotten` names of the document's people, of what is here. It may come again.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Self::Error>;
+
+    /// Keeps the people record `record` after those kept before, durably, and says whether it is new: one whose hash is
+    /// here already is passed over, and so is one that was dropped. The store judges nothing (D3203).
     ///
     /// # Errors
     ///
@@ -128,9 +180,38 @@ pub trait Store {
     /// # Errors
     ///
     /// When the store could not be written; then it is as it was.
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Self::Error>;
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Self::Error>;
 
-    /// The people records and key slots here.
+    /// Drops openings, with their steps and lock entries, and people records, for good (D3360), whether they were here or not. Once more
+    /// than [`DROPPED_LIMIT`] are remembered, what was dropped longest ago is forgotten, all that was dropped together at once.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then it is as it was.
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Self::Error>;
+
+    /// What was dropped for good, the oldest first.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Self::Error>;
+
+    /// Keeps `cover` as the line everybody can read, in place of the one before.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be written; then the one before stays.
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Self::Error>;
+
+    /// The line everybody can read, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not be read.
+    fn cover(&self) -> Result<Option<CoverLine>, Self::Error>;
+
+    /// The epochs' keys, people records and key slots here.
     ///
     /// # Errors
     ///

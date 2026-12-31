@@ -66,7 +66,7 @@ fn what_ben_did_reads_as_another_program_wrote_it() {
         opening: clear.id,
     };
     let own = |counter| Dot {
-        opening: kernel_opening(clear.id),
+        opening: OpeningId::from_bytes(clear.id),
         counter,
     };
     let first = Dot {
@@ -102,7 +102,7 @@ fn what_ben_did_reads_as_another_program_wrote_it() {
     assert_eq!((entry.previous, entry.epoch), (sha256(&record), Some(MADE_IN)));
     let opened = open_lock(&claim, &place, &keys, BEN).unwrap().entry;
     let holds = vec![DotRange {
-        opening: kernel_opening(clear.id),
+        opening: OpeningId::from_bytes(clear.id),
         first: 1,
         last: 5,
     }];

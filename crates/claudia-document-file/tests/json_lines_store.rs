@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use claudia_core::replication::{
     AllowAll, AuthorId, Dot, Key, OpeningId, Primitive, Primitives, Replica, Sequence, VersionVector,
 };
-use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedStep, Store};
+use claudia_core::storage::{BlobAddress, MemoryStore, SealedLock, SealedOpening, SealedStep, Store, TakeBack};
 use claudia_document_file::JsonLinesStore;
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
@@ -61,7 +61,7 @@ impl Folder {
 fn made_if_missing(file: &std::path::Path) {
     if !file.exists() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        JsonLinesStore::make(file).unwrap();
+        JsonLinesStore::make(file, dot(ANA, 1)).unwrap();
     }
 }
 
@@ -144,6 +144,102 @@ where
     store.clear_session().unwrap();
     assert_eq!(store.session().unwrap(), None);
     store.save_session(b"left").unwrap();
+}
+
+fn record(id: OpeningId) -> SealedOpening {
+    SealedOpening {
+        id,
+        bytes: id.to_bytes().to_vec(),
+    }
+}
+
+/// Only the first `steps` steps and `locks` lock entries of `opening` stay.
+fn only(opening: OpeningId, steps: Option<usize>, locks: Option<usize>) -> TakeBack {
+    TakeBack {
+        opening,
+        record: false,
+        steps,
+        locks,
+    }
+}
+
+/// Who opened the document, and what an opening made being forgotten from some counter on, after which others have its ids (D3274).
+fn takes_back_what_an_opening_made<S: Store>(store: &mut S)
+where
+    S::Error: std::fmt::Debug,
+{
+    for opening in [ANA, BEN] {
+        store.add_opening(record(opening)).unwrap();
+        for counter in 1..=3 {
+            store.append(sealed(opening, counter)).unwrap();
+            store.append_lock(lock(opening, counter)).unwrap();
+        }
+    }
+    let all = VersionVector::default();
+    let steps = |store: &S| -> Vec<Dot> { store.missing_from(&all).unwrap().iter().map(|step| step.id).collect() };
+    let locks = |store: &S| -> Vec<Dot> { store.locks().unwrap().iter().map(|entry| entry.id).collect() };
+    let bens = [1, 2, 3].map(|counter| dot(BEN, counter));
+    store.take_back(&only(ANA, Some(1), None)).unwrap();
+    assert_eq!(steps(store), [&[dot(ANA, 1)], &bens[..]].concat());
+    assert_eq!((locks(store).len(), store.step(dot(ANA, 2)).unwrap()), (6, None));
+    assert_eq!(store.step(bens[1]).unwrap(), Some(sealed(BEN, 2)));
+    store.take_back(&only(ANA, None, Some(0))).unwrap();
+    assert_eq!((locks(store), steps(store).len()), (bens.to_vec(), 4));
+    let again = SealedStep {
+        id: dot(ANA, 2),
+        bytes: b"again".to_vec(),
+    };
+    store.append(again.clone()).unwrap();
+    store.append_lock(lock(ANA, 1)).unwrap();
+    assert_eq!(store.step(again.id).unwrap(), Some(again));
+    let record_too = TakeBack {
+        record: true,
+        ..only(ANA, None, None)
+    };
+    store.take_back(&record_too).unwrap();
+    assert_eq!(store.openings().unwrap(), [record(BEN)]);
+    store.add_opening(record(ANA)).unwrap();
+    assert_eq!(store.openings().unwrap(), [record(BEN), record(ANA)]);
+    assert_eq!(store.opening(ANA).unwrap(), Some(record(ANA)));
+    assert_eq!(store.opening(OpeningId::from_random(1)).unwrap(), None);
+}
+
+#[test]
+fn what_was_taken_back_stays_forgotten_when_the_file_is_opened_again_and_compacted() {
+    takes_back_what_an_opening_made(&mut MemoryStore::default());
+    let folder = Folder::new("taken-back");
+    let mut store = folder.open();
+    takes_back_what_an_opening_made(&mut store);
+    store
+        .append(SealedStep {
+            id: dot(BEN, 4),
+            bytes: vec![7; 1_200_000],
+        })
+        .unwrap();
+    store.take_back(&only(BEN, Some(3), None)).unwrap();
+    let of = |store: &JsonLinesStore| {
+        let steps = store.missing_from(&VersionVector::default()).unwrap();
+        (steps, store.locks().unwrap(), store.openings().unwrap())
+    };
+    let before = of(&store);
+    assert_eq!((before.0.len(), before.1.len(), before.2.len()), (5, 4, 2));
+    let read = claudia_document_file::read(&folder.file()).unwrap();
+    assert_eq!(read.missing_from(&VersionVector::default()).unwrap(), before.0);
+    assert_eq!(read.openings().unwrap(), before.2);
+    drop(store);
+    let store = folder.open();
+    assert!(std::fs::metadata(folder.file()).unwrap().len() < 5_000, "compacted");
+    assert_eq!(of(&store), before);
+}
+
+#[test]
+fn the_record_of_an_opening_is_written_once() {
+    let folder = Folder::new("opening-twice");
+    let mut store = folder.open();
+    store.add_opening(record(ANA)).unwrap();
+    let before = std::fs::read(folder.file()).unwrap();
+    assert!(store.add_opening(record(ANA)).is_err());
+    assert_eq!(std::fs::read(folder.file()).unwrap(), before);
 }
 
 #[test]

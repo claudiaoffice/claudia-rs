@@ -20,10 +20,11 @@ use claudia_server::program::{DataFolder, DocumentId};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::common::Scratch;
+use crate::devices::creating_step_of;
 use crate::devices::scripted::Scripted;
 use crate::devices::scripted_place::ScriptedPlace;
 use crate::devices::{Author, Device, creating_step, long_text};
-use crate::steps::{creating_step_of, listener};
+use crate::steps::listener;
 
 /// A document no device of these tests holds.
 const ELSEWHERE: DocumentId = DocumentId::of_creating_step(Dot {
@@ -38,7 +39,7 @@ const ELSEWHERE: DocumentId = DocumentId::of_creating_step(Dot {
 async fn must_not_break_a_document_made_on_one_device_gets_full_replicas_on_a_second_and_a_third_from_the_second() {
     let a = Device::start("a", &[], &[]).await;
     let (created, file) = a.create().await;
-    let mut ana = Author::of(&creating_step_of(created, &file), 10);
+    let mut ana = Author::of(&creating_step_of(created, &file));
     // More than one part of catch-up (D3162).
     let written = ana.types(&long_text(), 4);
     a.types_into(created, &written).await;
@@ -99,11 +100,11 @@ async fn a_document_from_another_device_is_a_file_called_as_the_document() {
     drop(b.window_on(thesis).await);
     a.sends(second, &b).await;
     drop(b.window_on(second).await);
-    let own = format!("{}.claudia", crate::devices::DOCUMENT);
-    assert_eq!(
-        claudia_files(b.data()),
-        [own.as_str(), "Thesis 2.claudia", "Thesis.claudia"]
-    );
+    // Beside the one every device has, called by its id, another in every run.
+    let own = format!("{}.claudia", crate::devices::document());
+    let mut files = claudia_files(b.data());
+    files.retain(|file| *file != own);
+    assert_eq!(files, ["Thesis 2.claudia", "Thesis.claudia"]);
 }
 
 /// A file put back while claudia runs is the document, also when Ben accepts it before the folder is next looked at: nothing is fetched beside it, and what Ben had not finished typing stays.

@@ -230,12 +230,9 @@ impl Pair {
                 break;
             }
         }
-        let (parts, acknowledgements) = self.side(who).host().lock_catch_up(theirs).unwrap();
+        let parts = self.side(who).host().lock_catch_up(theirs).unwrap();
         for part in parts {
             self.deliver(other(who), ConnectionEvent::Locks(part), now);
-        }
-        for acknowledgement in acknowledgements {
-            self.deliver(other(who), ConnectionEvent::Acknowledgement(acknowledgement), now);
         }
     }
 
@@ -273,13 +270,9 @@ impl Pair {
                 all
             }
             ConnectionEvent::Locks(locks) => side.host().receive_locks(Some(key), &locks, now).unwrap(),
-            ConnectionEvent::Acknowledgement(acknowledgement) => HostOutput {
-                connections: side.host().receive_acknowledgement(key, acknowledgement),
-                ..HostOutput::default()
-            },
             ConnectionEvent::People(people) => side.host().take_people(Some(key), people, now).unwrap(),
             ConnectionEvent::Place(place) => side.host().peer_place(key, &place, now),
-            ConnectionEvent::AskAnew(_) => HostOutput::default(),
+            ConnectionEvent::AskAnew(_) | ConnectionEvent::AskPeopleAnew(_) => HostOutput::default(),
         };
         self.route(who, output);
     }
@@ -758,7 +751,12 @@ fn document_folder(scratch: &std::path::Path) -> Result<DocumentFolder, Error> {
 
 fn open(file: std::path::PathBuf, session: std::path::PathBuf) -> JsonLinesStore {
     if !file.exists() {
-        JsonLinesStore::make(&file).unwrap();
+        // No program finds it: which document it says it is does not matter.
+        let some = claudia_core::replication::Dot {
+            opening: claudia_core::replication::OpeningId::from_random(1),
+            counter: 1,
+        };
+        JsonLinesStore::make(&file, some).unwrap();
     }
     JsonLinesStore::open(file, session)
         .map_err(|error| Error::Document(Box::new(error)))

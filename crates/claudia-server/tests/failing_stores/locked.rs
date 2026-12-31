@@ -1,11 +1,12 @@
 //! A store that fails while the document is locked, or as it is (D3093, D3267): the document closes, as at any other time.
 
 use claudia_core::replication::{AllowAll, AuthorId, Branch, DotRange, Replica};
-use claudia_core::storage::SealedLock;
-use claudia_server::host::{DocumentHost, LockEntries, RequestToken, TextEdit, ToPeer, WindowCharId};
+use claudia_core::storage::{MemoryStore, SealedLock, Store};
+use claudia_server::host::{DocumentHost, LockEntries, RequestToken, Sealing, TextEdit, ToPeer, WindowCharId};
 use claudia_server::program::Settings;
 
-use crate::failing_store::{FailingStore, Then};
+use crate::failing_store::{FailingStore, Then, kept};
+use crate::sealed_document::{DEVICE, NewDocument, nothing_but_a_paragraph};
 use crate::{LETTER, NOW, Scratch, opened, steps_of_a_peer};
 
 fn locked(scratch: &Scratch, store: FailingStore) -> DocumentHost<FailingStore> {
@@ -44,6 +45,29 @@ fn a_locked_document_whose_store_fails_as_something_comes_closes_and_counts_as_c
         assert!(host.store_failed());
         assert!(host.close(NOW).store_failed);
         assert!(scratch.folder().is_after_a_crash());
+    }
+}
+
+/// Were it to go on, the steps of that opening would come, and nobody could check them at the next start.
+#[test]
+fn a_locked_document_that_can_t_keep_who_opened_it_closes() {
+    let new = NewDocument::draw();
+    let made = new.make_in(MemoryStore::default(), nothing_but_a_paragraph());
+    let records = kept(made.store().openings());
+    for fails in [false, true] {
+        let scratch = Scratch::new(&format!("keeps-no-opening-{fails}"));
+        let mut people = MemoryStore::default();
+        crate::signed_in::add_people(&mut people, new.id);
+        let mut store = FailingStore::holding(people);
+        store.keeps_no_opening = fails;
+        let sealing = Some(Sealing::new(new.id.creating_step(), DEVICE));
+        let folder = scratch.folder();
+        let opened = DocumentHost::open_sealed(folder, &Settings::default(), sealing, |_| Ok(store));
+        let mut host = opened.unwrap();
+        host.take_openings(None, records.clone(), NOW);
+        assert_eq!(host.store_failed(), fails);
+        let ids: Vec<_> = records.iter().map(|record| record.id).collect();
+        assert_eq!(host.opening_records(&ids).unwrap().len(), usize::from(!fails));
     }
 }
 

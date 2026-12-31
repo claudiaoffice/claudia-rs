@@ -36,3 +36,5 @@ answer for something that is no claudia. Somebody in between can still pretend t
 they could do anyway. *What a person sees* is not settled: a place with an older claudia shows "not online" (`doc/open-points.md`). Second
 opinion: Fable. Supersedes in part: D3160, D3163, D3202. Agreed with the owner on
 2026-12-29.
+
+Changed in part by D3278 (2026-12-29): the protocol is 1.1, with opening ids of 16 bytes.

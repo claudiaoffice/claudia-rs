@@ -7,14 +7,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claudia_core::replication::{Branch, Dot, DotRange, LockEntry, OpeningId, Primitives, Step};
+use claudia_core::people::Role;
+use claudia_core::replication::{AuthorId, Branch, Dot, DotRange, LockEntry, OpeningId, Primitives, Step};
 use claudia_core::storage::Store;
 
+use super::sealed_places::{CheckedRecord, PlaceRead};
 use super::{DocumentHost, HostNow, HostOutput, ShownTextChange};
 use crate::host::{
     ConnectionEvent, ConnectionKey, PeerPlace, PeerWindowPlace, PresenceBody, PresenceBranch, PresenceCaret,
-    PreviewBody, PreviewId, ReadBody, TypingPreview, Typist, author_colour,
+    PreviewBody, PreviewId, TypingPreview, Typist, author_colour,
 };
+use crate::sealed::SharedPlace;
 
 /// How long presence is kept after it last came, in seconds (D3162): it is forgotten once more than this has passed.
 pub const PRESENCE_KEPT: u64 = 5;
@@ -24,6 +27,17 @@ pub const PRESENCE_RESENT: u64 = 2;
 
 /// The most openings whose presence a document host keeps (D3163): presence of more is not kept.
 pub const PRESENCE_OPENINGS: usize = 256;
+
+/// The most of these that one connection may have brought and that can't be read here, as while nobody is signed in: anybody can make up openings, and
+/// would keep out those of who is there (D3361).
+pub(super) const PRESENCES_UNREAD: usize = 64;
+
+/// How many presences and previews that their openings didn't sign one connection may bring, until none from it is looked at any more: checking each takes long, and
+/// no honest device passes one on.
+const FORGED_PLACES: u32 = 64;
+
+/// Of how many openings the greatest number is remembered once their presence is forgotten.
+const NUMBERS_KEPT: usize = 4096;
 
 /// The most previews that one connection may have brought whose claim is not here yet, or that came to a locked document (D3163):
 /// more are not kept.
@@ -38,6 +52,13 @@ pub(super) struct PeerPlaces {
     presences: BTreeMap<OpeningId, PeerPresence>,
     /// The latest preview of each other device's claim.
     previews: BTreeMap<Dot, PeerPreview>,
+    /// The records of the openings of both, as they were checked.
+    pub(super) records: BTreeMap<OpeningId, CheckedRecord>,
+    /// The number of the last presence read of each opening, also once it is forgotten: an older one that somebody sends again would show who has long
+    /// left.
+    last_numbers: BTreeMap<OpeningId, u64>,
+    /// How many each connection brought that were forged.
+    forged: BTreeMap<ConnectionKey, u32>,
     /// The number the next presence or preview of this device's own takes: one that grows, for every key.
     next_number: u64,
     /// This device's presence as last sent.
@@ -67,6 +88,9 @@ const FIRST_PEER_WINDOW_ID: u32 = 1 << 31;
 #[derive(Debug)]
 struct OwnSent {
     number: u64,
+    /// What it says.
+    plain: Vec<u8>,
+    /// The same as it was sent, sealed.
     body: Vec<u8>,
     at: u64,
 }
@@ -90,6 +114,8 @@ struct PeerPreview {
     number: u64,
     body: Vec<u8>,
     read: Option<PreviewBody>,
+    /// Who types; `None` as long as it is not read, and where nothing is sealed.
+    typist: Option<AuthorId>,
     /// When its claim's first preview came: it goes no later than the longest session time after (D3164).
     first_came: u64,
     /// The connection its latest came on.
@@ -131,6 +157,7 @@ impl PeerPlaces {
             preview.read = None;
         }
         self.window_ids.clear();
+        self.records.clear();
         self.own_presence = None;
         self.own_preview = None;
     }
@@ -180,6 +207,14 @@ where
     /// kept of its key, and then passed on to every other connection subscribed; one of this device's own coming back
     /// is passed over.
     pub fn peer_place(&mut self, connection: ConnectionKey, place: &PeerPlace, now: HostNow) -> HostOutput {
+        if self
+            .places
+            .forged
+            .get(&connection)
+            .is_some_and(|&forged| forged >= FORGED_PLACES)
+        {
+            return HostOutput::default();
+        }
         let news = match place {
             PeerPlace::Presence { opening, number, body } => {
                 self.presence_came(connection, *opening, *number, body, now)
@@ -198,6 +233,7 @@ where
     pub fn forget_places_of(&mut self, connection: ConnectionKey, now: HostNow) -> HostOutput {
         let places = &mut self.places;
         places.subscribed.remove(&connection);
+        places.forged.remove(&connection);
         places.presences.retain(|_, presence| {
             presence.came_on.remove(&connection);
             !presence.came_on.is_empty()
@@ -226,14 +262,14 @@ where
             .presences
             .iter()
             .filter_map(|(&opening, presence)| Some((opening, presence.read.as_ref()?)))
-            .filter(|(_, read)| on_branch(read.branch, branch))
+            .filter(|(_, read)| on_branch(read.branch, branch) && !self.is_out(read.author))
             .flat_map(|(opening, read)| {
                 read.windows.iter().map(move |place| super::WindowPlace {
                     window: super::PlaceWindow::OtherDevice(super::PeerWindow {
                         opening,
                         window: place.window,
                         id: self.peer_window_id(opening, place.window),
-                        name: (!read.name.is_empty()).then(|| read.name.clone()),
+                        name: self.name_of(read.author).map(str::to_owned),
                     }),
                     caret: match place.caret {
                         Some(PresenceCaret::Start) => Some(claudia_composes::TextAnchor::Start),
@@ -263,7 +299,8 @@ where
             .iter()
             .filter_map(|(&claim, preview)| {
                 let read = preview.read.as_ref().filter(|read| self.places_here(read))?;
-                if self.result_is_here(claim) {
+                let may_type = preview.typist.is_none_or(|typist| self.is_shown_typing(typist));
+                if self.result_is_here(claim) || !may_type {
                     return None;
                 }
                 Some(TypingPreview {
@@ -378,10 +415,21 @@ where
         self.places.presences.contains_key(&opening)
     }
 
-    /// The name the presence of `opening` gives its author; `None` when it is not known here or empty.
+    /// Whether `author` is a user of the document no more: where they are is not shown.
+    fn is_out(&self, author: AuthorId) -> bool {
+        self.people().is_some_and(|people| people.out(author).is_some())
+    }
+
+    /// Whether what `author` types is shown: as what they wrote, only of who may write and is confirmed.
+    fn is_shown_typing(&self, author: AuthorId) -> bool {
+        let user = self.people().and_then(|people| people.user(author));
+        user.is_some_and(|user| user.confirmed && user.role != Role::Viewer)
+    }
+
+    /// The name of who opened `opening`, by its presence; `None` when that is not known here.
     pub(super) fn peer_name_of(&self, opening: OpeningId) -> Option<String> {
         let read = self.places.presences.get(&opening)?.read.as_ref()?;
-        (!read.name.is_empty()).then(|| read.name.clone())
+        self.name_of(read.author).map(str::to_owned)
     }
 
     /// The claims that hold on main; none is known while the document is locked.
@@ -389,42 +437,55 @@ where
         self.replica().map_or_default(|replica| replica.claims(&Branch::Main))
     }
 
-    /// What `body` reads as by `decode`: nothing while the document is locked, when it is passed on unread, or when it is of another
-    /// format.
-    ///
-    /// # Errors
-    ///
-    /// When it is read and is none.
-    fn read_place<T>(&self, body: &[u8], decode: impl Fn(&[u8]) -> ReadBody<T>) -> Result<Option<T>, Malformed> {
-        if self.signed_in().is_none() {
-            return Ok(None);
-        }
-        match decode(body) {
-            ReadBody::Read(read) => Ok(Some(read)),
-            ReadBody::OtherFormat => Ok(None),
-            ReadBody::Malformed => Err(Malformed),
+    /// What the presence `body` of `opening`, numbered `number`, reads as.
+    fn read_presence(&mut self, opening: OpeningId, number: u64, body: &[u8]) -> PlaceRead<PresenceBody> {
+        match self.read_place((opening, SharedPlace::Presence { number }), body, PresenceBody::decode) {
+            // Somebody else's name under where they are.
+            PlaceRead::Read(read, Some(user)) if read.author != user => PlaceRead::Never,
+            read => read,
         }
     }
 
-    /// Reads the presence and previews that came while the document was locked, now that somebody is signed in: those that are none
-    /// are forgotten.
+    /// What the preview `body` of `claim`, numbered `number`, reads as.
+    fn read_preview(&mut self, claim: Dot, number: u64, body: &[u8]) -> PlaceRead<PreviewBody> {
+        let what = SharedPlace::Preview {
+            claim: claim.counter,
+            number,
+        };
+        self.read_place((claim.opening, what), body, PreviewBody::decode)
+    }
+
+    /// Reads the presence and previews that could not be read as they came: the document was locked, or keys or people records were still to come.
+    /// Those that are none are forgotten.
     pub(super) fn read_places(&mut self) {
         let mut presences = std::mem::take(&mut self.places.presences);
-        presences.retain(|_, presence| {
-            let read = self.read_place(&presence.body, PresenceBody::decode);
-            presence.read = read.as_ref().ok().cloned().flatten();
-            read.is_ok()
+        let mut windows = Vec::new();
+        presences.retain(|&opening, presence| {
+            if presence.read.is_some() {
+                return true;
+            }
+            match self.read_presence(opening, presence.number, &presence.body) {
+                PlaceRead::Never | PlaceRead::Forged => return false,
+                PlaceRead::Unread => {}
+                PlaceRead::Read(read, _) => {
+                    windows.push((opening, windows_of(Some(&read))));
+                    presence.read = Some(read);
+                }
+            }
+            true
         });
         let mut previews = std::mem::take(&mut self.places.previews);
-        previews.retain(|_, preview| {
-            let read = self.read_place(&preview.body, PreviewBody::decode);
-            preview.read = read.as_ref().ok().cloned().flatten();
-            read.is_ok()
+        previews.retain(|&claim, preview| {
+            if preview.read.is_some() {
+                return true;
+            }
+            match self.read_preview(claim, preview.number, &preview.body) {
+                PlaceRead::Never | PlaceRead::Forged => return false,
+                PlaceRead::Unread => {}
+                PlaceRead::Read(read, typist) => (preview.read, preview.typist) = (Some(read), typist),
+            }
+            true
         });
-        let windows: Vec<(OpeningId, Vec<u64>)> = presences
-            .iter()
-            .map(|(&opening, presence)| (opening, windows_of(presence.read.as_ref())))
-            .collect();
         self.places.presences = presences;
         self.places.previews = previews;
         for (opening, windows) in windows {
@@ -444,23 +505,42 @@ where
         if opening == self.folder.opening() {
             return false;
         }
-        let Ok(read) = self.read_place(body, PresenceBody::decode) else {
+        if self
+            .places
+            .last_numbers
+            .get(&opening)
+            .is_some_and(|&last| number < last)
+        {
             return false;
-        };
+        }
         let presences = &mut self.places.presences;
-        let full = presences.len() >= PRESENCE_OPENINGS;
+        // Before its signatures are checked, which takes longer.
         match presences.get_mut(&opening) {
             Some(kept) if kept.number > number => return false,
             Some(kept) if kept.number == number => {
                 // The same presence, come another way: it is forgotten only once every way it came has closed.
-                kept.came_on.insert(connection);
+                if kept.body == body {
+                    kept.came_on.insert(connection);
+                }
                 return false;
             }
-            None if full => return false,
             _ => {}
         }
+        let read = match self.read_presence(opening, number, body) {
+            PlaceRead::Never => return false,
+            PlaceRead::Forged => return self.is_forged(connection),
+            PlaceRead::Unread => None,
+            PlaceRead::Read(read, _) => Some(read),
+        };
+        if !self.has_room_for(connection, opening, read.is_some()) {
+            return false;
+        }
+        let numbers = &mut self.places.last_numbers;
+        if read.is_some() && (numbers.len() < NUMBERS_KEPT || numbers.contains_key(&opening)) {
+            numbers.insert(opening, number);
+        }
         let windows = windows_of(read.as_ref());
-        presences.insert(
+        self.places.presences.insert(
             opening,
             PeerPresence {
                 number,
@@ -472,6 +552,31 @@ where
         );
         self.name_peer_windows(opening, &windows);
         true
+    }
+
+    /// `connection` brought something its opening didn't sign: no news.
+    fn is_forged(&mut self, connection: ConnectionKey) -> bool {
+        *self.places.forged.entry(connection).or_default() += 1;
+        false
+    }
+
+    /// Whether there is room for the presence of `opening` that `connection` brought and that `is_read` here, or not. One that is takes the place of one that
+    /// is not.
+    fn has_room_for(&mut self, connection: ConnectionKey, opening: OpeningId, is_read: bool) -> bool {
+        let presences = &mut self.places.presences;
+        if presences.contains_key(&opening) {
+            return true;
+        }
+        let of_it = |presence: &&PeerPresence| presence.read.is_none() && presence.came_on.contains(&connection);
+        if !is_read && presences.values().filter(of_it).count() >= PRESENCES_UNREAD {
+            return false;
+        }
+        if presences.len() < PRESENCE_OPENINGS {
+            return true;
+        }
+        let unread = presences.iter().find(|(_, presence)| presence.read.is_none());
+        let unread = unread.map(|(&opening, _)| opening).filter(|_| is_read);
+        unread.is_some_and(|unread| presences.remove(&unread).is_some())
     }
 
     /// Names each window of `opening`'s presence, now `windows`, by a number of its own: one named before keeps its
@@ -518,11 +623,11 @@ where
             .presences
             .iter()
             .filter_map(|(&opening, presence)| Some((opening, presence.read.as_ref()?)))
-            .filter(|(_, read)| on_branch(read.branch, branch))
+            .filter(|(_, read)| on_branch(read.branch, branch) && !self.is_out(read.author))
             .flat_map(|(opening, read)| {
                 read.windows.iter().map(move |place| super::PeerPerson {
                     id: self.peer_window_id(opening, place.window),
-                    name: read.name.clone(),
+                    name: self.name_of(read.author).unwrap_or_default().to_owned(),
                     colour: shown_colour(read),
                 })
             })
@@ -536,9 +641,6 @@ where
         if claim.opening == self.folder.opening() {
             return false;
         }
-        let Ok(read) = self.read_place(body, PreviewBody::decode) else {
-            return false;
-        };
         let first_came = match self.places.previews.get(&claim) {
             Some(kept) if kept.number >= number => return false,
             Some(kept) => kept.first_came,
@@ -555,12 +657,19 @@ where
                 now.wall_seconds
             }
         };
+        let (read, typist) = match self.read_preview(claim, number, body) {
+            PlaceRead::Never => return false,
+            PlaceRead::Forged => return self.is_forged(connection),
+            PlaceRead::Unread => (None, None),
+            PlaceRead::Read(read, typist) => (Some(read), typist),
+        };
         self.places.previews.insert(
             claim,
             PeerPreview {
                 number,
                 body: body.to_vec(),
                 read,
+                typist,
                 first_came,
                 came_on: connection,
             },
@@ -633,6 +742,11 @@ where
         for claim in ended {
             self.places.previews.remove(&claim);
         }
+        let places = &mut self.places;
+        places.records.retain(|opening, _| {
+            let mut claims = places.previews.keys();
+            places.presences.contains_key(opening) || claims.any(|claim| claim.opening == *opening)
+        });
     }
 
     /// Keeps when each claim of another device that holds on main was first seen holding, and forgets those that no
@@ -673,13 +787,18 @@ where
             .places
             .own_presence
             .as_ref()
-            .is_none_or(|sent| sent.body != body || now >= sent.at + PRESENCE_RESENT || now < sent.at);
+            .is_none_or(|sent| sent.plain != body || now >= sent.at + PRESENCE_RESENT || now < sent.at);
         if !due {
             return None;
         }
-        let number = self.take_number();
+        let (number, plain) = (self.take_number(), body);
+        let Some(body) = self.sealed_place(SharedPlace::Presence { number }, &plain) else {
+            self.places.own_presence = None;
+            return None;
+        };
         self.places.own_presence = Some(OwnSent {
             number,
+            plain,
             body: body.clone(),
             at: now,
         });
@@ -709,15 +828,24 @@ where
             .places
             .own_preview
             .as_ref()
-            .is_some_and(|(sent, own)| *sent == claim && own.body == body)
+            .is_some_and(|(sent, own)| *sent == claim && own.plain == body)
         {
             return None;
         }
-        let number = self.take_number();
+        let (number, plain) = (self.take_number(), body);
+        let what = SharedPlace::Preview {
+            claim: claim.counter,
+            number,
+        };
+        let Some(body) = self.sealed_place(what, &plain) else {
+            self.places.own_preview = None;
+            return None;
+        };
         self.places.own_preview = Some((
             claim,
             OwnSent {
                 number,
+                plain,
                 body: body.clone(),
                 at: now,
             },
@@ -733,10 +861,10 @@ where
             Branch::Id(dot) => PresenceBranch::Started(*dot),
             Branch::From(_) => return None,
         };
-        let author = self.user()?;
+        // Somebody who is out could read where they are.
+        let author = self.user().filter(|_| self.can_share_places())?;
         Some(PresenceBody {
             author,
-            name: self.user_name().to_owned(),
             colour: author_colour(author).to_owned(),
             branch,
             windows: self.own_peer_places(self.live_claim()),
@@ -775,10 +903,6 @@ enum ClaimState {
     /// It is here, and the document is locked: how it stands can't be told.
     Unread,
 }
-
-/// A body that is none (D3163).
-#[derive(Debug, Clone, Copy)]
-struct Malformed;
 
 /// The numbers of the windows that a presence, `read`, places.
 fn windows_of(read: Option<&PresenceBody>) -> Vec<u64> {

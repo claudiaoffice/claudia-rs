@@ -12,6 +12,7 @@ use crate::replication::{
     AllowAll, AuthorId, Branch, BranchView, Dot, DotRange, Key, LockEntry, OpeningId, Pending, Primitive, Primitives,
     Replica, Sequence, Step, Value,
 };
+use crate::storage::Opened;
 
 const ANA: OpeningId = OpeningId::from_random(0xa11a);
 const BEN: OpeningId = OpeningId::from_random(0xbe11);
@@ -65,19 +66,19 @@ struct Held {
 impl Source<Step<Primitives>> for Held {
     type Error = &'static str;
 
-    fn take(&mut self, id: Dot) -> Result<Option<Step<Primitives>>, Self::Error> {
-        Ok(self.steps.get(&id).cloned())
+    fn take(&mut self, id: Dot) -> Result<Opened<Step<Primitives>>, Self::Error> {
+        Ok(self.steps.get(&id).cloned().map_or(Opened::Never, Opened::Read))
     }
 }
 
 impl Source<LockEntry> for Held {
     type Error = &'static str;
 
-    fn take(&mut self, id: Dot) -> Result<Option<LockEntry>, Self::Error> {
+    fn take(&mut self, id: Dot) -> Result<Opened<LockEntry>, Self::Error> {
         if self.refuse_locks {
             return Err("full");
         }
-        Ok(self.locks.get(&id).cloned())
+        Ok(self.locks.get(&id).cloned().map_or(Opened::Never, Opened::Read))
     }
 }
 

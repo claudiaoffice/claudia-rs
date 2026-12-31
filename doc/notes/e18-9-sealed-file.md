@@ -48,7 +48,7 @@ whom the opening record names.
 **The hash covers all bytes of the step before, its signature too.** So nobody but the author can have changed anything before a last step whose
 signature is good. Were it only the content, somebody could swap a signature in the middle: this device would load the file, but no other
 would take that step from it. An author with a changed claudia can still do that to their own steps. It is no worse than two different steps under
-one dot, which is accepted.
+one dot, which is accepted. *(Found wrong as part 3 was planned: `e18-9-openings.md`, "Two steps under one dot".)*
 
 **How large it gets.** By my estimate a step or lock entry takes about 500 bytes in the file, about two and a half times as much as today.
 10,000 stretches of typing, each with a claim and a release, come to about 15 MB. Leaving out the epoch where it doesn't change saves about 1 MB
@@ -275,6 +275,16 @@ it happens once. 5 changes no bytes in the file. 1 can start now. 2 is best done
 
 A review of the code found that three things here were not enough; D3274 to D3277 say what holds now. The hash a step names is made from the hashes of its pieces, so that a command can be taken out later. A people record's signer also
 signs for whom it is sealed. And entries have a mark by which their holder finds them, instead of trying all of a line. A code gets an entry for the secret in its slot.
+
+## For part 4, from E18.15
+
+Texts, tables and slides are to be created, listed and sent (Taiga #1253; #1254 waits for this part). Agreed by the owner on 2026-12-29; the second point is in D3277. Not built
+yet: `DocumentApp` still knows three kinds only.
+
+- The first cover is written as a document is created, with its kind.
+- A cover keeps a kind this version doesn't know as its number, as `OfferedApp` does. Whoever writes a new cover over it writes the same number again.
+- Unchanged: only the owner's cover says the kind, and a document without a cover counts as a text.
+- Once part 4 is merged, or if the plan for the cover changes, that session (`local_e2d7ed90-96f9-4a70-948e-bead8e7471ba`) wants to be told.
 
 ## Second opinion
 

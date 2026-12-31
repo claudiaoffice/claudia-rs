@@ -1,7 +1,7 @@
 //! Ctrl-Z in a live session (D3028; agreed on Taiga #1012): it undoes inside the session, saved as typing is, and ends
 //! the session once nothing is left to undo inside it.
 
-use claudia_core::replication::{MakeError, Primitives, Replica, Rights};
+use claudia_core::replication::{Primitives, Replica, Rights};
 use claudia_core::storage::Store;
 
 use super::{TextTyping, TypingEnding, TypingError, TypingFailure};
@@ -29,7 +29,7 @@ impl TextTyping {
                         ended: None,
                         made: None,
                         locks: Vec::new(),
-                        why: TypingFailure::Make(MakeError::Store(error)),
+                        why: TypingFailure::Make(error.into()),
                     })
                 })?;
                 self.live = Some(undone);

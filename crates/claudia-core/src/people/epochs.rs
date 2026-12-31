@@ -104,6 +104,8 @@ struct Counting {
     may_begin: BTreeSet<PublicKey>,
     /// Whether somebody was confirmed whose keys are not known here.
     lacks_somebody: bool,
+    /// The invitation whose keys somebody has beside their own.
+    came_in_by: BTreeMap<PublicKeys, PublicKeys>,
 }
 
 impl Counting {
@@ -124,7 +126,8 @@ impl Counting {
         Self {
             holders,
             may_begin,
-            lacks_somebody: came_in.lacks_acceptance,
+            lacks_somebody: !came_in.lacking_acceptances.is_empty(),
+            came_in_by: came_in.came_in_by,
         }
     }
 }
@@ -256,6 +259,19 @@ impl Epochs {
             epochs.insert(id, epoch);
         }
         for record in records.values() {
+            if let PeopleChange::Invited { role, keys, opens, .. } = &record.change
+                && let Some(past) = pasts.of(record)
+            {
+                let holder = KeyHolders::from([(keys.clone(), (*role).into())]);
+                for opened in opens.keys() {
+                    if let (Some(opened), Some(begun)) = (epochs.get_mut(opened), records.get(opened))
+                        && begun.knew.is_subset(&past.owners)
+                    {
+                        add(&mut opened.holders, &holder);
+                        add(&mut opened.readers, &holder);
+                    }
+                }
+            }
             if let PeopleChange::EpochShared { epoch, .. } = &record.change
                 && let (Some(shared), Some(begun)) = (epochs.get_mut(epoch), records.get(epoch))
                 && let Some(past) = pasts.of(record)
@@ -368,11 +384,47 @@ impl Epochs {
         !epoch.unknown_reader && lacking(&epoch.readers, &self.now.holders).is_empty()
     }
 
+    /// The newest of the epochs `held` whose keys nobody can have who is out: for what is said now and kept nowhere, also by who may only look.
+    #[must_use]
+    pub fn newest_safe(&self, held: &BTreeSet<PeopleRecordId>) -> Option<PeopleRecordId> {
+        let is_safe = |id: &PeopleRecordId| self.get(*id).is_some_and(|epoch| self.is_safe(epoch));
+        self.newest(&held.iter().copied().filter(is_safe).collect())
+            .first()
+            .copied()
+    }
+
     /// Those of the epochs `held` that a new one follows: all that no other of them follows.
     #[must_use]
     pub fn to_follow(&self, held: &BTreeSet<PeopleRecordId>) -> BTreeSet<PeopleRecordId> {
         let known = held.iter().filter(|id| self.begun.contains_key(id));
         self.newest(&known.copied().collect())
+    }
+
+    /// The epochs that the record is sealed for by which a device with the keys of the epochs `held` `does` what gives somebody keys: those
+    /// every record is sealed for, and one that each who gets keys can read already. Otherwise it could be just the one whose keys they lack:
+    /// they could not read who gives them these, and by the records they would have them.
+    #[must_use]
+    pub fn sealed_for(&self, does: &EpochForWriting, held: &BTreeSet<PeopleRecordId>) -> BTreeSet<PeopleRecordId> {
+        let (mut epochs, with) = match does {
+            EpochForWriting::Use(_) => (self.to_follow(held), None),
+            EpochForWriting::Share { with, .. } => (self.to_follow(held), Some(with)),
+            EpochForWriting::Begin(follows) => (follows.clone(), Some(&self.now.holders)),
+        };
+        for keys in with.into_iter().flat_map(KeyHolders::keys) {
+            let came_in_by = self.now.came_in_by.get(keys);
+            let reads = |id: &PeopleRecordId| {
+                let readers = self.get(*id).map(|epoch| &epoch.readers);
+                readers.is_some_and(|readers| {
+                    readers.contains_key(keys) || came_in_by.is_some_and(|invitation| readers.contains_key(invitation))
+                })
+            };
+            if !epochs.iter().any(reads) {
+                // The newest, as more will have it.
+                let read = held.iter().copied().filter(|id| reads(id)).collect();
+                epochs.extend(self.newest(&read).first());
+            }
+        }
+        epochs
     }
 
     /// Who counts now and lacks keys of the epoch `id`, and which they are to get. Giving them

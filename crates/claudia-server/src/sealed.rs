@@ -1,27 +1,34 @@
 //! The bytes of everything sealed in a document's file and between its devices (D3196, D3274, D3275): who opened a replica, steps,
 //! claims and releases, presence, people records and the keys of epochs. Each is one function that seals and one that opens, so that a
-//! locked device, which has no keys, can use what checks signatures alone. Nothing uses them yet: that comes as the file is
-//! encrypted (Taiga #1226).
+//! locked device, which has no keys, can use what checks signatures alone.
 
 mod document_keys;
 mod entry;
 mod epoch_keys;
+mod giving;
 mod opening;
 mod people;
 mod places;
 mod reading;
+mod seals;
 
-use claudia_core::replication::{Dot, OpeningId};
+use claudia_core::replication::Dot;
 use claudia_encrypt::OPENING_ID;
 
-pub use document_keys::{DocumentKeys, KeptBytes, OwnKeys, ReadPeople};
+pub use document_keys::{DocumentKeys, KeptBytes, OwnKeys, PeoplePart, ReadPeople};
 pub use entry::{
     Entry, OpenedLock, OpenedStep, Stream, check_entry, hash_of, open_lock, open_step, read_entry, seal_lock, seal_step,
 };
 pub use epoch_keys::{EpochKeysLine, NewEpoch, hash_of_line};
-pub use opening::{OpenedOpening, OpeningClear, OpeningRecord, check_opening, open_opening, seal_opening};
+pub use giving::{EpochsNow, Given, hashes_of};
+pub use opening::{
+    OpenedOpening, OpeningClear, OpeningRecord, check_opening, check_opening_of_places, epoch_of, open_opening,
+    seal_opening, seal_opening_of_places,
+};
 pub use people::{OpenedRecord, PeopleClear, SealedRecord, open_people_record, read_people_record, seal_people_record};
-pub use places::{SealedPlace, SharedPlace, check_place, open_place, seal_place};
+pub use places::{SealedPlace, SharedPlace, check_place, open_place, seal_place, split_record, with_record};
+pub(crate) use seals::NobodysOpening;
+pub use seals::{DocumentChecks, DocumentSeals, Keyring, Openers, OwnOpening};
 
 /// The version all of it is written in: the methods of D3192 and the layouts here.
 const VERSION: u8 = 1;
@@ -36,8 +43,7 @@ impl DocumentBytes {
     pub fn of(document: Dot) -> Self {
         let mut bytes = [0; OPENING_ID + 8];
         let (opening, counter) = bytes.split_at_mut(OPENING_ID);
-        // An opening's id gets as many bytes as its key's hash gives (D3196) with the encrypted file; until then the rest are zeros.
-        opening[..8].copy_from_slice(&document.opening.to_bytes());
+        opening.copy_from_slice(&document.opening.to_bytes());
         counter.copy_from_slice(&document.counter.to_be_bytes());
         Self(bytes)
     }
@@ -56,13 +62,6 @@ impl Place {
     fn bytes(&self) -> Vec<u8> {
         [&self.document.0[..], &self.opening].concat()
     }
-}
-
-/// The opening whose id is `id`, as the kernel names it: until its ids are as long, by the first half.
-fn kernel_opening(id: [u8; OPENING_ID]) -> OpeningId {
-    let mut first = [0; 8];
-    first.copy_from_slice(&id[..8]);
-    OpeningId::from_random(u64::from_be_bytes(first))
 }
 
 #[cfg(test)]

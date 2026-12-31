@@ -106,6 +106,7 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
         Error::CodeUsed => (ErrorCode::CodeUsed, Close::NotSignedIn),
         Error::CodeReplaced => (ErrorCode::CodeReplaced, Close::NotSignedIn),
         Error::MadeByOlderVersion => (ErrorCode::MadeByOlderVersion, Close::NotSignedIn),
+        Error::MadeByNewerVersion => (ErrorCode::MadeByNewerVersion, Close::NotSignedIn),
         // A failed store or a document that cannot be opened: closed until the program restarts (D3093). Whatever
         // else could fail as a document is created or opened is the same to the window.
         _ => (ErrorCode::Held, Close::Held),
@@ -127,6 +128,7 @@ pub(super) fn not_opened(id: RequestId, failed: &Error) -> HelloRefused {
         | Error::NoUserName
         | Error::ImportGone
         | Error::MadeByOlderVersion
+        | Error::MadeByNewerVersion
         | Error::StoreFailed => failed.to_string(),
         _ => close.reason().to_owned(),
     };
@@ -227,6 +229,11 @@ mod tests {
             (
                 Error::MadeByOlderVersion,
                 ErrorCode::MadeByOlderVersion,
+                Close::NotSignedIn,
+            ),
+            (
+                Error::MadeByNewerVersion,
+                ErrorCode::MadeByNewerVersion,
                 Close::NotSignedIn,
             ),
             (Error::StoreFailed, ErrorCode::Held, Close::Held),

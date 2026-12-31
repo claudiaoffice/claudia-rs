@@ -4771,6 +4771,11 @@
           "const": "made_by_older_version"
         },
         {
+          "description": "The document is of a kind this version of the core doesn't know: a newer one can open it (D3277).",
+          "type": "string",
+          "const": "made_by_newer_version"
+        },
+        {
           "description": "What a hello with `import` names is not held any more: nothing was made, and the file can be sent again (D3255).",
           "type": "string",
           "const": "import_gone"
@@ -4814,6 +4819,11 @@
           "description": "Somebody else holds that part of the document now; nothing changed (D3012, D3120).",
           "type": "string",
           "const": "locked"
+        },
+        {
+          "description": "This edit waits for new keys, which an owner's or editor's claudia gives: somebody who is out has all there are (D3276). Nothing changed.",
+          "type": "string",
+          "const": "waits_for_keys"
         },
         {
           "description": "It would overwrite a colleague's later work; nothing changed.",

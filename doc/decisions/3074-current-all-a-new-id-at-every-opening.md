@@ -63,3 +63,5 @@ has 128 bits; a release counts only if the user of its opening is the claim's us
 id of its own, never used again, stands.
 
 Changed in part by D3267 (2026-12-29): an opening begins as somebody signs in, not as the document opens.
+
+Changed in part by D3278 (2026-12-29): an opening id has 128 bits.

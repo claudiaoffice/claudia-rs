@@ -35,6 +35,8 @@ pub enum SignedKind {
     Acceptance,
     /// An opening record, as its opening signs it.
     OpeningRecord,
+    /// An opening record that goes along with presence and previews, as its opening signs it: never taken for the one that is kept.
+    OpeningRecordOfPlaces,
     /// What an opening record says, as its user signs it: that the opening is theirs.
     OpeningUser,
     /// A step.
@@ -59,6 +61,7 @@ impl SignedKind {
             Self::PeopleRecordSealed => b"claudia 1 people record sealed\0",
             Self::Acceptance => b"claudia 1 acceptance\0",
             Self::OpeningRecord => b"claudia 1 opening record\0",
+            Self::OpeningRecordOfPlaces => b"claudia 1 opening record of places\0",
             Self::OpeningUser => b"claudia 1 opening user\0",
             Self::Step => b"claudia 1 step\0",
             Self::LockEntry => b"claudia 1 lock entry\0",

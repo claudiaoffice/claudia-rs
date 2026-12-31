@@ -13,8 +13,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 
 use crate::common::Scratch;
+use crate::devices::creating_step_of;
 use crate::devices::{Author, Device};
-use crate::steps::creating_step_of;
 
 /// Somebody who records everything between a device and whoever dials it, until it is dropped.
 struct Recorder {
@@ -83,7 +83,7 @@ async fn must_not_break_who_records_the_network_reads_no_text_name_or_document_i
     assert!(ben.places().rename_this_device("Ben's laptop"));
     let (thesis, file) = ben.create_called("Thesis on bees").await;
     ben.sends_to(thesis, recorder.address);
-    let bens = Author::of(&creating_step_of(thesis, &file), 0x00be_e5be_e5be_e5be).types("Hello Ana", 3);
+    let bens = Author::of(&creating_step_of(thesis, &file)).types("Hello Ana", 3);
     ben.types_into(thesis, &bens).await;
     while !ana.documents().here().contains(&thesis) {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

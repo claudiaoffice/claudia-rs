@@ -174,20 +174,10 @@ where
         lines
             .into_iter()
             .map(|(author, line)| HistoryLine {
-                author_name: self.author_name_of(author),
+                author_name: self.name_of(author).map(str::to_owned),
                 ..line
             })
             .collect()
-    }
-
-    /// The name of `author` as it is known here: by the document's people records, which name those who are away too, else as noted
-    /// when they wrote apart.
-    fn author_name_of(&self, author: AuthorId) -> Option<String> {
-        let named = self.name_of(author).map(str::to_owned);
-        named.or_else(|| {
-            let noted = self.place()?.others.iter().find(|other| other.author == Some(author))?;
-            noted.author_name.clone()
-        })
     }
 }
 

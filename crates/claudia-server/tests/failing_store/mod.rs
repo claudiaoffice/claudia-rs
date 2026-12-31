@@ -1,8 +1,9 @@
 //! A store in memory for the tests, which fails or panics where a test wants it to.
 
-use claudia_core::replication::{AuthorId, Dot, VersionVector};
+use claudia_core::replication::{AuthorId, Dot, OpeningId, VersionVector};
 use claudia_core::storage::{
-    BlobAddress, KeptPeople, KeySlotHash, MemoryStore, SealedKeySlot, SealedLock, SealedPeopleRecord, SealedStep, Store,
+    BlobAddress, CoverLine, DroppedForGood, DroppedKeySlot, KeptPeople, MemoryStore, SealedEpochKeys, SealedKeySlot,
+    SealedLock, SealedOpening, SealedPeopleRecord, SealedStep, Store, TakeBack, ToForget,
 };
 
 /// A store in memory whose appends fail, or panic, from a given one on; and whose lock entries and saved sessions
@@ -22,6 +23,8 @@ pub(crate) struct FailingStore {
     recorded: usize,
     /// How many people records are written, and what the next ones do; `None`: none fails.
     pub(crate) people_from: Option<(usize, Then)>,
+    /// Whether no record of an opening can be written.
+    pub(crate) keeps_no_opening: bool,
 }
 
 /// Each test file that shares this uses a part of it: the rest is named here, so that it doesn't count as dead.
@@ -111,6 +114,23 @@ impl Store for FailingStore {
     fn missing_from(&self, version_vector: &VersionVector) -> Result<Vec<SealedStep>, Failed> {
         Ok(kept(self.store.missing_from(version_vector)))
     }
+    fn add_opening(&mut self, record: SealedOpening) -> Result<(), Failed> {
+        if self.keeps_no_opening {
+            return Err(Failed);
+        }
+        kept(self.store.add_opening(record));
+        Ok(())
+    }
+    fn opening(&self, id: OpeningId) -> Result<Option<SealedOpening>, Failed> {
+        Ok(kept(self.store.opening(id)))
+    }
+    fn openings(&self) -> Result<Vec<SealedOpening>, Failed> {
+        Ok(kept(self.store.openings()))
+    }
+    fn take_back(&mut self, back: &TakeBack) -> Result<(), Failed> {
+        kept(self.store.take_back(back));
+        Ok(())
+    }
     fn put_blob(&mut self, address: BlobAddress, bytes: &[u8]) -> Result<(), Failed> {
         kept(self.store.put_blob(address, bytes));
         Ok(())
@@ -144,10 +164,37 @@ impl Store for FailingStore {
     fn add_key_slot(&mut self, slot: SealedKeySlot) -> Result<bool, Failed> {
         Ok(kept(self.store.add_key_slot(slot)))
     }
-    fn drop_key_slots(&mut self, dropped: &[KeySlotHash]) -> Result<(), Failed> {
+    fn drop_key_slots(&mut self, dropped: &[DroppedKeySlot]) -> Result<(), Failed> {
         kept(self.store.drop_key_slots(dropped));
         Ok(())
     }
+    fn add_epoch_keys(&mut self, keys: SealedEpochKeys) -> Result<bool, Failed> {
+        Ok(kept(self.store.add_epoch_keys(keys)))
+    }
+
+    fn forget_people(&mut self, forgotten: &ToForget) -> Result<(), Failed> {
+        kept(self.store.forget_people(forgotten));
+        Ok(())
+    }
+
+    fn drop_for_good(&mut self, dropped: &[DroppedForGood]) -> Result<(), Failed> {
+        kept(self.store.drop_for_good(dropped));
+        Ok(())
+    }
+
+    fn dropped(&self) -> Result<Vec<DroppedForGood>, Failed> {
+        Ok(kept(self.store.dropped()))
+    }
+
+    fn set_cover(&mut self, cover: &CoverLine) -> Result<(), Failed> {
+        kept(self.store.set_cover(cover));
+        Ok(())
+    }
+
+    fn cover(&self) -> Result<Option<CoverLine>, Failed> {
+        Ok(kept(self.store.cover()))
+    }
+
     fn people(&self) -> Result<KeptPeople, Failed> {
         Ok(kept(self.store.people()))
     }

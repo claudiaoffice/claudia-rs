@@ -1,4 +1,4 @@
-//! The bodies of presence and previews between devices, format 1 (the design skeleton's §3.5, D3175): each a format
+//! The bodies of presence and previews between devices, format 2 (the design skeleton's §3.5, D3175): each a format
 //! byte, then the body in `postcard`. The key and the number travel in the clear beside the body (D3162), so that in
 //! M9 a device that cannot read a body still passes it on (P2P design, decision 17).
 
@@ -7,10 +7,13 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The format of the bodies this build writes and reads.
-pub const BODY_FORMAT: u8 = 1;
+pub const BODY_FORMAT: u8 = 2;
 
 /// The most bytes of a presence or preview body: a larger one is not kept (D3163).
 pub const BODY_LIMIT: usize = 64 * 1024;
+
+/// The most bytes of a body as it travels: besides the body itself, what seals it and its opening's record (D3361).
+pub const SEALED_BODY_LIMIT: usize = BODY_LIMIT + 4 * 1024;
 
 /// The colours an author is drawn in, picked by the author's id: protocol 3's.
 const COLOURS: [&str; 3] = ["#d6477a", "#2f7ec4", "#3d9a4f"];
@@ -19,10 +22,8 @@ const COLOURS: [&str; 3] = ["#d6477a", "#2f7ec4", "#3d9a4f"];
 /// says the opening has no places any more, as when it closed cleanly.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PresenceBody {
-    /// The opening's author.
+    /// The opening's author, who is also who its record says: a presence that says another is none.
     pub author: AuthorId,
-    /// The author's name from their device's settings; empty when they gave none. Never logged (coding standards §6).
-    pub name: String,
     /// The colour the author is drawn in, as `#rrggbb`.
     pub colour: String,
     /// The branch the author works on: presence is shown only to those on the same branch (D3061).
@@ -163,7 +164,6 @@ mod tests {
     fn presence() -> PresenceBody {
         PresenceBody {
             author: AuthorId(4),
-            name: "Ana".to_owned(),
             colour: author_colour(AuthorId(4)).to_owned(),
             branch: PresenceBranch::Main,
             windows: vec![
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn a_presence_body_reads_back_as_it_was_written_after_its_format_byte() {
         let bytes = presence().encode();
-        assert_eq!(bytes[0], 1);
+        assert_eq!(bytes[0], BODY_FORMAT);
         assert_eq!(PresenceBody::decode(&bytes), ReadBody::Read(presence()));
     }
 
@@ -197,17 +197,17 @@ mod tests {
             caret: 9,
         };
         let bytes = preview.encode();
-        assert_eq!(bytes[0], 1);
+        assert_eq!(bytes[0], BODY_FORMAT);
         assert_eq!(PreviewBody::decode(&bytes), ReadBody::Read(preview));
     }
 
     #[test]
     fn a_body_of_another_format_is_told_apart_from_bytes_that_are_none() {
         let mut later = presence().encode();
-        later[0] = 2;
+        later[0] = BODY_FORMAT + 1;
         assert_eq!(PresenceBody::decode(&later), ReadBody::OtherFormat);
         assert_eq!(PresenceBody::decode(&[]), ReadBody::Malformed);
-        assert_eq!(PresenceBody::decode(&[1, 0xff]), ReadBody::Malformed);
+        assert_eq!(PresenceBody::decode(&[BODY_FORMAT, 0xff]), ReadBody::Malformed);
         let mut longer = presence().encode();
         longer.push(0);
         assert_eq!(PresenceBody::decode(&longer), ReadBody::Malformed);
@@ -224,5 +224,6 @@ mod tests {
     #[test]
     fn a_body_may_take_64_kib() {
         assert_eq!(BODY_LIMIT, 65_536, "D3163");
+        assert_eq!(SEALED_BODY_LIMIT, 69_632, "and 4 KiB for its seal");
     }
 }

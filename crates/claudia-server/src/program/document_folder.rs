@@ -35,7 +35,7 @@ pub struct DocumentFolder {
     file: PathBuf,
     /// The document's id, which names the folder, when it was opened by its id (D3110).
     id: Option<DocumentId>,
-    /// The replica id, which keys this device's acknowledgements (D3162).
+    /// The replica id, which will key what this device acknowledges once locks are pruned (D3162).
     replica: [u8; 8],
     opening: OpeningId,
     openings: Openings,
@@ -66,18 +66,18 @@ impl DocumentFolder {
     /// When a file cannot be read or written, is of a newer format, or is not what this program writes, or the
     /// system gives no random numbers.
     pub fn open(folder: impl Into<PathBuf>, file: impl Into<PathBuf>) -> Result<Self, Error> {
-        Self::open_drawing(folder.into(), file.into(), &mut random::draw)
+        Self::open_drawing(folder.into(), file.into(), &mut random::draw_opening)
     }
 
-    /// Opens the folder as [`open`](Self::open) does, with the random numbers `draw` gives.
+    /// Opens the folder as [`open`](Self::open) does, with the opening ids `draw` gives.
     fn open_drawing(
         folder: PathBuf,
         file: PathBuf,
-        draw: &mut impl FnMut() -> Result<u64, Error>,
+        draw: &mut impl FnMut() -> Result<u128, Error>,
     ) -> Result<Self, Error> {
         let openings = Openings::read(&folder)?;
         let opening = drawn_anew(&openings, draw)?;
-        let replica = replica(&folder.join(REPLICA), draw)?;
+        let replica = replica(&folder.join(REPLICA))?;
         Ok(Self {
             folder,
             file,
@@ -97,7 +97,7 @@ impl DocumentFolder {
     /// When the folder's files cannot be written, or the system gives no random numbers.
     pub(super) fn open_new(folder: PathBuf, file: PathBuf, id: DocumentId) -> Result<Self, Error> {
         let openings = Openings::read(&folder)?;
-        let replica = replica(&folder.join(REPLICA), &mut random::draw)?;
+        let replica = replica(&folder.join(REPLICA))?;
         Ok(Self {
             folder,
             file,
@@ -120,8 +120,8 @@ impl DocumentFolder {
         self.id
     }
 
-    /// The replica id of this device's replica of the document, the same at every opening, which keys its
-    /// acknowledgements (D3162).
+    /// The replica id of this device's replica of the document, the same at every opening, which will key
+    /// what it acknowledges once locks are pruned (D3162).
     #[must_use]
     pub fn replica(&self) -> [u8; 8] {
         self.replica
@@ -205,9 +205,15 @@ impl DocumentFolder {
     /// When the system gives no random numbers.
     pub fn next_opening(&mut self) -> Result<OpeningId, Error> {
         if self.openings.is_somebodys(self.opening) {
-            self.opening = drawn_anew(&self.openings, &mut random::draw)?;
+            self.opening = drawn_anew(&self.openings, &mut random::draw_opening)?;
         }
         Ok(self.opening)
+    }
+
+    /// The opening that begins as somebody signs in is `opening`, made from a key drawn for it: no other has it.
+    pub(crate) fn next_opening_is(&mut self, opening: OpeningId) -> OpeningId {
+        self.opening = opening;
+        opening
     }
 
     /// Takes notice of the openings that crashed before this one: each waits until its user signs in, who recovers it.
@@ -373,13 +379,13 @@ impl DocumentFolder {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io_error(&path)(error)),
             _ => {}
         }
-        self.replica = replica(&path, &mut random::draw)?;
+        self.replica = replica(&path)?;
         Ok(())
     }
 }
 
-/// A new opening id. One on the list was used; 64 random bits meet one almost never, but never is the rule (D3074).
-fn drawn_anew(openings: &Openings, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<OpeningId, Error> {
+/// A new opening id. One on the list was used; 128 random bits meet one almost never, but never is the rule (D3074).
+fn drawn_anew(openings: &Openings, draw: &mut impl FnMut() -> Result<u128, Error>) -> Result<OpeningId, Error> {
     loop {
         let opening = OpeningId::from_random(draw()?);
         if !openings.has(opening) {
@@ -529,11 +535,11 @@ struct ReplicaFile {
 }
 
 /// The replica id kept at `path`, or a new one, kept there before it is returned.
-fn replica(path: &Path, draw: &mut impl FnMut() -> Result<u64, Error>) -> Result<[u8; 8], Error> {
+fn replica(path: &Path) -> Result<[u8; 8], Error> {
     if let Some(file) = versioned::read::<ReplicaFile>(path)? {
         return Ok(versioned::hex(path, &file.replica)?.to_be_bytes());
     }
-    let replica = draw()?.to_be_bytes();
+    let replica = random::draw()?.to_be_bytes();
     versioned::write(
         path,
         &ReplicaFile {
@@ -551,7 +557,7 @@ mod tests {
     fn an_opening_id_on_the_list_is_drawn_again() {
         let folder = std::env::temp_dir().join(format!("claudia-server-redraw-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let mut draws = [5, 7, 5, 9].into_iter();
+        let mut draws = [5, 5, 9].into_iter();
         let mut draw = || Ok(draws.next().unwrap());
         let mut crashed =
             DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
@@ -568,13 +574,10 @@ mod tests {
     fn the_replica_id_is_drawn_once_and_kept() {
         let folder = std::env::temp_dir().join(format!("claudia-server-replica-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let mut draws = [5, 11, 9].into_iter();
-        let mut draw = || Ok(draws.next().unwrap());
-        let first = DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
-        let second = DocumentFolder::open_drawing(folder.clone(), folder.join("Letter.claudia"), &mut draw).unwrap();
+        let first = DocumentFolder::open(folder.clone(), folder.join("Letter.claudia")).unwrap();
+        let second = DocumentFolder::open(folder.clone(), folder.join("Letter.claudia")).unwrap();
         let kept = folder.join(REPLICA).exists();
         std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(first.replica(), 11_u64.to_be_bytes());
         assert_eq!(second.replica(), first.replica());
         assert_ne!(second.opening(), first.opening());
         assert!(kept);

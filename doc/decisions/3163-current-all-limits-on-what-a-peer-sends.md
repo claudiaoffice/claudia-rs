@@ -73,3 +73,7 @@ Changed in part by D3265 (2026-12-29): a buffer share counts only what waits for
 
 Changed in part by D3267 (2026-12-29): a step or lock entry with more parents than the limit is no longer refused. It is kept, passed on
 and delivered nowhere.
+
+Changed in part by D3279 (2026-12-30): while nobody is signed in, a device can bring only so many new openings and so much of what they made.
+
+Changed in part by D3361 (2026-12-30): the body of a presence or preview has at most 68 KiB as it travels, and one connection brings at most 64 presences that can't be read.

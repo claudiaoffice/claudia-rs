@@ -75,40 +75,7 @@ impl Offer {
 }
 
 /// The app of a document offered, one byte on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "u8", into = "u8")]
-pub enum OfferedApp {
-    /// A text.
-    Composes,
-    /// A table.
-    Computes,
-    /// Slides.
-    Creates,
-    /// An app this version does not know, by its byte: the offer is shown without it.
-    Unknown(u8),
-}
-
-impl From<u8> for OfferedApp {
-    fn from(byte: u8) -> Self {
-        match byte {
-            1 => Self::Composes,
-            2 => Self::Computes,
-            3 => Self::Creates,
-            other => Self::Unknown(other),
-        }
-    }
-}
-
-impl From<OfferedApp> for u8 {
-    fn from(app: OfferedApp) -> Self {
-        match app {
-            OfferedApp::Composes => 1,
-            OfferedApp::Computes => 2,
-            OfferedApp::Creates => 3,
-            OfferedApp::Unknown(byte) => byte,
-        }
-    }
-}
+pub type OfferedApp = claudia_core::people::DocumentApp;
 
 /// The answer to an offer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

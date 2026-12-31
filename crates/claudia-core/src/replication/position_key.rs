@@ -163,7 +163,7 @@ mod tests {
             if high < low {
                 std::mem::swap(&mut low, &mut high);
             }
-            let keys = PositionKey::between(Some(&low), Some(&high), OpeningId::from_random(opening), count);
+            let keys = PositionKey::between(Some(&low), Some(&high), OpeningId::from_random(opening.into()), count);
             prop_assert!(low < keys[0]);
             prop_assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
             prop_assert!(keys[keys.len() - 1] < high);

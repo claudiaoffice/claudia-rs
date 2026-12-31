@@ -21,8 +21,11 @@ const COST_END: usize = 1 + PasswordCost::BYTES;
 /// How many bytes stand in the clear: with the locator.
 const CLEAR: usize = COST_END + 32;
 
-/// How many bytes a slot holds: the user's id, two private keys, a secret and a hash.
-const CONTENT: usize = 8 + 2 * PRIVATE_KEY + 32 + 32;
+/// How many bytes a slot holds: the user's id, three private keys, a secret and a hash.
+const CONTENT: usize = 8 + 3 * PRIVATE_KEY + 32 + 32;
+
+/// What stands in a slot in place of a private key that its user has not.
+const NO_KEY: [u8; PRIVATE_KEY] = [0; PRIVATE_KEY];
 
 /// How many bytes every key slot has.
 pub const KEY_SLOT: usize = CLEAR + NONCE + CONTENT + TAG;
@@ -42,6 +45,8 @@ pub struct KeySlotContent {
     pub signing: SigningKeyPair,
     /// The pair the user receives keys with.
     pub receiving: ReceivingKeyPair,
+    /// The pair of the invitation they came in by: until they are confirmed, an epoch is sealed for that one (D3260).
+    pub invitation_receiving: Option<ReceivingKeyPair>,
     /// What the user's own key records are sealed with, from E18.9 on.
     pub key_records_secret: Secret,
     /// The hash of the document's first people record, so that nobody slips in another document with the same id.
@@ -175,6 +180,9 @@ impl KeySlotKey {
         held.extend_from_slice(&content.user.to_be_bytes());
         held.extend_from_slice(content.signing.private()?.as_ref());
         held.extend_from_slice(content.receiving.private().as_ref());
+        // Zeros are no private key, so they say that there is none.
+        let invitations = content.invitation_receiving.as_ref().map(ReceivingKeyPair::private);
+        held.extend_from_slice(invitations.as_deref().unwrap_or(&NO_KEY));
         held.extend_from_slice(content.key_records_secret.bytes());
         held.extend_from_slice(&content.first_people_record);
         let clear = [&clear_before_locator(self.cost)[..], &self.locator].concat();
@@ -193,11 +201,16 @@ impl KeySlotKey {
         let (user, held) = held.split_first_chunk()?;
         let (signing, held) = held.split_first_chunk()?;
         let (receiving, held) = held.split_first_chunk()?;
+        let (invitations, held) = held.split_first_chunk()?;
         let (key_records_secret, first_people_record) = held.split_first_chunk()?;
         Some(KeySlotContent {
             user: u64::from_be_bytes(*user),
             signing: SigningKeyPair::of_private(signing).ok()?,
             receiving: ReceivingKeyPair::of_private(receiving).ok()?,
+            invitation_receiving: match invitations {
+                &NO_KEY => None,
+                private => Some(ReceivingKeyPair::of_private(private).ok()?),
+            },
             key_records_secret: Secret::new(*key_records_secret),
             first_people_record: first_people_record.try_into().ok()?,
         })
@@ -280,20 +293,20 @@ pub fn unused_beside(used: usize) -> usize {
 
 /// The unused slots of a new document with `used` slots in use: see [`unused_key_slot`].
 #[must_use]
-pub fn unused_key_slots(first_people_record: &[u8; 32], cost: PasswordCost, used: usize) -> Vec<Vec<u8>> {
+pub fn unused_key_slots(secret: &Secret, cost: PasswordCost, used: usize) -> Vec<Vec<u8>> {
     (0..unused_beside(used) as u64)
-        .map(|number| unused_key_slot(first_people_record, cost, number))
+        .map(|number| unused_key_slot(secret, cost, number))
         .collect()
 }
 
 /// The unused slot number `number` of a document. It looks like the others, opens by nothing, and is the same on every
-/// device, as it is derived from the hash of the document's first people record and its number.
+/// device, as it is derived from `secret`, which every user has ([`EpochKeys::unused_slots_secret`](crate::EpochKeys::unused_slots_secret)), and its number.
 #[must_use]
-pub fn unused_key_slot(first_people_record: &[u8; 32], cost: PasswordCost, number: u64) -> Vec<u8> {
+pub fn unused_key_slot(secret: &Secret, cost: PasswordCost, number: u64) -> Vec<u8> {
     let mut slot = clear_before_locator(cost).to_vec();
     slot.resize(KEY_SLOT, 0);
     let info: [&[u8]; 2] = [b"claudia 1 unused key slot\0", &number.to_be_bytes()];
-    derive_into(first_people_record, &info, &mut slot[COST_END..]);
+    derive_into(secret.bytes(), &info, &mut slot[COST_END..]);
     slot
 }
 

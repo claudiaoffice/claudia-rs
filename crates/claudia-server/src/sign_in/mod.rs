@@ -8,7 +8,7 @@ mod one_time_code;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use claudia_core::people::User;
+use claudia_core::people::{People, User};
 use claudia_core::replication::AuthorId;
 use claudia_core::storage::{KeptPeople, KeySlotHash, PeopleRecordId, Store};
 use claudia_encrypt::{KeySlotContent, KeySlotTry, PasswordCost, Recognised, Recogniser, open_key_slot};
@@ -16,8 +16,8 @@ use claudia_encrypt::{KeySlotContent, KeySlotTry, PasswordCost, Recognised, Reco
 use crate::documents::{Documents, blocking};
 use crate::error::Error;
 use crate::host::{AttachedWindow, SlotHolder};
-use crate::people_records;
 use crate::program::DocumentId;
+use crate::sealed::{DocumentBytes, OwnKeys, PeoplePart};
 
 pub use new_user::{Founder, may_be_chosen, salt_of};
 pub use one_time_code::OneTimeCode;
@@ -145,7 +145,7 @@ where
             let KeySlotTry::Opened { slots: opened, .. } = tried.map_err(Error::Cryptography)? else {
                 return Err(Error::WrongNameOrPassword);
             };
-            let (slot, holder) = holder_among(opened, &people).ok_or(Error::WrongNameOrPassword)?;
+            let (slot, holder) = holder_among(id, opened, &people).ok_or(Error::WrongNameOrPassword)?;
             Ok((holder, people.key_slots[slot].hash))
         })
         .await?;
@@ -188,18 +188,26 @@ where
     }
 }
 
-/// Whose slot of those `opened` by one name and password lets them in, and its place: a user's by `people`, else that of who
+/// Whose slot of those `opened` by one name and password lets them in to the document `id`, and its place: a user's by the people part `kept`, else that of who
 /// came in with a code and is out, which they are told. `None` when the records know none of them, or name other keys, as
 /// anybody can add a slot, and a crash can leave one of somebody whose record was not stored (D3210).
-fn holder_among(opened: Vec<(usize, KeySlotContent)>, people: &KeptPeople) -> Option<(usize, SlotHolder)> {
+fn holder_among(
+    id: DocumentId,
+    opened: Vec<(usize, KeySlotContent)>,
+    kept: &KeptPeople,
+) -> Option<(usize, SlotHolder)> {
     let mut out = None;
     for (slot, content) in opened {
+        let (user, first) = (AuthorId(content.user), PeopleRecordId(content.first_people_record));
+        let (own, signing) = OwnKeys::of_slot(content);
         let holder = SlotHolder {
-            user: AuthorId(content.user),
-            first_people_record: PeopleRecordId(content.first_people_record),
-            signing: Arc::new(content.signing),
+            document: id.creating_step(),
+            user,
+            first_people_record: first,
+            signing: Arc::new(signing),
+            own: Arc::new(own),
         };
-        let Some(people) = people_records::people_of(holder.first_people_record, &people.records) else {
+        let Some(people) = people_of(&holder, kept) else {
             continue;
         };
         let same_key = |user: &User| user.keys.signing.0 == holder.signing.public().0;
@@ -213,9 +221,16 @@ fn holder_among(opened: Vec<(usize, KeySlotContent)>, people: &KeptPeople) -> Op
     out
 }
 
-/// Whether `who` came in with a code and is out by `people`.
-fn is_out(who: &SlotHolder, people: &KeptPeople) -> bool {
-    let people = people_records::people_of(who.first_people_record, &people.records);
+/// The people of the document as `who` can read them in the people part `kept`. As slow as reading each record.
+fn people_of(who: &SlotHolder, kept: &KeptPeople) -> Option<People> {
+    let mut part = PeoplePart::new(DocumentBytes::of(who.document), Arc::clone(&who.own));
+    part.take_in(kept);
+    part.people(who.first_people_record)
+}
+
+/// Whether `who` came in with a code and is out by the people part `kept`.
+fn is_out(who: &SlotHolder, kept: &KeptPeople) -> bool {
+    let people = people_of(who, kept);
     people.is_some_and(|people| people.out(who.user).is_some())
 }
 
@@ -223,9 +238,11 @@ fn is_out(who: &SlotHolder, people: &KeptPeople) -> bool {
 mod tests {
     use claudia_core::people::{PeopleChange, PeopleRecord, Role};
     use claudia_core::replication::{Dot, OpeningId};
-    use claudia_core::storage::{SealedKeySlot, SealedPeopleRecord};
+    use claudia_core::storage::SealedKeySlot;
 
     use super::*;
+    use crate::people_records;
+    use crate::sealed::{EpochsNow, hashes_of};
 
     /// Without it, every window would wait for Argon2id. It holds only for the name and the password that opened the slot, in
     /// the document they opened, and while the slot is there.
@@ -238,7 +255,6 @@ mod tests {
             })
         };
         let slots = |slots: &[u8]| KeptPeople {
-            records: Vec::new(),
             key_slots: slots
                 .iter()
                 .map(|&slot| SealedKeySlot {
@@ -246,14 +262,16 @@ mod tests {
                     bytes: Vec::new(),
                 })
                 .collect(),
-            dropped_key_slots: std::collections::BTreeSet::new(),
+            ..KeptPeople::default()
         };
         let sign_ins = SignIns::default();
         let typed = |name, password| sign_ins.recognised(name, password).unwrap();
         let holder = SlotHolder {
             user: AuthorId(7),
             first_people_record: PeopleRecordId([1; 32]),
-            signing: Arc::new(claudia_encrypt::SigningKeyPair::draw().unwrap()),
+            ..Founder::of(document(1), "Ana", "Thesis-2027", PasswordCost::cheap())
+                .unwrap()
+                .holder()
         };
         let ana = typed("Ana", "Thesis-2027");
         assert_eq!(sign_ins.again(document(1), ana, &slots(&[2])), None);
@@ -281,26 +299,31 @@ mod tests {
         let cost = PasswordCost::cheap();
         let founder = Founder::of(id, "Ana", "Thesis-2027", cost).unwrap();
         let ana = founder.holder();
-        let mut people = KeptPeople {
-            records: Vec::new(),
-            key_slots: Vec::new(),
-            dropped_key_slots: std::collections::BTreeSet::new(),
-        };
-        let keep = |people: &mut KeptPeople, bytes: Vec<u8>| {
-            let id = people_records::id_of(&bytes);
-            people.records.push(SealedPeopleRecord { id, bytes });
+        let mut people = KeptPeople::default();
+        let (epoch_keys, records, _) = founder.people.clone().named();
+        (people.epoch_keys, people.records) = (epoch_keys, records);
+        let keep = |people: &mut KeptPeople, epoch_keys: Vec<Vec<u8>>, record: Vec<u8>| {
+            let id = crate::sealed::read_people_record(&record).unwrap().id;
+            let more = crate::host::PeopleBytes {
+                epoch_keys,
+                records: vec![record],
+                ..crate::host::PeopleBytes::default()
+            };
+            let (epoch_keys, records, _) = more.named();
+            people.epoch_keys.extend(epoch_keys);
+            people.records.extend(records);
             id
         };
-        for record in founder.people.records.clone() {
-            keep(&mut people, record);
-        }
+        let mut part = PeoplePart::new(DocumentBytes::of(id.creating_step()), Arc::clone(&ana.own));
+        part.take_in(&people);
+        let epochs = EpochsNow::of(&part, &part.people(ana.first_people_record).unwrap(), ana.user).unwrap();
         let says = |knew: PeopleRecordId, change| {
             let record = PeopleRecord {
                 signer: people_records::public_key(&ana.signing),
                 knew: [knew].into(),
                 change,
             };
-            people_records::signed(&record, &ana.signing).unwrap()
+            epochs.seal(&part, &record, &ana.signing).unwrap().unwrap()
         };
         let (code, made) = invitations::invitation(id, ana.first_people_record, "Ben", cost).unwrap();
         let slot = KeySlotHash(claudia_encrypt::sha256(&made.key_slot));
@@ -308,6 +331,7 @@ mod tests {
             hash: slot,
             bytes: made.key_slot,
         });
+        let lines = epochs.own_entries(&part, &made.secret).unwrap();
         let invited = PeopleChange::Invited {
             name: "Ben".to_owned(),
             compared_name: "ben".to_owned(),
@@ -317,16 +341,18 @@ mod tests {
             key_slot: slot,
             locator: made.locator,
             replaces: [].into(),
+            opens: hashes_of(&lines),
         };
-        let invitation = keep(&mut people, says(ana.first_people_record, invited));
+        let lines = lines.into_values().collect();
+        let invitation = keep(&mut people, lines, says(ana.first_people_record, invited));
         let [one, other] = ["Garden-2028", "Garden-2029"]
             .map(|password| invitations::come_in(id, &people, "Ben", &code, password, cost).unwrap());
-        keep(&mut people, one.record);
-        keep(&mut people, other.record);
+        keep(&mut people, one.epoch_keys, one.record);
+        keep(&mut people, other.epoch_keys, other.record);
         let voided = PeopleChange::Voided {
             invitations: [invitation].into(),
         };
-        keep(&mut people, says(invitation, voided));
+        keep(&mut people, Vec::new(), says(invitation, voided));
         assert!(is_out(&one.holder, &people) && is_out(&other.holder, &people) && !is_out(&ana, &people));
 
         let sign_ins = SignIns::default();

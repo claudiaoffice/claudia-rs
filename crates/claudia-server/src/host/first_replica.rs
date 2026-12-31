@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudia_core::replication::Dot;
-use claudia_core::storage::{KeptPeople, SealedStep};
+use claudia_core::replication::{Dot, OpeningId, Step};
+use claudia_core::storage::{KeptPeople, SealedOpening, SealedStep};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
@@ -21,7 +21,7 @@ use claudia_core::storage::Store;
 use super::{
     AttachedConnections, CatchUpPart, ConnectionEvent, ConnectionKey, ConnectionRequest, HostEnd, HostRequests,
     HostTask, OpenedHost, PRESENCE_REQUESTS, PeerPlace, PeopleBytes, PeopleHave, PresenceOutbox, PresenceRequest,
-    StepRefusal, WallClock, WindowRequest, close, open_core, serve_until_stopped,
+    Sealing, StepRefusal, WallClock, WindowRequest, close, open_core, serve_until_stopped,
 };
 use crate::Error;
 
@@ -125,6 +125,8 @@ pub(super) struct FirstFrame {
 pub(super) struct Awaiting {
     /// The document: its creating step's dot (D3110).
     document: Dot,
+    /// How it is sealed, if it is.
+    sealing: Option<Sealing>,
     /// The connections attached, kept as the document host keeps them, which takes them over.
     attached: AttachedConnections,
     /// Each one's channel of events, and its outbox once it subscribed to presence.
@@ -135,8 +137,13 @@ pub(super) struct Awaiting {
     /// The people records and key slots that came, which come before the steps (D3203), at most [`PEOPLE_KEPT`] bytes:
     /// stored before the creating step.
     people: Vec<(ConnectionKey, PeopleBytes)>,
+    /// The records of openings that came, at most [`OPENINGS_KEPT`] of each connection: kept before the creating step, which needs its own.
+    openings: BTreeMap<OpeningId, (ConnectionKey, SealedOpening)>,
     windows: WaitingWindows,
 }
+
+/// The most records of openings a first replica keeps of each connection before its document came: only that of the first step is needed then.
+const OPENINGS_KEPT: usize = 1024;
 
 /// The most bytes of people records and key slots a first replica keeps in memory before its document came: 16 MiB, as of
 /// steps that wait (D3163).
@@ -163,31 +170,26 @@ enum Waited {
 
 /// Runs the document host of a first replica of the document whose creating step is `document` (D3190): until that
 /// step comes from another device, it holds nothing and makes nothing on the disk; then it opens its core with
-/// `take_in`, which is given the name that step gives the document and makes its file, takes over every connection, and is served as [`super::serve`] serves. Its
+/// `take_in`, which makes its file, takes over every connection, and is served as [`super::serve`] serves. Its
 /// windows are welcomed once a connection has caught up, each refused as for a document not here after `within`.
 pub(crate) async fn serve_first_replica<S: Store + Send + 'static>(
-    document: Dot,
+    (document, sealing): (Dot, Option<Sealing>),
     within: Duration,
-    take_in: impl FnOnce(&str) -> Result<OpenedHost<S>, Error> + Send + 'static,
+    take_in: impl FnOnce() -> Result<OpenedHost<S>, Error> + Send + 'static,
     mut requests: HostRequests,
     clock: WallClock,
 ) -> HostEnd
 where
     S::Error: Send + Sync + 'static,
 {
-    let (awaiting, frame) = match wait_for_the_document(document, within, &mut requests).await {
+    let (awaiting, frame) = match wait_for_the_document((document, sealing), within, &mut requests).await {
         Waited::Came(awaiting, frame) => (awaiting, frame),
         // Nothing was opened: nothing to close. The windows waiting are let go with their answers.
         Waited::Stopping => return HostEnd::Closed,
         // The windows ask again, and are answered from the file.
         Waited::FileCame => return HostEnd::FileChanged,
     };
-    let name = frame
-        .steps
-        .first()
-        .and_then(super::document_host::name_given_in)
-        .unwrap_or_default();
-    let mut task = match open_core(move || take_in(&name), clock).await {
+    let mut task = match open_core(take_in, clock).await {
         Ok(task) => task,
         Err(end) => return end,
     };
@@ -198,13 +200,19 @@ where
 
 /// Serves a first replica's document host, waiting for the document whose creating step is `document`, until its
 /// first frame of steps comes or the program stops. Its windows wait up to `within` each.
-async fn wait_for_the_document(document: Dot, within: Duration, requests: &mut HostRequests) -> Waited {
+async fn wait_for_the_document(
+    (document, sealing): (Dot, Option<Sealing>),
+    within: Duration,
+    requests: &mut HostRequests,
+) -> Waited {
     let mut awaiting = Awaiting {
         document,
+        sealing,
         attached: AttachedConnections::default(),
         connections: BTreeMap::new(),
         places: Vec::new(),
         people: Vec::new(),
+        openings: BTreeMap::new(),
         windows: WaitingWindows::new(within),
     };
     loop {
@@ -325,6 +333,15 @@ impl Awaiting {
             ConnectionRequest::Locks { answer, .. } => {
                 let _ = answer.send(Ok(super::Have::default()));
             }
+            // It sends no step, before which a record would go.
+            ConnectionRequest::OpeningRecords { answer, .. } => {
+                let _ = answer.send(Vec::new());
+            }
+            ConnectionRequest::Openings { connection, records } => {
+                if let Some(connection) = connection {
+                    self.openings_came(connection, records);
+                }
+            }
             // Nothing is here yet. A connection that stopped waiting has closed: its `Closed` follows.
             ConnectionRequest::PeopleHere { answer } => {
                 let _ = answer.send(PeopleHave::default());
@@ -340,14 +357,13 @@ impl Awaiting {
             } => {
                 let _ = answer.send(self.people_came(connection, people));
             }
-            // Nothing here: no lock entry and no acknowledgement to catch up. A connection that stopped waiting has
+            // Nothing here: no lock entry to catch up. A connection that stopped waiting has
             // closed: its `Closed` follows.
             ConnectionRequest::LockCatchUp { answer, .. } => {
-                let _ = answer.send((Vec::new(), Vec::new()));
+                let _ = answer.send(Vec::new());
             }
-            // From a connection that closed already, its answer dropped; or an acknowledgement, about steps this
-            // device does not have yet, which the other end makes again as it takes more in.
-            ConnectionRequest::Steps { .. } | ConnectionRequest::Acknowledgement { .. } => {}
+            // From a connection that closed already, its answer dropped.
+            ConnectionRequest::Steps { .. } => {}
             ConnectionRequest::CaughtUpReceived(connection) => {
                 if self.attached.has(connection) {
                     self.attached.caught_up_received(connection);
@@ -375,12 +391,32 @@ impl Awaiting {
         Ok(())
     }
 
+    /// Keeps the records of openings that came on `connection` until the document came: those its opening signed, each once, and only so many of
+    /// each connection, but always that of the opening which made the document. Others come again as devices are asked anew.
+    fn openings_came(&mut self, connection: ConnectionKey, records: Vec<SealedOpening>) {
+        let Some(checks) = self.sealing.as_ref().map(Sealing::checks) else {
+            return;
+        };
+        if !self.connections.contains_key(&connection) {
+            return;
+        }
+        let mut brought = self.openings.values().filter(|(from, _)| *from == connection).count();
+        for record in records {
+            let has_room = brought < OPENINGS_KEPT || record.id == self.document.opening;
+            if has_room && !self.openings.contains_key(&record.id) && checks.opening(&record).is_some() {
+                brought += 1;
+                self.openings.insert(record.id, (connection, record));
+            }
+        }
+    }
+
     /// Forgets `connection`, and the presence, previews, people records and key slots it brought.
     fn detach(&mut self, connection: ConnectionKey) {
         self.attached.detach(connection);
         self.connections.remove(&connection);
         self.places.retain(|(from, _)| *from != connection);
         self.people.retain(|(from, _)| *from != connection);
+        self.openings.retain(|_, (from, _)| *from != connection);
     }
 
     /// `steps` from `connection` as the first frame, when they begin with the document's creating step; refused as
@@ -397,7 +433,7 @@ impl Awaiting {
             let _ = answer.send(Ok(super::Have::default()));
             return None;
         };
-        if first.id == self.document && first.unseal().is_ok_and(|step| step.is_creating()) {
+        if self.is_creating(first) {
             return Some(FirstFrame {
                 connection,
                 steps,
@@ -409,6 +445,16 @@ impl Awaiting {
         // A connection that stopped waiting has closed: its `Closed` follows.
         let _ = answer.send(Err(StepRefusal::Malformed));
         None
+    }
+
+    /// Whether `step` is the document's creating step.
+    fn is_creating(&self, step: &SealedStep) -> bool {
+        let Some(sealing) = &self.sealing else {
+            let read = step.unseal().ok().filter(Step::is_creating);
+            return read.is_some_and(|step| step.id == self.document);
+        };
+        let record = self.openings.get(&self.document.opening);
+        record.is_some_and(|(_, record)| sealing.is_creating(step, record))
     }
 
     /// Hands every connection, what came before the document, and the waiting windows to `task`, whose document host
@@ -435,8 +481,13 @@ impl Awaiting {
                 answer,
             });
         }
+        for (connection, record) in self.openings.into_values() {
+            let records = vec![record];
+            let connection = Some(connection);
+            task.serve_connection(ConnectionRequest::Openings { connection, records });
+        }
         // A caught up that came before the document is told now, as if it came at the hand-over: this device
-        // acknowledges, is connected, and counts the document met (Taiga #1063).
+        // is connected and counts the document met (Taiga #1063).
         for connection in caught_up {
             task.serve_connection(ConnectionRequest::CaughtUpReceived(connection));
         }

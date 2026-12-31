@@ -60,6 +60,7 @@ fn a_full_buffer_share_drops_only_that_connections_steps_and_asks_it_anew() {
     let other = sealed(&steps_of_another_peer(&steps[0], 2));
     let (mut host, connections) = subscribed(&scratch, &steps, 2);
     let [ana, ben] = <[_; 2]>::try_from(connections).unwrap();
+    host.connections.caught_up_received(ana);
     host.receive(Some(ben), &other[2], NOW).unwrap();
     // Steps 2 to 1001 wait for step 1, which does not come.
     for step in &steps[2..=BUFFER_SHARE_STEPS] {
@@ -132,6 +133,7 @@ fn a_buffer_share_is_full_at_exactly_16_mib_of_sealed_bytes() {
         let scratch = Scratch::new(&format!("bytes-{waiting}"));
         let steps = steps_of_sealed_bytes(waiting);
         let (mut host, connections) = subscribed(&scratch, &steps, 1);
+        host.connections.caught_up_received(connections[0]);
         for step in &steps[2..6] {
             assert_eq!(
                 host.receive(Some(connections[0]), step, NOW).unwrap(),
@@ -258,4 +260,48 @@ fn a_connection_whose_step_waits_is_asked_anew_after_2_seconds_and_again_while_i
     host.receive(Some(ana), &steps[1], at(17)).unwrap();
     assert_eq!(host.deadline(), None, "nothing waits once the lost step came");
     assert_eq!(asked_anew(&host.tick(at(20))), []);
+}
+
+/// Before the other end said caught up, it goes on with what comes next: asked at once, it would only send a part more.
+#[test]
+fn what_is_dropped_during_catch_up_is_asked_for_once_the_other_end_is_caught_up() {
+    let scratch = Scratch::new("dropped-in-catch-up");
+    let steps = sealed(&steps_of_a_peer(&vec!["a"; BUFFER_SHARE_STEPS + 1]));
+    let mut host = host_with(&scratch, &steps[..1]);
+    let (ana, ..) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
+    host.catch_up(ana, &host.have(), 0).unwrap();
+    for step in &steps[2..] {
+        assert_eq!(asked_anew(&host.receive(Some(ana), step, NOW).unwrap()), []);
+    }
+    assert_eq!(host.keeper().waiting(), 0, "dropped");
+    assert_eq!(asked_anew(&host.caught_up_received(ana, NOW)), [ana]);
+    assert_eq!(asked_anew(&host.caught_up_received(ana, NOW)), []);
+}
+
+/// What it brings may never fit: an opening made two different steps under one id (D3274). Asked without end, it would send them without
+/// end.
+#[test]
+fn a_connection_that_brings_nothing_that_can_be_kept_is_not_asked_for_ever() {
+    let scratch = Scratch::new("in-vain");
+    let steps = sealed(&steps_of_a_peer(&["a", "b", "c"]));
+    let (mut host, connections) = subscribed(&scratch, &steps, 1);
+    let ana = connections[0];
+    host.connections.caught_up_received(ana);
+    host.receive(Some(ana), &steps[2], NOW).unwrap();
+    let asked = |host: &mut DocumentHost<MemoryStore>, from: u64| {
+        let seconds = (from..from + 100).map(|wall_seconds| HostNow { wall_seconds });
+        seconds.map(|now| host.ask_anew_for_waiting(now).len()).sum::<usize>()
+    };
+    assert_eq!(asked(&mut host, 10), 5);
+    assert_eq!(asked(&mut host, 200), 0);
+    // Something fits: it is worth asking again.
+    host.receive(Some(ana), &steps[1], NOW).unwrap();
+    host.receive(Some(ana), &steps_of_another_peer_late(&steps[0]), NOW)
+        .unwrap();
+    assert_eq!(asked(&mut host, 400), 5);
+}
+
+/// A step that waits for the one before it.
+fn steps_of_another_peer_late(creating: &SealedStep) -> SealedStep {
+    sealed(&steps_of_another_peer(creating, 2)).swap_remove(2)
 }

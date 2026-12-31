@@ -10,6 +10,7 @@
 
 mod claudia_file;
 mod common;
+mod sealed_document;
 mod signed_in;
 #[expect(dead_code, reason = "the methods tests close no window and wait for no close")]
 mod window_client;
@@ -23,7 +24,7 @@ async fn a_method_of_protocol_4_not_in_the_cut_is_not_in_this_build_and_another_
     let scratch = Scratch::new("window-not-in-build");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut window, _) = Client::welcomed(&address, LETTER).await;
+    let (mut window, _) = Client::welcomed(&address, &LETTER).await;
     for (id, method, code) in [
         (2, "undo", "not_in_this_build"),
         (3, "set_locale", "not_in_this_build"),
@@ -44,7 +45,7 @@ async fn a_frame_that_is_no_request_is_refused_and_the_window_stays_open() {
     let scratch = Scratch::new("window-malformed");
     seed(scratch.path());
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut window, _) = Client::welcomed(&address, LETTER).await;
+    let (mut window, _) = Client::welcomed(&address, &LETTER).await;
     window.send_text("not json").await;
     let answer = window.frame().await;
     assert_eq!(answer["id"], json!(null));
@@ -60,8 +61,8 @@ async fn letter(test: &str) -> (Scratch, tokio::sync::oneshot::Sender<()>, Clien
     let scratch = Scratch::new(test);
     let i = seed(scratch.path());
     let (address, stop) = serve(scratch.path()).await;
-    let (window, _) = Client::welcomed(&address, LETTER).await;
-    (scratch, stop, window, json!([format!("{:016x}", 9), i.counter]))
+    let (window, _) = Client::welcomed(&address, &LETTER).await;
+    (scratch, stop, window, json!([LETTER.opening(), i.counter]))
 }
 
 #[tokio::test]
@@ -75,7 +76,7 @@ async fn ping_answers_the_version_and_the_branch() {
         answer["result"]["version"]
             .as_str()
             .unwrap()
-            .starts_with("0000000000000009:")
+            .starts_with(&format!("{}:", LETTER.opening()))
     );
 }
 
@@ -109,7 +110,11 @@ async fn replace_text_refuses_what_names_no_character_or_is_too_long() {
     let too_long = "x".repeat(32_768);
     for (id, params, code) in [
         (2, json!({"after": ["ZZ", 1], "text": "!"}), "bad_request"),
-        (3, json!({"after": ["00000000000000aa", 4], "text": "!"}), "not_found"),
+        (
+            3,
+            json!({"after": ["000000000000000000000000000000aa", 4], "text": "!"}),
+            "not_found",
+        ),
         (4, json!({"after": ["~9", 1], "text": "!"}), "not_found"),
         (5, json!({"after": i, "text": too_long}), "bad_request"),
         (6, json!({"after": i}), "bad_request"),
@@ -152,8 +157,8 @@ async fn a_look_out_of_the_held_words_ends_the_session_and_its_names_come_before
     let scratch = Scratch::new("window-look-out");
     let first = seed_text(scratch.path(), "Hi you all", 1);
     let (address, _stop) = serve(scratch.path()).await;
-    let (mut window, _) = Client::welcomed(&address, LETTER).await;
-    let series = format!("{:016x}", 9);
+    let (mut window, _) = Client::welcomed(&address, &LETTER).await;
+    let series = LETTER.opening();
     let last = json!([series, first.counter + 9]);
     window
         .request(2, "replace_text", json!({"after": last, "text": "!"}))
@@ -268,7 +273,7 @@ fn default_page() -> Value {
 #[tokio::test]
 async fn set_page_changes_the_page_for_every_window_and_page_and_snapshot_give_it() {
     let (_scratch, _stop, mut window, address) = letter_at("window-page").await;
-    let (mut other, _) = Client::welcomed(&address, LETTER).await;
+    let (mut other, _) = Client::welcomed(&address, &LETTER).await;
     window.request(2, "page", json!({})).await;
     assert_eq!(
         window.frame().await,
@@ -361,7 +366,7 @@ async fn letter_at(test: &str) -> (Scratch, tokio::sync::oneshot::Sender<()>, Cl
     let scratch = Scratch::new(test);
     seed(scratch.path());
     let (address, stop) = serve(scratch.path()).await;
-    let (window, _) = Client::welcomed(&address, LETTER).await;
+    let (window, _) = Client::welcomed(&address, &LETTER).await;
     (scratch, stop, window, address)
 }
 
@@ -389,7 +394,7 @@ async fn the_limits_themselves_are_taken_and_a_frame_of_megabytes_is_read() {
     assert_eq!(window.frame().await["result"], json!({}));
     // As many characters as one request may put in pass the check: after a character not here, the document host
     // refuses them for that, quickly, rather than typing them.
-    let nowhere = json!(["00000000000000aa", 4]);
+    let nowhere = json!(["000000000000000000000000000000aa", 4]);
     window
         .request(3, "replace_text", json!({"after": nowhere, "text": "x".repeat(32_767)}))
         .await;
@@ -416,7 +421,7 @@ async fn must_not_break_log_gives_the_lines_of_the_history_and_a_command_event_t
     let entries = answer["result"].as_array().unwrap();
     assert_eq!(entries.len(), 2, "{answer}");
     let hi = json!({
-        "step": "0000000000000009-2",
+        "step": format!("{}-2", LETTER.opening()),
         "origin": "do",
         "author": "Ana",
         "time": "1970-01-01T00:00:00Z",

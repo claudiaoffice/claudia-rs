@@ -122,12 +122,12 @@ def fingerprint(keys):
 
 
 def dot(opening, counter):
-    return number(opening) + number(counter)
+    return opening + number(counter)
 
 
-DOCUMENT = struct.pack(">Q", 1) + bytes(8) + struct.pack(">Q", 1)
+FIRST = bytes(15) + b"\x01"
+DOCUMENT = FIRST + struct.pack(">Q", 1)
 OPENING_ID = sha(OPENING.public)[:16]
-KERNEL_OPENING = int.from_bytes(OPENING_ID[:8], "big")
 EPOCH = bytes([0xE0]) * 32
 PLACE = DOCUMENT + OPENING_ID
 
@@ -163,7 +163,7 @@ def hash_of_entry(made, pieces):
 
 
 def step(previous):
-    first = dot(1, 1)
+    first = dot(FIRST, 1)
     past = several([first]) + first + NONE + number(2) + number(1001) + some(several([EPOCH]))
     typed = number(0) + words("body") + NONE + NONE + words("Hello Ana")
     pieces = [(b"step past", past), (b"step command", bytes(range(16)) + several([typed]))]
@@ -171,8 +171,8 @@ def step(previous):
 
 
 def claim(previous):
-    held = number(KERNEL_OPENING) + number(1) + number(5)
-    said = several([dot(KERNEL_OPENING, 1)]) + number(3) + number(1002) + number(0) + several([held]) + NONE
+    held = OPENING_ID + number(1) + number(5)
+    said = several([dot(OPENING_ID, 1)]) + number(3) + number(1002) + number(0) + several([held]) + NONE
     return entry(b"lock entry", 1, 1, EPOCH, previous, [(b"lock entry", said)])
 
 

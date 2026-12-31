@@ -6,7 +6,7 @@ import { test, expect } from '../harness/fixtures.js'
 import { ROOT, type HarnessDevice } from '../harness/devices.js'
 import { CONVERGE_MS, START, are, converge, startMesh } from '../harness/convergence.js'
 import { pickFile, type PickedFile } from '../harness/importing.js'
-import { Refusal, ScriptedWindow } from '../harness/scripted-window.js'
+import { Refusal, ScriptedWindow, unlock } from '../harness/scripted-window.js'
 
 const WORD_FILES = join(ROOT, 'tests', 'office', 'docx')
 const wordFile = (name: string) => new Uint8Array(readFileSync(join(WORD_FILES, `${name}.docx`)))
@@ -78,6 +78,8 @@ test("Ben's device has what Ana's import left, and where it came from", async ({
   const window = await (await picks(ana, 'Report.docx', wordFile('report'))).import('Report')
   const text = await window.texts()
   await ana.connectTo(ben, window.doc)
+  // Nobody is invited: only Ana can read it, on Ben's device too.
+  await unlock(ben, window.doc, ana.author)
   await converge({ devices: [ben, ana], doc: window.doc }, are(text))
   // The registers of D3247, read by `RecordedImport` in Rust, are in what the two compare.
   const { main } = await ben.fingerprint(window.doc)

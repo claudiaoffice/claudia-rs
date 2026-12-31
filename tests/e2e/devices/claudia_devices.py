@@ -147,7 +147,7 @@ class HarnessDevice:
     def seed(self, document: str, fixture: Path) -> None:
         """Puts the document of the folder ``fixture`` into the working folder, before the program starts, as a person
         copies a claudia file: the program makes the rest (D3074, D3220). ``document`` is the document's id, its
-        creating step's dot as ``<16 hex digits>-<counter>``; the program reads it from the file (D3110), and the file
+        creating step's dot as ``<32 hex digits>-<counter>``; the program reads it from the file (D3110), and the file
         is called so here only to be found and replaced by a later seed."""
         assert not self.running, f"{self.name} runs: seed before it starts"
         self.working_folder.mkdir(parents=True, exist_ok=True)

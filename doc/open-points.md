@@ -267,17 +267,12 @@ brings the owner only the points that the story touches. Rules:
 - **Character numbers above 32 bits** are cut off on the way to the window, so two characters could share an id. It takes
   about four billion characters typed in one opening. Either such a character is refused, or the protocol carries larger
   numbers. *Matters when* protocol 4 gets its next version. (#1141)
-- **Junk people records and key slots stay in the file.** A place that knows the document's id can send up to 4,096 records and 1,024 slots that
-  nobody of the document made (D3205). They keep nobody out once the document is unlocked, but no device takes them out again.
-  While it is locked it passes honest ones over, an invitation too: then somebody invited can't come in on that device, as their code stays
-  "wrong". *Matters when* E18.9 seals the people part (#1226), before claudia is released.
-- **A record that says who somebody is can be crowded out.** Whoever has a one-time code and a changed claudia could fill a device with
-  records up to the limit, 8 acceptances of that code among them (D3205, D3208). Then that of the person whom the owner confirmed may be
-  passed over there, and nobody writes on that device while it is missing (D3264). Found by reading, not tried. *Matters when* the file is
-  sealed, E18.9: an acceptance that a confirmation names is always to be kept. (#1226)
+- **Some junk of the people part stays in the file.** What can never count is dropped as somebody signs in (D3360). But a record that names an epoch nobody here knows, or says that a later version made it, may still
+  count one day, and so may a key slot that no record names. A place that can connect can send up to 4,096 such records and 1,024 slots (D3205). They keep out nobody whom a record names, once somebody is signed in; while the document is
+  locked it passes honest ones over, an invitation too. *Matters when* only devices with a new enough access key can connect (#1226, part 5): then it is known whose device brought them. (#1226)
 - **An editor can begin epochs without end.** Records signed by a user are kept however many there are (D3205), so an editor with a changed
-  claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). *Matters when* the file is sealed, E18.9: a
-  limit for each signer. (#1226)
+  claudia can fill the file with them. Nobody uses an epoch whose keys they lack (D3264). D3360 keeps such epochs, as a
+  device that is offline may use one. *Matters when* somebody can be removed (#1231): then an owner can stop it. (#1226)
 - **Signing in to a long document holds up others for a moment.** Recovering what a crash left and listing the history run on the
   document host's own task, as every edit does, not on a thread for blocking work. *Matters when* a long document takes noticeably
   long to open.
@@ -346,7 +341,8 @@ brings the owner only the points that the story touches. Rules:
   ever for those pruned before them: it needs the floor too, taken in together with the entries (D3162), and today a floor that comes
   is passed over. And a device restored from an old backup can still hold a claim whose release the others have pruned; what it
   then writes there is hidden on that device only, and the replicas come apart without an error. It could take in the floor
-  before it makes a step. *Matters when* locks are pruned between devices. (#1029, #1094)
+  before it makes a step. In a sealed document each entry names the hash of the one before it (D3274), so the floor must hold the hash of the last
+  one pruned of each opening. *Matters when* locks are pruned between devices. (#1029, #1094)
 
 ## To measure first
 
@@ -376,3 +372,9 @@ brings the owner only the points that the story touches. Rules:
 - **Working out the epochs of a document with very many users.** Who counted is worked out anew for each epoch, so the time grows with the
   square of the number of changes (`doc/implementation-notes/e18-9-epochs.md`). *Matters when* a document has more than about 100 users.
   (#1226)
+- **A document's file was damaged and claudia read it only up to a point.** The rest comes from another device, but what this device wrote and never sent is lost to its user, who isn't told. A copy of the
+  damaged file is kept. Needs words and a mock. *Matters when* parts 2 to 4 of #1226 are merged. (#1226)
+- **Two steps under one dot split a document.** An editor's changed claudia gives two devices different steps under one id; what follows them then waits on one device for good, and nobody is told. The owner agreed
+  (2026-12-29) to a pull request of its own in which all devices settle on the same one (`doc/notes/e18-9-openings.md`). *Matters when* parts 2 to 4 of #1226 are merged, and before E18.9 ends. (#1226)
+- **Signing in to a document of 100,000 changes takes 6 to 8 seconds,** and a first copy of it 14 (`doc/implementation-notes/e18-9-openings.md`). About half of that is the kernel, which needs more time for each step the more there
+  are. *Matters when* a document has more than about 30,000 changes. (#1226)
