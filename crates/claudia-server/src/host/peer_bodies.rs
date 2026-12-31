@@ -224,5 +224,6 @@ mod tests {
     #[test]
     fn a_body_may_take_64_kib() {
         assert_eq!(BODY_LIMIT, 65_536, "D3163");
+        assert_eq!(SEALED_BODY_LIMIT, 69_632, "and 4 KiB for its seal");
     }
 }

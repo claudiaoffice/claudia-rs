@@ -1,4 +1,4 @@
-use claudia_core::replication::{AllowAll, AuthorId, Key, OpeningId, Primitive, Primitives, Replica, Step};
+use claudia_core::replication::{AllowAll, AuthorId, Key, LockEntry, OpeningId, Primitive, Primitives, Replica, Step};
 use claudia_core::storage::{MemoryStore, PARENTS_LIMIT};
 
 use super::*;
@@ -160,6 +160,57 @@ fn catch_up_goes_in_parts_of_at_most_200_steps_and_a_connection_is_not_subscribe
     assert_eq!(host.receive(None, &steps[250], NOW).unwrap().connections, []);
     let last = host.catch_up(connection, &theirs, PART_STEPS).unwrap();
     assert_eq!(last, CatchUpPart::LastSteps(steps[PART_STEPS..].to_vec()));
+}
+
+#[test]
+fn a_part_may_hold_exactly_64_kib() {
+    let half = "h".repeat(PART_BYTES / 2);
+    let of = |last: &str| sealed(&steps_of_a_peer(&[&half, last]));
+    let bytes = |steps: &[SealedStep]| steps[1..].iter().map(|step| step.bytes.len()).sum::<usize>();
+    // As long as it takes for both to fill the part, and one byte longer.
+    let rough = "r".repeat(PART_BYTES / 4);
+    let fits = "f".repeat(rough.len() + PART_BYTES - bytes(&of(&rough)));
+    let longer = format!("{fits}f");
+    assert_eq!(bytes(&of(&fits)), PART_BYTES);
+    for (last, sent_at_once) in [(&fits, 2), (&longer, 1)] {
+        let scratch = Scratch::new(&format!("exactly-{sent_at_once}"));
+        let steps = of(last);
+        let mut host = host_with(&scratch, &steps);
+        let (connection, _, _) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
+        let part = host.catch_up(connection, &have_of(&steps[..1]), 0).unwrap();
+        let (CatchUpPart::Steps(sent) | CatchUpPart::LastSteps(sent)) = part;
+        assert_eq!(sent.len(), sent_at_once);
+    }
+}
+
+/// What the store can't give is said, and nothing is sent for it.
+#[test]
+fn nothing_is_sent_for_what_was_made_here_and_the_store_can_t_give() {
+    let scratch = Scratch::new("not-given");
+    let steps = steps_of_a_peer(&["a", "b"]);
+    let mut host = host_with(&scratch, &sealed(&steps[..2]));
+    let (connection, have, _) = host.attach_connection(crate::host::ToPeer::SOME, NOW);
+    host.catch_up(connection, &have, 0).unwrap();
+    let mut other = Replica::new(OpeningId::from_random(77));
+    other.receive(steps[0].clone(), &AllowAll).unwrap();
+    let claim = other
+        .begin_session(
+            AuthorId(7),
+            0,
+            &claudia_core::replication::Branch::Main,
+            Key::of_document("body"),
+            0..0,
+            0,
+        )
+        .unwrap()
+        .claim()
+        .unwrap();
+    let entries = other.lock_entries();
+    let entry = entries.iter().find(|entry| entry.id == claim).unwrap();
+    let step = |at: usize| MadeHere::Step(steps[at].clone());
+    assert_eq!(host.made_to_connections(&[step(2)]), []);
+    assert_eq!(host.made_to_connections(&[MadeHere::Lock(LockEntry::clone(entry))]), []);
+    assert_eq!(host.made_to_connections(&[step(1)]).len(), 1);
 }
 
 #[test]

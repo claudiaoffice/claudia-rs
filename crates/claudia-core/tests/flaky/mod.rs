@@ -24,13 +24,15 @@ impl std::error::Error for Failed {}
 
 /// A store in memory whose appends fail once `succeeding` more have worked; `None` never fails. When `lands` is set,
 /// the first write that fails is kept all the same, as the disk may keep a write whose flush failed; then the store
-/// refuses every write after it, as `JsonLinesStore` does after a failed flush, until it is opened again.
+/// refuses every write after it, as `JsonLinesStore` does after a failed flush, until it is opened again. When `once` is
+/// set, the store works again after the first write that fails.
 #[derive(Debug, Default)]
 pub(crate) struct Flaky {
     pub(crate) inner: MemoryStore,
     pub(crate) succeeding: Cell<Option<u32>>,
     pub(crate) lands: Cell<bool>,
     pub(crate) refusing: Cell<bool>,
+    pub(crate) once: Cell<bool>,
 }
 
 impl Flaky {
@@ -210,6 +212,9 @@ impl Flaky {
         }
         match self.succeeding.get() {
             Some(0) => {
+                if self.once.get() {
+                    self.work();
+                }
                 if self.lands.get() {
                     keep(&mut self.inner);
                     self.refusing.set(true);

@@ -11,6 +11,7 @@ use claudia_encrypt::{VerifyingKey, sha256};
 
 use super::DocumentHost;
 use super::openings::Reading;
+use super::peer_places::PeerPlaces;
 use crate::host::ReadBody;
 use crate::sealed::{SharedPlace, check_opening_of_places, check_place, open_place, split_record, with_record};
 
@@ -34,6 +35,13 @@ pub(super) struct CheckedRecord {
     key: VerifyingKey,
     /// Whose the opening is, once that is known.
     user: Option<AuthorId>,
+}
+
+impl PeerPlaces {
+    /// The record of `opening` whose hash is `hash`, if it was checked already.
+    fn known_record(&self, opening: OpeningId, hash: [u8; 32]) -> Option<CheckedRecord> {
+        self.records.get(&opening).filter(|known| known.hash == hash).cloned()
+    }
 }
 
 impl<S: Store> DocumentHost<S>
@@ -64,8 +72,7 @@ where
         };
         let place = sealing.place_of(opening);
         let hash = sha256(record);
-        let known = self.places.records.get(&opening).filter(|known| known.hash == hash);
-        let known = known.cloned().or_else(|| {
+        let known = self.places.known_record(opening, hash).or_else(|| {
             let clear = check_opening_of_places(place.document, record)?;
             (clear.id == place.opening).then_some(CheckedRecord {
                 hash,
@@ -145,5 +152,27 @@ impl Reading {
         let place = self.own_place();
         let sealed = crate::sealed::seal_place(what, body, &place, (epoch, &keys), self.key());
         with_record(&record, &sealed.ok().flatten()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use claudia_encrypt::SigningKeyPair;
+
+    use super::*;
+
+    /// Whoever has an opening's key could sign another record of it, which names somebody else.
+    #[test]
+    fn another_record_of_an_opening_is_checked_anew() {
+        let opening = OpeningId::from_random(1);
+        let record = CheckedRecord {
+            hash: [1; 32],
+            key: SigningKeyPair::draw().unwrap().public(),
+            user: None,
+        };
+        let mut places = PeerPlaces::default();
+        places.records.insert(opening, record.clone());
+        assert_eq!(places.known_record(opening, [1; 32]), Some(record));
+        assert_eq!(places.known_record(opening, [2; 32]), None);
     }
 }

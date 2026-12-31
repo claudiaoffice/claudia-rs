@@ -56,9 +56,5 @@ during a catch-up was not offered in it, and a failed sign-in used up a new docu
 
 ## Mutation tests
 
-672 faults in what this part changed: 360 noticed, 24 noticed as a test hung, 236 that don't build, 52 missed. 48 of those are noticed now, by tests
-added since. Left as they are:
-
-- a part of a catch-up that is one byte larger or smaller at its limit;
-- an empty frame to other devices when the store can't give what was just made (two faults): they pass it over;
-- a release that could not be stored at the end of a session: the same error comes a line later, as the saved session can't be removed either.
+672 faults in what this part changed: 360 noticed, 24 noticed as a test hung, 236 that don't build, 52 missed. All are noticed now, by tests
+added since.

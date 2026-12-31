@@ -731,4 +731,28 @@ mod tests {
         );
         assert!(!new.takes_line(STRANGER, (line(lines + 1), 0), &nothing));
     }
+
+    #[test]
+    fn a_device_may_bring_256_mib_and_4_mib_of_lines() {
+        assert_eq!(NEW_OPENINGS_BYTES, 268_435_456);
+        assert_eq!(NEW_LINES, (1024, 4_194_304));
+    }
+
+    /// Anybody can name epochs that don't exist.
+    #[test]
+    fn only_so_many_epochs_are_waited_for() {
+        let epoch = |number: usize| {
+            let mut id = [0; 32];
+            id[..8].copy_from_slice(&(number as u64).to_be_bytes());
+            PeopleRecordId(id)
+        };
+        let mut new = NewOpenings::default();
+        for number in 0..=EPOCHS_AWAITED {
+            new.awaits(epoch(number));
+        }
+        new.record_came(epoch(EPOCHS_AWAITED));
+        assert!(!new.epoch_has_come, "one too many");
+        new.record_came(epoch(EPOCHS_AWAITED - 1));
+        assert!(new.epoch_has_come);
+    }
 }

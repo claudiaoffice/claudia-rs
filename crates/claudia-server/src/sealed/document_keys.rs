@@ -502,6 +502,7 @@ impl Reading {
 
 #[cfg(test)]
 mod tests {
+    use claudia_core::storage::SealedEpochKeys;
     use claudia_encrypt::KeyHolder;
 
     use super::super::epoch_keys::NewEpoch;
@@ -541,5 +542,41 @@ mod tests {
         assert_eq!((reading.lines.len(), reading.opened.len()), (6, 3));
         assert_eq!(reading.fresh.len(), 3);
         assert_eq!(Reading::of(&own(&other), kept).opened.len(), 0);
+    }
+
+    /// One that is forgotten may come again, and is then read again.
+    #[test]
+    fn only_the_lines_to_be_forgotten_are_forgotten() {
+        let secret = Secret::new([1; 32]);
+        let line = |mark| {
+            let keys = EpochKeys::draw().unwrap();
+            let holders = [(KeyHolder::Own(&secret), &keys)];
+            let line = EpochKeysLine::of(&keys, &holders, &EntryMarks([mark; 32]), None);
+            let bytes = line.unwrap().unwrap().to_bytes();
+            SealedEpochKeys {
+                hash: hash_of_line(&bytes),
+                bytes,
+            }
+        };
+        let (stays, goes) = (line(1), line(2));
+        let own = OwnKeys {
+            secret: secret.clone(),
+            receiving: Vec::new(),
+        };
+        let mut part = PeoplePart::new(
+            DocumentBytes::of(claudia_core::replication::Dot {
+                opening: claudia_core::replication::OpeningId::from_random(1),
+                counter: 1,
+            }),
+            Arc::new(own),
+        );
+        part.take_in(&KeptPeople {
+            epoch_keys: vec![stays.clone(), goes.clone()],
+            ..KeptPeople::default()
+        });
+        assert_eq!(part.reading.lines.len(), 2);
+        part.forget_lines(&[goes.hash]);
+        assert!(part.reading.lines.keys().eq([&stays.hash]));
+        assert_eq!([stays.hash, goes.hash].map(|line| part.has_line(line)), [true, false]);
     }
 }

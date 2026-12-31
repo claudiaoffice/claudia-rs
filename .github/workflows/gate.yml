@@ -188,7 +188,8 @@ jobs:
             venv: .venv/Scripts
             browsers: ~\AppData\Local\ms-playwright
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Windows needs 38 minutes on a good day, and runners differ by a fifth.
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
