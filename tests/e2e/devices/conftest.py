@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import Browser, sync_playwright
 
 from claudia_devices import HarnessDevice, HarnessDevices
-from claudia_windows import HarnessWindow, launch_chromium
+from claudia_windows import HarnessWindow, answer, hello, launch_chromium
 
 
 @pytest.hookimpl(wrapper=True)
@@ -72,3 +72,17 @@ def windows(browser: Browser, request: pytest.FixtureRequest) -> Iterator[Callab
         for window in opened:
             window.page.close()
     assert not unexpected, "a window logged errors to its console:\n" + "\n".join(unexpected)
+
+
+@pytest.fixture
+def sign_in(windows: Callable[[HarnessDevice], HarnessWindow]) -> Callable[[HarnessDevice, str], None]:
+    """Signs Ana in to a document on a device. A document is sealed (D3193): until somebody signs in, after every start
+    of the program, the device only keeps it, and gives no fingerprint of it (D3267)."""
+
+    def sign_in_to(device: HarnessDevice, document: str) -> None:
+        window = windows(device)
+        window.load_no_web_build()
+        frames, _ = window.talk(document, [hello()])
+        assert "result" in answer(frames, 1), frames
+
+    return sign_in_to

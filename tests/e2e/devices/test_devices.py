@@ -36,8 +36,12 @@ def test_devices_start_each_with_a_data_folder_and_port_of_its_own(devices: Harn
 
 
 @pytest.mark.parametrize("count", [2, 3])
-def test_a_seeded_document_shows_one_main_on_every_device(devices: HarnessDevices, count: int) -> None:
+def test_a_seeded_document_shows_one_main_on_every_device(
+    devices: HarnessDevices, sign_in: Callable[[HarnessDevice, str], None], count: int
+) -> None:
     started = devices.start(count, seeds=GREETING)
+    for device in started:
+        sign_in(device, GREETING_ID)
     shown = [device.fingerprint(GREETING_ID) for device in started]
     same_main(shown)
     assert visible_text(shown[0]) == "Hello world"
@@ -45,23 +49,33 @@ def test_a_seeded_document_shows_one_main_on_every_device(devices: HarnessDevice
     assert [each.author_place for each in shown] == [None] * count
 
 
-def test_a_device_stopped_and_started_again_shows_what_it_showed(devices: HarnessDevices) -> None:
+def test_a_device_stopped_and_started_again_shows_what_it_showed(
+    devices: HarnessDevices, sign_in: Callable[[HarnessDevice, str], None]
+) -> None:
     ana, ben = devices.start(2, seeds=GREETING)
+    for device in (ana, ben):
+        sign_in(device, GREETING_ID)
     before = ben.fingerprint(GREETING_ID)
     port = ben.port
     assert ben.stop() == 0
     assert not ben.running
     ben.start()
     assert ben.port == port
+    sign_in(ben, GREETING_ID)
     same_main([before, ben.fingerprint(GREETING_ID), ana.fingerprint(GREETING_ID)])
 
 
-def test_a_device_killed_and_started_again_shows_what_it_showed(devices: HarnessDevices) -> None:
+def test_a_device_killed_and_started_again_shows_what_it_showed(
+    devices: HarnessDevices, sign_in: Callable[[HarnessDevice, str], None]
+) -> None:
     ana, ben = devices.start(2, seeds=GREETING)
+    for device in (ana, ben):
+        sign_in(device, GREETING_ID)
     before = ben.fingerprint(GREETING_ID)
     ben.kill()
     assert not ben.running
     ben.start()
+    sign_in(ben, GREETING_ID)
     same_main([before, ben.fingerprint(GREETING_ID), ana.fingerprint(GREETING_ID)])
     assert "--- ben-2.log" in ben.log_text()
 
@@ -84,7 +98,10 @@ def test_mains_that_differ_are_shown_side_by_side() -> None:
 
 @pytest.mark.parametrize("count", [2, 3])
 def test_the_web_build_loads_from_every_device_in_a_browser(
-    devices: HarnessDevices, windows: Callable[[HarnessDevice], HarnessWindow], count: int
+    devices: HarnessDevices,
+    windows: Callable[[HarnessDevice], HarnessWindow],
+    sign_in: Callable[[HarnessDevice, str], None],
+    count: int,
 ) -> None:
     started = devices.start(count, web=web_build(), seeds=GREETING)
     for device in started:
@@ -92,6 +109,7 @@ def test_the_web_build_loads_from_every_device_in_a_browser(
         assert window.load() == 200
         window.page.locator("h1").first.wait_for(state="visible")
         assert window.assets_not_served() == []
+        sign_in(device, GREETING_ID)
     same_main(device.fingerprint(GREETING_ID) for device in started)
 
 

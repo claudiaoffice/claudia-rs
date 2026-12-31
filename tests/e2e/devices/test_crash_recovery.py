@@ -13,9 +13,9 @@ from collections.abc import Callable
 from typing import Any
 
 from claudia_devices import AGREE_SECONDS, DeviceFingerprint, HarnessDevice, HarnessDevices
-from claudia_windows import HarnessWindow
+from claudia_windows import HarnessWindow, answer, hello
 from test_devices import GREETING, GREETING_ID
-from test_window_socket import PARAGRAPH_BREAK, answer, hello, on_the_device
+from test_window_socket import PARAGRAPH_BREAK
 
 #: Ana's settings: a lock session ends only when its window closes or the device stops, within the test.
 LONG_IDLE = "format = 1\n[locks]\nidle = 600\nlongest = 600\n"
@@ -70,7 +70,9 @@ def shown(devices: list[HarnessDevice], document: str) -> str:
 
 
 def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_once_started_again(
-    devices: HarnessDevices, windows: Callable[[HarnessDevice], HarnessWindow]
+    devices: HarnessDevices,
+    windows: Callable[[HarnessDevice], HarnessWindow],
+    sign_in: Callable[[HarnessDevice, str], None],
 ) -> None:
     (ana,) = devices.make(1)
     # A long idle time, so that her session is still live when she is killed, however slow the machine.
@@ -79,7 +81,7 @@ def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_
     ana.seed(GREETING_ID, GREETING[GREETING_ID])
     ana.start()
     window = windows(ana)
-    on_the_device(window)
+    window.load_no_web_build()
     frames, _ = window.talk("new", [hello(create=True)])
     document = answer(frames, 1)["result"]["doc"]
     assert "result" in type_after(window, document, None, "Hello world")
@@ -90,6 +92,7 @@ def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_
     shutil.copy(file, ben.working_folder)
     ben.connect_to(ana)
     ben.start()
+    sign_in(ben, document)
     assert shown([ana, ben], document) == "Hello world"
     typed = type_after(window, document, "Hello", " red", keep_open=True)
     assert "result" in typed, typed
@@ -100,7 +103,7 @@ def test_a_device_killed_in_a_lock_session_shows_what_was_typed_on_both_devices_
     ana.start()
     # What she typed waits until she signs in (D3188).
     window = windows(ana)
-    on_the_device(window)
+    window.load_no_web_build()
     frames, _ = window.talk(document, [hello()])
     assert "result" in answer(frames, 1), frames
     assert shown([ana, ben], document) == "Hello red world"
